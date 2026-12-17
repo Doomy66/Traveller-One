@@ -34,11 +34,11 @@ export function rouseBase(g: GameState, w: World): GameState {
 }
 
 /** What the base's ships do as time passes: set out for a ship with a job against them, and reach us. `fight` is how it starts; without it, only the state has moved on. Null: nothing. */
-export function springBase(g: GameState, w: World): { g: GameState; fight?: { cause: string; seed: number; danger: PirateDanger } } | null {
+export function springBase(g: GameState, w: World): { g: GameState; fight?: { cause: string; seed: number; danger: PirateDanger; atH: number } } | null {
   const r = g.ship.baseRoused, job = jobAgainst(g, w.at);
   if (!r) return job ? { g: rouseBase(g, w) } : null;
   if (r.met || clockHours(now(g)) < r.due) return null;
   // An unfound base isn't given away: they are only pirates.
   return { g: { ...g, ship: { ...g.ship, baseRoused: { ...r, met: true } } },
-    fight: { cause: found(g, w.at) ? "The corsair base's ships, come out for us" : "Pirates, after us for that attack", seed: Math.round(r.due * 100) % 100_000, danger: job?.mission.anti?.flagship ? 2 : 1 } };
+    fight: { cause: found(g, w.at) ? "The corsair base's ships, come out for us" : "Pirates, after us for that attack", atH: r.due, seed: Math.round(r.due * 100) % 100_000, danger: job?.mission.anti?.flagship ? 2 : 1 } };
 }

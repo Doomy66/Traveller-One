@@ -12,7 +12,7 @@ import { aboutHtml, aboutWire } from "./about";
 import { show, content } from "./shell";
 import { poolFunds, payday } from "../shared/tick";
 import { showPay } from "./header";
-import { withSharesPooled, SHARE_CR } from "../shared/funds";
+import { crewPart, withSharesPooled, SHARE_CR } from "../shared/funds";
 import { mortgageState } from "../shared/mortgage";
 import { cr } from "../shared/text";
 
@@ -28,6 +28,18 @@ function poolSure(): boolean {
   return confirm(`Pool the crew's ${n} ship share${n === 1 ? "" : "s"} into the ship?\n\n${then.paidOff
     ? `At ${cr(SHARE_CR)} each they cover all that is left of the mortgage, ${cr(was.principalLeft)} of the loan. It is settled at once and the shares are spent for good: turning this off won't bring them back. Each owner is paid ${cr(SHARE_CR)} a share from the account when they leave.`
     : `${cr(then.sharesCr - was.sharesCr)} comes off the price the loan is worked out on: the payments go from ${cr(was.payment)} to ${cr(then.payment)} every four weeks, and ${cr(then.left)} is left to pay, not ${cr(was.left)}. They take the shares with them when they leave.`}`);
+}
+
+/** Pooling turned off takes money or shares back out of the ship: asked first, where there is any in. */
+function unpoolSure(key: "poolShipShares" | "poolCredits"): boolean {
+  const g = S.game;
+  if (!g) return true;
+  if (key === "poolCredits") {
+    const out = Math.round(crewPart(g) * g.ship.credits);
+    return out <= 0 || confirm(`Stop pooling the crew's credits?\n\nEach of them takes their part of the ship's account back: ${cr(out)} in all.`);
+  }
+  const n = mortgageState(g).shares;
+  return !n || confirm(`Stop pooling the crew's ship shares?\n\nTheir ${n} share${n === 1 ? "" : "s"} no longer count${n === 1 ? "s" : ""} against the mortgage, and the payments go up.`);
 }
 
 export function settingsPanel(): () => void {
@@ -104,6 +116,7 @@ export function settingsPanel(): () => void {
     const key = input.name as keyof Settings;
     const now0 = readSettings();
     if (key === "poolShipShares" && input.checked && !poolSure()) { input.checked = false; return; }
+    if ((key === "poolShipShares" || key === "poolCredits") && !input.checked && !unpoolSure(key)) { input.checked = true; return; }
     const value = input.type === "checkbox" ? input.checked : typeof now0[key] === "number" ? Number(input.value) : input.value;
     writeSettings({ ...now0, [key]: value } as Settings);
     // The pooled funds and auto-pay follow at once; the bridge picks up the rest from storage.

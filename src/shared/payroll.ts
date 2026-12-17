@@ -12,7 +12,7 @@ import { type CrewMember } from "./crew";
 import { type GameState } from "./game";
 import { addDays, PERIOD_DAYS, dayOf, periodsDue } from "./calendar";
 import { readSettings } from "./settings";
-import { now } from "./gameclock";
+import { asOf, now } from "./gameclock";
 import { logged, loggedDue } from "./shiplog";
 import { booked } from "./books";
 
@@ -124,18 +124,19 @@ export interface Paid { g: GameState; crew?: CrewMember[] }
 
 /**
  * Pay everything owed: the credits go out, the next pay day moves on, each of the crew puts some by, and the log says
- * so. Null if it can't be paid.
+ * so. Null if it can't be paid. `auto`: a month at a time, each on its own pay day (playtest, 17 December 2026: two
+ * months in prison were both dated the first).
  */
 export function payCrew(g: GameState, crew: readonly CrewMember[], auto = false): Paid | null {
-  const p = payState(g, crew);
+  const each = auto && !g.ship.payArrears && payState(g, crew).months > 0, p = payState(each ? asOf(g, g.ship.payDue) : g, crew);
   if (!p.canPay) return null;
   // Nothing to pay (nobody alive, or all hired that day): the pay day passes without a word.
   if (!p.owed) return { g: { ...g, ship: { ...g.ship, payDue: addDays(g.ship.payDue, p.months * PAY_DAYS), payArrears: undefined } } };
   const days = Array.from({ length: p.months }, (_, i) => addDays(g.ship.payDue, i * PAY_DAYS));
   const by = putByPay(crew, days);
   const line = `Paid the crew${auto ? " automatically" : ""}: ${cr(p.owed)} in salaries${p.months > 1 ? ` for ${p.months} months` : ""}${by ? `, ${cr(by.kept)} of it put by in their mustering-out cash` : ""}.`;
-  return { ...(by ? { crew: by.crew } : {}), g: { ...g, ship: { ...g.ship, credits: g.ship.credits - p.owed, books: booked(g.ship, "wages", -p.owed),
-    payDue: addDays(g.ship.payDue, p.months * PAY_DAYS), payArrears: undefined, log: auto && !g.ship.payArrears ? loggedDue(g, g.ship.payDue, line) : logged(g, line) } } };
+  return { ...(by ? { crew: by.crew } : {}), g: { ...g, ship: { ...g.ship, credits: g.ship.credits - p.owed, books: booked(g.ship, "wages", -p.owed, undefined, each ? g.ship.payDue : undefined),
+    payDue: addDays(g.ship.payDue, p.months * PAY_DAYS), payArrears: undefined, log: each ? loggedDue(g, g.ship.payDue, line) : logged(g, line) } } };
 }
 
 /**

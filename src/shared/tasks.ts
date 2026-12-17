@@ -81,6 +81,8 @@ export interface Task {
   repairing?: string;
   /** Shipyard work (a refit, a part replaced, the yard's repairs): one job at a time, queued (addYardTask). */
   yard?: true;
+  /** Paid for once it is done (a prize condemned, a salvage sold): Cr, and what for (paidWhenDone). */
+  pays?: { cr: number; kind: import("./books").BookKind };
   spares?: number;
   condition?: number;
   log?: string;
@@ -128,6 +130,15 @@ export function addTask(g: GameState, task: Omit<Task, "startH">, startH?: numbe
   if (!readSettings().fastMode) return next;
   const nb = next.ship.busy!;
   return fastForwardTo(next, tasksEnd(nb));
+}
+
+/**
+ * Work paid for when it is done (playtest, 17 December 2026: prize sales of five and six days were paid and dated as they
+ * began). `after`: the work's results, money and log line with them, worked out from `before`; both wait for its end.
+ */
+export function paidWhenDone(before: GameState, after: GameState, kind: import("./books").BookKind, line: string, task: Omit<Task, "startH" | "log" | "pays">): GameState {
+  const { credits, books, log } = before.ship, cr = after.ship.credits - credits;
+  return addTask({ ...after, ship: { ...after.ship, credits, books, log } }, { ...task, ...(cr ? { pays: { cr, kind } } : {}), log: `${before.date} ${line}` });
 }
 
 /**

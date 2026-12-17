@@ -38,7 +38,7 @@ export const sosHtml = (g: GameState): string => {
   if (s) { const h = sosHud(g)!; return `<h3>SOS</h3><p>${esc(h.line)}.</p>${h.warn ? `<p class="loss">${esc(h.warn)}</p>` : ""}`; }
   const here = hereOf(S.universe, g), why = strandedWhy(g, S.universe, here);
   if (!why) return "";
-  const t = sosTerms(S.universe, here);
+  const t = sosTerms(g, S.universe, here);
   if (t.why || !t.port) return `<h3>Stranded</h3><p>${esc(why)}.</p><p class="m">${esc(t.why ?? "")}</p>`;
   const alive = S.crew.some((m) => !m.dead && !m.away), soonest = 4 + t.leg, latest = 9 + t.leg, left = plantHoursLeft(g);
   const crs = (n: number) => `Cr${n.toLocaleString()}`;
@@ -124,7 +124,7 @@ export function wireEvents(side: HTMLElement, c: Chart): void {
   side.querySelector<HTMLButtonElement>("#ev-ignore")?.addEventListener("click", () => settleEvent(ignoreEvent));
   // A find's notice: intercept her (targeted, as Sensors would), or leave her adrift.
   side.querySelector<HTMLButtonElement>("#ev-closein")?.addEventListener("click", () => {
-    const r = interceptFind(S.game!, u, V.eventResult?.find ?? "");
+    const r = interceptFind(S.game!, S.crew, u, V.eventResult?.find ?? "");
     if (typeof r === "string") { showMessage(r); return; }
     V.eventResult = null;
     writeGame(r);
@@ -148,7 +148,7 @@ export function wireEvents(side: HTMLElement, c: Chart): void {
       const c = S.game!.ship.court, s = c?.options[Number(btn.dataset.serve)];
       if (!c || !s) return;
       const final = s.k === "years" || s.k === "life" || s.k === "death";
-      if (!confirm(`${sentenceText(s, c.where)}?${final ? "\n\nThis ends the game: the ship's story is over." : s.k === "exile" ? `\n\nThe ship can never dock or land at ${c.where} again.` : s.k === "prison" ? "\n\nThe months pass at once, the ship impounded; wages, maintenance and life support, the mortgage and any berthing keep running." : ""}`)) return;
+      if (!confirm(`${sentenceText(s, c.where)}?${final ? "\n\nThis ends the game: the ship's story is over." : s.k === "exile" ? `\n\nThe ship can never dock or land at ${c.where} again.${(S.game!.ship.faults ?? []).some((f) => f.kind === "jdrive") ? " With her jump drive out she can't leave by herself either: a call for help can bring a tow to another world." : ""}` : s.k === "prison" ? "\n\nThe months pass at once, the ship impounded; wages, maintenance and life support, the mortgage and any berthing keep running." : ""}`)) return;
       // A power taking back its own ships (trade/contraband.ts reclaim): their prize crews come back aboard.
       const before = S.game!.ship.prizes ?? [], next = serve(S.game!, Number(btn.dataset.serve), S.universe ?? undefined);
       writeGame(next, crewBack(S, before.filter((p) => !(next.ship.prizes ?? []).includes(p)).flatMap((p) => p.crew)));

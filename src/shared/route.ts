@@ -183,6 +183,9 @@ export function courseJumps(u: Universe, a: World, b: World, jump: number, fuel:
 export const DAYS_A_JUMP = 9;
 export const jobDays = (jumps: number, work: number, back = false) => DAYS_A_JUMP * Math.max(1, jumps) * (back ? 2 : 1) + work;
 
+/** Our jump as a reach to look round in: a parsec at least. */
+export const reachOf = (g: GameState): number => Math.max(1, jumpRange(g));
+
 /** The longest jump we can make (parsecs): no longer than that of a ship in our charge (escort.ts), who comes with us. */
 export const jumpRange = (g: GameState): number =>
   Math.min(SHIP.jump, ...(g.ship.patrons ?? []).map((p) => (p.taken && !p.done && p.mission.escort ? p.mission.escort.jump : SHIP.jump)));

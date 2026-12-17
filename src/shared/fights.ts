@@ -8,7 +8,7 @@ import { ourShip } from "./combat/ourship";
 import { type GameState } from "./game";
 import { parsecs, type Universe } from "./universe";
 import { clockHours } from "./calendar";
-import { authorityOf, chargeAt, lawShips, lawNow, reportAttack, countBeaten } from "./law";
+import { authorityOf, chargeAt, lawShips, lawNow, lawless, noQuarter, huntHome, reportAttack, countBeaten } from "./law";
 import { hereOf, stopHere, shipShadow, systemNow } from "./whereabouts";
 import { jumpReady, engageJump } from "./jumping";
 import { jumpFuel } from "./route";
@@ -16,7 +16,7 @@ import { nobodyAboard, rescuePlea, jobOfContact, warnOffRival, rivalOf, rivalWor
 import { rouseBase } from "./basedefence";
 import { pirateDanger } from "./corsair";
 import type { CrewMember } from "./crew";
-import { startPirates, startAttack, outgunning, closeCombat, firedOn, victimOf, fightCircumstance, lawLost, ofTheLaw, type PirateStart } from "./combat/game";
+import { startPirates, startAttack, outgunning, closeCombat, firedOn, victimOf, fightCircumstance, lawLost, ofTheLaw, foundOut, struckTo, tonsIn, transferring, type PirateStart } from "./combat/game";
 import { contrabandAboard } from "./trade/contraband";
 import { contactsIn, contactPosition, type Contact } from "./traffic";
 import { rangeBand, VERY_LONG_KM, bandAt, kmText } from "./distance";
@@ -25,7 +25,7 @@ import { coverOf } from "./marque";
 import { hullLost } from "./upkeep";
 import { carried, courtFirst } from "./tasks";
 import { roleOf, contactShip } from "./combat/targets";
-import { HEAVY_TEMPER, type Temper } from "./combat/foes";
+import { HEAVY_TEMPER, KILL_TEMPER, type Temper } from "./combat/foes";
 import { callForHelp } from "./combat/distress";
 import { identified, recognised, sightDM, type Witness } from "./sensing";
 import { outcomeText, enemiesOf, theirShips, canFire, inRange } from "./combat/engine";
@@ -41,14 +41,15 @@ import { now, later } from "./gameclock";
 import { loggedInOrder, loggedOn, logged, logDate } from "./shiplog";
 
 /** What every fight starts from, here and now: whether we can jump out and the fuel it takes, whose law it is, and what it wants us for. */
-function fightContext(g: GameState, u: Universe): { canJump: boolean; jumpFuel?: number; law: NonNullable<PirateStart["law"]> } {
+function fightContext(g: GameState, u: Universe): { canJump: boolean; jumpFuel?: number; law?: PirateStart["law"] } {
   const here = hereOf(u, g), charge = chargeAt(g, here, u), next = g.ship.plot ? u.byHex.get(g.ship.plot.to) : undefined;
-  return { canJump: jumpReady(g, u), ...(next ? { jumpFuel: jumpFuel(parsecs(here, next)) } : {}), law: { at: here.at, where: here.name, level: here.profile.law, auth: authorityOf(here, u), ...(charge ? { charge } : {}) } };
+  return { canJump: jumpReady(g, u), ...(next ? { jumpFuel: jumpFuel(parsecs(here, next)) } : {}),
+    ...(lawless(here) ? {} : { law: { at: here.at, where: here.name, level: here.profile.law, auth: authorityOf(here, u), ...(charge ? { charge } : {}) } }) };
 }
 
-/** A contact with nobody aboard to see anything: a find adrift (not a prize whose crew struck to us), or a mission's empty ship. */
-function emptyHulk(g: GameState, id: string): boolean {
-  if (nobodyAboard(g, id)) return true;
+/** A contact with nobody aboard to tell of anything: a find adrift (not a prize whose crew struck to us), a mission's empty ship, or a crew we have silenced. */
+function tellsNothing(g: GameState, id: string): boolean {
+  if (nobodyAboard(g, id) || g.ship.hushed?.includes(id)) return true;
   const d = id.startsWith("d|") ? (g.ship.derelicts ?? []).find((x) => `d|${x.id}` === id) : undefined;
   return !!d && !d.beaten?.prizeOffer;
 }
@@ -110,7 +111,7 @@ export function noGunReaches(g: GameState, crew: readonly CrewMember[], km: numb
     const us = ourShip(g, crew);
     reachMemo = { key, yes: us.mounts.some((m) => canFire(us, m) && m.groups.some((w) => !w.sand && (w.missile || inRange(w, band)))) };
   }
-  return reachMemo.yes ? null : "None of our guns reaches her from here";
+  return reachMemo.yes ? null : ourShip(g, crew).mounts.some((m) => canFire(ourShip(g, crew), m)) ? "None of our guns reaches her from here" : "None of our guns works";
 }
 
 let reachMemo: { key: string; yes: boolean } | null = null;
@@ -159,6 +160,16 @@ export function lawFleet(g: GameState, u: Universe): { ships?: readonly { name: 
   const ships = lawShips(g, hereOf(u, g));
   return ships ? { ships, temper: HEAVY_TEMPER,
     hail: "Your ship is wanted, and we've come in strength. Heave to and surrender now: if we have to open fire, it will be with everything we have." } : {};
+}
+
+/**
+ * Pirate hunters, as they come: the law to a ship wanted where they find her, or inspectors to one they only have a
+ * description of (foes.ts). Sent by an authority that has given up on taking us alive (law.ts noQuarter), they open fire.
+ */
+export function huntersCome(g: GameState, u: Universe): PirateStart {
+  const here = hereOf(u, g), { ships, ...fleet } = lawFleet(g, u);
+  if (!chargeAt(g, here, u)) return { foe: "inspectors", cause: "Pirate hunters, after a ship of our description", ...(ships ? { ships } : {}) };
+  return { foe: "hunters", cause: "Pirate hunters, sent after us", ...(ships ? { ships } : {}), ...fleet, ...(noQuarter(lawNow(g, authorityOf(here, u))) ? { temper: KILL_TEMPER, hail: "" } : {}) };
 }
 
 /** Those dead in `after` who weren't in `before` (crew.ts dead). */
@@ -223,15 +234,15 @@ export function standDown(g0: GameState, crew0: CrewMember[], u: Universe): { g:
   const lawfulHit = c ? theirShips(c).filter((x) => (c.by === "player" ? x.kind.lawful : shotLaw && ofTheLaw(c, x.kind))) : [];
   if ((c?.by === "player" || shotLaw) && lawfulHit.length && c.outcome && c.outcome !== "jumped" && c.outcome !== "destroyed" && !nobodyAboard(after, c.contact ?? "")) {
     const here = hereOf(u, after);
-    // One of them left to report it: not destroyed, nor (the last of them) scuttled, paid off or threatened into
-    // silence (combat/game.ts hushCrew).
-    const final = c.focus ?? "e0";
-    const left = lawfulHit.filter((x) => x.outcome !== "pirates destroyed" && !(x.key === final && (c.scuttled || c.hush?.ok)));
+    // One of them left to report it: not destroyed, nor (the last of them) scuttled, nor any that struck paid off or
+    // threatened into silence (combat/game.ts hushCrew).
+    const final = c.focus ?? "e0", quiet = new Set(c.hush?.ok ? struckTo(c).map((x) => x.key) : []);
+    const left = lawfulHit.filter((x) => x.outcome !== "pirates destroyed" && !(x.key === final && c.scuttled) && !quiet.has(x.key));
     // Her call for help, rolled as we attacked her (combat/distress.ts); one of the law's come for us and fired on makes hers now.
     const called = structuredClone(c);
     if (!called.call) callForHelp(called, !!after.ship.dark);
     const { out: distress, named: herWord, sighting } = called.call!;
-    const witnesses = bystanders(after, crew, u).filter((b) => b.id !== c.contact && Math.hypot(b.dx, b.dy) <= VERY_LONG_KM && !emptyHulk(after, b.id));
+    const witnesses = bystanders(after, crew, u).filter((b) => b.id !== c.contact && Math.hypot(b.dx, b.dy) <= VERY_LONG_KM && !tellsNothing(after, b.id));
     // Reported to whoever's space it happened in (law.ts): the last attack in their space, for "moving on".
     const auth = authorityOf(here, u), last = lawNow(after, auth).lastAttack, lastAt = last ? u.byHex.get(last.at) : undefined;
     // An attack on a mission's own target is the mission's (missionplay.ts): a pardon covers it.
@@ -242,13 +253,15 @@ export function standDown(g0: GameState, crew0: CrewMember[], u: Universe): { g:
     const byHer = herWord && (distress || left.length > 0), tales = [...(distress || left.length ? [sighting] : []), seen?.text];
     // How good a description they can give of us, the best of those who tell of it.
     const looks = [...(distress || left.length ? [c.range] : []), ...witnesses.map((b) => bandAt(Math.hypot(b.dx, b.dy)))].flatMap((b) => sightDM(b) ?? []);
-    const tale = byHer ? sighting : seen?.named ? seen.text : tales.filter(Boolean).join("; ");
-    named = byHer || !!seen?.named || !after.ship.dark;
+    // Taken in by the ship we attacked: she knows who we are (playtest, 17 December 2026).
+    const heldByHer = !!after.ship.court && !g.ship.court;
+    const tale = heldByHer ? "they took us in for it" : byHer ? sighting : seen?.named ? seen.text : tales.filter(Boolean).join("; ");
+    named = byHer || !!seen?.named || heldByHer || !after.ship.dark;
     // Firing back at the law of a power our letter of marque is against: the letter covers it, as it would an attack.
     const cover = shotLaw ? coverOf(after, u, here, {}) : null;
     const r = reportAttack(after, { auth, at: here.at, where: here.name, port: starportOf(here.uwp, here.seed).cls, victim: victimOf(c), fight: c.seed,
       survived: left.length > 0, reporters: victimOf(c, left.map((x) => x.key)), distress, witnesses: witnesses.length, named, ...(tale ? { sighting: tale } : {}), look: looks.length ? Math.max(...looks) : -2, circumstance: fightCircumstance(c), ...(lawfulHit.some((x) => ofTheLaw(c, x.kind)) ? { onLaw: true } : {}), ...(c.marque ? { marque: true, marqueBy: c.marque.issuer } : shotLaw && cover ? { marque: true, marqueBy: cover.issuer } : {}), ...(lastAt ? { parsecs: parsecs(here, lastAt) } : {}),
-      lawLevel: here.profile.law, ...(mission ? { mission } : {}) });
+      lawLevel: here.profile.law, ...(mission ? { mission } : {}), ...(lawless(here) ? { lawless: true } : {}) });
     after = { ...r.g, ship: { ...r.g.ship, log: loggedOn(r.g, logDate(after), ...[...r.lines].reverse()) } };
     reported = r.known;
   }
@@ -258,10 +271,24 @@ export function standDown(g0: GameState, crew0: CrewMember[], u: Universe): { g:
   if (beaten && sent && (reported === undefined ? !after.ship.dark || !!lawNow(after, sent).warning : reported && named)) after = countBeaten(after, sent, beaten);
   // The missions' goals the fight met (missionplay.ts): a target dealt with, pirates beaten in an area, captives taken.
   if (c && !c.training) after = missionAfterFight(after, c, crew);
+  // Goods taken off her as she struck take the same time to bring across as any others (playtest, 17 December 2026: 108 t in no time).
+  if (tonsIn(after) > tonsIn(g)) after = transferring(after);
   // An attack of ours in a corsair base's system brings its ships out (basedefence.ts): shots fired, or a ship that struck to us.
-  if (c?.by === "player" && c.outcome !== "destroyed" && (firedOn(c) || c.outcome === "yielded" || c.outcome === "taken")) after = rouseBase(after, hereOf(u, after));
+  // Not one the base itself gave us the job of (playtest, 17 December 2026).
+  const forBase = jobOfContact(g0, c?.contact ?? "");
+  if (c?.by === "player" && !(forBase?.station === "corsair" && forBase.at === after.at) && c.outcome !== "destroyed" && (firedOn(c) || c.outcome === "yielded" || c.outcome === "taken")) after = rouseBase(after, hereOf(u, after));
   const plot = g.ship.plot;
-  if (after.ship.court && !g.ship.court) after = takenIn(after, u);
+  if (after.ship.court && !g.ship.court) {
+    // Those who caught us go home; any others keep looking (the user's, 17 December 2026).
+    const w = hereOf(u, after);
+    if (c && (c.foe === "hunters" || c.foe === "inspectors")) after = huntHome(after, w, (hex) => { const h = u.byHex.get(hex); return h ? parsecs(w, h) : 99; });
+    after = takenIn(after, u);
+  } else if (c && foundOut(c) && c.law?.auth) {
+    // Inspected, and neither held nor let go: they know us now, and they aren't taking prisoners.
+    const law = lawNow(after, c.law.auth);
+    if (noQuarter(law) && !law.cleared) return { g: startFight(after, crew, u, c.seed % 100_000, { foe: "hunters", cause: "The hunters, who know us now", temper: KILL_TEMPER, hail: "", range: "close",
+      these: { pirate: c.ships.pirate, wing: (c.wing ?? []).map((p) => p.ship) } }), crew };
+  }
   if (c?.outcome !== "jumped" || !plot) return { g: after, crew };
   const next = u.byHex.get(plot.to);
   if (!next) return { g: after, crew };

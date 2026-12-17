@@ -22,6 +22,7 @@ import { shuffled } from "./seeded";
 import type { LandingMark } from "./landing";
 import { writeGame } from "./store";
 import { baseSearched } from "./scan";
+import { booked } from "./books";
 import { escortArrives, withoutFault } from "./escort";
 
 /**
@@ -133,6 +134,7 @@ export function setOff(g: GameState, trip0: Trip): GameState {
   // December 2026: they were logged and lost).
   const pa = prospectAfter(ship, b.tasks.filter((k) => k.prospect?.kind === "scan"), moved.date, g.at, SHIP.hullPoints);
   return { ...moved, ship: { ...ship, ...(pa?.ship ?? {}), ...(plot ? { plot } : {}), ...scansAfter(ship, b.tasks, moved.date), trip, ...(out ? { encounterHour: searchedTo(moved) } : {}),
+    ...paidFor(ship, b.tasks, moved.date),
     log: inDateOrder([...(pa?.log ?? []), ...(g.ship.log ?? [])], b.tasks.filter((k) => k.log).map((k) => doneOn(k.startH + k.hours > ran ? k.log!.replace(/\.$/, "; finished on the way.") : k.log!, moved.date))) } };
 }
 
@@ -144,6 +146,22 @@ export function newCourse(g: GameState, trip: Trip, pace = true): GameState {
   const t = g.ship.trip;
   const moved = t ? later(g, t.hours * progress(t)) : g;
   return { ...moved, ship: { ...moved.ship, trip: pace ? paced(trip) : trip } };
+}
+
+/** The tasks under way with their clock counted from now: for when what they have run so far has gone into the date. */
+function fromNow(b: Busy): Busy {
+  const ran = busyHours(b);
+  return { ...b, originH: b.originH - ran, ...(b.ffUntil !== undefined ? { ffUntil: b.ffUntil - ran } : {}), tasks: b.tasks.map((k) => ({ ...k, startH: k.startH - ran })) };
+}
+
+/**
+ * The next part of a chase, `trip` given the hour it starts at: begun from the clock as it stands, any scan under way
+ * running on beside it. Set off as for a new trip, the clock ran on between working out her course and joining it
+ * (playtest, 17 December 2026: 28,000 km out of station after a Detailed scan).
+ */
+export function flyOn(g: GameState, trip: (hour: number) => Trip): GameState {
+  const b = g.ship.busy, { busy: _b, idleSince: _i, ...ship } = now(g).ship, at: GameState = { ...now(g), ship };
+  return { ...at, ship: { ...ship, ...(b ? { busy: fromNow(b) } : {}), trip: paced(trip(clockHours(at))) } };
 }
 
 /**
@@ -225,6 +243,7 @@ function settle(g: GameState): GameState | null {
       unrefined: Math.max(0, (at.ship.unrefined ?? 0) + sum((k) => k.unrefined)),
       spares: Math.max(0, Math.round((g.ship.spares + sum((k) => k.spares)) * 10) / 10),
       condition: Math.min(1, g.ship.condition + sum((k) => k.condition)),
+      ...paidFor(g.ship, done, when),
       faults: (g.ship.faults ?? []).filter((f) => !fixed.has(f.id)),
       log: inDateOrder([...found.map((l) => `${when} ${l}`).reverse(), ...(g.ship.log ?? [])], done.filter((k) => k.log).map((k) => doneOn(k.log!, when))),
       ...(court ? { court } : {}),
@@ -255,9 +274,7 @@ function settle(g: GameState): GameState | null {
   const { trip: _done, ...ship0 } = berthing ? (({ target: _t, chase: _c, ...rest }) => rest)(moved.ship) : moved.ship;
   // Tasks begun on the way, still running: their clock counted from now, as the trip's time is in the date already
   // (the hours they ran during the trip would otherwise move the clock again when they end).
-  const bt = ship0.busy, ran = bt ? busyHours(bt) : 0;
-  const ship = bt ? { ...ship0, busy: { ...bt, originH: bt.originH - ran, ...(bt.ffUntil !== undefined ? { ffUntil: bt.ffUntil - ran } : {}),
-    tasks: bt.tasks.map((k) => ({ ...k, startH: k.startH - ran })) } } : ship0;
+  const ship = ship0.busy ? { ...ship0, busy: fromNow(ship0.busy) } : ship0;
   // A landing's Pilot check: logged, and a failure has knocked the hull about.
   const w = t.wild, lost = t.damage ? hullLoss(t.damage) : "";
   const checkLine = !t.check ? "" : w ? `Landing: ${t.check}. 2D + Effect ${w.result} on the Wilderness Landing table: ${w.text}${lost ? `, ${lost}` : ""}${w.tilt ? ` (DM-${w.tilt} to lift off)` : ""}.`
@@ -336,6 +353,14 @@ function heardAfter(ship: ShipState, done: readonly Task[]): Partial<ShipState> 
   });
   return { ...(rumours.length ? { rumours: [...rumours, ...(ship.rumours ?? [])].slice(0, 12) } : {}),
     ...(patrons.length ? { patrons: [...(ship.patrons ?? []), ...patrons] } : {}) };
+}
+
+/** Work paid for now it is done (tasks.ts paidWhenDone). */
+function paidFor(ship: ShipState, done: readonly Task[], when: string): Partial<ShipState> {
+  const paid = done.flatMap((k) => (k.pays ? [k.pays] : []));
+  if (!paid.length) return {};
+  const after = paid.reduce<ShipState>((s, p) => ({ ...s, credits: s.credits + p.cr, books: booked(s, p.kind, p.cr, undefined, when) }), ship);
+  return { credits: after.credits, books: after.books };
 }
 
 /** Missions' tasks done (missionplay.ts): a sweep's search as it now stands (and a wreck to work), a fault of hers mended. */

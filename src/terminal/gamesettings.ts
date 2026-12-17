@@ -24,6 +24,7 @@ import { parseImperialDate } from "@planethex/traveller";
 import { compartmentsOf } from "../shared/trade/contraband";
 import { withHud } from "../shared/hudlines";
 import { now } from "../shared/gameclock";
+import { cancelTasks } from "../shared/fastforward";
 import { logDate } from "../shared/shiplog";
 import { saveGameText, savedHome, loadGameText, newGame, writeGame } from "../shared/store";
 
@@ -344,8 +345,9 @@ OK starts the new game now. This cannot be undone.`)) return;
   $("g-move").addEventListener("click", () => {
     const p = pick.place(), w = u.byHex.get(sys.value);
     if (!p || !w) return;
-    const { trip: _t, jump: _j, plot: _p, ...ship } = S.game!.ship;
-    writeGame({ ...S.game!, at: w.at, ship: { ...ship, loc: p.loc } });
+    // Nothing begun where she was goes with her: work under way, a chase, a fight.
+    const g = cancelTasks(now(S.game!), () => true), { trip: _t, jump: _j, plot: _p, busy: _b, wait: _w, combat: _c, target: _g, chase: _h, event: _e, ...ship } = g.ship;
+    writeGame({ ...g, at: w.at, ship: { ...ship, loc: p.loc } });
   });
   // Universe: a PlanetHex file, kept for both windows.
   const uniFile = $<HTMLInputElement>("g-unifile");

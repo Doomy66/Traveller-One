@@ -31,13 +31,13 @@ function usual(g: GameState, crew: readonly CrewMember[], pick: Picked | undefin
   const ms = c ? missionShip(g, c) : null, far = !!ms?.views?.herParts(ms.j).off?.startsWith(TOO_FAR);
   const step: Act = !ch ? { label: "Intercept", data: "", why: none }
     : ch.target ? (far ? { label: "Intercept", data: `data-herintercept="${esc(ms!.j.id)}"`, title: "Targets her and sets the intercept" } : { label: "Intercept", data: "", why: "Target her first" })
-    : chasing ? { label: "Intercept", data: "", why: ch.stage === "to-range" || ch.stage === "to-meet" ? "The intercept is under way" : "We're beside her" }
+    : chasing ? { label: "Intercept", data: "", why: ch.stage === "to-range" || ch.stage === "to-meet" ? "The intercept is under way" : beside ? "We're near enough to work on her" : "We're beside her" }
     : ch.next!.why ? { ...ch.next!, label: "Intercept" } : ch.next!;
   const acts: Act[] = [
     ch?.target ? { ...ch.target, title: "Her course from now on is fixed, and she stays in our list" } : { label: "Target her", data: "", why: ch ? "She's our target already" : none },
     step,
     closing ? { ...ch!.next!, title: !c || c.derelict || nobodyAboard(g, c.id) ? "To a kilometre off" : "To a kilometre off. She may not like it, and hail us" } : { label: "Close in", data: "", why: !ch ? none
-      : ch.stage === "closing" ? "Closing in now" : ch.stage === "close" ? "We're a kilometre off her already" : ch.stage === "hailed" ? "Answer her hail first" : beside ? "We're beside her" : "Once we keep station on her" },
+      : ch.stage === "closing" ? "Closing in now" : ch.stage === "close" ? "We're a kilometre off her already" : ch.stage === "hailed" ? "Answer her hail first" : beside ? "We're near enough to work on her" : "Once we keep station on her" },
     ch?.off ? { ...ch.off, title: "Setting any other course gives her up too" } : { label: "Break off the chase", data: "", why: ch ? "We aren't chasing her" : none },
     { label: "Hail", data: c ? `data-hail="${esc(c.id)}"` : "", why: c ? null : none },
     { label: "Detailed scan", data: c ? `data-shipscan="${esc(c.id)}"` : "", why: c ? shipScanBlock(g, c, pick!.km) : none,

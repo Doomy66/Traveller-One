@@ -294,6 +294,9 @@ export function writeShipChoice(c: Partial<ShipChoice>): void {
 }
 
 /** The ship, built once per page from the choice. */
+const chosen = JSON.stringify(readShipChoice());
+/** Whether another has been chosen since the page was built: SHIP is the old one until it loads again. */
+export const shipChanged = (): boolean => JSON.stringify(readShipChoice()) !== chosen;
 export const SHIP: Ship = (() => {
   const c = readShipChoice();
   try { return shipFrom(c.design, c.name, c.military); } catch { return shipFrom(farTrader, c.name); }

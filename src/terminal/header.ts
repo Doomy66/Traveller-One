@@ -32,7 +32,8 @@ where.closest("header")!.append(payBadge);
 /** Where the ship is, the date and her account; the Pause and Wait buttons; and what is owed. */
 export const showWhere = () => {
   const w = hereOf(S.universe!, S.game!);
-  where.textContent = `${w.name} ${w.at} · ${whenOf(S.game!)} · ${cr(S.game!.ship.credits)}`;
+  const j = S.game!.ship.jump;
+  where.textContent = `${j ? `Jump Space, to ${S.universe!.byHex.get(j.to)?.name ?? j.to}` : `${w.name} ${w.at}`} · ${whenOf(S.game!)} · ${cr(S.game!.ship.credits)}`;
   // Pause (P): the button says what it will do; "Paused" shows while it is.
   // In a fight the clock is held, six minutes a round, until the fight is stood down.
   const paused = S.game!.ship.pausedAt !== undefined, fighting = !!S.game!.ship.combat && !S.game!.ship.combat.outcome;

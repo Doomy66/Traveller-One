@@ -2,6 +2,7 @@
  * Piloting: the system map, where the ship is, and where she can go.
  */
 import { identified } from "../shared/sensing";
+import { inCompany } from "../shared/escort";
 import { signed, esc, cr, possessive } from "../shared/text";
 import { S } from "./session";
 import { V } from "./view";
@@ -93,7 +94,8 @@ function actionsHere(c: Chart, q: Courses): string {
   // Keeping station beside a ship (chase.ts): a day at a time, with no arrival to give (playtest: "arrives in 24.0 h" while
   // the log said we were alongside).
   const station = trip?.escort && !trip.escort.off1 && g.ship.target ? g.ship.target : null;
-  return eventsHtml(c, q) + siteHtml + (trip && station ? `
+  const company = trip || g.ship.jump ? "" : inCompany(g) ?? "";
+  return eventsHtml(c, q) + siteHtml + (company ? `<p class="note">${esc(company)}</p>` : "") + (trip && station ? `
     <p class="world"><b>Keeping station ${kmText(Math.hypot(...trip.escort!.off0))} off the ${esc(station.name)}</b></p>
     <p class="note">She sets the course: we stay beside her until we close in, hail her or break off, or she docks, lands or jumps out.</p>` : trip ? `
     <p class="world"><b>${esc(manoeuvre(trip, bodies) ?? `Under way to ${destination(trip.to, bodies)}`)}</b></p>

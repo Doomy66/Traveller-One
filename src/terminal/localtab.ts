@@ -2,6 +2,7 @@
  * Sensors' Local and Traffic tabs: the ships about, what the sensors make of one, our weapons, and lying in wait.
  */
 import { ourShip } from "../shared/combat/ourship";
+import { inCompany } from "../shared/escort";
 import { signed, esc } from "../shared/text";
 import type { GameState } from "../shared/game";
 import { S } from "./session";
@@ -16,10 +17,9 @@ import { jobOfContact, type WarnHow } from "../shared/missionplay";
 import { wireMissionShip, wireDerelict, wireChase, hailContact, scanContact, warnRival, attackContact, byRange, contactName } from "./contacts";
 import { shipActsHtml, shipNotesHtml } from "./shipacts";
 import { sensorOperator, trafficOf } from "../shared/traffic";
-import { pictureOf } from "../shared/sensing";
+import { classOf, pictureOf } from "../shared/sensing";
 import { skillOf } from "../shared/skills";
 import { atStation } from "./atstation";
-import { routeLabel } from "../shared/trade/fartrader";
 import { coverText, coverOf } from "../shared/marque";
 import { busyText, doing } from "../shared/tasks";
 import { logged } from "../shared/shiplog";
@@ -130,18 +130,19 @@ export function trafficSide(d: Desk, id: string | null): void {
   const pickT = !S.game!.ship.jump ? d.contacts().find((x) => x.c.id === id) : undefined;
   if (writeLive(side, `<h2>Sensors</h2>${!S.game!.ship.jump ? shipActsHtml(S.game!, S.crew, pickT) : ""}${atStation("sensors")}<h3>Traffic at ${esc(here.name)}</h3>
     <p>About <b>${t.arrivals}</b> ship${t.arrivals === 1 ? "" : "s"} a day arrive on the trade routes, and ${t.local} local craft work the system.</p>
-    ${t.routes.length ? `<dl>${t.routes.map((r) => `<dt>${esc(r.world.name)}</dt><dd>${esc(routeLabel(r.btn))}</dd>`).join("")}</dl>` : `<p class="note">No regular trade routes.</p>`}
+    ${t.routes.length ? `<dl>${t.routes.map((r) => `<dt>${esc(r.world.name)}</dt><dd>${esc(r.label)}</dd>`).join("")}</dl>` : `<p class="note">No regular trade routes.</p>`}
     <p>${esc(t.space.label)}.</p>
+    ${inCompany(S.game!) ? `<p>${esc(inCompany(S.game!)!)}</p>` : ""}
     <p class="m">Sensors: ${esc(op?.name ?? "nobody")}, Electronics (sensors) ${Math.max(-3, skillOf(op, "Electronics", "sensors"))}. Ships with their transponders on name themselves; the rest have to be made out, within 50,000 km, by an Average (8+) Electronics (sensors) check or a detailed scan.</p>`)) wireOrders(d, side);
 }
 
 /** The picked ship's reading: what she shows of herself, and what the sensors make of her. */
 function contactHtml(d: Desk, pick: Sighting): string {
   const { u, here } = d;
-  const { c, km, known, dx, dy } = pick, band = rangeBand(km), dark = c.kind === "Unknown";
+  const { c, km, known, dx, dy } = pick, band = rangeBand(km), dark = c.kind === "Unknown" && !c.derelict;
   const bearing = Math.round(((90 - (Math.atan2(dy, dx) * 180) / Math.PI) + 360) % 360);
   return `<div class="cblock"><h3>Contact</h3>
-    <p class="world"><b>${known ? esc(c.name) : "Unidentified"}</b>${known && !dark ? ` <span class="m">${esc(c.kind)}</span>` : ""}</p>
+    <p class="world"><b>${known ? esc(c.name) : "Unidentified"}</b>${known && !dark ? ` <span class="m">${esc(classOf(c))}</span>` : ""}</p>
     <dl><dt>Range</dt><dd><span data-live="d-range">${band}, ${kmText(km)}</span>${band === "Very Long" || band === "Distant" ? ` <span class="m">beyond the turrets' working range</span>` : ""}</dd><dt>Bearing</dt><dd><span data-live="d-bearing">${String(bearing).padStart(3, "0")}°</span></dd>
       <dt>Transponder</dt><dd>${c.transponder ? "on" : "off"}</dd>
       ${(() => {
@@ -157,7 +158,7 @@ function contactHtml(d: Desk, pick: Sighting): string {
         const cv = coverText(S.game!, u, here, c);
         return !cv ? "" : `<dt>Letter</dt><dd>${known ? `<span class="${cv.covered ? "gain" : "loss"}">${esc(cv.text)}</span>` : `<span class="m">Unidentified: no telling whose she is.</span>`}</dd>`;
       })()}
-      ${known && !dark ? `<dt>Class</dt><dd>${esc(c.kind)}</dd><dt>Tonnage</dt><dd>${c.tons.toLocaleString()} t</dd>` : ""}${known ? `<dt>Doing</dt><dd>${esc(c.mission)}</dd>` : ""}</dl></div>
+      ${known && !dark ? `<dt>Class</dt><dd>${esc(classOf(c))}</dd><dt>Tonnage</dt><dd>${c.tons.toLocaleString()} t</dd>` : ""}${known ? `<dt>Doing</dt><dd>${esc(c.mission)}</dd>` : ""}</dl></div>
     ${(() => {
       // What the sensors make of her (sensing.ts): the detail at this range, and what it shows.
       const sc = pictureOf(c, km, S.game!, S.crew);
@@ -184,6 +185,7 @@ export function showLocal(d: Desk, id: string | null, lowerOnly: boolean): void 
   const acts = inSpace ? shipActsHtml(S.game!, S.crew, pick) : `<p class="note">In Jump Space: nothing to see.</p>`;
   const html = `<h2>Sensors</h2>
     ${acts}
+    ${inSpace && inCompany(S.game!) ? `<p class="note">${esc(inCompany(S.game!)!)}</p>` : ""}
     ${atStation("sensors")}
     <div class="${S.game!.ship.dark ? "event" : ""}"><p>Transponder: <b>${S.game!.ship.dark ? `<span class="loss">off, running dark</span>` : "on"}</b>
       <button type="button" class="small" id="transponder">${S.game!.ship.dark ? "Switch it on" : "Switch it off"}</button></p>

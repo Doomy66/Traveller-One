@@ -351,7 +351,7 @@ async function ageingRoll(ctx: Ctx, t: Traveller, plan: TermPlan): Promise<numbe
   const cost = (await ctx.roll("1D", "Ageing crisis care")).total * AGEING_CRISIS_COST;
   for (const s of zero) t.stats[s] = 1;
   t.ageingCrisis = true;
-  ctx.log(`Ageing crisis: ${zero.join(", ")} at 0. Care costs Cr${cost.toLocaleString()} and brings ${zero.length > 1 ? "them" : "it"} back to 1.`, "warn");
+  ctx.log(`Ageing crisis: ${zero.join(", ")} at 0. Care would cost Cr${cost.toLocaleString()} and bring ${zero.length > 1 ? "them" : "it"} back to 1.`, "warn");
   return cost;
 }
 

@@ -1,6 +1,7 @@
 /**
  * Comms' shipyard: ships for sale, the one picked, and the ships laid up.
  */
+import { bedless } from "../shared/trade/passengers";
 import { cr, esc, errText } from "../shared/text";
 import { shipyardAt, tradeIn, noTradeIn, secondLoan, cannotTradeFor, ageText, QUIRKS, newListing, designText, paymentFor, cannotBuild, fileListing, buyShip, type Listing } from "../shared/shipyard";
 import type { GameState } from "../shared/game";
@@ -46,8 +47,8 @@ const lawNote = (): string => { const t = followsCrew(S.game!, SHIP.name); retur
 /** Said when buying a ship the crew won't all find a bed in: marines bunk in her barracks, if she has them. */
 const bedsNote = (ship: typeof SHIP): string => {
   const barracks = ship.crew.find((c) => c.role === "marine")?.count ?? 0, living = S.crew.filter((m) => !m.dead);
-  const people = living.length - Math.min(barracks, living.filter((m) => m.post === "marine").length), beds = ship.staterooms * 2;
-  return people > beds ? ` She has beds for only ${beds} of the ${people} crew who need one, two to a stateroom.` : people > ship.staterooms ? ` With ${ship.staterooms} stateroom${ship.staterooms === 1 ? "" : "s"}, the ${people} crew share, and there is ${beds - people > 1 ? "little" : "no"} room for passengers.` : "";
+  const people = living.length - Math.min(barracks, living.filter((m) => m.post === "marine").length), beds = ship.staterooms * 2, out = bedless(ship, living);
+  return people > beds ? ` She has beds for only ${beds} of the ${people} crew who need one, two to a stateroom.` : out ? ` With ${ship.staterooms} stateroom${ship.staterooms === 1 ? "" : "s"}, ${out} of the crew sleep in the hold, 2 t each, unless her staterooms are fitted with bunks.` : "";
 };
 
 /** The yard here and how a ship is bought at it: trading the one flown in, or keeping her laid up. Null: no yard, or not docked or landed at one. */

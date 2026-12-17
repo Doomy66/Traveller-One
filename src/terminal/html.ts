@@ -136,3 +136,6 @@ export function zoomSlider(host: HTMLElement, cls = ""): { box: HTMLElement; sli
   host.append(box);
   return { box, slider: box.querySelector("input")!, times: box.querySelector("output")! };
 }
+
+/** Asked before we open fire on a ship whose crew have surrendered. */
+export const confirmSink = (name: string): boolean => confirm(`Open fire on the ${name} where she lies? Her crew have surrendered, and nobody aboard will live.`);

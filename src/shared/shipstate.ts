@@ -110,7 +110,9 @@ export interface Whereabouts {
    * The starport the ship has paid berthing at (its system's hex, and the port's name), and the date it is paid until
    * (market.ts berth()). `left`: she has left it, the week still paid, so a return before then costs nothing.
    */
-  berth?: { at: string; until: string; port?: string; left?: true; /** Berthing the account couldn't cover, Cr: paid as soon as it can. */ owed?: number };
+  berth?: { at: string; until: string; port?: string; left?: true };
+  /** Berthing the account couldn't cover, hers and any laid-up ship's, Cr: paid as soon as it can (market.ts chargeBerth). */
+  berthOwed?: number;
   /** The last detailed sensor scan of each world scanned (scan.ts), by its seed: when, and whether it succeeded. `deep`: good enough to find a hidden base (Effect 4+, corsair.ts); absent on scans from before it was kept. */
   scans?: { seed: string; date: string; ok: boolean; deep?: boolean }[];
   /** Hidden corsair bases the ship's scans have found (corsair.ts): known for good. */
@@ -137,7 +139,7 @@ export interface Clock {
    * hour). `on` while it is being fast-forwarded to; off once something stopped it short (an encounter, a trip, jump
    * or task ending first, the stop button), when the HUD offers to carry on waiting until then.
    */
-  wait?: { until: number; on: boolean };
+  wait?: { until: number; on: boolean; /** The hour it was stopped short. */ short?: number };
 }
 
 /** The account, the crew's pay and their shares in her, the mortgage, and the other ships owned. */
@@ -300,6 +302,10 @@ export interface Meetings {
   gone?: string[];
   /** What is left aboard a mission's target we have boarded, by contact: she stays in the traffic, and can't be robbed afresh. */
   looted?: Record<string, { d66: number; name: string; tons: number }[]>;
+  /** A mission's ship we have fought and that is still about, by contact: the state we left her in, and whether she knows who we are. */
+  fought?: Record<string, { hull: number; crits: import("./combat/ships").CombatShip["crits"]; mounts: Record<string, import("./combat/ships").Mount["state"]>; knew?: boolean }>;
+  /** Contacts whose crews we have paid or frightened into silence (combat/game.ts hushCrew): no witnesses. */
+  hushed?: string[];
   /** Contacts we have hailed: they named themselves. */
   hailed?: string[];
   /** Contacts a Detailed Scan has shown us (sensing.ts scanShip), newest first; `inside`: her cargo and crew too. */

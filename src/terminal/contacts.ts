@@ -16,19 +16,19 @@ import { attackShip, warnShip, hailShip } from "../shared/fights";
 import { switchTo, showMessage, did, written } from "./shell";
 import { V } from "./view";
 import { missionViews } from "./missionview";
-import { actButton, type Act } from "./html";
+import { actButton, confirmSink, type Act } from "./html";
 import { esc, signed, andList, possessive } from "../shared/text";
 import { herKm, besideFind, stopByFind, interceptHer, stopBeside, chaseBlocked, targetHer, interceptTarget, closeIn, breakOffChase, dropTarget, answerHer, letHerGo } from "../shared/pursuit";
 import type { CrewMember } from "../shared/crew";
 import { claimWorth, findName, pickOne, salvageHours, salvageDM, asEvent, ignoreEvent, salvageDerelict, leaveFind, claimFind } from "../shared/encounters";
 import { hoursText } from "../shared/rules";
-import { boardAndLoot, lootPrize } from "../shared/combat/game";
+import { boardAndLoot, lootPrize, lostText } from "../shared/combat/game";
 import type { StationId } from "../shared/stations";
 import { systemNow, ourState, systemAtStart } from "../shared/whereabouts";
 import { intercept, CHASE_RANGE_KM, closeHours } from "../shared/chase";
 import { travelLabel } from "@planethex/gen/travel";
 import { positionOf, shipAt } from "../shared/travel";
-import { identified, pictureOf, scanShip } from "../shared/sensing";
+import { classOf, identified, pictureOf, scanShip } from "../shared/sensing";
 import { withHud } from "../shared/hudlines";
 import { fastForwardTo } from "../shared/tasks";
 import { whenOf, later, now } from "../shared/gameclock";
@@ -157,7 +157,7 @@ function eventWork(before: GameState, after: GameState): { g: GameState; text: s
 /** What a prize on offer carries (the user's, 15 December 2026): her hold, lot by lot, and her safe. */
 export function holdNote(o: PrizeOffer): string {
   const lots = o.cargo.map((x) => `${x.tons} t of ${x.name}`), all = andList(lots);
-  return `<p class="m">Her hold: ${esc(all || (o.looted ? "emptied" : "empty"))}. Her safe: ${o.purse ? `Cr${o.purse.toLocaleString()}` : o.looted ? "emptied" : "empty"}.</p>`;
+  return `<p class="m">Her hold: ${esc(all || (o.looted ? "emptied" : "empty"))}.${lostText(o.lost)} Her safe: ${o.purse ? `Cr${o.purse.toLocaleString()}` : o.looted ? "emptied" : "empty"}.</p>`;
 }
 
 /** A prize on offer, for its panel: the prize crew who would sail her, and what she and her cargo are worth. */
@@ -215,7 +215,7 @@ export function wireDerelict(root: HTMLElement): void {
       const g1 = asEvent(pickOne(stopByFind(g0, u), beat), beat);
       if (!g1) return;
       if (d.beatloot) salvageWork(eventWork(g1, lootPrize(g1)));
-      else if (d.beatsink) salvageWork(eventWork(g1, sinkBeaten(g1)));
+      else if (d.beatsink) { if (confirmSink(g1.ship.event!.prizeOffer!.name)) salvageWork(eventWork(g1, sinkBeaten(g1))); }
       else did(takeBeaten(g1, S.crew), (r) => salvageWork(eventWork(g1, r.g), r.crew));
       return;
     }
@@ -233,7 +233,7 @@ export function wireMissionShip(root: HTMLElement): void {
   for (const b of root.querySelectorAll<HTMLButtonElement>("button[data-takecrew], button[data-takecargo], button[data-crewher], button[data-mopen], button[data-goto], button[data-herintercept], button[data-salvageher]")) b.addEventListener("click", () => {
     if (b.disabled) return;
     const d = b.dataset, g0 = S.game!, u = S.universe!;
-    if (d.herintercept) { const r = interceptHer(g0, u, d.herintercept); if (typeof r === "string") showMessage(r); else writeGame(r); }
+    if (d.herintercept) { const r = interceptHer(g0, S.crew, u, d.herintercept); if (typeof r === "string") showMessage(r); else writeGame(r); }
     else if (d.takecrew) writeGame(takeHerCrew(stopBeside(g0, u), S.crew, d.takecrew));
     else if (d.takecargo) salvageWork(takeHerCargo(stopBeside(g0, u), d.takecargo));
     else if (d.salvageher) salvageWork(salvageHer(stopBeside(g0, u), d.salvageher));
@@ -329,12 +329,12 @@ export function wireChase(root: HTMLElement, after: () => void, onIntercept?: (g
   const on = (sel: string, f: (b: HTMLButtonElement) => void) => { for (const b of root.querySelectorAll<HTMLButtonElement>(sel)) b.addEventListener("click", () => { if (!b.disabled) f(b); }); };
   on("button[data-target]", (b) => act((g) => targetHer(g, S.crew, S.universe!, b.dataset.target!)));
   on("button[data-intercept]", () => act((g) => {
-    const r = interceptTarget(g, S.universe!);
+    const r = interceptTarget(g, S.crew, S.universe!);
     if (typeof r !== "string") onIntercept?.(r);
     return r;
   }));
   on("button[data-closein]", () => act((g) => closeIn(g, S.universe!)));
-  on("button[data-chaseoff]", () => act((g) => breakOffChase(g, S.universe!)));
+  on("button[data-chaseoff]", () => act((g) => breakOffChase(g, S.crew, S.universe!)));
   on("button[data-targetdrop]", () => act((g) => dropTarget(g, S.universe!)));
   on("button[data-answer]", (b) => {
     const how = b.dataset.answer;
@@ -363,7 +363,7 @@ export function trafficHtml(u: Universe, here: World, g: GameState): string {
     <p class="m">Click a ship for what the sensors make of her.</p>
     ${list.length ? looksKey() : ""}
     ${list.length ? `<table class="trade traffic"><tr><th>Contact</th><th>Transponder</th><th class="num">Range</th><th>Sensor detail</th><th>Doing</th></tr>
-      ${list.map(({ c, km, band, known }) => `<tr data-contact="${esc(c.id)}" class="${c.id === V.sensorsTarget ? "on" : ""}"><td>${contactName(g, u, here, c, known)}${known ? `<span class="m">${esc(c.kind)}, ${c.tons} t</span>` : `<span class="m">${c.thrust ? `drive lit, ${c.thrust} G` : "drives cold"}</span>`}</td>
+      ${list.map(({ c, km, band, known }) => `<tr data-contact="${esc(c.id)}" class="${c.id === V.sensorsTarget ? "on" : ""}"><td>${contactName(g, u, here, c, known)}${known ? `<span class="m">${esc(classOf(c))}, ${c.tons} t</span>` : `<span class="m">${c.thrust ? `drive lit, ${c.thrust} G` : "drives cold"}</span>`}</td>
         <td>${c.transponder ? "on" : `<span class="loss">off</span>`}</td>
         <td class="num">${band}<span class="m">${kmText(km)}</span></td><td>${pictureOf(c, km, g, S.crew).level}</td><td>${known ? esc(c.mission) : "unknown"}</td></tr>`).join("")}</table>`
       : `<p class="note">No ships in the system.</p>`}

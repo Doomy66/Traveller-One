@@ -10,7 +10,7 @@ import { canTrade, resaleBlock, stolenBlock } from "../shared/trade/market";
 import { stolenHtml } from "./stolenview";
 import { portSecurityOf } from "../shared/bases";
 import { updateBuyLabel, tonsSlider, buyLabel } from "./html";
-import { chance as chance2D, untrainedText } from "../shared/skills";
+import { canAct, chance as chance2D, untrainedText } from "../shared/skills";
 import { portLawOf, authorityOf } from "../shared/law";
 import { show, current, written } from "./shell";
 import { doing } from "../shared/tasks";
@@ -95,9 +95,8 @@ export function blackHtml(d: Dealings): { top: string; bottom: string } {
   else contact = `${c ? `<p class="loss">${esc(c.who)} found no black market last time.</p>` : ""}
     ${(() => {
       // Who to send: anyone aboard, each on their own (the best ticked unless chosen); the order they count as tries in.
-      const all = S.crew.map((m) => ({ m, h: streetwiseOf(m) })).sort((a, b) => b.h.dm - a.h.dm);
-      const picked = bmPicked.size ? [...bmPicked] : all.slice(0, 1).map((x) => x.m.name);
-      const party = searchParty(g, here, S.crew, picked);
+      const all = S.crew.filter(canAct).map((m) => ({ m, h: streetwiseOf(m) })).sort((a, b) => b.h.dm - a.h.dm);
+      const party = searchParty(g, here, S.crew, [...bmPicked]);
       const rows = all.map(({ m, h }) => { const p = party.find((x) => x.m === m);
         return `<label class="row"><input type="checkbox" data-bmwho="${esc(m.name)}" ${p ? "checked" : ""}> ${esc(m.name)} <span class="m">Streetwise ${h.untrained ? untrainedText(h) : h.level},${h.stat} ${signed(h.statDM)}${p ? ` · ${Math.round(p.chance * 100)}%` : ""}</span></label>`; }).join("");
       const any = 1 - party.reduce((q, p) => q * (1 - p.chance), 1);
@@ -115,11 +114,11 @@ export function blackHtml(d: Dealings): { top: string; bottom: string } {
       const pct = blackPurchasePct(here, period, o.good, bd, port);
       const price = Math.round(o.good.base * pct / 100 * (1 + bd.cut));
       const can = Math.max(0, Math.min(o.tons, free, Math.floor(g.ship.credits / price)));
-      return { ...o, pct, price, can, best: blackProspects(u, here, o.good, price, ours) };
+      return { ...o, pct, price, can, best: blackProspects(u, g, here, o.good, price, ours) };
     });
     goods = !offers.length ? `${blackHead}<p class="note">Nothing illegal for sale here this month.</p>` : `${blackHead}<table class="trade"><tr><th>Goods</th><th class="num">Tons</th><th class="num">Asking / t</th><th>Expected on black markets nearby</th><th></th></tr>
       ${offers.map((o) => `<tr class="${o.tons ? "" : "sold"}"><td>${esc(o.good.name)} ${infoBtn(o.good)}<span class="m">base ${cr(o.good.base)}</span></td>
-        <td class="num">${o.tons || "sold out"}</td><td class="num">${cr(o.price)}<span class="m">${o.pct}% of base</span></td><td>${hint(o.best, o.good)}</td>
+        <td class="num">${o.tons || "sold out"}</td><td class="num">${cr(o.price)}<span class="m">${o.pct}% of base${bd.cut ? `, plus the fixer's ${Math.round(bd.cut * 100)}%` : ""}</span></td><td>${hint(o.best, o.good)}</td>
         <td class="num">${tonsSlider("bmd66", o.good.d66, o.can, o.price)}
           <button type="button" class="small" data-bmbuy="${o.good.d66}" ${o.can < 1 ? `disabled title="${!o.tons ? "Sold out" : free < 1 ? "The hold is full" : "Not enough credits for a ton"}"` : ""}>${buyLabel(o.can, o.price)}</button></td></tr>`).join("")}
     </table>`;

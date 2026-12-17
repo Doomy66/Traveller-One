@@ -40,7 +40,7 @@ import { rng, diceFrom } from "./seeded";
 import type { Lot } from "./trade/cargo";
 import { storyOver } from "./ending";
 import { withHud, hullLoss } from "./hudlines";
-import { type TaskKind, addTask, doing } from "./tasks";
+import { type TaskKind, addTask, doing, paidWhenDone } from "./tasks";
 import { logged, loggedOn } from "./shiplog";
 import { booked } from "./books";
 
@@ -169,7 +169,7 @@ function spaceDM(g: GameState, w: World, atH: number, portKm?: (g: GameState, at
  * needs the captain (`happened`), or null if nothing changed.
  */
 export function resolveEncounters(stored: GameState, current: GameState, u: Universe,
-  pirates?: (g: GameState, hour: number, kind: "pirates" | "hostile" | "arrest" | "hunters", ship?: string) => GameState,
+  pirates?: (g: GameState, at: number, kind: "pirates" | "hostile" | "arrest" | "hunters", ship?: string) => GameState,
   portKm?: (g: GameState, atH: number) => number): { state: GameState; happened: boolean; /** Only logged, with hours after it still to look at. */ more?: boolean; at?: number; notice?: { title: string; lines: string[]; find?: string } } | null {
   const w = u.byHex.get(stored.at);
   // Nothing finds a ship whose story has ended (playtest: destroyed, and a second hunter still hailed).
@@ -193,7 +193,7 @@ export function resolveEncounters(stored: GameState, current: GameState, u: Univ
     const found = hunting && hr() < hunting / 100 * 0.01 ? hour + hr() : Infinity;
     if (found <= nowH) {
       s = { ...s, ship: { ...s.ship, encounterHour: hour } };
-      return { state: pirates!(s, hour, "hunters"), happened: true, at: found };
+      return { state: pirates!(s, found, "hunters"), happened: true, at: found };
     }
     // They find us later this hour: wait for the clock, as an encounter does, so the hour isn't marked done without them.
     if (found !== Infinity) break;
@@ -218,13 +218,13 @@ export function resolveEncounters(stored: GameState, current: GameState, u: Univ
         // A Hostile Vessel: roll again for type, with the same DM (Core p155; hostileType above).
         const t = hostileType(Math.max(0, Math.min(9, d6(r) + spaceDM(s, w, at, portKm))) * 10 + d6(r));
         if (!t) break;
-        s = pirates ? t.kind === "pirates" ? pirates(s, hour, "pirates") : pirates(s, hour, "hostile", t.ship) : shadowed(s);
+        s = pirates ? t.kind === "pirates" ? pirates(s, at, "pirates") : pirates(s, at, "hostile", t.ship) : shadowed(s);
         if (s.ship.combat) return { state: s, happened: true, at };
         break;
       }
       case "pirates":
         // A fight, if the caller can start one and they think they can win it (combat/game.ts sizedUp); otherwise they shadow the ship and break off.
-        s = pirates ? pirates(s, hour, "pirates") : shadowed(s);
+        s = pirates ? pirates(s, at, "pirates") : shadowed(s);
         if (s.ship.combat) return { state: s, happened: true, at };
         break;
       case "flare": s = { ...s, ship: { ...s.ship, log: logAt(s, `A solar flare: ${d6(r) * 100} rads outside; the hull's shielding took it.`) } }; break;
@@ -237,7 +237,7 @@ export function resolveEncounters(stored: GameState, current: GameState, u: Univ
       case "patron": s = { ...s, ship: { ...s.ship, log: logAt(s, "A ship hailed us with a business proposition; nothing came of it.") } }; break;
       case "police": {
         // Named on the watch lists (law.ts): they come to arrest us, and a fight starts with their hail.
-        if (pirates && warningOf(s, w)) return { state: pirates(s, hour, "arrest"), happened: true, at };
+        if (pirates && warningOf(s, w)) return { state: pirates(s, at, "arrest"), happened: true, at };
         // Carrying contraband: they may board and search (contraband.ts); caught, the court's case waits on the captain.
         const boarded = policeBoard(s, w, diceFrom(r), current.date);
         if (boarded) { s = boarded; if (boarded.ship.court) return { state: s, happened: true, at }; break; }
@@ -283,11 +283,12 @@ export function answerDistress(g: GameState, trap?: (g: GameState) => GameState)
   const e = g.ship.event;
   if (!e || e.kind !== "distress") return g;
   const r = rng(e.id, "answer");
-  const roll = d6(r), hours = spanD(1, r) + 1;
+  const roll = d6(r), hours = spanD(1, r) + 1, pod = e.title === "An escape pod";
+  const sprang = pod ? "Answered the escape pod's beacon: a lure. As we closed, the ships lying in wait by it lit their drives" : "Answered the distress call: a trap. As we closed, the 'wreck' lit its drives";
   if (roll === 1) {
     // A trap: the 'wreck' is a pirate, and springs it once the ship is close (a fight, if the caller can start one).
-    const sprung = { ...g, ship: { ...g.ship, event: undefined, log: logged(g, "Answered the distress call: a trap. As we closed, the 'wreck' lit its drives.") } };
-    return trap ? trap(sprung) : spend({ ...sprung, ship: { ...sprung.ship, log: logged(g, "Answered the distress call: a trap. As we closed, the 'wreck' lit its drives and ran.") } }, "distress", "Answering a distress call", hours);
+    const sprung = { ...g, ship: { ...g.ship, event: undefined, log: logged(g, `${sprang}.`) } };
+    return trap ? trap(sprung) : spend({ ...sprung, ship: { ...sprung.ship, log: logged(g, `${sprang} and ran.`) } }, "distress", "Answering a distress call", hours);
   }
   const reward = (d6(r) + d6(r)) * 1_000;
   const next: GameState = { ...g, ship: { ...g.ship, credits: g.ship.credits + reward, books: booked(g.ship, "salvage", reward),
@@ -296,9 +297,9 @@ export function answerDistress(g: GameState, trap?: (g: GameState) => GameState)
   const cleared: GameState = { ...next, ship: { ...next.ship, event: undefined } };
   // Beside us, as we took the survivors off her: we stop there with her targeted (pursuit.ts placeFinds), as a fight's
   // wreck is (playtest, 14 December 2026: left 746,000 km behind with nothing to act on at Local).
-  if (roll !== 6) return spend(cleared, "distress", "Answering a distress call", hours);
+  if (roll !== 6 || pod) return spend(cleared, "distress", "Answering a distress call", hours);
   const wreck = withFind({ ...cleared, ship: { ...cleared.ship, log: logged(cleared, "With the survivors aboard, the wreck herself is ours to salvage: at Sensors, alongside her.") } },
-    { ...derelictOf(`${e.id}|wreck`, g.date, g.at, { what: "a derelict ship" }), aim: true });
+    { ...derelictOf(`${e.id}|wreck`, g.date, g.at, { what: "a derelict ship" }), aim: true, near: 0.3 });
   // Any trip ends beside her, so the hours are a task's, not added to it (playtest, 16 December 2026: no time went by).
   return addTask(wreck, { kind: "distress", label: "Answering a distress call", hours });
 }
@@ -336,6 +337,9 @@ export interface Derelict {
   aim?: boolean;
   /** A ship that struck to us (combat/game.ts, missionplay.ts): a prize to take or loot, worked from Sensors alongside her. asEvent. */
   beaten?: PendingEvent;
+  /** One that struck, too badly hurt to fly; and the game hour she is off at, once we have left her (pursuit.ts struckGo). */
+  crippled?: true;
+  leaves?: number;
   /** The fight she was beaten in (its seed): there is time to work only one of its ships (pickOne). */
   fight?: number;
   /** What the cargo in her wreck counts as: stolen, or a letter of marque's. */
@@ -502,7 +506,7 @@ export function salvageDerelict(g0: GameState, id: string): { g: GameState; text
   const res = salvageFind(pickOne(g0, id), { ...d, name: findName(d) }), hours = salvageHours(d);
   const rest = (res.g.ship.derelicts ?? []).filter((x) => x.id !== id);
   const derelicts = res.repairable ? [...rest, { ...d, repairable: true }] : rest;
-  const g2 = addTask({ ...res.g, ship: { ...res.g.ship, derelicts } }, { kind: "salvage", label: d.pod ? "Taking a cargo pod aboard" : "Salvaging", hours, hud: true });
+  const g2 = paidWhenDone(g0, { ...res.g, ship: { ...res.g.ship, derelicts } }, "salvage", res.lines[0]!, { kind: "salvage", label: d.pod ? "Taking a cargo pod aboard" : "Salvaging", hours, hud: true });
   return { g: g2, text: res.lines[0]!, hours };
 }
 

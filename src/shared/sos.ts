@@ -76,12 +76,13 @@ export function strandedWhy(g: GameState, u: Universe, here: World): string | nu
   if (l.mode === "docked" || (l.mode === "landed" && !l.site)) return null;
   const still = driveOut(g);
   if (still) return still;
-  const port = starportOf(here.uwp, here.seed).cls;
+  // Exiled, this world's port is no use to us (playtest, 17 December 2026: stuck for good with a dead jump drive).
+  const port = (g.ship.exiled ?? []).includes(here.at) ? "X" : starportOf(here.uwp, here.seed).cls;
   // Spares mend a damaged drive, never a destroyed one: only a shipyard replaces that (year-long naval run, 15 December
   // 2026: 0.2 t of spares aboard hid the SOS from a ship with her jump drive destroyed).
   const jd = (g.ship.faults ?? []).filter((f) => f.kind === "jdrive");
   if (jd.some((f) => f.destroyed) && !hasShipyard(port))
-    return "The jump drive is destroyed, and no shipyard in this system can replace it";
+    return "The jump drive is destroyed, and there is no shipyard in this system we can use to replace it";
   if (jd.length && sparesFree(g) <= 0 && repairsAt(port) !== "full")
     return "The jump drive is damaged, with no spare parts aboard and no starport in this system able to repair it";
   if (hullLost(g) >= SHIP.hullPoints && sparesFree(g) <= 0 && !repairsAt(port)) return "No hull points left to jump with, no spare parts aboard, and no starport in this system to repair her";
@@ -94,16 +95,17 @@ export function strandedWhy(g: GameState, u: Universe, here: World): string | nu
 }
 
 let nearMemo: { from: string; count: number; near: { w: World; dist: number } | null } | null = null;
-/** The nearest class A starport (this one, if it has one). */
-export function nearestPortA(u: Universe, here: World): { w: World; dist: number } | null {
-  if (nearMemo && nearMemo.from === here.at && nearMemo.count === u.worlds.length) return nearMemo.near;
+/** The nearest class A starport (this one, if it has one) that hasn't exiled us. */
+export function nearestPortA(g: GameState, u: Universe, here: World): { w: World; dist: number } | null {
+  const exiled = g.ship.exiled ?? [], from = [here.at, ...exiled].join(" ");
+  if (nearMemo && nearMemo.from === from && nearMemo.count === u.worlds.length) return nearMemo.near;
   let near: { w: World; dist: number } | null = null;
   for (const w of u.worlds) {
-    if (starportOf(w.uwp, w.seed).cls !== "A") continue;
+    if (starportOf(w.uwp, w.seed).cls !== "A" || exiled.includes(w.at)) continue;
     const dist = parsecs(here, w);
     if (!near || dist < near.dist) near = { w, dist };
   }
-  nearMemo = { from: here.at, count: u.worlds.length, near };
+  nearMemo = { from, count: u.worlds.length, near };
   return near;
 }
 
@@ -124,8 +126,8 @@ export interface SosTerms {
 }
 
 /** What a rescue would take from here. */
-export function sosTerms(u: Universe, here: World): SosTerms {
-  const near = nearestPortA(u, here);
+export function sosTerms(g: GameState, u: Universe, here: World): SosTerms {
+  const near = nearestPortA(g, u, here);
   const tons = SHIP.tons * RESCUE_SIZE;
   if (!near) return { why: "There is no class A starport in the charts to send to.", port: null, dist: 0, jumps: 0, leg: 0, tons, crew: 0, wages: 0, lifeSupport: 0, fuel: 0, fee: 0, cost: 0 };
   const jumps = Math.ceil(near.dist / RESCUE_JUMP), leg = jumps ? jumps * DAYS_A_JUMP : IN_SYSTEM_DAYS;
@@ -144,7 +146,7 @@ export function sosTerms(u: Universe, here: World): SosTerms {
 
 /** Send the SOS: registered with the company in 1D+3 days (`d6`), charged now (into debt if need be). */
 export function sendSos(g: GameState, u: Universe, here: World, d6: () => number): { g: GameState; lines: string[] } | string {
-  const t = sosTerms(u, here);
+  const t = sosTerms(g, u, here);
   if (t.why || !t.port) return t.why ?? "No port to send to.";
   const reg = d6() + 3, ready = addDays(g.date, reg), alongside = addDays(ready, t.leg), due = addDays(alongside, t.leg);
   const rescuer = NAMES[hashByChar(`${g.ship.crewSeed}|${g.date}|${here.at}|rescue`) % NAMES.length]!;
@@ -177,11 +179,11 @@ export function sosTick(g: GameState, u: Universe, date = logDate(g)): { g: Game
     return { g: { ...g, ship: { ...ship, sos: { ...s, aboard: true }, log: loggedOn(g, s.alongside, line) } }, lines: [line] };
   }
   if (s.aboard && today >= dayOf(s.due)) {
-    // The power out ends at the port (tick.ts rescueTick: its line, and healing from that day).
+    // Its police read the watch lists as for any arrival (contraband.ts lawArrives). The power out ends at the port (tick.ts rescueTick: its line, and healing from that day).
     const { sos: _s, trip: _t, target: _tg, chase: _c, ...ship } = g.ship;
     const line = `The ${s.rescuer} has brought us to ${s.port}, and set us down in its care.`;
     const arrivals = [{ at: s.at, date: g.date }, ...(ship.arrivals ?? [])].slice(0, 40);
-    return { g: { ...g, at: s.at, ship: { ...ship, loc: s.loc, arrivals, log: loggedOn(g, s.due, line) } }, lines: [line], arrived: true };
+    return { g: { ...g, at: s.at, ship: { ...ship, loc: s.loc, arrivals, lawDue: true, log: loggedOn(g, s.due, line) } }, lines: [line], arrived: true };
   }
   return null;
 }

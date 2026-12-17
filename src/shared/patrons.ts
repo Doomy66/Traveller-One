@@ -33,15 +33,15 @@ import { type GameState } from "./game";
 import { parsecs, systemOfWorld, type Universe, type World } from "./universe";
 import { dayOf, addDays, periodOf, periodEnd, clockHours } from "./calendar";
 import { GOODS, FREIGHT_RATE, type Good } from "./trade/tables";
-import { dmFor, codesOf, canTrade, cargoTons, lateTenths, TIP_DM, tipDM } from "./trade/market";
+import { dmFor, codesOf, tradesWithUs, cargoTons, lateTenths, TIP_DM, tipDM } from "./trade/market";
 import { dice, times31, type Dice, pickOf } from "./seeded";
 import { portEvent, type PortEvent } from "./ports";
 import { hasHiddenBase } from "./corsair";
-import { authorityOf, lawNow, powerName } from "./law";
+import { authorityOf, lawNow, officialName } from "./law";
 import { basesAt, hasNavalBase, bodiesFor, stationHere, type BaseKind, type Station } from "./bases";
 import { SHIP } from "./ship";
 import { marqueNow, navalMissions } from "./marque";
-import { fuelPlanFor, jobDays, jumpsFrom } from "./route";
+import { fuelPlanFor, jobDays, jumpsFrom, reachOf } from "./route";
 import { bestHand, type Hand } from "./skills";
 import type { CrewMember } from "./crew";
 import type { Regular } from "./missionplay";
@@ -223,9 +223,9 @@ export function workDM(g: GameState, w: World, crew: readonly CrewMember[]): num
 // ---- Rumours ------------------------------------------------------------------------
 
 /** A market tip from round here (2 jumps): a world short of a good (it sells high) or glutted with one (cheap). */
-function marketRumour(u: Universe, here: World, d: Dice, date: string): Rumour | null {
-  const reach = Math.max(1, SHIP.jump) * 2;
-  const near = u.worlds.filter((w) => w !== here && canTrade(w) && parsecs(here, w) <= reach);
+function marketRumour(u: Universe, g: GameState, here: World, d: Dice): Rumour | null {
+  const reach = reachOf(g) * 2;
+  const near = u.worlds.filter((w) => w !== here && tradesWithUs(g, w) && parsecs(here, w) <= reach);
   const tips: { w: World; good: Good; side: "buy" | "sell" }[] = [];
   for (const w of near) {
     const codes = codesOf(w);
@@ -241,6 +241,7 @@ function marketRumour(u: Universe, here: World, d: Dice, date: string): Rumour |
   const t = pickOf(d, tips);
   const text = t.side === "sell" ? `${t.w.name} is short of ${t.good.name}: buyers there are paying well, for a few weeks yet.`
     : `${t.good.name} ${/s$/.test(t.good.name) ? "are" : "is"} going cheap at ${t.w.name}: a glut, for a few weeks yet.`;
+  const date = g.date;
   return { id: `${here.at}|${date}|m${t.w.at}|${t.good.d66}`, heard: date, where: here.name, text, kind: "market", about: t.w.at,
     d66: t.good.d66, side: t.side, until: addDays(date, CONTACT_DAYS) };
 }
@@ -258,9 +259,9 @@ function baseRumour(u: Universe, here: World, d: Dice, date: string, found: Read
 }
 
 /** What is going on at a starport round here (2 jumps) this period (ports.ts): true, and good until the period ends. */
-function portRumour(u: Universe, here: World, d: Dice, date: string): Rumour | null {
-  const reach = Math.max(1, SHIP.jump) * 2, period = periodOf(date);
-  const near = u.worlds.filter((w) => w !== here && canTrade(w) && parsecs(here, w) <= reach)
+function portRumour(u: Universe, g: GameState, here: World, d: Dice): Rumour | null {
+  const date = g.date, reach = reachOf(g) * 2, period = periodOf(date);
+  const near = u.worlds.filter((w) => w !== here && tradesWithUs(g, w) && parsecs(here, w) <= reach)
     .map((w) => ({ w, e: portEvent(w, period) })).filter((x): x is { w: World; e: PortEvent } => !!x.e);
   if (!near.length) return null;
   const { w, e } = pickOf(d, near);
@@ -288,7 +289,7 @@ export function rumourAt(u: Universe, g: GameState, here: World, seed: string): 
   const heard = new Set((g.ship.rumours ?? []).map((r) => r.about));
   for (let i = 0; i < 4; i++) {
     const k = d.d6();
-    const r = k <= 2 ? baseRumour(u, here, d, g.date, found) : k === 3 ? portRumour(u, here, d, g.date) ?? marketRumour(u, here, d, g.date) : marketRumour(u, here, d, g.date);
+    const r = k <= 2 ? baseRumour(u, here, d, g.date, found) : k === 3 ? portRumour(u, g, here, d) ?? marketRumour(u, g, here, d) : marketRumour(u, g, here, d);
     if (r && !heard.has(r.about)) return r;
   }
   return null;
@@ -338,13 +339,22 @@ export function lateCut(p: Patron): { pay: number; tenths: number } {
   return { tenths, pay: Math.round((p.mission.pay * (10 - tenths)) / 10) };
 }
 
+/** A patron's name, nobody's we know already (playtest, 17 December 2026: two Zev Pryces). `d` rolls it, as always; a clash is rolled again apart from it. */
+function strangerAt(g: GameState, d: Dice, seed: string): string {
+  const name = (from: Dice) => `${pickOf(from, FIRST)} ${pickOf(from, LAST)}`;
+  const known = new Set([...(g.ship.regulars ?? []), ...(g.ship.patrons ?? [])].map((p) => p.who)), again = dice(seed, "another name");
+  let who = name(d);
+  for (let k = 0; k < 20 && known.has(who); k++) who = name(again);
+  return who;
+}
+
 /** A patron met here, with a job, rolled from `seed`; null if no job here fits (nowhere to send it). */
 export function patronAt(u: Universe, g: GameState, here: World, seed: string, scoutBase = false, route: readonly World[] = [],
   regular?: { roll: number; who: string; title: string }): Patron | null {
   const d = dice(seed, "patron");
   const roll = regular ? regular.roll : scoutBase ? 0 : d66(d);
   const title = regular?.title ?? (scoutBase ? "Scout Service surveyor" : PATRONS[roll]!);
-  const who = regular?.who ?? `${pickOf(d, FIRST)} ${pickOf(d, LAST)}`;
+  const who = regular?.who ?? strangerAt(g, d, seed);
   // An official has no work for a ship their government holds a Warning on (the user's pick 21.3a, 15 December 2026:
   // a Naval Officer offered work at Zamine the day we were convicted of piracy there).
   const off0 = officialOf(roll, here, scoutBase ? "scout" : undefined);
@@ -371,10 +381,14 @@ export function patronAt(u: Universe, g: GameState, here: World, seed: string, s
     m = MISSIONS[r];
     if (!m) {
       const off: Offerer = { roll, title, official: officialOf(roll, here), trap };
+      const escort = () => (trap ? null : escortMission(u, g, here, d));
+      // 64, save a target: a ship to see safely there (escort.ts), for twice as many escorts (the user's, 17 December 2026), or one lost.
+      const saved = r === 64 ? escort() : null;
+      if (saved) return { ...met, mission: saved };
       const nm = newMission(u, g, here, d, r, off);
       if (nm) return patronFor(nm, { seed, here, g, who, title, roll, regular: !!regular });
-      // 63, protect a target: a ship to see safely there (escort.ts), where it isn't anti-piracy.
-      const mission = r === 63 && !trap ? escortMission(u, g, here, d) : null;
+      // 63, protect a target: the same, where it isn't anti-piracy.
+      const mission = r === 63 ? escort() : null;
       if (mission) return { ...met, mission };
     }
   }
@@ -385,13 +399,13 @@ export function patronAt(u: Universe, g: GameState, here: World, seed: string, s
 
 /** A transport job or a survey from the book's table (CRB p93): where to, the pay and the days. Null if nowhere fits. */
 function transportMission(u: Universe, g: GameState, here: World, d: Dice, m: { kind: MissionKind; text: string }, route: readonly World[], trap: boolean): Mission | null {
-  const reach = Math.max(1, SHIP.jump);
+  const reach = reachOf(g);
   // By the fuelled course, not a straight line: two jump-3s on the map can be four jumps with nothing between, or
   // nowhere to refuel (route.ts jumpsFrom).
   const inReach = jumpsFrom(u, here, reach, m.kind === "survey" ? 2 : 1, fuelPlanFor(g));
-  const dests = u.worlds.filter((w) => w !== here && inReach.has(w) && (m.kind === "survey" || canTrade(w)));
+  const dests = u.worlds.filter((w) => w !== here && inReach.has(w) && (m.kind === "survey" || tradesWithUs(g, w)));
   if (!dests.length) return null;
-  const routed = onRoute(d, here, route, (w) => w !== here && (m.kind === "survey" || canTrade(w)));
+  const routed = onRoute(d, here, route, (w) => w !== here && (m.kind === "survey" || tradesWithUs(g, w)));
   const to = routed?.w ?? pickOf(d, dests), pc = Math.max(1, parsecs(here, to));
   const rate = routed?.rate ?? FREIGHT_RATE[Math.min(6, pc)]!;
   const k = m.kind;
@@ -478,7 +492,7 @@ function serviceOf(crew: readonly CrewMember[]): { who: string; service: string;
  */
 const NAVAL_ROWS: readonly ("courier" | "dangerous" | "person" | "secret" | "survey" | "escort" | NavalJob)[] = [
   /* 3 or less */ "courier", /* 4 */ "dangerous", /* 5 */ "person", /* 6 */ "secret", /* 7 */ "survey", /* 8 */ "data",
-  /* 9 */ "crew", /* 10 */ "agent", /* 11 */ "destroy", /* 12 */ "ship", /* 13 */ "cargo", /* 14 */ "anti", /* 15 */ "pirate",
+  /* 9 */ "crew", /* 10 */ "agent", /* 11 */ "destroy", /* 12 */ "ship", /* 13 */ "cargo", /* 14 */ "anti", /* 15 */ "escort",
   /* 16 */ "vessel", /* 17 */ "ship", /* 18 */ "escort", /* 19 */ "pirate", /* 20 */ "ship", /* 21 */ "escort", /* 22 */ "pirate",
   /* 23 */ "ship", /* 24 or more */ "pirate",
 ];
@@ -490,10 +504,10 @@ const NAVAL_ROWS: readonly ("courier" | "dangerous" | "person" | "secret" | "sur
 export function navalPatronAt(u: Universe, g: GameState, here: World, seed: string, crew: readonly CrewMember[], route: readonly World[] = [],
   regular?: { who: string; done: number }, effect = 0): Patron | string | null {
   const d = dice(seed, "naval patron");
-  const navy = authorityOf(here).id, reach = Math.max(1, SHIP.jump);
+  const navy = authorityOf(here).id, reach = reachOf(g);
   if (underWarning(g, navy)) return "Naval Intelligence has no work for a ship with a Warning out on her";
   // A regular called on (missionplay.ts callOn) is the officer we know, not a stranger (the user's, 6 December 2026).
-  const who = regular?.who ?? `${pickOf(d, FIRST)} ${pickOf(d, LAST)}`, title = "Naval Intelligence officer";
+  const who = regular?.who ?? strangerAt(g, d, seed), title = "Naval Intelligence officer";
   const dms = navalStanding(u, g, here, crew, { effect, ...(regular ? { regular } : {}) });
   const dm = dms.reduce((t, x) => t + x.dm, 0), roll = d.roll(2), total = roll + dm;
   if (total <= 2) return `${who} (${title}) has a job, but says we're not up to it (2D ${roll} ${signed(dm)} = ${total})`;
@@ -513,9 +527,9 @@ export function navalPatronAt(u: Universe, g: GameState, here: World, seed: stri
       return ours({ kind: "courier", text: "Carry a sealed dispatch", to: to.at, toName: to.name, toPower: authorityOf(to).id, days: jobFor(7 + pc * 7, routed?.jumps ?? twoJumps.get(to) ?? 1, 1), pay: Math.round((d.roll(2) * 5_000 + pc * 5_000) * 1.5 / 100) * 100 });
     }
     if (row === "secret") {
-      const dests = u.worlds.filter((w) => w !== here && parsecs(here, w) <= reach && canTrade(w));
+      const dests = u.worlds.filter((w) => w !== here && parsecs(here, w) <= reach && tradesWithUs(g, w));
       if (!dests.length) return null;
-      const routed = onRoute(d, here, route, (w) => w !== here && canTrade(w));
+      const routed = onRoute(d, here, route, (w) => w !== here && tradesWithUs(g, w));
       const to = routed?.w ?? pickOf(d, dests), pc = Math.max(1, parsecs(here, to)), tons = d.roll(1) * 2;
       const good = GOODS.filter((x) => x.illegal)[d.roll(1) % 5]!;
       return ours({ kind: "secret", text: "Carry a quiet cargo", to: to.at, toName: to.name, days: jobFor(21, routed?.jumps ?? 1, 2), tons, d66: good.d66,
@@ -558,7 +572,7 @@ const CORSAIR_TITLES = ["Corsair captain", "Smuggler", "Fence", "Crime boss's ag
 export function corsairPatronAt(u: Universe, g: GameState, here: World, seed: string, route: readonly World[] = [],
   regular?: { who: string; title: string }): Patron | null {
   const d = dice(seed, "corsair patron");
-  const title = regular?.title ?? pickOf(d, CORSAIR_TITLES), who = regular?.who ?? `${pickOf(d, FIRST)} ${pickOf(d, LAST)}`;
+  const title = regular?.title ?? pickOf(d, CORSAIR_TITLES), who = regular?.who ?? strangerAt(g, d, seed);
   const trap = d66(d) === 66;
   const off: Offerer = { roll: 0, title, station: "corsair", trap };
   const base = { at: here.at, where: here.name, who, title, met: g.date, until: addDays(g.date, CONTACT_DAYS), roll: 0, station: "corsair" as const, ...(regular ? { regular: true } : {}) };
@@ -620,7 +634,7 @@ export function missionText(p: Patron): string {
   // A base's job reports at any base of its kind and power (reportPolity, 45be61f): the year-long naval run found the
   // briefing still said "reported back here".
   const pol = reportPolity(p);
-  const back = pol ? `at any ${p.station} base of ${powerName(pol)}` : `here at ${p.station ? `the ${p.station} base at ${p.where}` : p.where}`;
+  const back = pol ? `at any ${p.station} base of ${officialName(pol, p.where)}` : `here at ${p.station ? `the ${p.station} base at ${p.where}` : p.where}`;
   const what = m.kind === "survey" ? `a Detailed Scan of ${surveyName(m)}, reported back ${back}`
     : m.kind === "courier" ? `to the naval base at ${m.toName}, unopened`
     : m.kind === "hunt" ? `the one Naval Intelligence suspects in the ${m.toName} system: find it (a Detailed Scan finds a hidden base) and report it ${back}`

@@ -154,7 +154,7 @@ Report it anyway?`)) return;
       redo(callOn(g0, reg, (seed) => reg.station === "naval" ? navalPatronAt(u, g0, here, seed, S.crew, route, { who: reg.who, done: reg.done })
         : reg.station === "corsair" ? corsairPatronAt(u, g0, here, seed, route, { who: reg.who, title: reg.title }) : patronAt(u, g0, here, seed, reg.station === "scout", route, { roll: reg.roll, who: reg.who, title: reg.title }),
         (seed) => rumourAt(u, g0, here, seed)));
-    } else if (set.herintercept) { const r = interceptHer(g0, u, set.herintercept); if (typeof r === "string") showMessage(r); else redo(r); }
+    } else if (set.herintercept) { const r = interceptHer(g0, S.crew, u, set.herintercept); if (typeof r === "string") showMessage(r); else redo(r); }
     else if (set.takecrew) redo(takeHerCrew(stopBeside(g0, u), S.crew, set.takecrew));
     else if (set.takecargo) { salvageWork(takeHerCargo(stopBeside(g0, u), set.takecargo)); show("comms"); }
     else if (set.crewher) {

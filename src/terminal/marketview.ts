@@ -5,7 +5,7 @@ import { cr, esc, signed, possessive } from "../shared/text";
 import { dayOf, PERIOD_DAYS } from "../shared/calendar";
 import { isContraband, blackProspects, contrabandAboard, stow } from "../shared/trade/contraband";
 import { S } from "./session";
-import { canTrade, marketOf, tipDM, purchasePct, expectedSpoil, prospects, PERISHABLE, resaleBlock, stolenBlock, saleValue, sellAllValue, spoiledPct, inSpace, dumpCost, dump, buy, sell, sellAll, LANES, goodGuide } from "../shared/trade/market";
+import { canTrade, marketOf, tipDM, purchasePct, expectedSpoil, prospects, PERISHABLE, resaleBlock, stolenBlock, saleValue, sellAllValue, spoiledPct, inSpace, dumpCost, dumpBlock, dump, buy, sell, sellAll, LANES, goodGuide } from "../shared/trade/market";
 import { SHIP } from "../shared/ship";
 import { GOODS, CODE_NAMES, type Good } from "../shared/trade/tables";
 import { tonsSlider, buyLabel, perTonFor, updateBuyLabel } from "./html";
@@ -32,7 +32,7 @@ export function marketHtml(d: Dealings): string {
       const bulk = bulkDM ? Math.round(o.good.base * purchasePct(u, here, period, o.good, dealer, port, tip + bulkDM) / 100 * (1 + dealer.cut)) : undefined;
       // Local: the best buyers within two jumps; Route: the best on the way to the route's end. A tainted bay's spoilage is expected, not yet rolled.
       const spoil = expectedSpoil(g, o.good);
-      const best = routeMode ? onRoute(o.good, price, spoil) : prospects(u, here, o.good, price, sellerFor(o.good.d66), spoil);
+      const best = routeMode ? onRoute(o.good, price, spoil) : prospects(u, g, here, o.good, price, sellerFor(o.good.d66), spoil);
       // What the ship could take: what the supplier has, the hold has room for and the account can pay for.
       // Over 100 tons at a nexus, what the account can pay for at the bulk price.
       const can0 = Math.max(0, Math.min(o.tons, free, Math.floor(g.ship.credits / price)));
@@ -81,6 +81,7 @@ export function holdHtml(d: Dealings): string {
     if (l.hidden !== "fuel" && comp.fuel) out.push(`<button type="button" class="small" data-stow="${i}:fuel" ${!comp.fuelOpen ? fuelShut : comp.inFuel >= comp.fuel ? `disabled title="The fuel tank compartments are full"` : `title="Stow it in a fuel tank compartment: DM−6 to a search"`}>In the tanks</button>`);
     return out.join("");
   };
+  const watched = dumpBlock(g);
   const jobAt = (id: string) => { const p = patronOf(g, id); return p ? cargoFor(p) : ""; };
   const rowOf = (l: typeof g.ship.hold[number], i: number) => {
     if (l.kind === "goods") {
@@ -97,14 +98,14 @@ export function holdHtml(d: Dealings): string {
       // Against what was paid for it, with what has spoiled in a tainted bay (already rolled for a lot aboard).
       const spoil = spoiledPct(g, l) / 100;
       const best = routeMode
-        ? onRoute(good, l.paid, spoil)
+        ? onRoute(good, l.paid, spoil, !!l.stolen)
         // Illegal goods: the black markets, and the open market at a world of Law Level 0 (tables.ts banOf).
-        : good.illegal ? [...blackProspects(u, here, good, l.paid, ours), ...prospects(u, here, good, l.paid, sellerFor(good.d66), spoil)].sort((a, b) => b.profit - a.profit || a.jumps - b.jumps).slice(0, 4)
-        : prospects(u, here, good, l.paid, sellerFor(good.d66), spoil);
+        : good.illegal && !l.stolen ? [...blackProspects(u, g, here, good, l.paid, ours), ...prospects(u, g, here, good, l.paid, sellerFor(good.d66), spoil)].sort((a, b) => b.profit - a.profit || a.jumps - b.jumps).slice(0, 4)
+        : prospects(u, g, here, good, l.paid, sellerFor(good.d66), spoil, !!l.stolen);
       return `<tr><td>${l.stolen ? `${STOLEN_ICON} ` : ""}${esc(l.name)} ${infoBtn(good)}${banned ? ` <span class="loss" title="Banned at ${esc(here.name)}: a search ${l.hidden ? "might" : "would"} find it">contraband here</span>` : ""}${l.hidden ? ` <span class="gain">${l.hidden === "fuel" ? "in a fuel tank compartment" : "concealed"}</span>` : ""}<span class="m">${l.mission ? `a patron's cargo for ${esc(u.byHex.get(jobAt(l.mission))?.name ?? "delivery")}, not ours to sell` : `from ${esc(u.byHex.get(l.from)?.name ?? l.from)}, ${l.bought}`}</span></td><td class="num">${l.tons}</td>
         <td class="num">${cr(l.paid)}</td>
-        <td>${l.mission ? `<span class="m">Delivered for the job (Contacts).</span>` : ""}${banned && trading && !l.mission && !stolen ? `<span class="m">Black market only here.</span>` : ""}${stolen || (again && trading && !banned) ? `<span class="m">${esc(again || "")}</span>` : ""}${v ? `Offered <b>${cr(v.perTon)}</b>/t here (${v.pct}%${v.spoiled ? `, ${v.spoiled}% spoiled` : ""}${v.glut ? `, glutted by our sales: DM−${v.glut}` : ""}): profit <span class="${gain >= 0 ? "gain" : "loss"}">${money(Math.round(gain / v.tons))}/t</span> <span class="mi">(${cr(v.total)} for ${all ? `the ${v.tons} t this buyer wants` : `the ${l.tons} t`}, ${gain >= 0 ? "+" : "−"}${cr(Math.abs(gain))} in all)</span>${all ? `<span class="m">All ${l.tons} t: ${cr(all.total)} from ${all.buyers} buyers, each DM−1 on the last, the last at ${all.lastPct}%.</span>` : ""}` : ""}${l.mission || stolen ? "" : hint(best, good)}</td>
-        <td class="num">${v ? `<button type="button" class="small" data-sell="${i}"${inspected ? ` disabled title="${esc(inspected)}"` : ` title="Sell ${all ? `the ${v.tons} t this buyer wants` : `the ${l.tons} t`} for ${cr(v.total)}"`}>Sell${all ? ` (${v.tons} t)` : ""}</button>` : ""}${all ? `<button type="button" class="small" data-sellall="${i}"${inspected ? ` disabled title="${esc(inspected)}"` : ` title="Sell all ${l.tons} t, buyer after buyer: ${cr(all.total)} in all"`}>Sell all</button>` : ""}${inSpace(g) || l.mission ? `<button type="button" class="small" data-dump="${i}" title="Jettison it: ${esc(dumpCost(l).text)}">Dump</button>` : ""}${stolenButtons(d, l, i)}${stowButtons(l, i)}</td></tr>`;
+        <td>${l.mission ? `<span class="m">Delivered for the job (Contacts).</span>` : ""}${banned && trading && !l.mission && !stolen ? `<span class="m">Black market only here.</span>` : ""}${stolen || (again && trading && !banned) ? `<span class="m">${esc(again || "")}</span>` : ""}${v ? `Offered <b>${cr(v.perTon)}</b>/t here (${v.pct}%${v.spoiled ? `, ${v.spoiled}% spoiled` : ""}${v.glut ? `, glutted by our sales: DM−${v.glut}` : ""}): profit <span class="${gain >= 0 ? "gain" : "loss"}">${money(Math.round(gain / v.tons))}/t</span> <span class="mi">(${cr(v.total)} for ${all ? `the ${v.tons} t this buyer wants` : `the ${l.tons} t`}, ${gain >= 0 ? "+" : "−"}${cr(Math.abs(gain))} in all)</span>${all ? `<span class="m">All ${l.tons} t: ${cr(all.total)} from ${all.buyers} buyers: each makes an offer of their own, at DM−1 for every one before. The last pays ${all.lastPct}%.</span>` : ""}` : ""}${l.mission || stolen ? "" : hint(best, good)}</td>
+        <td class="num">${v ? `<button type="button" class="small" data-sell="${i}"${inspected ? ` disabled title="${esc(inspected)}"` : ` title="Sell ${all ? `the ${v.tons} t this buyer wants` : `the ${l.tons} t`} for ${cr(v.total)}"`}>Sell${all ? ` (${v.tons} t)` : ""}</button>` : ""}${all ? `<button type="button" class="small" data-sellall="${i}"${inspected ? ` disabled title="${esc(inspected)}"` : ` title="Sell all ${l.tons} t, buyer after buyer: ${cr(all.total)} in all"`}>Sell all</button>` : ""}${inSpace(g) || l.mission ? `<button type="button" class="small" data-dump="${i}" ${watched ? `disabled title="${esc(watched)}"` : `title="Jettison it: ${esc(dumpCost(l).text)}"`}>Dump</button>` : ""}${stolenButtons(d, l, i)}${stowButtons(l, i)}</td></tr>`;
     }
     const to = u.byHex.get(l.to)?.name ?? l.to;
     const job = l.kind === "freight" && l.mission ? patronOf(g, l.mission) : undefined;
@@ -114,7 +115,7 @@ export function holdHtml(d: Dealings): string {
     const late = l.kind === "freight" && dayOf(g.date) > dayOf(l.due);
     return `<tr><td>${esc(what)}<span class="m">for ${esc(to)}</span></td><td class="num">${l.tons}</td><td class="num">${cr(job ? job.mission.pay : l.fee)}<span class="m">${job ? "the job's pay" : "on delivery"}</span></td>
       <td>${lapsed ? "Nobody is waiting for it: dump it" : l.kind === "freight" ? `<span class="${late ? "loss" : ""}">Due ${l.due}${late ? (job ? ": late, the patron pays less (1D+4 tenths off)" : ": late, pays less") : ""}</span>` : "Flat fee, no deadline"}</td>
-      <td class="num"><button type="button" class="small" data-dump="${i}" title="Jettison it: ${esc(dumpCost(l).text)}">Dump</button></td></tr>`;
+      <td class="num"><button type="button" class="small" data-dump="${i}" ${watched ? `disabled title="${esc(watched)}"` : `title="Jettison it: ${esc(dumpCost(l).text)}"`}>Dump</button></td></tr>`;
   };
   // Stolen goods under a heading of their own, apart from the rest.
   const loot = (l: typeof g.ship.hold[number]) => l.kind === "goods" && !!l.stolen;
@@ -129,7 +130,7 @@ export function holdHtml(d: Dealings): string {
       return `${open ? ` <span class="loss">· ${open} t contraband here</span>` : ""}${hid ? ` <span class="gain">· ${hid} t of it stowed out of sight</span>` : ""}`;
     })()}</h3>
     ${inspected ? `<p class="loss">${esc(inspected)}: no goods sold, no freight, mail or passengers off. Goods can still be stowed out of sight before they finish. The bridge HUD can fast-forward it.</p>` : ""}
-    ${g.ship.hold.length ? `<table class="trade"><tr><th>Lot</th><th class="num">Tons</th><th class="num">Paid / t</th><th></th><th></th></tr>${holdRows}</table>` : `<p class="note">Empty.</p>`}
+    ${g.ship.hold.length ? `<table class="trade"><tr><th>Lot</th><th class="num">Tons</th><th class="num">Paid / t</th><th></th><th></th></tr>${holdRows}</table>` : `<p class="note">${g.ship.crewInHold ? `No cargo. ${g.ship.crewInHold} of the crew sleep${g.ship.crewInHold === 1 ? "s" : ""} here, 2 t each.` : "Empty."}</p>`}
     ${comp.concealed || comp.fuel ? `<p class="m">Hidden compartments: ${[comp.concealed ? `concealed ${comp.inConcealed} of ${comp.concealed} t (DM−4 to a search)` : "", comp.fuel ? `fuel tank ${comp.inFuel} of ${comp.fuel} t (DM−6; reached only with the tanks a quarter full or less${comp.fuelOpen ? "" : ", shut now"})` : ""].filter(Boolean).join(" · ")}. What is stowed there takes no room in the hold.</p>` : ""}
     ${highLuggage || basicHeld ? `<p class="note">With ${[highLuggage ? `${highLuggage} t of passengers' luggage` : "", basicHeld ? `${basicHeld} basic passenger${basicHeld === 1 ? "" : "s"} bedded down in ${basicHeld * 2} t` : ""].filter(Boolean).join(" and ")}.</p>` : ""}`;
 }
@@ -138,8 +139,8 @@ export function holdHtml(d: Dealings): string {
 const openGuides = new Set<string>();
 
 /** A good's guide: where it is best bought and sold, and why. */
-function guideHtml({ u, here }: Dealings, good: Good): string {
-  const gd = goodGuide(u, here, good);
+function guideHtml({ u, g, here }: Dealings, good: Good): string {
+  const gd = goodGuide(u, g, here, good);
   const codes = (list: { code: string; dm: number }[]) => list.map((c) => `${CODE_NAMES[c.code as keyof typeof CODE_NAMES]} ${signed(c.dm)}`).join(", ") || "none";
   const where = (list: typeof gd.buyNear, none: string) => list.length
     ? `<ol>${list.map((e) => `<li><b>${esc(e.world.name)}</b> <span class="m">${e.world === here ? "here" : `${e.jumps} jump${e.jumps === 1 ? "" : "s"}`}</span> DM ${signed(e.dm)} <span class="m">${esc(e.why)}</span></li>`).join("")}</ol>`

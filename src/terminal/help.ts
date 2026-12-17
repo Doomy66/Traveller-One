@@ -333,7 +333,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         <li><b>A target ship</b> runs a route of her own, given in the briefing: be in the system when she is, find her
         on Piloting or Sensors, and attack, board or destroy her as the job asks. Her escort may be bigger than the
         patron said. A cargo, data or a person taken from her is handed over where the patron said, on docking there.
-        If she strikes to us, or is crippled or stormed, but is wanted destroyed, Destroy her on the fight's outcome finishes her where she lies; for
+        If she strikes to us, or is crippled or stormed, but is wanted destroyed, Destroy her on the fight's outcome finishes her where she lies (taking her as a prize counts too); for
         the law that is the same as destroying her in the fight. Left struck and not destroyed, she sails on and can be
         found again.</li>
         <li><b>Anti-piracy:</b> the patron names an area of systems; pirates come and go there, and their base is hidden
@@ -346,6 +346,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         she comes in with you, damaged or not, if it's on time. She jumps with you, so your jumps can be no longer than
         hers. Attackers are often waiting for her at a system on the way, or at the last one. She flies herself in the
         fight and shoots back; they go for her, or for you if you are the bigger threat, and a pack splits between you.
+        She stays well clear of any fight you start, and of the law's.
         If she is destroyed or taken, or you leave her behind, the job has failed. Afterwards mend her at Engineering
         with your own crew and spares, or have a shipyard do it at her owners' cost. She can't go on with her drive or
         power plant out, nor jump with her jump drive out, and a destroyed jump drive needs a shipyard. Give her up from
@@ -446,8 +447,8 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         them. Settings turns that off, to pay each by hand. Each pay day the crew put a fifth of their pay by, added
         to their mustering-out cash on their record; it comes out of the salary, not on top of it.</li>
         <li><b>The mortgage:</b> pay what is due, or pay it off. Miss payments and the bank flags the ship,
-        then makes a final demand. Ignore that and its tracers hunt her down; found at a starport, she is
-        repossessed. A ship behind with her payments can be refinanced at a class A or B starport, once a year: what is
+        then makes a final demand. Ignore that and the bank takes her at any class A or B starport, where she lies, and
+        its tracers hunt her everywhere else. A ship behind with her payments can be refinanced at a class A or B starport, once a year: what is
         owed and a 2% charge go on the loan, and the payments drop by a quarter.</li>
         <li><b>The crew's benefits:</b> their mustering-out ship shares can count against the mortgage, and their cash
         can be pooled into the account (Settings). They take their part with them when they leave.</li>
@@ -523,12 +524,14 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         came of it. A ship destroyed leaves a wreck to salvage; one that strikes, or is crippled and her crew surrender, is a prize: the bounty
         on each of her crew and the cash in her safe at once, and two of our crew sail her to any starport, naval base or scout base (not a
         corsair base), where she is condemned for 5% of her value new and of her cargo's, so taking her pays better. She stays on
-        the sensors where the fight ended: pick her at Sensors and, alongside her, salvage her, take her or let her go. A ship
+        the sensors where the fight ended: pick her at Sensors and, alongside her, salvage her, take her or let her go. She
+        waits while you are within 50,000 km; go further and she leaves within hours, or is helped away in a few days. A ship
         that gives in to pirates loses what cargo their holds will carry, but not goods in hidden compartments they
         fail to find, and the cash aboard: Cr10,000 of petty cash and Cr1,000 for each of those aboard. The ship's
         account is out of their reach. Pirates are at their worst within 2 parsecs of a corsair base
         and in Amber and Red zones: more Corsairs, bigger packs and more veteran crews. They size you up first,
-        and mostly leave a ship twice their strength alone, though now and then they come for her in strength. A renowned pirate we were hired to stop counts once she is destroyed, or once our
+        and mostly leave a ship twice their strength alone, though now and then they come for her in strength: a heavy ship and
+        her consorts, or a pack of three or four Corsairs or corvettes. A renowned pirate we were hired to stop counts once she is destroyed, or once our
         prize crew are aboard her. Looting a prize takes 1D hours.
         <b>Last fight</b> keeps the most recent fight's log.</li>
         <li><b>Combat training</b> sets up a practice fight of your choosing, and shows how ready the ship is to
@@ -539,7 +542,8 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
     id: "law", title: "The law", html: `
       <p><b>Banned goods.</b> Each world's Law Level sets what can't be carried or sold openly there, and how closely
       its port and patrols look. Each starport keeps its own, often lower, and some have no police at all; Piloting
-      shows it. Searches seize what is banned, and the crew go before the world's court.</p>
+      shows it. Searches seize what is banned, and the crew go before the world's court. An independent world with
+      nobody living on it has no law of its own.</p>
       <p><b>Piracy.</b> Attacking a lawful ship is piracy, once it is known: she survives to report it, her distress
       call gets out, or other ships see. Each power keeps its own record on the ship. The Imperium keeps one for all
       its worlds, and so do the Sword Worlds, the Darrian Confederation and the Zhodani Consulate; any other state
@@ -565,7 +569,9 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         and more than our jamming. The fight's log shows both rolls. Once the call is out, destroying her or paying off
         her crew won't keep the attack quiet.</li>
         <li><b>The response</b> to each known attack can bring bounties, agents, and warships sent to hunt the ship.
-        The power's Piracy Response Indicator (PRI) makes each response worse, and fades with time. Beat its ships, and
+        The power's Piracy Response Indicator (PRI) makes each response worse, and fades with time. It stops at 14, and
+        while it is there that power's hunters have given up on taking us alive: once sure who we are they open fire,
+        with no hail and no surrender. Ports still arrest us. The Law tab warns when it is close. Beat its ships, and
         it sends heavier ones: one beaten, escorts and a mercenary cruiser; three, frigates and battle cruisers; five, a
         light cruiser. The count falls by 1 every 2D months without another of its ships beaten; Admin's Law tab
         says when.</li>
@@ -580,7 +586,8 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
       <ul>
         <li><b>The court:</b> surrender, or be arrested, and the case is heard. Whatever the sentence, it
         settles the attack it tried; once no attack they can name is left, the Warning, the extradition request and the
-        hunters go. The PRI and any Advisory stay. The court goes by the Law Level where the crime was done. With nobody
+        hunters go. With other attacks still on record only the hunters who brought us in go home. The PRI and any
+        Advisory stay. The court goes by the Law Level where the crime was done. With nobody
         left to testify, and nobody who knew us having told of it, the case isn't proven (DM−4).</li>
         <li><b>A bought official</b> at a starport, found through a black-market contact (Comms, Contacts), can take
         the local power's Warning or Advisory off its lists, for a price and a Persuade check. Or the port police can
@@ -596,7 +603,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
       letter covers attacks on the enemy's ships in the enemy's space, with the transponder on. The enemy still calls
       it piracy, but a merchant that strikes, or an enemy patrol ship crippled or boarded, can be taken as a prize with
       two of our crew aboard her, or looted, from her Sensors panel alongside her. Goods looted under the letter are ours to sell anywhere, not stolen. The power's prize court, at its class A or B starports, pays 5% of her value new
-      and of her cargo's; the cash in her safe is ours when she is taken. A merchant robbed with no letter can be taken whole
+      and of her cargo's once it has sat; the cash in her safe is ours when she is taken. A merchant robbed with no letter can be taken whole
       too, as long as she can still fly: only a corsair base buys her, for 2% of her value, and if
       a court has the crew first she goes back to her owners.</p>
       <p><b>The courts.</b> With a case waiting there's no trading or fuelling until it is heard. An Advocate aboard helps. Sentences are kept to fines and exile; turn off Lenient courts in

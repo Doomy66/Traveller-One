@@ -7,7 +7,7 @@ import type { World, Universe } from "../shared/universe";
 import { periodOf } from "../shared/calendar";
 import { blackProspectAt, compartmentsOf } from "../shared/trade/contraband";
 import { S } from "./session";
-import { atMarket, canTrade, portAt, dealerAt, crewBroker, localBroker, cargoTons, crewDealerAt, glutDM, laneDM, prospectAt, routesFrom, type Prospect, type Route } from "../shared/trade/market";
+import { atMarket, canTrade, buysStolen, tradesWithUs, portAt, dealerAt, crewBroker, localBroker, cargoTons, crewDealerAt, glutDM, laneDM, prospectAt, routesFrom, type Prospect, type Route } from "../shared/trade/market";
 import { atCorsairBase } from "../shared/corsair";
 import { dockedBase, basesAt } from "../shared/bases";
 import { SHIP } from "../shared/ship";
@@ -91,9 +91,9 @@ export function dealings(g: GameState, u: Universe, here: World) {
   const routePath = routeDest && routeDest !== here ? plotFuelledCourse(u, here, routeDest, jumpRange(g), fuelPlanFor(g)) : null;
   const routeStops = (routePath ?? []).slice(1);
   /** What a good bought at `paid` should fetch at each starport on the route (`spoiled` of it lost), the profitable ones, best first. */
-  const onRoute = (good: (typeof GOODS)[number], paid: number, spoiled: number): Prospect[] => routeStops
+  const onRoute = (good: (typeof GOODS)[number], paid: number, spoiled: number, stolen = false): Prospect[] => routeStops
     .map((w, i) => ({ w, jumps: i + 1 }))
-    .filter(({ w }) => canTrade(w))
+    .filter(({ w }) => tradesWithUs(g, w) && (!stolen || buysStolen(w)))
     .map(({ w, jumps }): Prospect | null => {
       // Banned at a stop: only its black market buys it, at the black market's price (none, no sale).
       if (banOf(good, w.profile.law) !== null) return blackProspectAt(here, w, jumps, good, paid, ours);

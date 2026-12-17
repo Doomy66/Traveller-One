@@ -16,7 +16,7 @@ import type { World } from "./universe";
 import type { CrewMember } from "./crew";
 import type { GameState } from "./game";
 import type { Location } from "./travel";
-import { PORT_FORCE_DM, d6 } from "./law";
+import { PORT_FORCE_DM, d6, lawless } from "./law";
 import { bodiesOf, type Body } from "./bodies";
 import { starportOf } from "./starport";
 import type { StarSystem, SystemNames } from "@planethex/gen/system";
@@ -144,14 +144,15 @@ export function baseWorkDM(g: GameState, crew: readonly CrewMember[]): { dm: num
  * seeded by the world. `force`: a security force at all (3+). Without one (lawless) nobody checks, searches or
  * arrests a ship at the port (house rule, from the table's "no formal law enforcement"). `searchDM` on a search for
  * contraband (house rule, as the search roll is: contraband.ts): minimal -2, small -1, average 0, well-equipped +1,
- * paramilitary +2, military +3, a private army +4.
+ * paramilitary +2, military +3, a private army +4. None where nobody lives and no power holds (law.ts lawless).
  */
 export function portSecurityOf(w: World): { roll: number; name: string; force: boolean; searchDM: number } {
   const dm = PORT_FORCE_DM[w.uwp.charAt(0).toUpperCase()];
   if (dm === undefined) return { roll: 0, name: "no starport", force: false, searchDM: 0 };
+  if (lawless(w)) return { roll: 0, name: "nobody to keep the law", force: false, searchDM: 0 };
   // A naval or military base in the system +4, a naval depot +8 (p141, bases.ts).
   const r = rng(w.seed, "port enforcement"), roll = d6(r) + d6(r) + dm + baseSecurityDM(w);
-  const [name, searchDM]: [string, number] = roll <= 0 ? ["lawless and violent", 0] : roll <= 2 ? ["lawless but harmonious", 0] : roll <= 4 ? ["a minimal security force", -2]
+  const [name, searchDM]: [string, number] = roll <= 0 ? ["but nobody at the port to keep it: lawless and violent", 0] : roll <= 2 ? ["but nobody at the port to keep it: lawless, if harmonious", 0] : roll <= 4 ? ["a minimal security force", -2]
     : roll <= 6 ? ["a small security force", -1] : roll <= 8 ? ["an average security force", 0] : roll <= 10 ? ["a well-equipped security force", 1]
     : roll <= 12 ? ["a paramilitary security service", 2] : roll <= 14 ? ["a military security service", 3] : ["a private army", 4];
   return { roll, name, force: roll >= 3, searchDM };

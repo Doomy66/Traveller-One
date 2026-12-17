@@ -114,7 +114,7 @@ export function portEvent(w: World, period: number): PortEvent | null {
   if (d.roll(2) < 8) return null;
   const roll = d.roll(2);
   switch (roll) {
-    case 2: return { roll, name: "Embargo", text: "a major shipping corporation is boycotting the port, and its people are harassed: DM−2 to finding freight and passengers" };
+    case 2: return { roll, name: "Embargo", text: "a major shipping corporation is boycotting the port and harassing those who use it: DM−2 to finding freight and passengers" };
     case 3: return { roll, name: "Neglect", text: "long neglected or badly damaged, and most ships pass it by: Common goods down to a quarter (DM+3 to buy), the world's own goods doubled (DM−3 to buy)" };
     case 4: return { roll, name: "Security clampdown", text: "the port is full of naval, military or police personnel: security checks and searches at DM+2" };
     case 5: return { roll, name: "Run down", text: "short of investment, with many businesses closed: half the goods" };

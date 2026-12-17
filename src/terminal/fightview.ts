@@ -5,6 +5,7 @@ import { esc } from "../shared/text";
 import type { GameState } from "../shared/game";
 import { S } from "./session";
 import { content } from "./shell";
+import { confirmSink } from "./html";
 import { outcomeText, type CombatState } from "../shared/combat/engine";
 import { fightLine, mountCombat, type CombatView } from "./combatview";
 import { hushCrew, combatAct, hushHand, combatActions } from "../shared/combat/game";
@@ -60,7 +61,8 @@ function leaveFight(): void {
 export function showFight(fight: CombatState): void {
   combatUi ??= mountCombat(
     // Surrender asks first, as opening fire without warning does (the user's, 17 December 2026).
-    (id) => (id !== "surrender" || confirm(`Surrender? ${combatActions(S.game!.ship.combat!).find((a) => a.id === id)?.detail ?? ""}.`)) && writeGame(id.startsWith("hush:") ? hushCrew(S.game!, id.slice(5) as "pay" | "threat", S.crew) : id === "scuttle" ? scuttleHer(S.game!) : combatAct(S.game!, id)),
+    // So does killing a crew that has surrendered (playtest, 17 December 2026).
+    (id) => (id !== "surrender" || confirm(`Surrender? ${combatActions(S.game!.ship.combat!).find((a) => a.id === id)?.detail ?? ""}.`)) && (id !== "scuttle" || confirmSink(S.game!.ship.combat!.ships.pirate.name)) && writeGame(id.startsWith("hush:") ? hushCrew(S.game!, id.slice(5) as "pay" | "threat", S.crew) : id === "scuttle" ? scuttleHer(S.game!) : combatAct(S.game!, id)),
     leaveFight,
     () => bystanders(S.game!, S.crew, S.universe!),
     () => S.game!.ship.credits,

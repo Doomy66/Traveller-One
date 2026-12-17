@@ -5,10 +5,10 @@
  * before it returns.
  */
 
-import { noticesLapsed, chargeAt } from "./law";
+import { noticesLapsed } from "./law";
 import { waitTick } from "./waituntil";
 import { crewUnsaved, writeCrew, readCrew } from "./crewstore";
-import { type Universe } from "./universe";
+import { parsecs, type Universe } from "./universe";
 import { clockHours } from "./calendar";
 import { type GameState } from "./game";
 import { type CrewMember } from "./crew";
@@ -19,20 +19,20 @@ import { payDay } from "./payroll";
 import { autoPayMortgage, repossessIfDue } from "./mortgage";
 import { hereOf, stopHere, systemNow } from "./whereabouts";
 import { springBase } from "./basedefence";
-import { escortHeld, springAmbush } from "./escort";
+import { escortHeld, escortJob, springAmbush } from "./escort";
 import { parkedUpkeep } from "./fleet";
 import { marqueAnswer } from "./marque";
 import { lawArrives } from "./trade/contraband";
 import { berth, atMarket, deliver } from "./trade/market";
 import { bunksFreed } from "./trade/passengers";
 import { payClaims, resolveEncounters } from "./encounters";
-import { OVERHEARD, rumourAt, withRumour, rumourHud, lostJobs, jobsHere, springTrap } from "./patrons";
+import { OVERHEARD, rumourAt, withRumour, rumourHud, lostJobs, jobsHere, springTrap, lapseOffers } from "./patrons";
 import { stationHere } from "./bases";
-import { deliveriesHere, targetsArrived, springBait, springRival, overdueJobs } from "./missionplay";
+import { deliveriesHere, targetsArrived, springBait, springRival, overdueJobs, escortLost } from "./missionplay";
 import { sosTick } from "./sos";
-import { placeFinds, chaseStep } from "./pursuit";
+import { placeFinds, struckGo, chaseStep } from "./pursuit";
 import { thrustChanged } from "./course";
-import { startFight, lawFleet } from "./fights";
+import { startFight, lawFleet, huntersCome } from "./fights";
 import { progress, tripPosition, shipPlace, positionOf } from "./travel";
 import { AU_KM } from "@planethex/gen/jump";
 import { times31 } from "./seeded";
@@ -99,7 +99,8 @@ export async function processAgeing(P: Play, due: { m: CrewMember; plan: TermPla
 
 /** A pay day come (payroll.ts payDay), as the clock runs. */
 export function payday(P: Play): boolean {
-  const t = P.game && tallyUpkeep(P.game);
+  // Paid first, where it is automatic, or a period the account covers is counted as missed (and two in one leap paid as one).
+  const t = P.game && (autoPayMaintenance(P.game) ?? tallyUpkeep(P.game));
   if (t) keep(P, t);
   return !!P.game && P.crew.length > 0 && put(P, payDay(P.game, P.crew));
 }
@@ -196,7 +197,17 @@ function rescueTick(P: Play): void {
   // Set down at the port: the clock first moved on to now, and anything waited through is over, so the port's bills and
   // news are dated from today (the corners run: two weeks' berthing at once).
   const r = due?.arrived ? sosTick(cancelTasks(P.game, () => true), P.universe) : due;
-  if (r) { keep(P, stopFastForward(withHud(r.g, r.lines))); }
+  if (r) {
+    const from = P.game.at;
+    let g = stopFastForward(withHud(r.g, r.lines));
+    // Carried to another system, it is as if we had jumped: offers lapse, and a ship in our charge who can't come so far is left behind.
+    if (g.at !== from) {
+      const p = escortJob(g), a = P.universe.byHex.get(from), b = P.universe.byHex.get(g.at);
+      g = lapseOffers(g);
+      if (p && a && b && parsecs(a, b) > p.mission.escort.jump) g = escortLost(g, p.id, "too far");
+    }
+    keep(P, g);
+  }
   put(P, powerTick(P.game, P.crew, P.universe));
 }
 
@@ -224,6 +235,9 @@ export function outThere(P: Play, on: Screens): void {
     if (aimed && aimed !== P.game.ship.target) on.found(aimed.id);
     keep(P, placed);
   }
+  // Those that struck to us and were left behind are on their way (pursuit.ts struckGo).
+  const off = struckGo(P.game, P.universe!);
+  if (off) { keep(P, off); }
   // The manoeuvre drive knocked out under way (battle damage, a breakdown): she can't hold her course, and stops where
   // she is, adrift; no longer under way, the crew can work on the drive (the user's, 14 December 2026: still flying
   // at Thrust 0).
@@ -257,20 +271,20 @@ export function outThere(P: Play, on: Screens): void {
   // A patron's betrayal (patrons.ts, roll 66): arrived in the system the job was for, out in space, the ambush is sprung.
   if (!P.game.ship.combat && P.game.ship.loc.mode !== "docked" && P.game.ship.loc.mode !== "landed") {
     const t = springTrap(P.game) ?? springBait(P.game);
-    if (t) { keep(P, miningStopped(P.game, startFight(stopFastForward(t.g), P.crew, P.universe!, t.seed, { cause: t.cause, surprise: true }))); on.fight(); return; }
+    if (t) { keep(P, miningStopped(P.game, startFight(t.g, P.crew, P.universe!, t.seed, { cause: t.cause, surprise: true }))); on.fight(); return; }
     // A pirate who found the lost ship with us turns on us (missionplay.ts): pirates, so the fight is lawful.
     const rv = springRival(P.game);
-    if (rv) { keep(P, miningStopped(P.game, startFight(stopFastForward(rv.g), P.crew, P.universe!, rv.seed, { cause: rv.cause, range: "medium" }))); on.fight(); return; }
+    if (rv) { keep(P, miningStopped(P.game, startFight(rv.g, P.crew, P.universe!, rv.seed, { cause: rv.cause, range: "medium" }))); on.fight(); return; }
   }
   // A corsair base's ships come out for us (basedefence.ts), under way or not, but not at a berth.
   if (!P.game.ship.combat && !P.game.ship.jump && !P.game.ship.event && !P.game.ship.court && (P.game.ship.trip || (P.game.ship.loc.mode !== "docked" && P.game.ship.loc.mode !== "landed"))) {
     const b = springBase(P.game, hereOf(P.universe!, P.game));
-    if (b?.fight) { const { seed, ...how } = b.fight; keep(P, miningStopped(P.game, startFight(stopFastForward(b.g), P.crew, P.universe!, seed, { ...how, group: "force" }))); on.fight(); return; }
+    if (b?.fight) { const { seed, ...how } = b.fight; keep(P, miningStopped(P.game, startFight(b.g, P.crew, P.universe!, seed, { ...how, group: "force" }))); on.fight(); return; }
     if (b) { keep(P, b.g); }
     // Whoever is waiting for the ship in our charge (escort.ts): they see what they are up against first.
     const w = springAmbush(P.game);
     if (w) {
-      keep(P, miningStopped(P.game, startFight(stopFastForward(w.g), P.crew, P.universe!, w.seed, { cause: w.cause, wary: true, ...(w.raiders ? { foe: "raiders" as const, orders: true } : {}) })));
+      keep(P, miningStopped(P.game, startFight(w.g, P.crew, P.universe!, w.seed, { cause: w.cause, atH: w.atH, wary: true, ...(w.raiders ? { foe: "raiders" as const, orders: true } : {}) })));
       if (P.game.ship.combat) { on.fight(); return; }
     }
   }
@@ -284,12 +298,10 @@ export function outThere(P: Play, on: Screens): void {
 /** The next encounter up to now, if there is one (encounters.ts), kept in the save. False: nothing more is waiting. */
 function nextEncounter(P: Play, on: Screens): boolean {
   if (!P.game || !P.universe || P.game.ship.pausedAt !== undefined || storyOver(P.game)) return false;
-  const met = resolveEncounters(P.game, now(P.game), P.universe, (g, hour, kind, ship) => startFight(g, P.crew, P.universe!, hour,
+  const met = resolveEncounters(P.game, now(P.game), P.universe, (g, at, kind, ship) => startFight(g, P.crew, P.universe!, Math.floor(at), { atH: at, ...(
     kind === "hostile" ? { foe: "raiders", wary: true, ...(ship ? { ships: [{ name: ship, weight: 1 }] } : {}) }
     : kind === "arrest" ? { foe: "patrol", cause: "The system patrol, come to arrest us (we're on the watch lists)", ...lawFleet(g, P.universe!) }
-    // Hunters are the law to a ship wanted where they find her; one they only have a description of, they inspect (foes.ts).
-    : kind === "hunters" ? chargeAt(g, hereOf(P.universe!, g), P.universe!) ? { foe: "hunters", cause: "Pirate hunters, sent after us", ...lawFleet(g, P.universe!) }
-      : { foe: "inspectors", cause: "Pirate hunters, after a ship of our description", ships: lawFleet(g, P.universe!).ships } : { wary: true }),
+    : kind === "hunters" ? huntersCome(g, P.universe!) : { wary: true }) }),
     // How far from the main world she was at the encounter's hour: the highport's DM counts only near it
     // (encounters.ts NEAR_PORT_KM). A trip's state keeps its start's clock, so her progress then is from that (a
     // fast-forward flies on hours past it before the terminal sees it: the review, 10 December 2026).

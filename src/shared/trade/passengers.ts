@@ -25,7 +25,7 @@
 import { type CrewMember, rolesOf, skillOf } from "../crew";
 import { bestHand, canAct, chance, handDMs, skillCheck, UNTRAINED, type DM, type Way } from "../skills";
 import type { GameState } from "../game";
-import { SHIP, type Ship } from "../ship";
+import { SHIP, shipChanged, type Ship } from "../ship";
 import type { World } from "../universe";
 import { tenths, type Passenger } from "./cargo";
 
@@ -203,6 +203,8 @@ export function noBeds(ship: Ship, crew: readonly CrewMember[], tons: number): s
 
 /** Fewer of the crew need a bed in the hold than do now: what the hold gets back. Null if none. */
 export function bunksFreed(g: GameState, crew: readonly CrewMember[]): GameState | null {
+  // Another ship chosen, her page still to load: these are not her beds (playtest, 17 December 2026).
+  if (shipChanged()) return null;
   const now = g.ship.crewInHold ?? 0, n = Math.min(now, bedless(SHIP, crew));
   return n === now ? null : { ...g, ship: { ...g.ship, crewInHold: n || undefined } };
 }

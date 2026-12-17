@@ -69,6 +69,7 @@ export function accountsSide(side: HTMLElement, g: GameState): void {
       <dt>Salaries</dt><dd>${ps.months ? `<span class="loss">${owedText(ps)} due now</span>` : due(pay, false, ps.due)}</dd>
       <dt>Maintenance</dt><dd>${due(ms.months ? ms.owed : upkeep, ms.months > 0, ms.due)}</dd>
       <dt>Mortgage</dt><dd>${mg.paidOff ? "paid off" : due(mg.months ? mg.owed : mg.payment, mg.months > 0, mg.due)}</dd>
+      ${g.ship.berthOwed ? `<dt>Berthing</dt><dd><span class="loss">${cr(g.ship.berthOwed)} owed</span>, paid as soon as the account can</dd>` : ""}
       <dt>Every four weeks</dt><dd>Cr${(pay + upkeep + (mg.paidOff ? 0 : mg.payment)).toLocaleString()}</dd></dl>
     <p class="note">Salaries, maintenance and life support, and the mortgage: what the ship must earn every four weeks before any profit.</p>`;
   side.append(...hullNodes());

@@ -19,19 +19,19 @@ import { handFor, type CrewMember } from "../crew";
 import { hullLost, type Fault, type FaultKind } from "../upkeep";
 import { GOODS } from "../trade/tables";
 import { act, actions, run, startCombat, outcomeText, boardFightText, playerOpens, cantMove, firepower, theirShips, thrustNow, type CombatState, type ShipKind } from "./engine";
-import { wardShip } from "../escort";
-import { foeOf, HEAVY_TEMPER, inDanger, companyOf, type FoeId, type PirateDanger } from "./foes";
+import { wardShip, standsOff } from "../escort";
+import { foeOf, HEAVY_TEMPER, inDanger, companyOf, PACK_SHIPS, type FoeId, type PirateDanger } from "./foes";
 import { contactShip, mindOf } from "./targets";
 import { callForHelp } from "./distress";
 import { wingOf, foeShipName, pirateShip, strengthOf, craftShip, crewedShip, type CombatShip } from "./ships";
 import { BAND_KM, type Band, BAND_NAME } from "../distance";
-import { shipName, type ContactKind } from "../traffic";
+import { jumpedOut, shipName, type ContactKind } from "../traffic";
 import { dayOf } from "../calendar";
 import { freshName, metBefore, raidersOf, remembered, returning } from "./raiders";
 import { beatenFind, wreckFind, withFind, type Derelict, type PendingEvent } from "../encounters";
 import { fillHold } from "../trade/market";
 import { piracyCourt, warningCourt, SEARCH, STOWED_DM } from "../trade/contraband";
-import { attackId, honoursLetters, lawNow, powerName, withLaw, nameYieldDM, violenceOf, LAW_TIERS } from "../law";
+import { attackId, honoursLetters, lawNow, noQuarter, powerName, withLaw, nameYieldDM, violenceOf, LAW_TIERS } from "../law";
 import { inspection } from "./inspect";
 import { hashByChar, mulberry32, shuffled } from "../seeded";
 import { tenths, type Lot } from "../trade/cargo";
@@ -68,8 +68,12 @@ export interface PirateStart {
   /** Ships for the foe other than its usual ones (law.ts lawShips: heavier ones sent after us), and a temper of their own. */
   ships?: readonly { name: string; weight: number }[];
   temper?: import("./foes").Temper;
-  /** Their own words, in place of their kind's usual hail. */
+  /** Their own words, in place of their kind's usual hail; "" for none (engine.ts startCombat). */
   hail?: string;
+  /** The game hour they came (day x 24 + hour), if a fast-forward may have run past it (fastforward.ts stopFastForward). */
+  atH?: number;
+  /** The very ships, as they are, in place of any rolled: hunters alongside who have found us out. */
+  these?: { pirate: CombatShip; wing: CombatShip[] };
   /** Test combat: a group whatever the dice and the budget say (ships.ts wingOf), or none at all. */
   group?: "force" | "none";
   /** How dangerous the pirates are here (corsair.ts pirateDanger), or 2 for a base's own in strength. */
@@ -89,15 +93,16 @@ const IN_STRENGTH = 4;
 /**
  * Pirates met by chance size us up (the user's, 17 December 2026: most won't attack a strong ship, and those that do are a
  * pack or a heavy ship). A ship more than twice the strength of all of them is left alone; but one time in
- * IN_STRENGTH they come for her in a pack, or with a heavy ship and consorts, a match for her but not more than three times
- * her strength. `come` rolls a group at a danger. Null: they shadow us and leave.
+ * IN_STRENGTH they come for her in strength, a match for her but not more than three times her strength: half the time a
+ * pack of three or four (`pack`), else a heavy ship and consorts. `come` rolls a group at a danger. Null: they shadow us
+ * and leave.
  */
-function sizedUp<G extends { pirate: CombatShip; wing: CombatShip[] }>(ours: number, first: G, r: () => number, come: (danger: PirateDanger, force: boolean) => G): G | null {
+function sizedUp<G extends { pirate: CombatShip; wing: CombatShip[] }>(ours: number, first: G, r: () => number, come: (danger: PirateDanger, force: boolean) => G, pack: (ships: number) => G): G | null {
   const total = (x: G) => strengthOfAll([x.pirate, ...x.wing]);
   if (2 * total(first) >= ours) return first;
   if (r() >= 1 / IN_STRENGTH) return null;
-  for (let i = 0; i < 24; i++) { const x = come(i < 4 ? 1 : 2, true), t = total(x); if (2 * t >= ours && t <= 3 * ours) return x; }
-  return null;
+  const match = (tries: number, roll: (i: number) => G) => { for (let i = 0; i < tries; i++) { const x = roll(i), t = total(x); if (2 * t >= ours && t <= 3 * ours) return x; } return null; };
+  return (r() < 0.5 ? match(12, (i) => pack(3 + (i % 2))) : null) ?? match(24, (i) => come(i < 4 ? 1 : 2, true));
 }
 
 /** Pirates attack: the fight begins with their hail. The game's clock is held while it lasts. Met by chance (`wary`), they may think better of it: no fight, and a line in the log. */
@@ -108,7 +113,7 @@ export function startPirates(g: GameState, crew: readonly CrewMember[], extra = 
   const player = ourShip(g, crew);
   player.fuelTons = g.ship.fuel;
   const kind = foeOf(how.foe), space = kind.space ?? how.law?.auth?.id;
-  const foe = { ...kind, space, ...(how.ships ? { ships: how.ships, ...(how.temper ? { temper: how.temper } : {}) } : {}) };
+  const foe = { ...kind, space, ...(how.ships ? { ships: how.ships } : {}), ...(how.temper ? { temper: how.temper } : {}) };
   // Pirates (raiders.ts): one that got away may be back, under her own name; else no ship is given a name met before.
   // Rolled apart from the fight's own dice, so the fight goes as it would have.
   const isPirates = foe.id === "pirates", pr = mulberry32(seed ^ 0x6a09e667);
@@ -123,9 +128,10 @@ export function startPirates(g: GameState, crew: readonly CrewMember[], extra = 
     const rolled = pirateShip(rnd, inDanger(foe, danger));
     return { pirate: rolled, wing: how.group === "none" ? [] : wingOf(rnd, companyOf(foe, danger), rolled, ours, force) };
   };
+  const pack = (n: number) => { const [pirate, ...wing] = Array.from({ length: n }, () => pirateShip(rnd, { ...inDanger(foe, 1), ships: PACK_SHIPS })); return { pirate: pirate!, wing }; };
   const first = come(how.danger ?? 0, how.group === "force");
   if (back && backDesign) first.pirate = crewedShip(backDesign.text, back.name, foe, pr, true);
-  const met = how.wary ? sizedUp(ours, first, pr, come) : first;
+  const met = how.these ?? (how.wary ? sizedUp(ours, first, pr, come, pack) : first);
   if (!met) return { ...g, ship: { ...g.ship, log: logged(g, "A ship running without a transponder shadowed us for a while, saw what she was up against, and broke off.") } };
   const named = (x: CombatShip): CombatShip => {
     if (!isPirates || x.tons < 100 || x.name === back?.name) return x;
@@ -141,12 +147,12 @@ export function startPirates(g: GameState, crew: readonly CrewMember[], extra = 
   const heldClock = g.ship.pausedAt === undefined;
   // Always named, pirates when none is given (foeOf): an anti-piracy job counts only fights marked as pirates (the
   // user's, 15 December 2026, adventure run 2 Q10: hails, distress-call traps and ambushes went uncounted).
-  const combat: CombatState = { ...startCombat({ player, pirate, seed, range, canJump, ...(how.surprise ? { surprise: "pirate" as const } : {}), foe: foe.id, ...(how.hail ? { hail: how.hail } : {}), ...(wing.length ? { wing } : {}), ...(ward ? { ward, ...(how.orders ? { orders: true } : {}) } : {}) }), ...(how.illegal?.length ? { illegal: how.illegal } : {}), heldClock, ...(how.cause ? { cause: how.cause } : {}),
+  const combat: CombatState = { ...startCombat({ player, pirate, seed, range, canJump, ...(how.surprise ? { surprise: "pirate" as const } : {}), foe: foe.id, ...(how.hail !== undefined ? { hail: how.hail } : {}), ...(wing.length ? { wing } : {}), ...(ward ? { ward, ...(how.orders ? { orders: true } : {}) } : {}) }), ...(how.illegal?.length ? { illegal: how.illegal } : {}), heldClock, ...(how.cause ? { cause: how.cause } : {}),
     ...(how.jumpFuel !== undefined ? { jumpFuel: { need: how.jumpFuel, aboard: g.ship.fuel } } : {}), ...(how.law ? { law: how.law } : {}),
     ...(how.temper ? { temper: how.temper } : {}) };
-  const held = setPaused(stopFastForward(g), true);
+  const there = stopFastForward(g, false, how.atH), held = setPaused(there, true);
   const others = wing.length ? `, with ${wing.length === 1 ? `the ${wing[0]!.type} ${wing[0]!.name}` : `${wing.length} more (${wing.map((w) => w.type).join(", ")})`}` : "";
-  return { ...held, ship: { ...held.ship, combat, log: logged(g, `${(how.cause ?? foe.label).replace(/^./, (x) => x.toUpperCase())}: the ${pirate.type} ${pirate.name}${others} hailed us at ${BAND_NAME[range]} range. Red alert.${back && pirate.name === back.name ? ` ${metBefore(back, g.at)}` : ""}`) } };
+  return { ...held, ship: { ...held.ship, combat, log: logged(there, ...(ward ? [] : standsOff(g)), `${(how.cause ?? foe.label).replace(/^./, (x) => x.toUpperCase())}: the ${pirate.type} ${pirate.name}${others} ${how.hail === "" ? "came at us" : "hailed us"} at ${BAND_NAME[range]} range${how.hail === "" ? ", without a word" : ""}. Red alert.${back && pirate.name === back.name ? ` ${metBefore(back, g.at)}` : ""}`) } };
 }
 
 /** Combat training (Sensors): who they are, how it starts, at what range, their ships and their crews. */
@@ -254,7 +260,10 @@ export function startAttack(g: GameState, crew: readonly CrewMember[], contact: 
   // Boarded before (a mission's target, still about): what we left aboard her, and an empty safe (the second outlaw run:
   // one ship paid Cr90,000 from her safe twice).
   const left = g.ship.looted?.[contact.id];
-  const target = { ...found, ship: { ...found.ship, name: contact.name, ...(left ? { cargo: left, purse: 0 } : {}) } };
+  // Fought before and still about, she is as that fight left her, and remembers us (playtest, 17 December 2026: good as new within the hour).
+  const was = g.ship.fought?.[contact.id];
+  const target = { ...found, ship: { ...found.ship, name: contact.name, ...(left ? { cargo: left, purse: 0 } : {}),
+    ...(was ? { hull: was.hull, crits: { ...was.crits }, mounts: found.ship.mounts.map((m) => ({ ...m, state: was.mounts[m.id] ?? m.state })) } : {}) } };
   const player = ourShip(g, crew);
   player.fuelTons = g.ship.fuel;
   const clear = !g.ship.trip && (g.ship.loc.mode === "clear" || g.ship.loc.mode === "space");
@@ -271,7 +280,7 @@ export function startAttack(g: GameState, crew: readonly CrewMember[], contact: 
   const kinds: ShipKind[] = [...escorts.map((e) => ({ foe: e.foe, lawful: e.lawful })), ...group.map(() => ({ foe: target.foe, lawful: target.lawful }))];
   const theirs = !!opts.theyOpen;
   const begun: CombatState = { ...startCombat({ player, pirate: target.ship, seed, range, canJump, foe: target.foe, ...(theirs ? (opts.hail ? { hail: opts.hail } : {}) : { by: "player" as const }), ...(wing.length ? { wing } : {}) }),
-    heldClock: g.ship.pausedAt === undefined, contact: contact.id, lawful: theirs ? false : target.lawful, ...(opts.hijack ? { hijack: true } : {}),
+    heldClock: g.ship.pausedAt === undefined, contact: contact.id, lawful: theirs ? false : target.lawful, ...(opts.hijack ? { hijack: true } : {}), ...(was?.knew ? { knewUs: true } : {}),
     ...(opts.marque && target.lawful ? { marque: opts.marque } : {}),
     ...(nameYieldDM(g) ? { nameDM: nameYieldDM(g) } : {}),
     cause: theirs ? `The ${target.ship.type} ${target.ship.name} opened fire on us` : `${how === "fire" ? "We opened fire on" : "We called on"} the ${target.ship.type} ${target.ship.name}`,
@@ -280,7 +289,7 @@ export function startAttack(g: GameState, crew: readonly CrewMember[], contact: 
   const combat = theirs ? begun : playerOpens(begun, how, mindOf(begun), target.lawful ? (s) => callForHelp(s, !!g.ship.dark) : undefined);
   const held = setPaused(stopFastForward(g), true);
   const said = theirs ? `The ${target.ship.type} ${target.ship.name} opened fire on us at ${BAND_NAME[range]} range. Red alert.` : `${how === "fire" ? "Opened fire on" : "Called on"} the ${target.ship.type} ${target.ship.name} at ${BAND_NAME[range]} range${how === "demand" ? " to heave to" : ""}. Red alert.`;
-  return passTime({ ...held, ship: { ...held.ship, combat, log: logged(g, ...[...(combat.call?.lines ?? [])].reverse(), said) } },
+  return passTime({ ...held, ship: { ...held.ship, combat, log: logged(g, ...standsOff(g), ...[...(combat.call?.lines ?? [])].reverse(), said) } },
     (combat.minutes - begun.minutes) / 60);
 }
 
@@ -511,14 +520,17 @@ export function applyOutcome(g: GameState, c: CombatState): GameState {
     const how = foe.id === "patrol" ? "Arrested by the system patrol" : "Arrested by pirate hunters", law = lawNow(g, auth), here = { ...c.law, auth };
     const look = take.inspect && !ours ? inspection(law, c, ship.hold.filter((l) => l.kind === "goods" && l.stolen && seen(l))) : null;
     const charge = look ? (look.found ? { bench: here, warning: look.found } : null) : c.law.charge ?? (law.warning ? { bench: here, warning: law.warning } : null);
+    // Found out by hunters who take no prisoners (law.ts noQuarter): they cast off and open fire (fights.ts standDown).
+    const doomed = foundOut(c) && noQuarter(law) && !!look?.found;
     if (look) lines.push(look.text);
     // This fight, as the watch lists measure it (fightCircumstance), and proven: we were caught in the act. Its letter of
     // marque counts where the courts honour letters. It is reported once the fight is over (fights.ts).
     if (ours) ship.court = { ...piracyCourt(g, here, `${fired ? "firing on" : "threatening"} the ${victimOf(c)}`, violenceOf(fightCircumstance(c)), how, true, !!c.marque && honoursLetters(auth.id)),
       tried: attackId(logDate(g), victimOf(c), here.where, c.seed) };
-    else if (charge) ship.court = warningCourt(g, charge.bench, charge.warning, how);
+    else if (charge && !doomed) ship.court = warningCourt(g, charge, how);
     // Taken in under guard once the fight is put away (fights.ts takenIn).
-    if (ship.court) lines.push(`Arrested, taken in to orbit of the main world, and held for ${possessive(ship.court.where)} court.`);
+    if (doomed) lines.push("They aren't taking us in: they cast off, and open fire.");
+    else if (ship.court) lines.push(`Arrested${ship.loc.mode === "orbit" && ship.loc.body === "main" && !ship.trip ? "" : ", taken in to orbit of the main world,"} and held for ${possessive(ship.court.where)} court.`);
     else if (look) ship = withLaw({ ...g, ship }, auth, { ...law, cleared: true }).ship;
     else lines.push("They had nothing to hold us for, and let us go.");
   }
@@ -542,10 +554,10 @@ export function applyOutcome(g: GameState, c: CombatState): GameState {
     const at = (c.fallen ?? []).find((f) => f.ship === w) ?? c;
     return at.docked || boarded ? BAND_KM.adjacent : BAND_KM[at.range ?? c.range];
   };
-  const leave = (d: Derelict) => { ship = withFind({ ...g, ship }, { ...d, fight: c.seed, aim: true }).ship; };
+  const leave = (d: Derelict, w: CombatShip) => { ship = withFind({ ...g, ship }, { ...d, fight: c.seed, aim: true, ...(d.beaten && cantMove(w) ? { crippled: true } : {}) }).ship; };
   // What a beaten ship offers as a prize (marque.ts PrizeOffer): under a letter, or a pirate that surrendered.
   const offerOf = (w: CombatShip, issuer: string, enemy: string): PrizeOffer => ({ name: w.name, type: w.type, ...(w.design ? { design: w.design } : {}), tons: w.tons, value: valueNew(w),
-    condition: Math.max(0, w.hull / w.hullMax), cargo: cargoLeft(w), purse: w.purse ?? 0, issuer, enemy, raid: c.seed,
+    condition: Math.max(0, w.hull / w.hullMax), cargo: cargoLeft(w), purse: w.purse ?? 0, issuer, enemy, raid: c.seed, ...lostOf(w),
     // No jump drive, or hers destroyed (Severity 3+, Core p170): she can't be sailed to a prize court (year-long
     // pirate run: ships with destroyed drives were sailed two jumps).
     ...(w.jump === 0 || (w.crits.jdrive ?? 0) >= 3 ? { noJump: true } : {}) });
@@ -553,12 +565,12 @@ export function applyOutcome(g: GameState, c: CombatState): GameState {
   if (offer) {
     leave(beatenFind(g, { id: `${g.at}|${c.seed}|prize`, kind: "salvage", title: `Prize: the ${them.type} ${them.name}`,
       text: `The ${them.name} ${c.outcome === "taken" ? "is held by our boarders" : "has struck to us"} under ${powers(c.marque!.issuer)} letter. Take her whole as a prize (two of the crew sail her to one of ${powers(c.marque!.issuer)} prize courts), or board her and take what our hold will carry.`,
-      prizeOffer: offerOf(them, c.marque!.issuer, c.marque!.enemy) }, them, kmTo(them, o === "yielded")));
+      prizeOffer: offerOf(them, c.marque!.issuer, c.marque!.enemy) }, them, kmTo(them, o === "yielded")), them);
     lines.push(`The ${them.name} is ours to take as a prize, or to loot: at Sensors, alongside her.`);
   }
   // A ship that yielded to us (or was crippled and gave up): we board her and take what our hold will carry, and her safe.
   if (!offer && (o === "yielded" || (o === "pirates disabled" && foe.id === "merchant")) && them.cargo && !c.hijack) {
-    const r = boardAndLoot({ ...g, ship }, { name: them.name, type: them.type, design: them.design, cargo: cargoLeft(them), purse: them.purse ?? 0, raid: c.seed });
+    const r = boardAndLoot({ ...g, ship }, { name: them.name, type: them.type, design: them.design, cargo: cargoLeft(them), purse: them.purse ?? 0, raid: c.seed, ...lostOf(them) });
     ship = r.ship;
     if (c.contact?.startsWith("m|")) ship.looted = { ...ship.looted, [c.contact]: r.rest };
     lines.push(r.line);
@@ -571,19 +583,21 @@ export function applyOutcome(g: GameState, c: CombatState): GameState {
       const prize = offerOf({ ...them, cargo: r.rest, cargoLost: 0, purse: 0 }, "", c.law?.auth?.id ?? "");
       leave(beatenFind(g, { id: `${g.at}|${c.seed}|prize`, kind: "salvage", title: `Robbed: the ${them.type} ${them.name}`,
         text: `The ${them.name} has struck to us. With no letter of marque no prize court would have her, ${prize.noJump ? "and she can't jump, to be sold at a corsair base" : "but two of the crew can sail her to a corsair base, to be sold there"}.`,
-        prizeOffer: { ...prize, outlaw: true, ...(r.rest.length ? {} : { looted: true }) } }, them, kmTo(them, true)));
+        prizeOffer: { ...prize, outlaw: true, ...(r.rest.length ? {} : { looted: true }) } }, them, kmTo(them, true)), them);
       lines.push(prize.noJump ? `The ${them.name} can't jump, so there's no taking her whole: let her go at Sensors.` : `The ${them.name} is ours to take whole, or to let go: at Sensors, alongside her.`);
     // Emptied too, rather than gone without a word (playtest, 16 December 2026: an X-boat, which has no drive to move her).
     } else if (still && (r.rest.length || !c.contact?.startsWith("m|"))) {
       leave(beatenFind(g, { id: `${g.at}|${c.seed}|prize`, kind: "salvage", title: `Adrift: the ${them.type} ${them.name}`,
         text: `The ${them.name} has struck to us, and can't move under her own power. ${r.rest.length ? "What our hold had no room for is still aboard her." : "There's nothing left aboard her to take."}`,
-        prizeOffer: { ...offerOf({ ...them, cargo: r.rest, cargoLost: 0, purse: 0 }, "", ""), stranded: true, ...(r.rest.length ? {} : { looted: true }) } }, them, kmTo(them, true)));
+        prizeOffer: { ...offerOf({ ...them, cargo: r.rest, cargoLost: 0, purse: 0 }, "", ""), stranded: true, ...(r.rest.length ? {} : { looted: true }) } }, them, kmTo(them, true)), them);
     } else if (r.rest.length) lines.push(`The ${them.name} goes on her way with the rest.`);
   }
   // A group: what became of each of theirs that left the fight before the end, logged before the end itself.
-  const fell = (c.fallen ?? []).map((f) => `The ${f.ship.type} ${f.ship.name} ${FELL[f.outcome] ?? "left the fight"}.${f.boardFight ? ` ${boardFightText(f.boardFight)}` : ""}`);
+  // A carried craft's name says what she is already ("the Iron Debt's pinnace").
+  const called = (w: CombatShip) => (/'s? [a-z]/.test(w.name) ? `The ${w.name}` : `The ${w.type} ${w.name}`);
+  const fell = (c.fallen ?? []).map((f) => `${called(f.ship)} ${FELL[f.outcome] ?? "left the fight"}.${f.boardFight ? ` ${boardFightText(f.boardFight)}` : ""}`);
   // One boarded, or boarding us, as another of them ended it.
-  for (const p of c.wing ?? []) if (p.boardFight) fell.push(`The ${p.ship.type} ${p.ship.name}, still there at the end. ${boardFightText(p.boardFight)}`);
+  for (const p of c.wing ?? []) if (p.boardFight) fell.push(`${called(p.ship)}, still there at the end. ${boardFightText(p.boardFight)}`);
   // Beaten ships: a wreck to salvage (encounters.ts wreckFind), or, a pirate disabled and her crew surrendered, a prize.
   // A patrol or merchant disabled is no prize of ours. Of a group's, there's time to work only one, and we pick which at
   // Sensors (encounters.ts pickOne).
@@ -604,10 +618,10 @@ export function applyOutcome(g: GameState, c: CombatState): GameState {
     // her crew are handed over for the bounty and the ship condemned (the user's, 15 December 2026).
     if (prize) leave(beatenFind(g, { id, kind: "salvage", title: `Prize: the ${w.type} ${w.name}`,
       prizeOffer: { ...offerOf(w, "", ""), pirates: Math.max(1, w.crew.aboard) },
-      text: `The ${w.name} ${struck ? "has struck: her crew have" : "is crippled and her crew have"} surrendered. Take her as a prize (the bounty on each of her crew paid now, and two of ours sail her to any starport, naval base or scout base for ${Math.round(PRIZE_SHARE * 100)}% of her value), or board her and take what she carries.` }, w, kmTo(w, struck)));
+      text: `The ${w.name} ${struck ? "has struck: her crew have" : "is crippled and her crew have"} surrendered. Take her as a prize (the bounty on each of her crew paid now, and two of ours sail her to any starport, naval base or scout base for ${Math.round(PRIZE_SHARE * 100)}% of her value), or board her and take what she carries.` }, w, kmTo(w, struck)), w);
     else leave(wreckFind(g, id, { ...w, fuel: Math.round(tanksOf(w) * Math.max(0, 1 - w.fuelLost)), hold: Math.floor(w.hold * Math.max(0, 1 - w.cargoLost)) },
-      c.marque ? { marque: c.marque.issuer } : { stolen: true, raid: c.seed }, kmTo(w)));
-    lines.push(prize ? `The ${w.name} is ours to take as a prize: at Sensors, alongside her.` : `The ${possessive(w.name)} wreck is ours to salvage: at Sensors, alongside her.`);
+      c.marque ? { marque: c.marque.issuer } : { stolen: true, raid: c.seed }, kmTo(w)), w);
+    lines.push(prize ? `The ${w.name} is ours to take as a prize: at Sensors, alongside her.` : `What is left of the ${w.name} is ours to salvage: at Sensors, alongside her.`);
   }
   if ((ship.derelicts ?? []).filter((d) => d.fight === c.seed).length > 1) lines.push("There's time to work only one of them: once we start on one, the rest drift away.");
   // A ship of the law's, disabled: no prize of ours without a letter, so say what becomes of her (playtest, 16 December 2026: gone without a word).
@@ -625,11 +639,19 @@ export function applyOutcome(g: GameState, c: CombatState): GameState {
   // Pirate ships met, and what became of them (raiders.ts): their names never given to another, and those that got away
   // free to come back.
   if (foe.id === "pirates") ship.raiders = remembered(ship.raiders, raidersOf(c, g.at, logDate(g)));
-  // A ship we fought is gone from the traffic: run off, taken, or a wreck.
+  // A ship we fought is gone from the traffic: run off, taken, or a wreck. A mission's that got away is lost to us for a
+  // week only, and then where her route has her (playtest, 17 December 2026: for ever, though Contacts said where she was).
   if (c.contact) {
-    ship.gone = [c.contact, ...(ship.gone ?? []).filter((x) => x !== c.contact)].slice(0, 40);
+    const hers = theirShips(c).find((x) => x.key === "e0")?.outcome, beaten = c.scuttled || /^(pirates (destroyed|disabled)|yielded|taken)$/.test(hers ?? "");
+    ship.gone = [c.contact.startsWith("m|") && !beaten ? jumpedOut(c.contact, dayOf(logDate(g))) : c.contact, ...(ship.gone ?? []).filter((x) => x !== c.contact)].slice(0, 40);
     if (ship.target?.id === c.contact) { delete ship.target; delete ship.chase; }
   }
+  // A mission's ship, which stays in the traffic: as we left her, and whether she knows who we are.
+  const met = c.contact?.startsWith("m|") ? theirShips(c).find((x) => x.key === "e0") : undefined;
+  if (met && met.outcome !== "pirates destroyed" && !c.scuttled) ship.fought = { ...ship.fought, [c.contact!]: { hull: Math.max(1, met.ship.hull), crits: { ...met.ship.crits },
+    mounts: Object.fromEntries(met.ship.mounts.map((m) => [m.id, m.state])), knew: !g.ship.dark || !!c.knewUs || !!c.call?.named } };
+  // A crew paid or frightened into silence says nothing of what they see us do after it either (the user's, 17 December 2026).
+  if (c.hush?.ok) ship.hushed = [...new Set([...(c.contact ? [c.contact] : []), `d|${g.at}|${c.seed}|prize`, ...(ship.hushed ?? [])])].slice(0, 40);
   if (o === "destroyed") { delete ship.target; delete ship.chase; delete ship.trip; }
   if (o === "destroyed") ship.ended = { by: "fight", date: logDate(g), at: g.at, why: foe.id === "pirates" ? `destroyed by pirates (the ${them.type} ${them.name})` : `destroyed in a fight with the ${them.type} ${them.name}` };
   const boardText = boardFightText(c.boardFight);
@@ -642,6 +664,9 @@ export function applyOutcome(g: GameState, c: CombatState): GameState {
   // The hull points lost go on the HUD, in red.
   return hullCost ? withHud({ ...g, ship }, [{ alert: hullCost }]) : { ...g, ship };
 }
+
+/** Let aboard by hunters with only a description of us, for them to see who we are. */
+export const foundOut = (c: CombatState): boolean => !!foeOf(c.foe).take.inspect && (c.outcome === "complied" || c.outcome === "surrendered");
 
 /** A patrol ship or a pirate hunter: the law's own ship. */
 const lawShip = (k: ShipKind): boolean => !!foeOf(k.foe).take.arrest;
@@ -663,7 +688,7 @@ export const cargoLeft = (w: CombatShip): { d66: number; name: string; tons: num
  * Board a ship that struck to us and take what our hold will carry, the most valuable first, and her safe. Under a
  * letter of marque the goods are its issuer's prize goods, and ours; otherwise they are stolen (trade/stolen.ts).
  */
-export function boardAndLoot(g: GameState, them: { name: string; type?: string; design?: string; cargo: readonly { d66: number; name: string; tons: number }[]; purse: number; raid?: number }, marque?: string): { ship: GameState["ship"]; line: string; rest: { d66: number; name: string; tons: number }[]; nothing: boolean } {
+export function boardAndLoot(g: GameState, them: { name: string; type?: string; design?: string; cargo: readonly { d66: number; name: string; tons: number }[]; purse: number; raid?: number; lost?: number }, marque?: string): { ship: GameState["ship"]; line: string; rest: { d66: number; name: string; tons: number }[]; nothing: boolean } {
   const worth = (d66: number) => GOODS.find((x) => x.d66 === d66)?.base ?? 0;
   const { hold, took, rest, room } = fillHold(g, [...them.cargo].sort((a, b) => worth(b.d66) - worth(a.d66)),
     (l, tons) => ({ kind: "goods", d66: l.d66, name: l.name, tons, paid: 0, from: g.at, bought: logDate(g), ...(marque ? { marque } : { stolen: true, ...(them.raid !== undefined ? { raid: them.raid } : {}) }) }));
@@ -677,8 +702,12 @@ export function boardAndLoot(g: GameState, them: { name: string; type?: string; 
   const list = andList(took) || "nothing", nothing = !took.length;
   // Her safe is plunder, not a prize court's award (the user's pick 17b, 14 December 2026).
   return { rest, nothing, ship: { ...g.ship, hold, fuel: g.ship.fuel + fuel, credits: g.ship.credits + them.purse, books: booked(g.ship, "plunder", them.purse) },
-    line: `We boarded the ${them.name} and took ${list}${carried > room ? `; our hold had room for ${room} t of her ${carried} t` : ""}.` };
+    line: `We boarded the ${them.name} and took ${list}${carried > room ? `; our hold had room for ${room} t of her ${carried} t` : ""}.${lostText(them.lost)}` };
 }
+
+/** How much of a ship's cargo the fight cost her, for what is said of her hold. */
+export const lostOf = (w: CombatShip): { lost?: number } => (w.cargo?.length && w.cargoLost > 0 ? { lost: w.cargoLost } : {});
+export const lostText = (lost?: number): string => (!lost ? "" : lost >= 1 ? " Her cargo was lost in the fight." : ` ${Math.round(lost * 100)}% of her cargo was lost in the fight.`);
 
 /** What a ship's tanks hold, t, from her design (0 if it isn't known). */
 function tanksOf(s: { name: string; type: string; design?: string }): number {
@@ -702,20 +731,24 @@ export function lootPrize(g: GameState): GameState {
   const ev = g.ship.event!, r = boardAndLoot(g, o, o.issuer || undefined);
   // Looted, she is still there to take as a prize, with what's left aboard her (the user's, 15 December 2026: she
   // vanished): back on the sensors alongside us, emptied, her safe with her.
-  const left: PendingEvent = { ...ev, prizeOffer: { ...o, cargo: r.rest, purse: 0, ...((o.stranded || o.outlaw) && r.rest.length ? {} : { looted: true }) } };
+  const left: PendingEvent = { ...ev, prizeOffer: { ...o, cargo: r.rest, purse: 0, ...(r.rest.length ? {} : { looted: true }) } };
   const back = withFind({ ...g, ship: r.ship }, { ...beatenFind(g, left, o, BAND_KM.adjacent), aim: true }).ship;
-  return transferring({ ...g, ship: { ...back, event: undefined, log: logged({ ...g, ship: back }, r.line) } });
+  const done: GameState = { ...g, ship: { ...back, event: undefined, log: logged({ ...g, ship: back }, r.line) } };
+  return r.nothing ? done : transferring(done);
 }
 
-/** What paying off a yielded ship's crew costs: Cr2,000 a head. */
-export const hushCost = (c: CombatState) => 2_000 * c.ships.pirate.crew.aboard;
+/** What paying off the crews of the ships that struck to us costs: Cr2,000 a head. */
+export const hushCost = (c: CombatState) => 2_000 * struckTo(c).reduce((t, x) => t + x.ship.crew.aboard, 0);
 
 /** Who talks to a yielded crew: our best at Persuade, with INT or SOC to pay them, STR or SOC to threaten them. */
 export const hushHand = (crew: readonly CrewMember[], how: "pay" | "threat") => handFor(crew, "Persuade", how === "pay" ? ["INT", "SOC"] : ["STR", "SOC"]);
 
-/** A lawful ship we attacked and boarded (she yielded, was taken, or a merchant crippled and heaved to): her crew can be silenced. */
-export const canHush = (c: CombatState): boolean => !c.training && c.by === "player" && !!c.lawful
-  && (c.outcome === "yielded" || c.outcome === "taken" || (c.outcome === "pirates disabled" && foeOf(c.foe).id === "merchant"));
+/** The lawful ships we attacked that are in our hands (struck, taken, or a merchant crippled and heaved to): the last one fought, or before the end (playtest, 17 December 2026). */
+export const struckTo = (c: CombatState): ReturnType<typeof theirShips> => c.training || c.by !== "player" || !c.outcome || ["destroyed", "surrendered", "boarded", "jumped"].includes(c.outcome) ? []
+  : theirShips(c).filter((x) => x.kind.lawful && (x.outcome === "yielded" || x.outcome === "taken" || (x.outcome === "pirates disabled" && foeOf(x.kind.foe).id === "merchant")));
+
+/** Whether there is a crew to be silenced. */
+export const canHush = (c: CombatState): boolean => struckTo(c).length > 0;
 
 /**
  * "You didn't see us" (house rule; the Drinaxian Companion p77 speaks of intimidation and bribery of this sort): a
@@ -732,7 +765,7 @@ export function hushCrew(g: GameState, how: "pay" | "threat", crew: readonly Cre
   const r = shuffled(c.seed ^ 0x5bd1e995 ^ (how === "pay" ? 1 : 2)), d6 = () => Math.floor(r() * 6) + 1;
   const ours = [d6(), d6()], theirs = [d6(), d6()];
   const us = ours[0]! + ours[1]! + best.dm + (how === "pay" ? 2 : 0), them = theirs[0]! + theirs[1]! + 1, ok = us > them;
-  const name = c.ships.pirate.name;
+  const name = struckTo(c).map((x) => x.ship.name).join(" and the ");
   const text = how === "pay"
     ? ok ? `${best.name} pays the ${possessive(name)} crew Cr${cost.toLocaleString()} to forget they ever saw us (${us} against ${them}): she won't report it.`
       : `${best.name} offers the ${possessive(name)} crew money to keep quiet; her captain won't take it (${us} against ${them}).`
@@ -803,3 +836,6 @@ export function closeCombat(g: GameState): GameState {
   const after: GameState = { ...applied, ship };
   return c.heldClock ? setPaused(after, false) : after;
 }
+
+/** What the hold carries, t. */
+export const tonsIn = (g: GameState): number => g.ship.hold.reduce((t, l) => t + l.tons, 0);

@@ -131,7 +131,9 @@ export function trackOf(c: Contact, system: StarSystem, bodies: readonly Body[],
 export function targetContact(t: Target, hour: number): Contact {
   // Her drive lit while she's thrusting (an orbit's turning aside).
   const lit = t.track.legs.some((l) => !("circle" in l) && hour >= l.t0 && hour < l.t1 && Math.hypot(l.a[0], l.a[1]) > 0);
-  return { id: t.id, name: t.name, kind: t.kind, tons: t.tons, mission: t.mission, transponder: t.transponder, thrust: lit ? 1 : 0,
+  // Her course in over, and there she stays.
+  const lies = t.track.end.kind === "stay" && t.track.legs.length > 1 && hour >= t.track.legs[t.track.legs.length - 1]!.t0;
+  return { id: t.id, name: t.name, kind: t.kind, tons: t.tons, mission: lies ? "in orbit" : t.mission, transponder: t.transponder, thrust: lit ? 1 : 0,
     place: { body: t.track.frame, mode: "space", km: 0, bearing: 0 }, track: t.track, ...(t.fleet ? { fleet: t.fleet } : {}), ...(t.danger !== undefined ? { danger: t.danger } : {}) };
 }
 

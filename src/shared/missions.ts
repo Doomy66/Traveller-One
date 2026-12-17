@@ -6,7 +6,7 @@
  * The book's Random Mission table decides (CRB p93), rolled again only where the ship still can't play it out:
  * 11 assassinate, 13 destroy a target (anti-piracy from an anti-piracy patron with a corsair base within 4 parsecs),
  * 14 steal from a target, 21 retrieve data (a data packet off a ship), 23 find a lost cargo, 24 find a lost person,
- * 55 salvage a ship, 61 hijack a ship, 63 protect a target (anti-piracy, as 13, or in port an escort: escort.ts), 64 save a target. Everything about
+ * 55 salvage a ship, 61 hijack a ship, 63 protect a target (anti-piracy, as 13, or in port an escort: escort.ts), 64 save a target (in port an escort too, or a ship to find). Everything about
  * how they run is house rules, the user's, each marked in docs/missions.md.
  */
 import { andList } from "./text";
@@ -16,14 +16,14 @@ import { parsecs, systemOfWorld, type Universe, type World } from "./universe";
 import { dayOf, addDays, clockHours } from "./calendar";
 import { type GameState } from "./game";
 import { GOODS, randomCargo } from "./trade/tables";
-import { canTrade } from "./trade/market";
+import { canTrade, tradesWithUs } from "./trade/market";
 import { hasHiddenBase } from "./corsair";
 import { authorityOf } from "./law";
 import { bodiesFor } from "./bases";
 import { clearOf } from "./travel";
 import { AU_KM } from "@planethex/gen/jump";
 import { SHIP } from "./ship";
-import { courseJumps, fuelPlanFor, jobDays, jumpsFrom } from "./route";
+import { courseJumps, fuelPlanFor, jobDays, jumpsFrom, reachOf } from "./route";
 import type { ContactKind } from "./traffic";
 import { kindValue, kindTons } from "./combat/targets";
 
@@ -367,7 +367,7 @@ export const cargoWorth = (c: readonly Cargo[]) => c.reduce((t, x) => t + (GOODS
 
 /** Worlds the fuelled course reaches in `jumps` of the ship's jump (here first), by the fewest jumps, not a straight line. */
 const within = (u: Universe, g: GameState, here: World, jumps: number, f: (w: World) => boolean = () => true) =>
-  [...jumpsFrom(u, here, Math.max(1, SHIP.jump), jumps, fuelPlanFor(g)).keys()].filter(f).sort((a, b) => parsecs(here, a) - parsecs(here, b));
+  [...jumpsFrom(u, here, reachOf(g), jumps, fuelPlanFor(g)).keys()].filter(f).sort((a, b) => parsecs(here, a) - parsecs(here, b));
 
 /** Who the patron is to the report: where it is reported (the place they were met). */
 const backText = (here: World, who: Offerer) => (who.station ? `the ${who.station} base at ${here.name}` : here.name);
@@ -415,7 +415,7 @@ function rescueMission(u: Universe, g: GameState, here: World, d: Dice, want: Wa
   if (want === "cargo") goals.push({ id: "cargo", text: `her cargo (${tonsOf(cargo)} t) brought back to ${backText(here, who)}`, pay: round100(worth / 4), tons: tonsOf(cargo) });
   if (want === "vessel") goals.push({ id: "vessel", text: `the ${name} brought in to ${backText(here, who)}`, pay: round100(value * SALVAGE_SHARE) });
   // There and back by the fuelled course, and two weeks to search.
-  const jumps = jumpsFrom(u, here, Math.max(1, SHIP.jump), 2, fuelPlanFor(g)).get(w) ?? 2;
+  const jumps = jumpsFrom(u, here, reachOf(g), 2, fuelPlanFor(g)).get(w) ?? 2;
   const days = Math.max(21, jobDays(jumps, 14, true));
   const whose = want === "crew" ? "Her crew are what matter" : want === "cargo" ? "Her cargo is what matters" : "The ship herself is what matters";
   const brief = `The ${kind} ${name} went missing on ${lost} in the ${w.name} system, last heard ${where}. ${whose}. ${rival ? "Others may be looking for her too. " : ""}Search the area (Piloting) once there.`;
@@ -435,7 +435,7 @@ function routeOf(u: Universe, g: GameState, here: World, d: Dice): Stop[] | null
   if (!starts.length) return null;
   const start = d.d6() <= 2 && canTrade(here) ? here : pickOf(d, starts);
   const now = clockHours(g), pc = parsecs(here, start);
-  let arrive = start === here ? now + 6 + d.d6() * 6 : now + Math.ceil(pc / Math.max(1, SHIP.jump)) * 8 * 24 + d.d6() * 24;
+  let arrive = start === here ? now + 6 + d.d6() * 6 : now + Math.ceil(pc / reachOf(g)) * 8 * 24 + d.d6() * 24;
   const route: Stop[] = [];
   let at = start;
   for (let i = 0; i < 3; i++) {
@@ -476,7 +476,7 @@ function targetMission(u: Universe, g: GameState, here: World, d: Dice, goal: Ta
   // A pirate's company is pirates, a trap's too (the corners run: the Navy's corvette guarded the pirate it sent us after).
   const guardKind: ContactKind | undefined = escort ? (goal === "pirate" ? "Unknown" : who.station === "naval" || who.official ? "Patrol Corvette" : "Police Cutter") : undefined;
   // Delivered elsewhere: a hijacked ship always (the patron's contacts there); a cargo now and then.
-  const away = within(u, g, here, 2, (w) => w !== here && canTrade(w));
+  const away = within(u, g, here, 2, (w) => w !== here && tradesWithUs(g, w));
   const deliver = (goal === "ship" || ((goal === "cargo" || goal === "cargo+destroy") && d.d6() >= 5)) && away.length ? (() => { const w = pickOf(d, away); return { at: w.at, name: w.name }; })() : undefined;
   const person = goal === "person" || hit ? `${pickOf(d, ["Ana", "Bren", "Cass", "Dov", "Elin", "Fenn", "Gael", "Hana", "Ivo", "Jarl", "Kesi", "Lio"])} ${pickOf(d, ["Ashdown", "Brannoc", "Corvane", "Falke", "Harrow", "Kessler", "Marrok", "Orsini", "Strand", "Varga"])}` : undefined;
   // An assassination's mark goes down with the ship: not one to take off her.
@@ -510,7 +510,7 @@ function targetMission(u: Universe, g: GameState, here: World, d: Dice, goal: Ta
   // Until she leaves her last stop, then the fuelled course from there to where it is delivered, and a little.
   const last = route[route.length - 1]!, lastLeave = last.leave;
   const fromW = u.byHex.get(last.at), toW = u.byHex.get(deliver?.at ?? here.at);
-  const onward = fromW && toW ? courseJumps(u, fromW, toW, Math.max(1, SHIP.jump), fuelPlanFor(g)) ?? 2 : 2;
+  const onward = fromW && toW ? courseJumps(u, fromW, toW, reachOf(g), fuelPlanFor(g)) ?? 2 : 2;
   const days = Math.ceil((lastLeave - clockHours(g)) / 24) + (onward ? Math.max(14, jobDays(onward, 2)) : 14);
   return { kind: "target", text, to: deliver?.at ?? here.at, toName: deliver?.name ?? here.name, days, pay: 0, goals, brief, target, ...(spyWord ? { spy: spyWord } : {}) };
 }

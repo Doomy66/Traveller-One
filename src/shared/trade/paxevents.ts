@@ -33,7 +33,7 @@ import { parsecs, systemOfWorld, type Universe, type World } from "../universe";
 import { dayOf } from "../calendar";
 import { bodiesFor } from "../bases";
 import { clearOf } from "../travel";
-import { SHIP } from "../ship";
+import { reachOf } from "../route";
 import { moraleDM } from "../payroll";
 import { aboard, serviceOf, stewardsCover, stewardsOf, PASSAGE_NAME } from "./passengers";
 import { hashByChar, diceFrom } from "../seeded";
@@ -103,10 +103,10 @@ function shadowHours(u: Universe, w: World, date: string): number {
 
 /** How many days a group's trip should take: ten days a jump (a week in jump, and the rest), and the flights out
  * through the jump shadows at the start and in through them at the end (house rule). */
-function expectedDays(u: Universe, p: Passenger): number {
+function expectedDays(u: Universe, g: GameState, p: Passenger): number {
   const a = u.byHex.get(p.from), b = u.byHex.get(p.to);
   if (!a || !b) return 10;
-  const jumps = Math.max(1, Math.ceil(parsecs(a, b) / Math.max(1, SHIP.jump)));
+  const jumps = Math.max(1, Math.ceil(parsecs(a, b) / reachOf(g)));
   return jumps * 10 + Math.ceil((shadowHours(u, a, p.boarded) + shadowHours(u, b, p.boarded)) / 24);
 }
 
@@ -120,10 +120,10 @@ const PATIENCE_DAYS = 28;
  */
 export function giveUp(g: GameState, u: Universe, here: World): GameState {
   const days = (p: Passenger) => dayOf(g.date) - dayOf(p.boarded);
-  const gone = (g.ship.passengers ?? []).filter((p) => p.passage !== "low" && !p.mission && p.to !== here.at && days(p) > 10 + PATIENCE_DAYS && days(p) > expectedDays(u, p) + PATIENCE_DAYS);
+  const gone = (g.ship.passengers ?? []).filter((p) => p.passage !== "low" && !p.mission && p.to !== here.at && days(p) > 10 + PATIENCE_DAYS && days(p) > expectedDays(u, g, p) + PATIENCE_DAYS);
   if (!gone.length) return g;
   const back = gone.reduce((t, p) => t + p.fare, 0);
-  const lines = gone.map((p) => `${p.count} ${PASSAGE_NAME[p.passage].toLowerCase()} passenger${p.count === 1 ? "" : "s"} for ${u.byHex.get(p.to)?.name ?? p.to}, ${days(p) - expectedDays(u, p)} days later than promised, left us at ${here.name} and took their fare back: Cr${p.fare.toLocaleString()}.`);
+  const lines = gone.map((p) => `${p.count} ${PASSAGE_NAME[p.passage].toLowerCase()} passenger${p.count === 1 ? "" : "s"} for ${u.byHex.get(p.to)?.name ?? p.to}, ${days(p) - expectedDays(u, g, p)} days later than promised, left us at ${here.name} and took their fare back: Cr${p.fare.toLocaleString()}.`);
   const next = withRep({ ...g, ship: { ...g.ship, credits: g.ship.credits - back, books: booked(g.ship, "passengers", -back), passengers: (g.ship.passengers ?? []).filter((p) => !gone.includes(p)) } }, -1);
   return withHud({ ...next, ship: { ...next.ship, log: logged(next, ...lines) } }, lines);
 }
@@ -176,7 +176,7 @@ export function settleVoyages(g0: GameState, here: World, crew: readonly CrewMem
     }
     let rep = 0;
     // High passengers arriving late: the angry duke. The service is judged on it too, DM-1 a week late up to -4 (house rule).
-    const days = dayOf(g0.date) - dayOf(p.boarded), promised = p.passage === "high" ? expectedDays(u, p) : Infinity;
+    const days = dayOf(g0.date) - dayOf(p.boarded), promised = p.passage === "high" ? expectedDays(u, g0, p) : Infinity;
     const late = days > promised ? Math.min(4, Math.ceil((days - promised) / 7)) : 0;
     // The service: high and middle passengers.
     let serviceEffect = 0;
@@ -219,7 +219,7 @@ export function settleVoyages(g0: GameState, here: World, crew: readonly CrewMem
         const medic = bestHand(crew, MEDIC);
         const e = d.roll(2) + medic.dm - 8;
         if (e >= 0) say(`${oneOf} fell ill on the way; ${medic.m?.name ?? "the crew"} saw them right (Medic, Effect ${signed(e)}).`);
-        else { rep -= 1; say(`${oneOf} fell ill on the way, and ${medic.m ? `${medic.m.name} could do little` : "nobody aboard could help"} (Medic, Effect ${signed(e)}): they left the ship angry.`); }
+        else { rep -= 1; say(`${oneOf} fell ill on the way, and ${medic.m ? `${medic.m.name} could do little` : "nobody aboard could help"} (Medic, Effect ${signed(e)}): ${alone && serviceEffect >= 0 && p.passage !== "basic" ? "for all the good service, they left the ship angry" : "they left the ship angry"}.`); }
       } else {
         const keeper = bestHand(crew, QUELL);
         const e = d.roll(2) + keeper.dm + morale - 8;
@@ -237,7 +237,7 @@ export function settleVoyages(g0: GameState, here: World, crew: readonly CrewMem
   g = withRep(g, Math.max(-1, Math.min(0.5, repAll)));
   if (!lines.length) return g;
   const was = paxRepNow(g0), now = paxRepNow(g);
-  if (Math.trunc(was) !== Math.trunc(now)) say(`The ship's name with passengers is now ${paxRepText(g)} (DM${signed(Math.trunc(now))} to high and middle passengers).`);
+  if (Math.trunc(was) !== Math.trunc(now)) say(`The ship's name with passengers: ${paxRepText(g)} (DM${signed(Math.trunc(now))} to high and middle passengers).`);
   // On the bridge HUD with the rest of the arrival: everything here rests on the crew's checks, bar the lottery.
   const hudLines = lines.filter((l) => !l.includes("lottery"));
   return withHud({ ...g, ship: { ...g.ship, log: logWith(g.ship.log, ...lines.reverse()) } }, hudLines);

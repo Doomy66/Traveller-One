@@ -13,7 +13,12 @@
  *   down 1 every 2D weeks; an attack 6+ parsecs from the last may persuade them the trouble has moved on (p71).
  * - Hunters search near where they were sent: each hour within 3 parsecs of it, a chance of meeting them. They are the law to
  *   a ship wanted where they find her (wantedLookup); one known only by an Advisory they inspect (combat/inspect.ts), and
- *   having let her go they leave her be until there is another attack (Law cleared).
+ *   having let her go they leave her be until there is another attack (Law cleared). Those who arrest her go home
+ *   (huntHome); the rest go on while any attack is on record (the user's, 17 December 2026).
+ * - The PRI goes no higher than PRI_TOP, where every answer on the Action table is already its worst (house rule). At it,
+ *   the authority has given up on taking the ship alive: its hunters, once sure of her, open fire without a word and take
+ *   no surrender (the user's, 17 December 2026). Its ports and patrols still arrest her.
+ * - A world with nobody living on it, in no power's space, has no law of its own (lawless): no court, police or lists.
  * - A court tries an attack by the Law Level of the world it was made at, wherever the crew are caught (crimeScene).
  * - The ship's name as a pirate (the Drinaxian Companion pp69-70, house rules on how it is earned): every attack that
  *   becomes known moves it towards that attack's Circumstance DM, 0.7 of the way for one worse than the name and 0.2 for
@@ -52,6 +57,9 @@ export const POWERS: [string, string][] = [["Im", "the Imperium"], ["Sw", "the S
 /** "the Imperium", or the authority id for another power. */
 export const powerName = (id: string): string => POWERS.find(([p]) => p === id)?.[1] ?? id;
 
+/** A government by name: a power, or a non-aligned world's own ("@hex"), by the name of the world it was met at. */
+export const officialName = (id: string, world: string): string => (id.startsWith("@") ? `the government of ${world}` : powerName(id));
+
 /** Whose law holds at a world: a great power, another polity by its allegiance, or an independent world its own. */
 export function authorityOf(w: World, u?: Universe): Authority {
   const a = w.allegiance ?? "";
@@ -60,6 +68,20 @@ export function authorityOf(w: World, u?: Universe): Authority {
   if (!a || /^(Na|Cs|--|XX)/.test(a)) return { id: `@${w.at}`, name: w.name };
   return { id: a, name: u?.allegianceNames.get(a) ?? a };
 }
+
+/** In no power's space, with nobody living there: there is no law to break, nor anyone to keep it (the user's, 17 December 2026). */
+export const lawless = (w: World): boolean => !w.profile.population && authorityOf(w).id.startsWith("@");
+
+/** The most the PRI comes to, and where an authority's hunters stop taking prisoners (the user's, 17 December 2026). */
+export const PRI_TOP = 14;
+/** Near enough to it that one more attack may do it, and so worth a warning. */
+const PRI_NEAR = 10;
+/** Whether an authority's hunters shoot on sight, and take no surrender. */
+export const noQuarter = (l: Pick<Law, "pri">): boolean => l.pri >= PRI_TOP;
+/** What a PRI near the top, or at it, means for us: for the log and the Law page. "" below that. */
+export const quarterText = (l: Pick<Law, "pri">): string => noQuarter(l)
+  ? `Its hunters have given up on taking us alive: once they know us they open fire without a word, and they take no surrender until the PRI is under ${PRI_TOP}. Its ports would still only arrest us.`
+  : l.pri >= PRI_NEAR ? `At PRI ${PRI_TOP} its hunters stop taking prisoners, and open fire on sight.` : "";
 
 /** The ship's name as a pirate now, after drifting back towards nothing a point every 90 days. */
 export function nameNow(g: GameState): number {
@@ -262,7 +284,7 @@ export function lawNow(g: GameState, auth: Authority | string): Law {
   const l = stored(g, typeof auth === "string" ? auth : auth.id);
   if (!l) return { pri: 0 };
   const today = dayOf(g.date);
-  let pri = l.pri, since = l.since ?? g.date;
+  let pri = Math.min(PRI_TOP, l.pri), since = l.since ?? g.date;
   // PRI drops by 1 every 2D weeks without an attack (p71).
   for (let k = 0; pri > 0; k++) {
     const r = rng(l.since ?? "", k, "pri"), next = addDays(since, (d6(r) + d6(r)) * 7);
@@ -310,8 +332,8 @@ export const attacksOf = (law: Law): Offence[] => [...(law.offences ?? []), ...(
 /**
  * An authority's law with some attacks taken off it, tried (contraband.ts settleWarning) or pardoned: off the record, and off
  * the extradition request, which goes once none of its attacks is left. The Warning is worked out again from the named
- * attacks left (warningFrom); with none, it goes, and the hunters with it: there is nobody left to hunt. The PRI and any
- * Advisory stay.
+ * attacks left (warningFrom); with none, it goes. The hunters go on while any attack at all is left, named or not (the
+ * user's, 17 December 2026: one fine called off every one of them). The PRI and any Advisory stay.
  */
 export function withoutAttacks(law: Law, date: string, gone: (o: Offence) => boolean): Law {
   const { warning: old, wanted, hunters, offences: had, ...rest } = law;
@@ -324,7 +346,8 @@ export function withoutAttacks(law: Law, date: string, gone: (o: Offence) => boo
   // A request from before each attack kept its own stands as it was.
   const asked = attacks?.flatMap((a) => (a.request ? [{ ...a.request, attacks: [a] }] : []));
   const left = asked?.length && asked.length === attacks?.length ? asked.reduce<NonNullable<Law["wanted"]>>((a, b) => mergedWanted(a, b, date), asked[0]!) : wanted;
-  return { ...rest, ...(offences.length ? { offences } : {}), ...(warning ? { warning, ...(hunters ? { hunters } : {}) } : {}),
+  return { ...rest, ...(offences.length ? { offences } : {}), ...(warning ? { warning } : {}),
+    ...(hunters && (offences.length || warning || attacks?.length) ? { hunters } : {}),
     ...(left && (attacks ? attacks.length : warning) ? { wanted: { ...left, ...(attacks ? { attacks } : {}) } } : {}) };
 }
 
@@ -474,6 +497,8 @@ export interface Attack {
   lawLevel?: number;
   /** Part of a mission (missionplay.ts): its patron's id, for a pardon. */
   mission?: string;
+  /** Where there is no law to report it to (lawless). */
+  lawless?: boolean;
 }
 
 /** An attack reported (or not) to the authority whose space it was in: the watch lists, the response roll, and what comes of it. Lines for the log. */
@@ -482,6 +507,7 @@ export function reportAttack(g: GameState, a: Attack): { g: GameState; lines: st
   const today = logDate(g);
   const { cleared: _c, ...law }: Law = lawNow(g, a.auth), lines: string[] = [], their = possessive(a.auth.name), who = cap(their);
   const r = rng(a.at, today, g.hour.toFixed(3), a.victim, "law");
+  if (a.lawless) return { g, known: false, lines: [`Nobody lives at ${a.where}, and no power claims it: there is no law to report the attack on the ${a.victim} to.`] };
   const known = a.survived || a.distress || a.witnesses > 0;
   if (!known) {
     lines.push(`Nobody saw the attack on the ${a.victim}, and no distress call got out: no report reached ${their} authorities.`);
@@ -538,28 +564,32 @@ export function reportAttack(g: GameState, a: Attack): { g: GameState; lines: st
     lines.push(`No hunters sent and ${law.advisory || law.warning ? "nothing more" : "no Advisory"} posted: ${their} authorities go no further (2D ${dice} + port ${portDM(a.port)} + circumstances ${a.circumstance}${onLaw ? ` + the law's own ship ${onLaw}` : ""}${name ? ` + our name ${name}` : ""} + PRI ${law.pri} = ${total}; 12+ provokes one).`);
     return { g: withLaw(g, a.auth, law), lines, known };
   }
-  const act = d6(r) + d6(r) + law.pri;
+  const priWas = law.pri, act = d6(r) + d6(r) + priWas;
   const hunt = (tons: number, months: number) => {
     law.hunters = [...(law.hunters ?? []), { tons, until: addDays(today, months * PERIOD_DAYS), near: a.at, where: a.where }];
   };
+  const wasHunted = noQuarter(law), raise = (n: number) => { law.pri = Math.min(PRI_TOP, law.pri + n); };
   let what: string;
-  if (act <= 3) { law.pri += 1; what = "a statement of condemnation, nothing more"; }
-  else if (act <= 5) { law.pri += 1; law.bounty = (d6(r) + d6(r)) * 2_000; what = `a bounty of Cr${law.bounty.toLocaleString()} on any proven pirate`; }
-  else if (act <= 7) { law.pri += 1; law.bounty = (d6(r) + d6(r)) * 5_000; what = `a bounty of Cr${law.bounty.toLocaleString()} on any proven pirate`; }
+  if (act <= 3) { raise(1); what = "a statement of condemnation, nothing more"; }
+  else if (act <= 5) { raise(1); law.bounty = (d6(r) + d6(r)) * 2_000; what = `a bounty of Cr${law.bounty.toLocaleString()} on any proven pirate`; }
+  else if (act <= 7) { raise(1); law.bounty = (d6(r) + d6(r)) * 5_000; what = `a bounty of Cr${law.bounty.toLocaleString()} on any proven pirate`; }
   else if (act <= 9) {
-    law.pri += d3(r);
+    raise(d3(r));
     const was = law.advisory?.dm ?? 0;
     law.advisory = raisedAdvisory(law, today, d6(r));
     what = `loud condemnation, and agents sent to the nearby worlds asking questions (the Advisory ${law.advisory.dm > was ? "goes up by one" : `stays at its top, DM+${was}`})`;
   }
-  else if (act <= 11) { law.pri += d3(r); const m = d6(r) + d6(r); hunt(400, m); what = `a patrol corvette sent to hunt the pirates for ${m} months`; }
+  else if (act <= 11) { raise(d3(r)); const m = d6(r) + d6(r); hunt(400, m); what = `a patrol corvette sent to hunt the pirates for ${m} months`; }
   else {
     const per = act <= 13 ? 100 : act <= 15 ? 200 : 500, tons = (d6(r) + d6(r)) * per, m = d6(r) + d6(r) + d6(r) + d6(r);
-    law.pri += act >= 16 ? d6(r) : d3(r);
+    raise(act >= 16 ? d6(r) : d3(r));
     hunt(tons, m);
     what = `${tons.toLocaleString()} tons of warships assigned to hunt the pirates for ${m} months`;
   }
-  lines.push(`${who} response (${total} on the Response table): ${what}. Its PRI is now ${law.pri}.`);
+  // The roll that decided it is the Action table's; the Response table's only says there is one (playtest, 17 December 2026).
+  lines.push(`${who} response (2D ${act - priWas} + PRI ${priWas} = ${act} on the Action table; ${total} on the Response table, 12+ provokes one): ${what}. Its PRI is now ${law.pri}.`);
+  const quarter = quarterText(law);
+  if (quarter && !wasHunted) lines.push(quarter);
   return { g: withLaw(g, a.auth, law), lines, known };
 }
 
@@ -613,8 +643,8 @@ export function crimeScene(g: GameState, auth: Authority | string, key?: string)
  */
 export function piracySeverity(violence: number): { name: string; dm: number; what: string } {
   if (violence >= 4) return { name: "Appalling", dm: 2, what: "mass murder, a crewed ship destroyed" };
-  if (violence >= 3) return { name: "Very Serious", dm: 0, what: "armed robbery with harm done, two steps worse" };
-  if (violence >= 1) return { name: "Serious", dm: -1, what: "armed robbery with shots fired, a step worse" };
+  if (violence >= 3) return { name: "Very Serious", dm: 0, what: "armed robbery with harm done, two steps worse than plain robbery" };
+  if (violence >= 1) return { name: "Serious", dm: -1, what: "armed robbery with shots fired, a step worse than plain robbery" };
   return { name: "Moderate", dm: -2, what: "armed robbery" };
 }
 
@@ -745,6 +775,13 @@ export function huntersNear(g: GameState, w: World, parsecsTo: (hex: string) => 
   const law = lawNow(g, authorityOf(w));
   if (letGo(law)) return 0;
   return (law.hunters ?? []).filter((h) => parsecsTo(h.near) <= 3).reduce((t, h) => t + h.tons, 0);
+}
+
+/** The hunt that caught us goes home: the nearest of those searching near a world (huntersNear). */
+export function huntHome(g: GameState, w: World, parsecsTo: (hex: string) => number): GameState {
+  const auth = authorityOf(w), law = lawNow(g, auth);
+  const caught = [...(law.hunters ?? [])].sort((a, b) => parsecsTo(a.near) - parsecsTo(b.near))[0];
+  return caught ? withLaw(g, auth, { ...law, hunters: law.hunters!.filter((h) => h !== caught) }) : g;
 }
 
 /** One authority's watch lists, said briefly. */

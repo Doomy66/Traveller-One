@@ -13,7 +13,7 @@ import { hereOf } from "../shared/whereabouts";
 import { atStarport } from "../shared/bases";
 import { readSettings } from "../shared/settings";
 import { laidUp, loanParked } from "../shared/laidup";
-import { BOOK_KINDS, cargoAtCost, type BookKind } from "../shared/books";
+import { BOOK_KINDS, cargoAtCost, filed, type BookKind } from "../shared/books";
 
 /**
  * The ships in Admin (fleet.ts): the one flown, and any laid up, where she lies, how long, what her berthing is
@@ -56,7 +56,7 @@ export function mortgageHtml(g: GameState): string {
   const atBank = !!here && bankPort(here) && atStarport(g.ship.loc);
   const t = refinanceTerms(g), refiWhy = refinanceBlock(g);
   const warn = mg.demandBy
-    ? `<p class="loss"><b>Final demand.</b> Pay everything owed, ${cr(mg.owed)}, by ${mg.demandBy} (${(mg.demandDays ?? 0) >= 0 ? `${mg.demandDays} days` : "past due"}), or we are skipping on our debts: in each new system we jump to the bank's tracers may find us (2D 8+, Core p153), and if they do, the ship is repossessed when she berths at a starport there. Refinancing also stops it.${S.game!.ship.hunted && (mg.demandDays ?? 0) < 0 ? ` <b>The tracers found us at ${esc(S.universe?.byHex.get(S.game!.ship.hunted.at)?.name ?? S.game!.ship.hunted.at)}.</b>` : ""}</p>`
+    ? `<p class="loss"><b>Final demand.</b> Pay everything owed, ${cr(mg.owed)}, by ${mg.demandBy} (${(mg.demandDays ?? 0) >= 0 ? `${mg.demandDays} days` : "past due"}), or the bank takes the ship: at once in any class A or B starport. Keep away from those and we are skipping on our debts: in each new system we jump to the bank's tracers may find us (2D 8+, Core p153), and then she is taken at any starport there. Refinancing also stops it.${S.game!.ship.hunted && (mg.demandDays ?? 0) < 0 ? ` <b>The tracers found us at ${esc(S.universe?.byHex.get(S.game!.ship.hunted.at)?.name ?? S.game!.ship.hunted.at)}.</b>` : ""}</p>`
     : mg.flagged ? `<p class="loss">The bank has flagged the ship: ${mg.months} payments behind. At Imperial class A and B starports services cost 10% more and there are no freight or mail contracts. A third missed payment brings a final demand (${DEMAND_DAYS} days to pay).</p>`
     : mg.months ? `<p class="loss">A payment is late: a late fee of 10% is added. Two behind, the bank flags the ship.</p>` : "";
   const refi = `<p>${atBank
@@ -121,8 +121,7 @@ export function booksHtml(g: GameState): string {
   if (!b?.since) return "";
   const year = g.date.slice(-4), last = String(Number(year) - 1);
   // The pending, not yet filed, counted under this year.
-  const years: Record<string, Record<string, number>> = { ...b.years, [year]: { ...(b.years[year] ?? {}) } };
-  for (const [k, v] of Object.entries(b.pending ?? {})) years[year]![k] = (years[year]![k] ?? 0) + v;
+  const years = filed({ ...b.years, [year]: b.years[year] ?? {} }, b.pending ?? {}, year);
   const sum = (y: Record<string, number> | undefined, kind: string, detail?: string) => Object.entries(y ?? {})
     .filter(([k]) => (detail === undefined ? k === kind || k.startsWith(`${kind}:`) : k === `${kind}:${detail}`)).reduce((t, [, v]) => t + v, 0);
   const all = (kind: string, detail?: string) => Object.values(years).reduce((t, y) => t + sum(y, kind, detail), 0);

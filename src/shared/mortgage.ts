@@ -21,16 +21,17 @@
  * - two behind, the bank flags the ship: at Imperial class A and B starports
  *   services cost 10% more and there are no freight or mail contracts;
  * - three behind, a final demand: everything owed within 28 days;
- * - ignored, the crew are skipping on their debts (p153): for each new system the
- *   ship jumps to, 2D + DMs, on 8+ the bank's tracers find her there; berthing at any
- *   starport in that system, she is repossessed and sold, half its price, the bank
+ * - ignored, the bank takes her at any class A or B starport, where she lies or as she berths (the user's, 17 December
+ *   2026); keeping away from those, the crew are skipping on their debts (p153): for each new system the
+ *   ship jumps to, 2D + DMs, on 8+ the bank's tracers find her there, and then any
+ *   starport in that system will do. She is repossessed and sold, half its price, the bank
  *   taking what it is owed and the rest going to the ship's account.
  * Paying all that is owed clears it. So does refinancing, for a ship behind with her payments, at a class A or B
  * starport: the arrears and fees and a charge are
  * rolled into the loan (the charge 2% of what is still to pay), and the payments drop by a quarter, so there are more
  * of them and more to pay in all.
  */
-import { signed } from "./text";
+import { cr, signed } from "./text";
 import { type GameState } from "./game";
 import { atStarport } from "./bases";
 import { SHIP } from "./ship";
@@ -39,7 +40,7 @@ import { readSettings } from "./settings";
 import { type World } from "./universe";
 import { dayOf, addDays, PERIOD_DAYS, periodsDue } from "./calendar";
 import { loanParked, replaceLaidUp } from "./laidup";
-import { now } from "./gameclock";
+import { asOf, now } from "./gameclock";
 import { logged, loggedDue } from "./shiplog";
 import { booked } from "./books";
 
@@ -149,17 +150,16 @@ export function mortgageState(g0: GameState): MortgageState {
 
 /**
  * Pay what has fallen due, late fees and all. Null if nothing is due or the
- * account can't cover it. `onTime` (automatic payment) waives the fees: the
+ * account can't cover it. `onTime` (automatic payment): the first due alone, with no late fee: the
  * bank took it on the day it fell due, even if the game only settles it now
- * (after a jump or a fast-forwarded trip).
+ * (after a jump or a fast-forwarded trip), and takes the next on its own day.
  */
 export function payMortgage(g: GameState, onTime = false): GameState | null {
-  const m = mortgageState(g);
-  const fees = onTime ? 0 : m.fees, owed = m.owed - m.fees + fees;
+  const m = mortgageState(onTime && mortgageState(g).months ? asOf(g, g.ship.mortgageDue) : g), { fees, owed } = m;
   if (owed <= 0 || g.ship.credits < owed) return null;
   const repaid = m.repaid + (owed - fees);
   const { mortgageMissed: _missed, ...ship } = g.ship;
-  const paid: GameState = { ...g, ship: { ...ship, credits: g.ship.credits - owed, books: booked(g.ship, "mortgage", -owed), mortgageRepaid: repaid,
+  const paid: GameState = { ...g, ship: { ...ship, credits: g.ship.credits - owed, books: booked(g.ship, "mortgage", -owed, undefined, onTime ? m.due : undefined), mortgageRepaid: repaid,
     mortgageDue: addDays(g.ship.mortgageDue, m.months * MORTGAGE_DAYS),
     log: onTime ? loggedDue(g, m.due, `Paid the mortgage automatically: Cr${owed.toLocaleString()}.`) : logged(g, `Paid the mortgage: Cr${owed.toLocaleString()}${fees ? `, Cr${fees.toLocaleString()} of it late fees` : ""}.`) } };
   return repaid >= m.total ? cleared(paid, "The last mortgage payment is made") : paid;
@@ -208,11 +208,15 @@ export function autoPayMortgage(g: GameState): GameState | null {
   if (!readSettings().autoPayMortgage) return null;
   const m = mortgageState(g);
   if (!m.months) return null;
-  const missed = autoMissed(g);
-  const paid = payMortgage(g, !missed);
+  const paid = payMortgage(g, !autoMissed(g));
   if (paid) return paid;
-  // Said in the log, as upkeep and pay are (playtest, 16 December 2026: it went by without a word).
-  return missed ? null : { ...g, ship: { ...g.ship, mortgageMissed: m.due, log: logged(g, `The mortgage payment fell due and couldn't be paid: Cr${m.owed.toLocaleString()} with its late fee, and the account has Cr${g.ship.credits.toLocaleString()}.`) } };
+  // Said in the log each time, as upkeep and pay are (playtests: the first went by without a word, then all but the first), for the day it fell due.
+  const last = g.ship.mortgageMissed, next = autoMissed(g) ? addDays(last!, MORTGAGE_DAYS) : m.due;
+  if (dayOf(next) > dayOf(now(g).date)) return null;
+  const then = mortgageState(asOf(g, next));
+  const line = `The mortgage payment fell due and couldn't be paid: Cr${then.owed.toLocaleString()} owed${then.months > 1 ? ` for ${then.months} payments and their late fees` : ", and a late fee of 10% to come"}, and the account has ${cr(g.ship.credits)}.`
+    + (then.demandBy ? ((then.demandDays ?? 0) > 0 ? ` Final demand: all of it by ${then.demandBy}, or the bank takes the ship.` : " The final demand has run out: the bank takes the ship at any class A or B starport.") : then.flagged ? " The bank has flagged the ship." : "");
+  return { ...g, ship: { ...g.ship, mortgageMissed: next, log: loggedDue(g, next, line) } };
 }
 
 /**
@@ -227,7 +231,7 @@ export function mortgageDueNow(g: GameState): { owed: number; auto: boolean; fee
 /** Whether automatic payment has missed a payment now owed (so its late fees stand). */
 export function autoMissed(g: GameState): boolean {
   const m = g.ship.mortgageMissed;
-  return !!m && mortgageState(g).months > 0 && dayOf(m) <= dayOf(mortgageState(g).due);
+  return !!m && mortgageState(g).months > 0 && dayOf(m) >= dayOf(g.ship.mortgageDue);
 }
 
 /** A class A or B starport: where the bank can refinance, and where a flag or repossession bites. */
@@ -271,7 +275,8 @@ export function refinance(g: GameState): GameState | string {
   const m = mortgageState(g);
   const t = refinanceTerms(g);
   const refi = g.ship.mortgageRefi ?? { factor: 1, extra: 0, times: 0 };
-  return { ...g, ship: { ...g.ship,
+  const { mortgageMissed: _m, ...ship } = g.ship;
+  return { ...g, ship: { ...ship,
     mortgageRefi: { factor: refi.factor * REFI_PAYMENT, extra: refi.extra + m.fees + t.charge, times: refi.times + 1, last: now(g).date },
     mortgageDue: addDays(now(g).date, MORTGAGE_DAYS),
     log: logged(g, `Refinanced the mortgage: Cr${(m.fees + t.charge).toLocaleString()} added, payments now Cr${t.payment.toLocaleString()}.`) } };
@@ -310,14 +315,14 @@ export function huntCheck(g: GameState, from: World, to: World, parsecsTo: numbe
 }
 
 /**
- * Past the final demand, found by the bank's tracers in this system, and berthed at a starport here: the ship is
+ * Past the final demand, and berthed at a class A or B starport, or at any in a system the bank's tracers found her in: the ship is
  * impounded and sold. The bank takes what it is owed; anything over goes to the account. Null if it doesn't happen
  * here and now.
  */
 export function repossessIfDue(g: GameState, w: World): GameState | null {
   if (g.ship.repossessed || g.ship.trip || g.ship.jump || loanParked(g.ship)) return null;
   const m = mortgageState(g);
-  if (m.demandDays === undefined || m.demandDays >= 0 || g.ship.hunted?.at !== w.at) return null;
+  if (m.demandDays === undefined || m.demandDays >= 0 || (!bankPort(w) && g.ship.hunted?.at !== w.at)) return null;
   if (!atStarport(g.ship.loc)) return null;
   const sale = Math.round((m.price + (g.ship.refitValue ?? 0)) * REPO_SALE);
   const debt = m.principalLeft + m.fees;
@@ -331,6 +336,6 @@ export function repossessIfDue(g: GameState, w: World): GameState | null {
 
 /** A new ship after a repossession: a fresh mortgage on it, the next payment four weeks on. */
 export function freshMortgage(g: GameState): GameState {
-  const { repossessed: _r, mortgageRefi: _f, ...ship } = g.ship;
+  const { repossessed: _r, mortgageRefi: _f, mortgageMissed: _m, ...ship } = g.ship;
   return { ...g, ship: { ...ship, mortgageRepaid: 0, mortgageCleared: undefined, mortgageDue: addDays(g.date, MORTGAGE_DAYS) } };
 }

@@ -65,19 +65,25 @@ export function setPaused(g: GameState, on: boolean): GameState {
 
 /**
  * Move the game on by some hours at once, as if they had passed in real time: a trip, the ship's
- * tasks and the idle clock all carry on that much further (a fight's rounds, with the clock held).
+ * tasks and the idle clock all carry on that much further (a fight's rounds, with the clock held). What is left over
+ * when the trip, or the last of the tasks, ends goes on the game's own clock, so it all shows at once (playtest, 17
+ * December 2026: a fight of 198 minutes at the end of a trip took no time, and four in a row all began at 10:26).
  */
 export function passTime(g: GameState, hours: number): GameState {
   if (!(hours > 0)) { if (!Number.isFinite(hours)) console.error("[clock] passTime() by", hours); return g; }
-  const ms = hours * 3_600_000, s = g.ship;
+  const left = g.ship.trip ? g.ship.trip.hours * (1 - progress(g.ship.trip)) : g.ship.busy ? Math.max(0, tasksEnd(g.ship.busy) - busyHours(g.ship.busy)) : hours;
+  const over = Math.max(0, hours - left), on = hours - over, ms = hours * 3_600_000;
+  const moved = over > 0 ? later(g, over) : g, s = moved.ship;
   const t = s.trip, b = s.busy;
   const ship: ShipState = {
     ...s,
-    ...(t ? { trip: { ...t, realStart: t.realStart - ms * (t.realMs / Math.max(1, t.hours * 3_600_000)) } } : {}),
-    ...(b ? { busy: { ...b, originReal: b.originReal - ms / Math.max(1e-6, b.rate) } } : {}),
+    ...(t ? { trip: { ...t, realStart: t.realStart - on * 3_600_000 * (t.realMs / Math.max(1, t.hours * 3_600_000)) } } : {}),
+    // Work begun on the way counts from the same clock as the trip: it all goes back by what that has moved on.
+    ...(b ? { busy: t ? { ...b, originReal: b.originReal - ms / Math.max(1e-6, b.rate), originH: b.originH - over, ...(b.ffUntil !== undefined ? { ffUntil: b.ffUntil - over } : {}), tasks: b.tasks.map((k) => ({ ...k, startH: k.startH - over })) }
+      : { ...b, originReal: b.originReal - on * 3_600_000 / Math.max(1e-6, b.rate) } } : {}),
     ...(s.idleSince !== undefined ? { idleSince: s.idleSince - ms } : {}),
   };
-  return { ...g, ship };
+  return { ...moved, ship };
 }
 
 /**
@@ -141,6 +147,12 @@ export function now(g: GameState): GameState {
   // Nothing under way: the clock still runs, in real time.
   if (g.ship.idleSince !== undefined) return later(g, Math.max(0, gameNow() - g.ship.idleSince) / 3_600_000);
   return g;
+}
+
+/** The game as it stood on a day gone by, its clock stopped there: what was due as a bill fell due, when the clock ran on past it in one go. */
+export function asOf(g: GameState, date: string): GameState {
+  const { trip: _t, jump: _j, busy: _b, wait: _w, idleSince: _i, ...ship } = g.ship;
+  return { ...g, date, hour: 0, ship };
 }
 
 /** "001-1105 14:30" */

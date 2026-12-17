@@ -122,8 +122,9 @@ export function waitTick(g: GameState): GameState | null {
   const n = clockHours(now(g));
   if (w.on && !fight && n >= w.until - 1e-6) return arrive(g, w.until);
   const ff = fastForwarding(g);
-  if (w.on && (fight || (!ff.trip && !ff.jump && !ff.busy))) return { ...g, ship: { ...g.ship, wait: { ...w, on: false } } };
-  if (!w.on && n >= w.until - 1e-6) return dropWait(g);
+  if (w.on && (fight || (!ff.trip && !ff.jump && !ff.busy))) return { ...g, ship: { ...g.ship, wait: { ...w, on: false, short: n } } };
+  // Offered for a day, no longer (playtest, 17 December 2026: a wait from a jump and two jobs ago).
+  if (!w.on && (n >= w.until - 1e-6 || n - (w.short ?? n) >= 24)) return dropWait(g);
   return null;
 }
 

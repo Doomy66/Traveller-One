@@ -17,6 +17,7 @@ import { possessive } from "../text";
 import { FOES, type Foe } from "./foes";
 import { parse } from "@shipdesign/io/save";
 import { sheet } from "@shipdesign/engine/sheet";
+import { SOFTWARE } from "@shipdesign/rules/software";
 import { CAPACITORS } from "@shipdesign/rules/screens";
 import { STEALTH_TYPES } from "@shipdesign/rules/hull";
 import type { Design } from "@shipdesign/engine/design";
@@ -219,6 +220,11 @@ export interface CombatShip {
    * drones aboard). Virtual Gunner and Virtual Crew take posts, so they show in the crew (playerShip).
    */
   soft?: { afc?: number; launch?: number; ew?: number; bsew?: boolean; battle?: number; autoRepair?: number };
+  /** The computer's Processing, for what it still runs once damaged; and the last round of a reboot (computerRuns). */
+  processing?: number;
+  reboot?: number;
+  /** Boarders of theirs beaten back: the law doesn't try again unless it still outnumbers us (pirates.ts). */
+  repelled?: true;
   /** Reloads in the magazine: sand canisters and missiles beyond those in the turrets, and other ordnance by type. */
   stores?: Stores;
   /** Point defence batteries, and screens (High Guard pp40-43): meson screens and nuclear dampers. */
@@ -418,12 +424,55 @@ export function shipOfDesign(design: Design, name: string, armEmpty: boolean): O
     ...((design.systems ?? []).some((x) => "flat" in x && x.flat === "armoury") ? { armoury: true } : {}),
     ...(design.weapons?.some((w) => w.kind === "blackGlobe") ? { globe: globeOf(design, s) } : {}),
     hold: s.cargoTons, crits: {}, fuelLost: 0, cargoLost: 0, hurt: 0,
+    processing: s.software.processing,
     fireControl: design.software?.find((x) => x.software === "fireControl")?.level ?? 0,
     evade: design.software?.find((x) => x.software === "evade")?.level ?? 0,
     ...softOf((p) => { const x = design.software?.find((y) => y.software === p); return x ? x.level ?? 0 : undefined; },
       (design.systems ?? []).some((x) => "perTon" in x && x.perTon === "repairDrones")),
   };
 }
+
+/** A ship's software in a fight, in the order her computer loads it, by its name in the rules. */
+const LOADED = [["fireControl", "fireControl"], ["evade", "evade"], ["afc", "advancedFireControl"], ["launch", "launchSolution"], ["ew", "electronicWarfare"],
+  ["bsew", "broadSpectrumEw"], ["battle", "battleSystem"], ["autoRepair", "autoRepair"]] as const;
+
+/**
+ * What a ship's computer runs in a round of a fight (Core p170, Bridge hits): all of her software; none of it while the
+ * computer reboots (Severity 2, this round and the next) or once it is destroyed (5); from Severity 3, what half its
+ * bandwidth has room for, in the order it loads, each at the best level that fits.
+ */
+export function computerRuns(sh: CombatShip, round: number): NonNullable<CombatShip["soft"]> & { fireControl: number; evade: number } {
+  const sev = sh.crits.bridge ?? 0, all = { fireControl: sh.fireControl ?? 0, evade: sh.evade ?? 0, ...sh.soft };
+  if (sev >= 5 || (sh.reboot ?? -1) >= round) return { fireControl: 0, evade: 0 };
+  if (sev < 3 || sh.processing === undefined) return all;
+  let room = Math.floor(sh.processing / 2);
+  const out: Record<string, number | boolean> = { fireControl: 0, evade: 0 };
+  for (const [key, name] of LOADED) {
+    const has = all[key], f = SOFTWARE[name];
+    if (!has) continue;
+    for (let n = has === true ? f.firstLevel : has; n >= f.firstLevel; n--) {
+      const bw = f.levels[n - f.firstLevel]?.bandwidth ?? Infinity;
+      if (bw <= room) { room -= bw; out[key] = has === true ? true : n; break; }
+    }
+  }
+  return out as ReturnType<typeof computerRuns>;
+}
+
+/** Electronic Warfare software (High Guard p74): its level as a DM to every electronic warfare check made from the ship. */
+export const ewDM = (sh: CombatShip, round: number): { label: string; dm: number } => { const ew = computerRuns(sh, round).ew ?? 0; return { label: `Electronic Warfare/${ew}`, dm: ew }; };
+
+/** Sensors hit (Core p170): DM-2 to every check that uses them. */
+export const sensorsHit = (sh: CombatShip): { label: string; dm: number } => ({ label: "sensors damaged", dm: (sh.crits.sensors ?? 0) >= 1 ? -2 : 0 });
+
+/**
+ * The marines aboard a warship, the law's or a navy's (the user's, 17 December 2026: a battle cruiser boarded with five):
+ * those the book gives her class, her design's own, or else two for each 100 tons.
+ */
+export function marinesOf(design: Design): number {
+  return BOOK_MARINES[design.name] ?? design.marines ?? Math.max(2, Math.round(design.hull.tons / 50));
+}
+/** Core p208, High Guard p223. */
+const BOOK_MARINES: Record<string, number> = { "Patrol Corvette": 8, "Kinunir Battle Cruiser": 35 };
 
 /** High Guard's software in a fight, from the levels a ship runs (undefined: not run). */
 function softOf(level: (p: string) => number | undefined, drones: boolean): { soft?: NonNullable<CombatShip["soft"]> } {
@@ -671,7 +720,7 @@ export const theirPosts = (base: { mounts: readonly unknown[] }, hand: (name: st
 
 /**
  * A ship of a design, crewed for their side: a crew at the foe's skill (and one better at its odds), a
- * characteristic DM of 0 or +1, and raiders aboard to board and to crew a prize (a patrol cutter's marines too), no
+ * characteristic DM of 0 or +1, and raiders aboard to board and to crew a prize (on the law's ships, marines: marinesOf), no
  * more in all than two to a stateroom, two staterooms kept to one (her officers').
  * `armEmpty`: an unarmed design armed as pirates arm her, with a double turret (a pulse laser and a sandcaster).
  */
@@ -687,7 +736,7 @@ export function crewedShip(text: string, name: string, foe: Foe, r: () => number
   // for her captain and an officer, whatever her size. A design with no staterooms (a cutter) keeps the roll.
   const rooms = design.staterooms ?? 0, single = Math.min(rooms, 2);
   const rolled = 4 + Math.floor(r() * 6), room = rooms ? single + (rooms - single) * 2 : 0;
-  const raiders = room > 0 ? Math.max(1, Math.min(rolled, room - 3 - base.mounts.length)) : rolled;
+  const raiders = foe.take.arrest ? marinesOf(design) : room > 0 ? Math.max(1, Math.min(rolled, room - 3 - base.mounts.length)) : rolled;
   return {
     ...base,
     crew: {

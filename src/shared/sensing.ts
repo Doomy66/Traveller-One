@@ -27,12 +27,13 @@ import { type Contact, sensorOperator } from "./traffic";
 import { KIND } from "./kinds";
 import { type Band, type RangeBand, BAND_NAME, VERY_LONG_KM, rangeBand, kmText } from "./distance";
 import { contactShip } from "./combat/targets";
-import type { CombatShip } from "./combat/ships";
+import { ewDM, sensorsHit, shipOfDesign, type CombatShip } from "./combat/ships";
 import type { CrewMember } from "./crew";
+import { parse } from "@shipdesign/io/save";
 import { handOf, handDMs, nobody, skillCheck, type DM } from "./skills";
 import { check, describeCheck, spanD } from "./rules";
 import type { GameState } from "./game";
-import { SHIP } from "./ship";
+import { DESIGNS, SHIP } from "./ship";
 import { moraleDM } from "./payroll";
 import { mulberry32, hashByChar, rng } from "./seeded";
 import { addTask, carried } from "./tasks";
@@ -74,7 +75,7 @@ const detailOf = (kind: SensorKind, band: RangeBand): Detail => TARGET[band][kin
 const ourKinds = (g: GameState) => sensorKinds(SHIP.sensors, !!g.ship.dark);
 
 /** A ship as the sensors meet her: a contact, or a target (chase.ts). */
-export type Seen = Pick<Contact, "id" | "name" | "kind" | "tons" | "transponder" | "mission" | "derelict" | "tl" | "danger"> & { thrust?: number };
+export type Seen = Pick<Contact, "id" | "name" | "kind" | "tons" | "transponder" | "mission" | "derelict" | "design" | "tl" | "danger"> & { thrust?: number };
 
 const sizeOf = (tons: number) => (tons < 100 ? "small craft" : tons < 400 ? "a small ship" : tons < 2_000 ? "a middling ship" : "a big ship");
 
@@ -84,7 +85,9 @@ function shipBehind(c: Seen): CombatShip {
   const kept = behind.get(c.id);
   if (kept) return kept;
   if (behind.size > 400) behind.clear();
-  const sh = contactShip(c, mulberry32(hashByChar(c.id))).ship;
+  // A wreck or a prize is the ship she was (playtest, 17 December 2026: a Broadsword struck, and read as a Far Trader).
+  const was = c.derelict && DESIGNS.find((d) => d.name === c.design), rolled = contactShip(c, mulberry32(hashByChar(c.id))).ship;
+  const sh = was ? { ...rolled, ...shipOfDesign(parse(was.text)!, c.name, false) } : rolled;
   behind.set(c.id, sh);
   return sh;
 }
@@ -157,12 +160,13 @@ export function pictureOf(c: Seen, km: number, g: GameState, crew: readonly Crew
   return { level, by, lines };
 }
 
-const classOf = (c: Seen, sh: CombatShip) => (c.kind === "Unknown" ? sh.type : c.kind);
+/** Her class: a wreck's or a prize's is the ship she was; one listed as Unknown, the ship behind her. */
+export const classOf = (c: Seen, sh = shipBehind(c)) => (c.derelict && c.design ? c.design : c.kind === "Unknown" ? sh.type : c.kind);
 const gunsOf = (sh: CombatShip) => sh.mounts.map((m) => ({ m, guns: m.groups.filter((x) => !x.sand && !x.repulsor) })).filter((x) => x.guns.length)
   .map(({ m, guns }) => `${m.label}: ${guns.map((x) => x.label).join(", ")}`).join("; ");
 const cargoTons = (sh: CombatShip) => (sh.cargo ?? []).reduce((t, x) => t + x.tons, 0);
 const cargoText = (sh: CombatShip) => `${cargoTons(sh).toLocaleString()} t in a hold of ${sh.hold.toLocaleString()} t`;
-const peopleText = (sh: CombatShip) => `${sh.crew.aboard} ${sh.crew.aboard === 1 ? "person" : "people"}`;
+const peopleText = (sh: CombatShip) => `${sh.crew.aboard} ${sh.crew.aboard === 1 ? "person" : "people"}${/Liner/.test(sh.type) ? ", besides her passengers" : ""}`;
 
 /** Why a ship can't be given a Detailed Scan now, or null. */
 export function shipScanBlock(g: GameState, c: Seen, km: number): string | null {
@@ -206,12 +210,12 @@ export const sightDM = (band: Band): number | null =>
 /** A witness's DMs to work out who we are: her sensor operator, her suite, her TL over ours, the range, and our stealth. Null if nothing of us shows. */
 export function witnessDMs(ours: CombatShip, w: Witness): DM[] | null {
   const range = sightDM(w.band);
-  return range === null ? null : [{ label: "Electronics", dm: w.ship.crew.sensors.dm }, { label: "sensor suite", dm: w.ship.sensorDM },
+  return range === null ? null : [{ label: "Electronics", dm: w.ship.crew.sensors.dm }, { label: "sensor suite", dm: w.ship.sensorDM }, sensorsHit(w.ship),
     { label: "her TL over ours", dm: Math.max(0, w.ship.tl - ours.tl) }, { label: `${BAND_NAME[w.band]} range`, dm: range }, { label: "our stealth", dm: ours.stealthDM ?? 0 }];
 }
 
-/** Our sensor operator's DMs to jam them. */
-export const jammingDMs = (ours: CombatShip): DM[] => [{ label: "Electronics", dm: ours.crew.sensors.dm }, { label: "sensor suite", dm: ours.sensorDM }];
+/** Our sensor operator's DMs to jam them: an electronic warfare check like any other in a fight (High Guard p74), in this round of it. */
+export const jammingDMs = (ours: CombatShip, round = Infinity): DM[] => [{ label: "Electronics", dm: ours.crew.sensors.dm }, { label: "sensor suite", dm: ours.sensorDM }, sensorsHit(ours), ewDM(ours, round)].filter((d, i) => i < 2 || d.dm);
 
 /**
  * Whether anyone looking on as we ran dark works out who we are (the user's, 17 December 2026: switching the transponder

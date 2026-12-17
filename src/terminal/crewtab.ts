@@ -242,11 +242,12 @@ export function wireCrew(b: HTMLElement, side: HTMLElement, g: GameState): () =>
       if (!m.dead && !canLeave(g, m)) { showMessage(cantGo(g, m)); return; }
       // Never an empty ship: she went on trading, flying and fighting with nobody aboard (playtest, 16 December 2026).
       if (!m.dead && !S.crew.some((x) => x !== m && !x.dead)) { showMessage(`${m.name} is the last of the crew: hire somebody else first.`); return; }
+      if (!m.dead && !confirm(`Let ${m.name} go at ${hereOf(S.universe!, g).name}?\n\nThey take their part of anything pooled with them, and can be hired back here for four weeks.`)) return;
       // They stay at the port looking for a berth, and can be hired back here for a while (formerHere); the dead are
       // given into the port's care.
       S.crew = S.crew.filter((_, j) => j !== i);
       if (m.dead) { S.game = { ...g, ship: { ...g.ship, log: logged(g, `${m.name} (${rolesText(m)}), dead since ${m.dead}, given into the care of ${possessive(hereOf(S.universe!, g).name)} port.`) } }; writeGame(S.game, S.crew); }
-      else writeGame(withFormer(S.game!, m), S.crew);
+      else writeGame(withFormer({ ...S.game!, ship: { ...S.game!.ship, log: logged(S.game!, `Let ${m.name} go at ${hereOf(S.universe!, g).name}.`) } }, m), S.crew);
       poolFunds(S);
       show("admin");
       return;

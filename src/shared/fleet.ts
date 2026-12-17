@@ -35,7 +35,7 @@ import type { Location } from "./travel";
 import { parsecs, type Universe, type World } from "./universe";
 import { dayOf, addDays, PERIOD_DAYS } from "./calendar";
 import { SHIP, readShipChoice, shipOf } from "./ship";
-import { atMarket, berthRate } from "./trade/market";
+import { atMarket, berthRate, chargeBerth } from "./trade/market";
 import { mortgageState, surchargeAt, MORTGAGE_DAYS, REPO_SALE } from "./mortgage";
 import { spendShares, addStakes, SHARE_CR, crewPooledShares } from "./funds";
 import { noTradeIn, ageText, type Listing, type Shipyard, damageOff } from "./shipyard";
@@ -424,6 +424,7 @@ function upkeepParked(g: GameState, p: ParkedShip): GameState | null {
   while (dayOf(until) <= today && dayOf(until) < end) { until = addDays(until, 7); weeks++; }
   if (!weeks) return null;
   const cost = berthRate(p.at, p.port, p.cls) * weeks;
-  return { ...g, ship: { ...g.ship, credits: g.ship.credits - cost, books: booked(g.ship, "berthing", -cost), laidUp: replaceLaidUp(g.ship, p.id, { ...p, berthUntil: until }),
-    log: cost ? logged(g, `Berthing for the ${p.name}, laid up at ${p.port}, ${weeks === 1 ? "a week" : `${weeks} weeks`}: ${cr(cost)}.`) : g.ship.log } };
+  const charged = chargeBerth(g, cost);
+  return { ...g, ship: { ...g.ship, ...charged.ship, laidUp: replaceLaidUp(g.ship, p.id, { ...p, berthUntil: until }),
+    log: cost ? logged(g, `Berthing for the ${p.name}, laid up at ${p.port}, ${weeks === 1 ? "a week" : `${weeks} weeks`}: ${cr(cost)}${charged.note}.`) : g.ship.log } };
 }

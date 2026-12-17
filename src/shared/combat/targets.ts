@@ -22,7 +22,7 @@ import { DESIGNS, shipOf } from "../ship";
 import { GOODS, randomCargo } from "../trade/tables";
 import { KIND, kindAt, type ContactKind, type Role } from "../kinds";
 import { FOES, inDanger, type FoeId, type PirateDanger } from "./foes";
-import { crewedShip, foeShipName, pirateShip, shipOfDesign, type CombatShip, handsOf, theirPosts } from "./ships";
+import { crewedShip, foeShipName, pirateShip, shipOfDesign, marinesOf, type CombatShip, handsOf, theirPosts } from "./ships";
 import {
     pointDefence, thrustNow, canFire, firepower, inRange, bandIndex, sensorReach, check, say, lockOn, warheadIn, cantFire,
     type CombatState, type PirateMind, type Side
@@ -109,7 +109,7 @@ export function contactShip(c: { name: string; kind: ContactKind; tons?: number;
   const built = shipOfDesign(parse(entry.text)!, c.name, !!KIND[c.kind].mayBeArmed && r() < 1 / 3), base = { ...built, type: c.kind, design: built.type };
   const foe = FOES[role === "patrol" ? "patrol" : "merchant"];
   const hand = handsOf(foe, r);
-  const marines = role === "patrol" ? 4 + Math.floor(r() * 6) : 0;
+  const marines = role !== "patrol" ? 0 : KIND[c.kind].working ? 4 + Math.floor(r() * 6) : marinesOf(parse(entry.text)!);
   const ship: CombatShip = {
     ...base,
     crew: {
@@ -239,6 +239,8 @@ export const MERCHANT: PirateMind = {
 
   answer(s) {
     const sh = s.ships.pirate;
+    // An X-boat: she can neither run nor fight (playtest, 17 December 2026: "she runs", and lay "crippled" without a shot).
+    if (sh.thrust === 0 && !sh.mounts.some((m) => canFire(sh, m))) { say(s, "pirate", `With no drive to run on and no guns, the ${sh.name} signals that she yields.`, undefined, "end"); return true; }
     const r = check(s, "her captain", "Heave to? (8+ yields)", yieldDMs(s), 8);
     if (r.effect! >= 0) { say(s, "pirate", `"Don't shoot. We're cutting our drive." The ${sh.name} heaves to.`, r, "end"); return true; }
     say(s, "pirate", "No answer, then her drive lights: she runs.", r, "move");

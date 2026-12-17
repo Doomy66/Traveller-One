@@ -153,6 +153,8 @@ table { width: 100%; border-collapse: collapse; font-size: 13px; }
 th { text-align: left; color: var(--dim); font-weight: 600; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; }
 th, td { padding: 6px 8px; border-bottom: 1px solid var(--line); }
 td.num { text-align: right; font-family: Consolas, monospace; }
+/* A sum in a heading (the books' totals): "Cr", not "CR". */
+.books tr.sect th.num { text-transform: none; letter-spacing: 0; }
 
 .panel-body { padding: 24px; overflow: auto; background: var(--bg); }
 .panel-body h3 { margin: 22px 0 8px; font-size: 12px; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase; color: var(--dim); }

@@ -35,7 +35,7 @@ import { moraleDM, payrollOf } from "../shared/payroll";
 import { atStation } from "./atstation";
 import { hullNodes } from "./shipview";
 import { content, written } from "./shell";
-import { tasksLeft, doing } from "../shared/tasks";
+import { courtFirst, tasksLeft, doing } from "../shared/tasks";
 import type { GameState } from "../shared/game";
 import { refineRate } from "../shared/gameclock";
 import { writeGame } from "../shared/store";
@@ -129,7 +129,7 @@ export function engineering(): () => void {
       : `<p class="loss">${Math.round(unref + arrivingRaw)} t unrefined, and no fuel processor to refine it.</p>`) : ""}
     ${unref > 0.5 ? `<p class="note">A jump uses refined fuel if there is enough; any unrefined in it is DM−2 on the jump roll.</p>` : ""}
     ${fuel.length ? fuelButtons(fuel) : incoming.length ? ""
-      : g.ship.fuel >= SHIP.fuelCapacity - 0.5 ? `<p class="note">The tanks are full.</p>`
+      : g.ship.fuel > SHIP.fuelCapacity - 1 ? `<p class="note">The tanks are full.</p>`
       : `<p class="note">No fuel to buy here. Class A and B starports sell refined fuel, C and D unrefined. Landed in the wilds by water or ice, it can be pumped aboard from here; skimming a gas giant is done at Piloting.</p>`}`;
 
   const maintHtml = ms.months
@@ -256,6 +256,9 @@ export function engineering(): () => void {
     })()}</fieldset>
     </div>`);
   wireRefit(b, here);
+  // Held for trial, the ship is in the law's hands: the yard won't touch her (tasks.ts courtFirst).
+  const court = courtFirst(g);
+  if (court) for (const x of b.querySelectorAll<HTMLButtonElement>("#yardrepair, #overhaul, #buyspares, #yardher, [data-replace]")) { x.disabled = true; x.title = court; }
   // Expert software: the price and whether it can be had, for the skill and level picked.
   const expSkill = b.querySelector<HTMLSelectElement>("#expskill"), expLevel = b.querySelector<HTMLSelectElement>("#explevel");
   const expOffer = () => expertOffers(S.game!, worldTL(here.uwp ?? ""), sur).find((o) => o.skill === expSkill!.value && o.level === Number(expLevel!.value));

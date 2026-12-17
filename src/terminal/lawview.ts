@@ -1,14 +1,14 @@
 /**
  * The law, a letter of marque and the prizes taken, for Admin and Comms.
  */
-import { signed, esc, andList, possessive } from "../shared/text";
+import { cr, signed, esc, andList, possessive } from "../shared/text";
 import { running } from "../shared/missionplay";
 import { type GameState } from "../shared/game";
 import { parsecs, type Universe, type World } from "../shared/universe";
 import { dayOf } from "../shared/calendar";
 import { marqueHere, marqueHand, standingDM, powerName, MARQUE_FEE, marqueNow, powers, cargoBase, prizeCourtHere, prizeAward, PRIZE_SHARE, OUTLAW_SHARE, condemnPrize, type Prize, jobOver, letPrizeGo } from "../shared/marque";
 import { S } from "./session";
-import { authorityOf, nameDM, nameText, lawIds, lawNow, piracySeverity, violenceOf, circumstanceOf, beatenFalls, heavierShips, letGo } from "../shared/law";
+import { authorityOf, nameDM, nameText, lawIds, lawNow, piracySeverity, violenceOf, circumstanceOf, beatenFalls, heavierShips, letGo, PRI_TOP, quarterText } from "../shared/law";
 import { chance as chance2D } from "../shared/skills";
 import { atMarket, canTrade, saleValue } from "../shared/trade/market";
 import { atCorsairBase, baseRumourDisproved } from "../shared/corsair";
@@ -84,7 +84,7 @@ export function lawSection(g: GameState, u: Universe, here: World): string {
     if (l.advisory) row("Advisory", `DM+${l.advisory.dm} to their customs searches, until ${l.advisory.until}`);
     if (l.wanted) row("Extradition", `${possessive(esc(l.wanted.where))} request, to the worlds within ${l.wanted.parsecs} parsecs, until ${l.wanted.until}${l.wanted.bounty ? `; a Cr${l.wanted.bounty.toLocaleString()} bounty` : ""}${l.wanted.agents ? `; ${l.wanted.agents} agent${l.wanted.agents === 1 ? "" : "s"}${l.wanted.taskForce ? " (a task force)" : ""}` : ""}${l.warning ? "" : ` <span class="m">it's out for the crew, not this ship: this power's own ports in reach arrest us for it too</span>`}`);
     if (l.hunters?.length) row("Hunters", l.hunters.map((h) => `${h.tons.toLocaleString()} t searching from ${esc(h.where)}, until ${h.until}`).join("<br>") + (letGo(l) ? ` <span class="m">they have inspected us and let us go: they leave us be until another attack</span>` : ""));
-    row("PRI", `${l.pri} <span class="m">the Piracy Response Indicator, added to their response to each attack; it drops by 1 every 2D weeks without one</span>`);
+    row("PRI", `${l.pri} <span class="m">the Piracy Response Indicator, added to their response to each attack; it drops by 1 every 2D weeks without one, and goes no higher than ${PRI_TOP}</span>${quarterText(l) ? `<br><span class="loss">${quarterText(l)}</span>` : ""}`);
     if (l.beaten) {
       const b = l.beaten, heavier = heavierShips(l);
       const falls = beatenFalls(g, id);
@@ -123,7 +123,7 @@ export function lawSection(g: GameState, u: Universe, here: World): string {
   let forger = "";
   if (atCorsairBase(g)) {
     const d = baseDoctoring(g, here), busy = doing(g, "doctor");
-    const why = !d ? null : busy ? "Already dealing with an official" : d.cost > g.ship.credits ? `The account has Cr${g.ship.credits.toLocaleString()}` : null;
+    const why = !d ? null : busy ? "Already dealing with an official" : d.cost > g.ship.credits ? `The account has ${cr(g.ship.credits)}` : null;
     forger = `<h3>The base's forger</h3>${d ? `<p>For Cr${d.cost.toLocaleString()}, ${esc(d.clears.join("; "))} can go missing from ${esc(possessive(d.auth.name))} records.</p>
       <p><button type="button" class="act" id="law-basedoctor" ${why ? `disabled title="${esc(why)}"` : ""}>Have our record with ${esc(d.auth.name)} doctored · Cr${d.cost.toLocaleString()}, 1D days</button>
       <span class="m">certain; only ${esc(possessive(d.auth.name))}, whose space this is; the PRI stays</span></p>`

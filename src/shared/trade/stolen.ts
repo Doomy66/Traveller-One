@@ -18,7 +18,7 @@ import { PRIZE_SHARE } from "../marque";
 import { spanD } from "../rules";
 import { booked } from "../books";
 import { logged } from "../shiplog";
-import { addTask, inspectionBlock } from "../tasks";
+import { addTask, inspectionBlock, paidWhenDone } from "../tasks";
 import { cantAfford, portAt, saleValue, shutAway } from "./market";
 import { blackSaleValue, dealing, isContraband } from "./contraband";
 
@@ -49,7 +49,8 @@ export function cleanGoods(g: GameState, u: Universe, w: World, crew: readonly C
   if (cost === null) return "Find a black market first.";
   const held = inspectionBlock(g), why = held ? `${held}.` : shutAway(g, lot) ?? cantAfford(g, cost);
   if (why) return why;
-  const { stolen: _s, ...clean } = lot;
+  // What the cleaning cost is part of what the lot cost us, for its profit when sold.
+  const { stolen: _s, ...bare } = lot, clean = { ...bare, paid: Math.round(lot.paid + cost / lot.tons) };
   return addTask({ ...g, ship: { ...g.ship, credits: g.ship.credits - cost, books: booked(g.ship, "law", -cost), hold: g.ship.hold.map((l, i) => (i === index ? clean : l)),
     log: logged(g, `Had ${lot.tons} t of stolen ${lot.name} cleaned on the black market at ${w.name} for Cr${cost.toLocaleString()}: it no longer counts as stolen.`) } },
     { kind: "clean", label: `Cleaning ${lot.name}`, hours: spanD(1) });
@@ -63,7 +64,7 @@ export function handIn(g: GameState, u: Universe, w: World, crew: readonly CrewM
   if (pay === null) return "Dock or land at a starport, or dock at a naval or scout base, first.";
   const held = inspectionBlock(g), why = held ? `${held}.` : shutAway(g, lot);
   if (why) return why;
-  return addTask({ ...g, ship: { ...g.ship, credits: g.ship.credits + pay, books: booked(g.ship, "salvage", pay), hold: g.ship.hold.filter((_, i) => i !== index),
-    log: logged(g, `Handed in ${lot.tons} t of stolen ${lot.name} at ${w.name}: a reward of Cr${pay.toLocaleString()}.`) } },
+  return paidWhenDone(g, { ...g, ship: { ...g.ship, credits: g.ship.credits + pay, hold: g.ship.hold.filter((_, i) => i !== index) } }, "salvage",
+    `Handed in ${lot.tons} t of stolen ${lot.name} at ${w.name}: a reward of Cr${pay.toLocaleString()}.`,
     { kind: "sell", label: `Handing in ${lot.name}`, hours: spanD(1) });
 }

@@ -32,6 +32,8 @@ export interface Temper {
   soundAt?: number;
   /** They break off once their own hull is below this. */
   breakOff: number;
+  /** They have come to destroy us, not to take us: no hail, no boarding, no called shots, and no surrender. */
+  kill?: boolean;
   /** The most turrets they fire in a round (after a prize, not a wreck; terrorists fire everything). */
   volley?: number;
 }
@@ -42,6 +44,9 @@ export interface Temper {
  * that they are in a proper fight, and keep firing (the user's, 17 December 2026).
  */
 export const HEAVY_TEMPER: Temper = { holdAt: 0, stopAt: 0.4, soundAt: 0.75, breakOff: 0.2 };
+
+/** Hunters whose power has given up on taking us alive (law.ts noQuarter; the user's, 17 December 2026). */
+export const KILL_TEMPER: Temper = { holdAt: 0, stopAt: 0, breakOff: 0.2, kill: true };
 
 export interface Foe {
   id: FoeId;
@@ -87,7 +92,10 @@ const PIRATE_SHIPS = [{ name: "Free Trader", weight: 4 }, { name: "Scout/Courier
 /** The ships of the pirates worth a Navy's trouble (PirateDanger 2): the Naval Intelligence jobs', and those who come in strength for a strong ship. */
 const HEAVY_PIRATES = [{ name: "Gazelle Close Escort", weight: 3 }, { name: "Patrol Corvette", weight: 3 }, { name: "Mercenary Cruiser", weight: 2 }, { name: "Broadsword Mercenary Cruiser", weight: 1 }];
 
-/** Whether a pirate's design is one of those. */
+/** Those who come as a pack instead, three or four together with no bigger ship among them (the user's, 17 December 2026). */
+export const PACK_SHIPS = [{ name: "Corsair", weight: 1 }, { name: "Patrol Corvette", weight: 1 }];
+
+/** Whether a pirate's design is one of HEAVY_PIRATES. */
 export const isHeavyPirate = (design: string): boolean => HEAVY_PIRATES.some((s) => s.name === design);
 
 /**
@@ -110,7 +118,7 @@ const HUNTERS: Foe = {
   comply: "They board and arrest the crew: the case goes before the court",
   complied: "The ship heaved to; the hunters came aboard and arrested the crew.",
   ships: [{ name: "Patrol Corvette", weight: 3 }, { name: "Corsair", weight: 1 }, { name: "Gazelle", weight: 1 }],
-  names: ["Retribution", "Long Arm", "Justice Done", "Nemesis", "Steel Warrant", "Pursuit"],
+  names: ["Retribution", "Long Arm", "Justice Done", "Nemesis", "Steel Warrant", "Pursuit", "Hard Reckoning", "Day in Court", "No Appeal", "Long Memory", "Writ of Hand", "Bloodhound", "Due Process", "Cold Trail", "Iron Verdict", "Last Summons", "Fair Warning", "Ransom Paid", "True Bill", "Grey Bailiff", "Hue and Cry", "Reward Notice", "Plain Duty", "Gallows Wind"],
   skill: 2, better: 0.6, temper: { holdAt: 0.7, stopAt: 0.4, breakOff: 0.3, volley: 2 }, take: { cargo: false, credits: 0, arrest: true },
   group: { budget: 3, more: [0.35], craft: true },
   outcomes: {

@@ -19,16 +19,15 @@ import { dayOf, clockHours } from "../shared/calendar";
 import { missionText, crimeOf, lateDelivery, reportsAt, type Patron } from "../shared/patrons";
 import { SALVAGE_SHARE, goalsPay, goalsEarned, hourText, contractWith, cargoWorth, whenOf as missionWhen, type Goal } from "../shared/missions";
 import { goalsOf, handInOf, heldFor, missionComplete, reportHere, reportLate, reportPay, captivesOf, rescuedOf, uncovered, fitToMove, besideBlock, wreckOf, neverMoved, TOO_FAR, HER_FAULT, targetWhere } from "../shared/missionplay";
-import { letterCoversStop, powerName, prizeCrewFrom } from "../shared/marque";
+import { letterCoversStop, prizeCrewFrom } from "../shared/marque";
+import { officialName } from "../shared/law";
+import { isGone } from "../shared/traffic";
 import type { CrewMember } from "../shared/crew";
 import { escortHeld } from "../shared/escort";
 import { actButton, type Act } from "./html";
 import { basesAt, BASE_MARK, type Station } from "../shared/bases";
 import type { World } from "../shared/universe";
 import { inspectionBlock } from "../shared/tasks";
-
-/** The government an official speaks for: a power by name, a non-aligned world's own ("@hex") by the world's (playtest: "an official of @1511"). */
-const officialName = (id: string, world: string) => (id.startsWith("@") ? `the government of ${world}` : powerName(id));
 
 /** A contact met at a naval, scout or corsair base: the base's mark from the star map after their name, its kind on hover. */
 export const baseMark = (station: Station | undefined): string => {
@@ -165,7 +164,7 @@ export function missionViews(c: MissionContext) {
       live ? aboardFor(p) : "",
       m.kind === "secret" ? "don't ask what it is: it would not pass a search" : m.kind === "dangerous" ? "hazardous: it may damage the ship" : m.kind === "person" ? "a stateroom for the passenger" : "",
       salvageNote(p),
-      m.pardon ? `a pardon offered from ${powerName(m.official ?? "")} for any success` : "",
+      m.pardon ? `a pardon offered from ${officialName(m.official ?? "", p.where)} for any success` : "",
       live && m.official && contractWith(g, m.official) ? `safe conduct at ${p.station ? `the ${p.station} base at ` : ""}${p.where} while it runs` : "",
       live && m.to === g.at && !m.goals && inspectionBlock(g) ? "here: it comes off once the inspection is done" : "",
     ].filter(Boolean).map((x) => `<span class="m">${esc(cap(x))}.</span>`).join(" ");
@@ -182,8 +181,8 @@ export function missionViews(c: MissionContext) {
     // Handed in somewhere else first (a hijacked ship, a cargo, a packet or a person): said, so the two places read in order.
     const t = p.mission.target, first = t?.deliver && (p.mission.goals ?? []).some((x) => ["ship", "cargo", "data", "person"].includes(x.id) && !x.done)
       ? `Deliver to ${place(t.deliver.at, t.deliver.name)} first, then r` : "R";
-    const reportAt = h.polity ? `${first}eport at any ${h.station} base of ${esc(powerName(h.polity))}, for ${esc(h.who ?? p.who)} (given at ${at})`
-      : h.who ? `${first}eport to ${esc(h.who)} at ${at}` : `Deliver to ${at}`;
+    const reportAt = h.polity ? `${first}eport at any ${h.station} base of ${esc(officialName(h.polity, p.where))}, for ${esc(h.who ?? p.who)} (given at ${at})`
+      : h.who ? `${first}eport to ${esc(h.who)} at ${at}` : `Deliver to ${at}${(g.ship.exiled ?? []).includes(h.at) ? ", which has exiled us and will turn us away" : ""}`;
     return `<span class="m">${reportAt}${!h.onArrival ? "" : p.due && dayOf(p.due) < dayOf(g.date) && !lateDelivery(p) ? ", to close the job" : ": paid on arrival"}.</span>${wrong}`;
   };
   const status = (p: Patron, big = false) => `${due(p)} ${notes(p)} ${handIn(p, big)}`;
@@ -192,16 +191,17 @@ export function missionViews(c: MissionContext) {
     failed: `<span class="loss">Failed: unpaid.</span>` })[p.done!];
 
   /** The target's next stop: the first she hasn't left yet. */
-  const nextStop = (t: NonNullable<Patron["mission"]["target"]>) => {
+  const nextStop = (p: Patron, t: NonNullable<Patron["mission"]["target"]>) => {
     const h = clockHours(g), i = t.route.findIndex((s) => s.leave > h), s = t.route[i];
     if (!s) return `The ${t.name} has left the last stop we know of.`;
+    if (s.arrive <= h && s.at === g.at && isGone(g, `m|${p.id}|t`)) return `The ${t.name} slipped away from us, and is off our sensors.`;
     return `The ${t.name} is ${s.arrive <= h ? "in" : `due ${i ? "next" : "first"} in`} the ${s.name} system${s.arrive <= h ? " now" : `, ${t.exact ? hourText(g, s.arrive) : `about ${missionWhen(g, s.arrive).date}`}`}.`;
   };
   /** Where the work is, for the kinds whose goals don't say: the lost ship's system, the target's first stop, the area. */
   const whereLine = (p: Patron) => {
     const m = p.mission, r = m.rescue, t = m.target, a = m.anti;
     const text = r ? `The ${r.ship.kind} ${r.ship.name}, lost ${r.where} in the ${r.atName} system.`
-      : t && !t.destroyed && !t.taken && t.route.length ? nextStop(t)
+      : t && !t.destroyed && !t.taken && t.route.length ? nextStop(p, t)
       : a ? `The area: ${andList(a.areaNames)}.`
       : m.escort ? `The ${m.escort.kind} ${m.escort.name}, ${m.escort.tons} t, Jump-${m.escort.jump}.` : "";
     return text ? `<p class="m">${linked(p, text)}</p>` : "";
@@ -296,7 +296,7 @@ export function missionViews(c: MissionContext) {
     if (!e) return "";
     const held = p.taken && !p.done ? escortHeld(g, true) : null;
     return `<h3>The ${esc(e.name)}</h3><p>${esc(e.kind)}, ${e.tons} t, crew ${e.crew}, worth ${cr(e.value)}.</p>
-      <p class="m">She keeps us company, and jumps with us: no more than Jump-${e.jump} at a time. Attackers may be waiting for her at any system on the way. Lost, destroyed or taken, the job has failed; damaged, the pay is the same.</p>
+      ${p.done ? "" : `<p class="m">She keeps us company, and jumps with us: no more than Jump-${e.jump} at a time. Attackers may be waiting for her at any system on the way. Lost, destroyed or taken, the job has failed; damaged, the pay is the same. She stays out of fights we start.</p>`}
       ${p.taken && !p.done ? `${e.faults?.length ? `<p class="loss">Damaged: ${e.faults.map((x) => `${HER_FAULT[x.kind]} ${x.destroyed ? "destroyed" : `Severity ${x.severity}`}`).join(", ")}. Mended at Engineering.</p>` : ""}${held ? `<p class="loss">${esc(held)}.</p>` : ""}
         <p>${actButton({ label: "Give her up", data: `data-giveup="${esc(p.id)}"`, why: g.ship.jump ? "Not in Jump Space" : g.ship.combat ? "Not in a fight" : null }, false)}</p>` : ""}`;
   };
@@ -306,7 +306,7 @@ export function missionViews(c: MissionContext) {
     return [
       `<div class="contact">${head(p)}</div>${crimeOf(m) ? `<p class="loss">${crimeMark(p)}${esc(crimeText(p))}</p>` : ""}<p>${linked(p, m.brief ?? `${missionText(p)}.`)}</p>`,
       `<h3>Goals and pay</h3>${goalTable(p)}<p class="m">${payNote(p)}</p>`,
-      m.pardon ? `<p>${p.pardoned ? `<span class="gain">Pardoned by ${esc(powerName(m.official!))}.</span>` : `A pardon from ${esc(powerName(m.official!))} for any success`}: the Warning, the Advisory and an extradition request, for this mission's attacks only.</p>` : "",
+      m.pardon ? `<p>${p.pardoned ? `<span class="gain">Pardoned by ${esc(officialName(m.official!, p.where))}.</span>` : `A pardon from ${esc(officialName(m.official!, p.where))} for any success`}: the Warning, the Advisory and an extradition request, for this mission's attacks only.</p>` : "",
       m.official && p.taken && !p.done ? `<p class="gain">Safe conduct at ${p.station ? `the ${p.station} base at ` : "the starport at "}${esc(p.where)} while the contract runs: no arrest, and no check or search on arriving.</p>` : "",
       rescueSection(p), targetSection(p), areaSection(p), escortSection(p),
       p.done ? `<p>${ended(p)}</p>` : p.taken ? `<p>${status(p, true)}</p>` : "",

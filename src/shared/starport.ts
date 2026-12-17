@@ -49,5 +49,5 @@ export function starportOf(uwp: string, worldSeed: string): Starport {
   const cls = uwp.charAt(0).toUpperCase();
   const row = TABLE[cls] ?? TABLE.X!;
   const need = HIGHPORT_ON[cls];
-  return { cls, ...row, highport: need !== undefined && twoDice(`${worldSeed}:highport`) + highportDM(uwp) >= need };
+  return { cls, ...row, highport: need !== undefined && uwp[1] !== "0" && twoDice(`${worldSeed}:highport`) + highportDM(uwp) >= need };
 }

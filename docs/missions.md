@@ -355,8 +355,9 @@ killed**. The patron and the briefing make it espionage.
 
 The book's 63, Protect a target (Core p93); it gives no fee.
 
-- **Offered**: by the Navy on rows 18 and 21 of its table (supply ships and transports), and by a patron at a starport
-  on a 63 that isn't anti-piracy (traders, yachts and liners). One to three jumps, to a world with a starport, the
+- **Offered**: by the Navy on rows 15, 18 and 21 of its table (supply ships and transports), and by a patron at a starport
+  on a 64, or a 63 that isn't anti-piracy (traders, yachts and liners; the 64 and row 15 since 17 December 2026, for more
+  of them). One to three jumps, to a world with a starport, the
   Navy's to a naval base where there is one. One ship in our charge at a time.
 - **Pay**: 4D x Cr10,000 a jump, half as much again from the Navy, when she comes in with us. Damage to her doesn't
   touch it. Late, nothing.
@@ -364,6 +365,7 @@ The book's 63, Protect a target (Core p93); it gives no fee.
   jump plotted before we took her on too.
 - **Attacks**: at each system on the way, the last too, attackers are waiting on 2D 8+, and come within two hours:
   pirates, or on a Navy job, 1D 1-2, a rival power's raiders, who go for her. They size up the two of us first.
+- **Our own fights**: she stays out of any fight we start, and any with the law, well clear (the user's pick 3b, 17 December 2026).
 - **Failed**: she is destroyed or taken, or left behind when we get away. If we jump out of the fight she jumps too, if
   her drive and plant work and nobody is docked with her. Giving in to them loses her.
 - **Repairs**: a fight leaves her with what stops her (manoeuvre drive at Thrust 0, power plant dead, jump drive out or
@@ -393,7 +395,7 @@ The book's 63, Protect a target (Core p93); it gives no fee.
   | 55 | Salvage a ship | Search and rescue, the vessel |
   | 61 | Hijack a ship | Targeted piracy, the ship |
   | 63 | Protect a target | Anti-piracy, from an anti-piracy patron (below) with a corsair base within 4 parsecs; else an escort (rolled again after a 66) |
-  | 64 | Save a target | Search and rescue, the crew |
+  | 64 | Save a target | An escort; with none to be had, search and rescue, the crew |
   | 66 | It is a trap | As now: the job is rolled again, and a trap waits |
 
   Still rolled again: the ground missions (frame, burgle, investigate, explore a ruin, capture a creature,
@@ -424,17 +426,18 @@ The book's 63, Protect a target (Core p93); it gives no fee.
 - **Who**: each Random Patron entry 1 in 36. Official 8.3% (36, 53, 66); espionage 11.1% (33, 45, 65, 66);
   anti-piracy 22.2% (above). Search and rescue goals: vessel 11.1% (41, 42, 43, 46), crew 13.9% (24, 35, 53, 56,
   64), cargo 8.3% (12, 44, 45), the other 24 by the dice; overall vessel 33%, crew 36%, cargo 31%.
-- **What**, in port (rolled again until playable; 16 entries, 17 when 63 is anti-piracy):
+- **What**, in port (rolled again until playable; 17 entries):
 
   | Played as | Was | Now | Anti-piracy possible |
   | --- | --- | --- | --- |
-  | Transport (31-36) | 85.7% | 37.5% | 35.3% |
-  | Survey (52) | 14.3% | 6.3% | 5.9% |
-  | Search and rescue (23, 24, 55, 64) | | 25.0% | 23.5% |
-  | Targeted piracy (14, 21, 61) | | 18.8% | 17.6% |
-  | Assassination (11, 13) | | 12.5% | 5.9% (11 only) |
+  | Transport (31-36) | 85.7% | 35.3% | 35.3% |
+  | Survey (52) | 14.3% | 5.9% | 5.9% |
+  | Search and rescue (23, 24, 55) | | 17.6% | 17.6% |
+  | Targeted piracy (14, 21, 61) | | 17.6% | 17.6% |
+  | Assassination (11, 13) | | 11.8% | 5.9% (11 only) |
   | Anti-piracy (13, 63) | | | 11.8% |
-  | A trap (66) | 12.5% | 5.9% | 5.6% |
+  | Escort (64, and 63 with no pirate base near) | | 11.8% | 5.9% |
+  | A trap (66) | 12.5% | 5.6% | 5.6% |
 
 - **At the bases**: Naval Intelligence's own 2D table (below). The Scout Service 1D, 1-3 a survey, 4-6 search
   and rescue.
@@ -462,7 +465,7 @@ offers and running missions only (the user's pick 1a).
 | Total | Job | Total | Job |
 | --- | --- | --- | --- |
 | 3 or less | Sealed dispatch | 14 | Stop the pirates |
-| 4 | Munitions | 15 | Hunt a renowned pirate |
+| 4 | Munitions | 15 | Escort a transport |
 | 5 | Agent or defector | 16 | Salvage a lost ship |
 | 6 | Quiet cargo | 17 | Hijack a ship |
 | 7 | Reconnaissance | 18 | Escort a transport |

@@ -2,6 +2,7 @@
  * Refitting the ship at a yard, from Engineering.
  */
 import { cr, signed, esc, possessive } from "../shared/text";
+import { courtFirst } from "../shared/tasks";
 import { fitOf, quoteRefit, MOUNT_KINDS, MOUNTS, TURRET_WEAPON_KINDS, TURRET_WEAPONS, BARBETTE_KINDS, BARBETTES, SENSOR_GRADES, SENSORS, computersFor, CAT_LABEL, moveMount, orderRefit, type Fit, type RefitContext } from "../shared/refit";
 import { type GameState } from "../shared/game";
 import type { World } from "../shared/universe";
@@ -38,6 +39,8 @@ function refitContext(g: GameState, here: World): RefitContext {
 
 /** Why no refit can be ordered here and now, if it can't. */
 function refitBar(g: GameState, here: World): string | null {
+  const court = courtFirst(g);
+  if (court) return `${court}.`;
   if (g.ship.trip || g.ship.jump) return "Not while under way.";
   // A naval base fits navy-surplus weapons (bases.ts): no shipyard needed for those.
   const naval = dockedBase(g) === "naval";

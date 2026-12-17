@@ -90,7 +90,7 @@ export function buildHud(u: Universe, systemFor: Outside["systemFor"], latest: (
     if (j) {
       const to = u.byHex.get(j.to);
       body = `<div>In Jump Space · to ${to?.name ?? j.to}${j.aim ? `, ${j.aim}` : ""}</div><div class="when">${whenOf(g)}</div>
-        <div class="trip">${JUMP_STYLES[j.style]} · ETA ${whenOf(later(g, j.hours))}</div>
+        <div class="trip">${JUMP_STYLES[j.style]} · ETA ${whenOf(later(g, j.hours * (1 - jumpProgress(j))))}</div>
         <div class="trip">Emerging in <b>${hms(j.hours * (1 - jumpProgress(j)))}</b>
           ${ffing.jump ? stopBtn : `<button type="button" id="ff" title="Fast-forward to emerging">&#x23E9;</button>`}</div>`;
     }
@@ -107,7 +107,7 @@ export function buildHud(u: Universe, systemFor: Outside["systemFor"], latest: (
       body = `<div>${title}${t.berthHold ? ` · holding for a berth (${t.berthHold} h)` : ""}</div>
         <div class="when">${whenOf(g)}</div>
         <div class="trip">${local && !t.escort ? "manoeuvring thrusters" : `${kms < 10 ? kms.toFixed(2) : kms.toFixed(1)} km/s · ${phaseOf(t, p)}`}</div>
-        <div class="trip">${ends || "ETA"} ${whenOf(later(g, t.hours))} · <b>${hms(t.hours * (1 - p))}</b> to go
+        <div class="trip">${ends || "ETA"} ${whenOf(later(g, t.hours * (1 - p)))} · <b>${hms(t.hours * (1 - p))}</b> to go
           ${ffing.trip ? stopBtn : `<button type="button" id="ff" title="Fast-forward to arrival">&#x23E9;</button>`}</div>`;
     }
     // Everything the ship is busy with, soonest done first, each with a fast-forward to its end. While one runs, the

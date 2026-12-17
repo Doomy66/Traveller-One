@@ -19,6 +19,7 @@
  * - The law (a patrol, pirate hunters: foes.ts take.arrest) finishes the job: while we can still run and she can't clamp
  *   on, she goes on shooting at our drive, one aimed shot a round, and boards once we are dead in space. She doesn't
  *   leave for being unable to take us, as pirates do (the user's, 16 December 2026).
+ * - Hunters come to destroy us (foes.ts KILL_TEMPER) shoot to kill with all they have, at any range, and never board.
  * - In a group, each ship fights on her own as above. Fighters and small craft (no boarders aboard) never dock:
  *   they shoot. Once half of a group is destroyed or disabled, the rest break off.
  * - Reactions: point defence against missiles, evasive action with the Thrust
@@ -31,7 +32,7 @@ import { foeOf } from "./foes";
 import { LOCATIONS, type Location, type CombatShip, type Mount } from "./ships";
 import {
   firepower, breakOff, dock, heavyReaction, pointDefence, thrustNow, canFire, inRange, bandIndex, sensorReach, cantFire, check, say, lockOn, breakOurs, fixIt, jamIt, board, warheadIn,
-  elsewhere, enemyKeys, ourFire, theirShips, WARD_KEY,
+  elsewhere, enemyKeys, fightersAtHome, ourFire, theirShips, WARD_KEY,
   type CombatState, type Pending, type PirateMind, type Reaction, type Side,
 } from "./engine";
 
@@ -59,14 +60,25 @@ function yieldToIon(s: CombatState, onlyIon: boolean, gunsNow: boolean, outgunne
 /** Come to arrest us, not to rob us: a patrol, or pirate hunters. */
 const lawmen = (s: CombatState): boolean => !!foeOf(s.foe).take.arrest;
 
+/** Come to destroy us. */
+const toKill = (s: CombatState): boolean => !!(s.temper ?? foeOf(s.foe).temper).kill;
+
+/** Whether she has anyone to send across. The law's marines, thrown back once, go again only if they still outnumber us (the user's, 17 December 2026). */
+const hasBoarders = (s: CombatState): boolean => {
+  const sh = s.ships.pirate, n = sh.crew.fighters;
+  return n > 0 && !(sh.repelled && lawmen(s) && n <= fightersAtHome(s));
+};
+
 /** Whether she can clamp on to us as we are: boarders aboard, and more Thrust than ours (High Guard p125). */
-const canClamp = (s: CombatState): boolean => s.ships.pirate.crew.fighters > 0 && thrustNow(s, "pirate") > thrustNow(s, "player");
+const canClamp = (s: CombatState): boolean => hasBoarders(s) && thrustNow(s, "pirate") > thrustNow(s, "player");
 
 /**
  * Pirates called on three times and refused: a warning shot (the user's, 16 December 2026: ten calls running, and never a
  * shot). One aimed shot, or across the bow of a ship too far gone to hit and still be worth taking. True to fire it.
  */
 function warningShot(s: CombatState): boolean {
+  // Not into a ship their own people are aboard.
+  if (s.boarding) return false;
   const calls = new Set(s.log.filter((l) => l.side === "pirate" && l.text.startsWith("Holding fire")).map((l) => l.round));
   if (calls.size !== 2 || calls.has(s.round) || s.log.some((l) => l.side === "pirate" && l.text.startsWith("A warning shot"))) return false;
   const us = s.ships.player, hit = us.hull > us.hullMax * 0.25;
@@ -76,6 +88,7 @@ function warningShot(s: CombatState): boolean {
 
 /** Holding fire, they call again for the ship to heave to: once a round. */
 function demand(s: CombatState): void {
+  if (s.boarding) return;
   const asked = s.log.filter((l) => l.side === "pirate" && l.text.startsWith("Holding fire"));
   if (asked.some((l) => l.round === s.round)) return;
   // Not on top of the warning shot.
@@ -177,6 +190,7 @@ function sentAfterHer(s: CombatState): string | undefined {
  */
 function holdFire(s: CombatState): boolean | "away" {
   if (s.fleeing && bandIndex(s.range) > bandIndex("medium")) return "away";
+  if (toKill(s)) return false;
   const them = s.ships.player, close = bandIndex(s.range) <= bandIndex("short");
   // A small ship's hull gives way fast once it's holed (each Hull hit is dice of damage, and every tenth lost brings
   // another hit), so they stop early: from 70% at range, and from 40% even up close, where they board instead.
@@ -197,7 +211,7 @@ export const PIRATES: PirateMind = {
       // A dogfight: everything into it (a point kept to dodge if there's plenty). They press in to clamp on a ship
       // they mean to board and can outfly; otherwise they hold the range and shoot at its drive.
       const them = s.ships.player;
-      const board = s.ships.pirate.crew.fighters > 0 && them.hull <= them.hullMax * Math.max(0.4, (s.temper ?? foeOf(s.foe).temper).holdAt) && thrust > thrustNow(s, "player");
+      const board = !toKill(s) && hasBoarders(s) && them.hull <= them.hullMax * Math.max(0.4, (s.temper ?? foeOf(s.foe).temper).holdAt) && thrust > thrustNow(s, "player");
       s.turns.pirate.intent = { move: board ? "close" : "hold", keep: thrust >= 3 ? 1 : 0, aid: false, board };
       return;
     }
@@ -207,9 +221,9 @@ export const PIRATES: PirateMind = {
       // (opposed Pilot checks) on one they've hurt badly enough: shooting more would only wreck the prize. A ship
       // still under power and in fair shape they stay on, matching its moves and shooting at its drive.
       const them = s.ships.player;
-      const boardNow = s.surrendered || thrustNow(s, "player") === 0 || them.hull <= them.hullMax * Math.max(0.4, (s.temper ?? foeOf(s.foe).temper).holdAt);
+      const boardNow = !toKill(s) && (s.surrendered || thrustNow(s, "player") === 0 || them.hull <= them.hullMax * Math.max(0.4, (s.temper ?? foeOf(s.foe).temper).holdAt));
       // A fighter has nobody to send across: she holds alongside and shoots.
-      const boarders = s.ships.pirate.crew.fighters > 0;
+      const boarders = hasBoarders(s);
       s.turns.pirate.intent = { move: boardNow ? "hold" : "close", keep: Math.min(1, thrust), aid: false };
       if (boardNow && boarders) dock(s);
       return;
@@ -225,7 +239,9 @@ export const PIRATES: PirateMind = {
     // Running, they don't call on us to heave to: they just don't shoot.
     if (hold) {
       if (s.fleeing) return null;
-      if (lawmen(s) || s.turns.pirate.used.length || !warningShot(s)) { demand(s); return null; }
+      // Her guns have been at work this round: no holding fire to speak of (playtest, 17 December 2026).
+      if (s.turns.pirate.used.length) return null;
+      if (lawmen(s) || !warningShot(s)) { demand(s); return null; }
     }
     const sh = s.ships.pirate, { used } = s.turns.pirate, close = bandIndex(s.range) <= bandIndex("short");
     const driveOut = thrustNow(s, "player") === 0;
@@ -240,18 +256,18 @@ export const PIRATES: PirateMind = {
         if (g.sand) continue;
         // A tractor beam on a ship they can hold: then they can board at leisure (High Guard p34).
         if (g.repulsor) {
-          if (!s.tractor && bandIndex(s.range) <= bandIndex("short") && them.tons <= Math.min(g.repulsor.holds, sh.tons)) return { mount: m.id, group: k, called: null, tractor: true };
+          if (!toKill(s) && !s.tractor && bandIndex(s.range) <= bandIndex("short") && them.tons <= Math.min(g.repulsor.holds, sh.tons)) return { mount: m.id, group: k, called: null, tractor: true };
           continue;
         }
         if (g.missile) {
           // Anti-torpedo missiles are kept for torpedoes.
-          if (!close && m.missiles > 0 && !warheadIn(m).antiTorpedo) return { mount: m.id, group: k, called: null, launch: true };
+          if ((!close || toKill(s)) && m.missiles > 0 && !warheadIn(m).antiTorpedo) return { mount: m.id, group: k, called: null, launch: true };
           continue;
         }
         // Ortillery weapons are no use against a ship under way; nor a weapon out of rounds, or a spinal mount on a small ship.
         if (!inRange(g, s.range) || cantFire(s, "pirate", m, g) || g.bombard) continue;
         // Up close, shots to disable: the drive until it's out, then the guns.
-        const called: Location | null = close ? (driveOut ? "weapon" : "mdrive") : null;
+        const called: Location | null = close && !toKill(s) ? (driveOut ? "weapon" : "mdrive") : null;
         return { mount: m.id, group: k, called };
       }
     }
@@ -301,6 +317,7 @@ export const PIRATES: PirateMind = {
     else if (s.minutes - s.moved >= 60 && s.turns.player.intent.move === "open" && !s.docked) breakOff(s, "the chase going nowhere");
     // Holding their fire and unable to board (a ship as nimble as theirs can't be clamped on to): nothing more to gain.
     // (Ten rounds without getting anywhere; in a dogfight, five six-second rounds.)
-    else if (!lawmen(s) && s.minutes - s.moved >= (s.dogfight?.on ? 0.5 : 60) && !s.docked && holdFire(s) === true) breakOff(s, "unable to take her");
+    // Nor while another of them has us (playtest, 17 December 2026: they gave up as their friends took the ship).
+    else if (!lawmen(s) && s.minutes - s.moved >= (s.dogfight?.on ? 0.5 : 60) && ![s, ...(s.wing ?? [])].some((x) => x.docked) && holdFire(s) === true) breakOff(s, "unable to take her");
   },
 };

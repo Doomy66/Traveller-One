@@ -30,15 +30,15 @@ export interface Books {
   bal: number;
   /** By year ("1106"), then kind or kind:detail ("sales:Radioactives"), Cr (income positive). */
   years: Record<string, Record<string, number>>;
-  /** Booked since the last save, to be filed under its year. */
+  /** Booked since the last save, to be filed under its year: this one, or the one in the key ("mortgage@1105"). */
   pending?: Record<string, number>;
 }
 
-/** The books with a change to the credits booked (`amount`, Cr, income positive): set them on the ship with its new credits. */
-export function booked(ship: ShipState, kind: BookKind, amount: number, detail?: string): Books | undefined {
+/** The books with a change to the credits booked (`amount`, Cr, income positive): set them on the ship with its new credits. `on`: the day it fell due, where that is past. */
+export function booked(ship: ShipState, kind: BookKind, amount: number, detail?: string, on?: string): Books | undefined {
   if (!amount || !Number.isFinite(amount)) return ship.books;
   const b = ship.books ?? { since: "", bal: ship.credits, years: {} };
-  const key = detail ? `${kind}:${detail}` : kind;
+  const key = `${kind}${detail ? `:${detail}` : ""}${on ? `@${on.slice(-4)}` : ""}`;
   return { ...b, bal: b.bal + amount, pending: { ...(b.pending ?? {}), [key]: (b.pending?.[key] ?? 0) + amount } };
 }
 
@@ -50,9 +50,18 @@ export function withBooks(g: GameState): GameState {
   if (!b.pending && !odd && b.since) return g;
   // The year as the clock has it now (now()): the stored date stands at a task's or trip's start until it ends, so a
   // payment made on 003-1106 in the yard was filed under 1105 (the naval rerun, 15 December 2026).
-  const year = now(g).date.slice(-4), y = { ...(b.years[year] ?? {}) };
-  for (const [k, v] of Object.entries({ ...(b.pending ?? {}), ...(odd ? { other: (b.pending?.other ?? 0) + odd } : {}) })) y[k] = Math.round((y[k] ?? 0) + v);
-  return { ...g, ship: { ...g.ship, books: { since: b.since || g.date, bal: g.ship.credits, years: { ...b.years, [year]: y } } } };
+  const pending = { ...(b.pending ?? {}), ...(odd ? { other: (b.pending?.other ?? 0) + odd } : {}) };
+  return { ...g, ship: { ...g.ship, books: { since: b.since || g.date, bal: g.ship.credits, years: filed(b.years, pending, now(g).date.slice(-4)) } } };
+}
+
+/** The years with what is pending filed in them: each under the year in its key, or else `year`. */
+export function filed(years: Books["years"], pending: Record<string, number>, year: string): Books["years"] {
+  const out = { ...years };
+  for (const [key, v] of Object.entries(pending)) {
+    const [k, on = year] = key.split("@") as [string, string?];
+    out[on] = { ...(out[on] ?? {}), [k]: Math.round((out[on]?.[k] ?? 0) + v) };
+  }
+  return out;
 }
 
 /** The goods in the hold at what was paid for them, Cr. */
