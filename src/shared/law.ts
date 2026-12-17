@@ -4,7 +4,7 @@
  *
  * - An attack on a lawful ship becomes known if she survives to report it, gets a distress call off (her
  *   Comms against our jamming), or other ships see it (traffic within Very Long range). Known, it is ours if our
- *   transponder was on (named); running dark, only our ship's description goes out.
+ *   transponder was on (named); or somebody worked out who we were (sensing.ts, combat/distress.ts); else only our ship's description goes out.
  * - Named: a Warning on the watch lists (D3+3 months): arrest on arriving at a starport unless an Average (8+)
  *   Deception or Diplomat check at DM-6 talks the crew past it, and patrols that meet the ship try to arrest it.
  *   Described: an Advisory (DM+1 for each, at most +4, for 1D months): police checks and searches go harder.
@@ -442,8 +442,10 @@ export interface Attack {
   fight: number;
   distress: boolean;
   witnesses: number;
-  /** Our transponder was on: the ship is named, not just described. */
+  /** The ship is named, not just described: our transponder was on, or, running dark, somebody worked out who we were. */
   named: boolean;
+  /** Running dark: who had the best look at us, and what she made of it (sensing.ts recognised). */
+  sighting?: string;
   /** The Circumstance DM (p70): -4 nobody harmed, only cargo taken, up to +4 significant casualties. */
   circumstance: number;
   /** On the law's own ship (a patrol): +2 on the response roll only (house rule; the record and the court weigh what was done). */
@@ -482,7 +484,7 @@ export function reportAttack(g: GameState, a: Attack): { g: GameState; lines: st
     record(later(law.warning?.until, until));
     law.warning = warningFrom(law.offences!, today, law.warning)!;
     const till = runsText(law.warning.until, until, months);
-    lines.push(`The attack is known (${how}), and our transponder named us: a Warning on ${their} watch lists, ${till}. Its ports will try to arrest us; its patrols will try to stop us.`);
+    lines.push(`The attack is known (${how}), and ${a.sighting ?? "our transponder named us"}: a Warning on ${their} watch lists, ${till}. Its ports will try to arrest us; its patrols will try to stop us.`);
     // The world's own government answers it too (Companion p144): its reach past this authority's space.
     const wr = worldResponse(g, a, law);
     if (wr.wanted) law.wanted = mergedWanted(law.wanted, wr.wanted, today);
@@ -493,7 +495,7 @@ export function reportAttack(g: GameState, a: Attack): { g: GameState; lines: st
     const dm = law.advisory.dm;
     record(law.advisory.until);
     const till = runsText(law.advisory.until, until, months);
-    lines.push(`The attack is known (${how}). Running dark, we weren't named, but a ship of our description is on ${their} watch lists: Advisory DM+${dm}, ${till}.`);
+    lines.push(`The attack is known (${how}). Running dark, we weren't named${a.sighting ? `: ${a.sighting}` : ""}. A ship of our description is on ${their} watch lists: Advisory DM+${dm}, ${till}.`);
   }
   // Moving on: an attack far from the last may convince them the trouble has gone elsewhere (p71).
   if (a.parsecs !== undefined && a.parsecs >= 6 && law.pri > 0 && d6(r) + d6(r) + a.parsecs >= 12) {

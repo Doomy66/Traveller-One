@@ -1,6 +1,6 @@
 /**
  * What can be done with the ship picked at Sensors, all in one place at the top of its right-hand panel (the user's,
- * 16 December 2026: the buttons were always below the fold). The seven usual actions are always there, in the same
+ * 16 December 2026: the buttons were always below the fold). The eight usual actions are always there, in the same
  * places, greyed when they can't be used, with the reasons written once beneath; what only some ships offer (a prize,
  * salvage, a lost ship, a rival, a hail to answer) is in groups of its own after them.
  */
@@ -14,12 +14,13 @@ import { chaseNow, findOf, hailNow, hailStands, missionShip, type ActGroup } fro
 import { actButton, type Act } from "./html";
 import { esc } from "../shared/text";
 import { besideFind } from "../shared/pursuit";
+import { shipScanBlock } from "../shared/sensing";
 import { V } from "./view";
 
 /** The ship picked at Sensors: how far off, and whether we know who she is. */
 export interface Picked { c: Contact; km: number; known: boolean }
 
-/** The seven usual actions, and why those that matter can't be used. */
+/** The eight usual actions, and why those that matter can't be used. */
 function usual(g: GameState, crew: readonly CrewMember[], pick: Picked | undefined): { acts: Act[]; notes: string[] } {
   const none = "No ship picked", c = pick?.c;
   const ch = c ? chaseNow(g, c) : null, attack = c ? attackBlocked(g, c, pick!.km) : none;
@@ -39,6 +40,8 @@ function usual(g: GameState, crew: readonly CrewMember[], pick: Picked | undefin
       : ch.stage === "closing" ? "Closing in now" : ch.stage === "close" ? "We're a kilometre off her already" : ch.stage === "hailed" ? "Answer her hail first" : beside ? "We're beside her" : "Once we keep station on her" },
     ch?.off ? { ...ch.off, title: "Setting any other course gives her up too" } : { label: "Break off the chase", data: "", why: ch ? "We aren't chasing her" : none },
     { label: "Hail", data: c ? `data-hail="${esc(c.id)}"` : "", why: c ? null : none },
+    { label: "Detailed scan", data: c ? `data-shipscan="${esc(c.id)}"` : "", why: c ? shipScanBlock(g, c, pick!.km) : none,
+      title: "Routine (6+) Electronics (sensors), 1D × 10 minutes: shows who she is, her class and her weapons, and on an Effect of 6+ her cargo and crew" },
     { label: "Order her to heave to", data: `data-attack="demand"`, why: attack, title: "A merchant may heave to, or run" },
     { label: "Open fire", data: `data-attack="fire"`, why: fire, danger: true,
       title: "Without warning she can take no actions in the first round. A patrol fights, and arrests; attacking a lawful ship is piracy. A ship running dark with no reason to may be a pirate, and fair game" },
@@ -75,7 +78,7 @@ function lostActs(g: GameState, c: Contact): ActGroup | null {
 
 const grid = (acts: readonly Act[]) => `<div class="act-grid">${acts.map((a) => actButton(a, false, true)).join("")}</div>`;
 
-/** The actions block for the right-hand panel: the usual seven, the answer to our last hail, then what this ship offers. */
+/** The actions block for the right-hand panel: the usual eight, the answer to our last hail, then what this ship offers. */
 export function shipActsHtml(g: GameState, crew: readonly CrewMember[], pick: Picked | undefined): string {
   const { acts, notes } = usual(g, crew, pick), hail = hailNow(g);
   const groups: (ActGroup & { words?: string })[] = [hail, ...(pick ? [findOf(g, pick.c, pick.km)?.group, lostActs(g, pick.c), rivalActs(g, crew, pick)] : [])].filter((x): x is ActGroup => !!x);

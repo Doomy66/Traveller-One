@@ -152,9 +152,7 @@ function run(s: CombatState, text: string): void {
 /** How a merchant fights: she runs, shoots back if she can, and yields when hurt, crippled or caught. */
 export const MERCHANT: PirateMind = {
   manoeuvre(s) {
-    // Trying: whether her call gets out is her Comms against our jamming, told when the fight ends (playtest: "calling
-    // for help", then "no distress call got out").
-    run(s, "She lights her drive and runs, trying to call for help on every channel.");
+    run(s, "She lights her drive and runs.");
     const thrust = thrustNow(s, "pirate");
     if (s.dogfight?.on) { s.turns.pirate.intent = { move: "open", keep: 0, aid: false }; return; }
     s.turns.pirate.intent = { move: "open", keep: bandIndex(s.range) <= bandIndex("long") && thrust >= 2 ? 1 : 0, aid: false };
@@ -222,7 +220,7 @@ export const MERCHANT: PirateMind = {
     const sh = s.ships.pirate;
     const r = check(s, "her captain", "Heave to? (8+ yields)", yieldDMs(s), 8);
     if (r.effect! >= 0) { say(s, "pirate", `"Don't shoot. We're cutting our drive." The ${sh.name} heaves to.`, r, "end"); return true; }
-    say(s, "pirate", "No answer, then her drive lights: she runs, trying to call for help on every channel.", r, "move");
+    say(s, "pirate", "No answer, then her drive lights: she runs.", r, "move");
     s.fleeing = true;
     return false;
   },

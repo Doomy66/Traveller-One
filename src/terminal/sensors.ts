@@ -1,6 +1,7 @@
 /**
  * Sensors: the range plot, the tabs in its place, and the panels beside and under it.
  */
+import { identified } from "../shared/sensing";
 import { esc } from "../shared/text";
 import { S } from "./session";
 import { content } from "./shell";
@@ -12,7 +13,7 @@ import { systemOfWorld } from "../shared/universe";
 import { clockHours } from "../shared/calendar";
 import { trafficHtml, contactColour, missionContact } from "./contacts";
 import { trainingHtml, wireTraining } from "./training";
-import { contactsIn, contactPosition, identified, type Contact } from "../shared/traffic";
+import { contactsIn, contactPosition, type Contact } from "../shared/traffic";
 import { positionOf, shipAt } from "../shared/travel";
 import { AU_KM } from "@planethex/gen/jump";
 import { atStation } from "./atstation";
@@ -114,7 +115,8 @@ export function sensors(): () => void {
     return contacts.map((c) => {
       const p = contactPosition(c, (l) => positionOf(l, system, bodies), clockHours(now(g)));
       const dx = (p.x - at.x) * AU_KM, dy = -(p.y - at.y) * AU_KM;
-      return { c, dx, dy, km: Math.hypot(dx, dy), known: identified(c, g, S.crew) };
+      const km = Math.hypot(dx, dy);
+      return { c, dx, dy, km, known: identified(c, km, g, S.crew) };
     });
   };
   const showSide = (id: string | null) => {

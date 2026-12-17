@@ -4,7 +4,7 @@
  */
 import { cameOf } from "../shared/shiplog";
 import { type GameState } from "../shared/game";
-import { contactsIn, kmBetween, contactPosition, identified, type Contact } from "../shared/traffic";
+import { contactsIn, kmBetween, contactPosition, type Contact } from "../shared/traffic";
 import { rangeBand, kmText } from "../shared/distance";
 import { jobOfContact, rivalOf, RIVAL_COLOUR, MISSION_COLOUR, takeHerCrew, takeHerCargo, salvageHer, crewHer, lostShipJob, nobodyAboard, repairHerBlock, type WarnHow } from "../shared/missionplay";
 import { type Universe, type World } from "../shared/universe";
@@ -28,8 +28,7 @@ import { systemNow, ourState, systemAtStart } from "../shared/whereabouts";
 import { intercept, CHASE_RANGE_KM, closeHours } from "../shared/chase";
 import { travelLabel } from "@planethex/gen/travel";
 import { positionOf, shipAt } from "../shared/travel";
-import { scanOf, sensorKinds } from "../shared/scan";
-import { SHIP } from "../shared/ship";
+import { identified, pictureOf, scanShip } from "../shared/sensing";
 import { withHud } from "../shared/hudlines";
 import { fastForwardTo } from "../shared/tasks";
 import { whenOf, later, now } from "../shared/gameclock";
@@ -105,6 +104,9 @@ export function hailContact(c: Contact, km: number): void {
   V.sensorsHail = { id: c.id, text: r.text, when: hailStands(c) };
   writeGame(r.g);
 }
+
+/** A Detailed Scan of a contact from Sensors. */
+export const scanContact = (c: Contact, km: number): void => { written(scanShip(S.game!, S.crew, c, km)); };
 
 /** A mission's own ship (missionplay.ts): whose mission, and, for a lost ship, what can be done with her and how she stands. */
 export function missionShip(g: GameState, c: Contact) {
@@ -358,7 +360,7 @@ export function trafficHtml(u: Universe, here: World, g: GameState): string {
   const gNow = now(g), hr = clockHours(gNow);
   const list = contactsIn(u, here, bodies, gNow).map((c) => {
     const km = kmBetween(usAt, contactPosition(c, (l) => positionOf(l, system, bodies), hr));
-    return { c, km, band: rangeBand(km), known: identified(c, g, S.crew) };
+    return { c, km, band: rangeBand(km), known: identified(c, km, g, S.crew) };
   }).sort(byRange(g));
   return `<h3 class="top">Traffic at ${esc(here.name)}</h3>
     <p class="m">Click a ship for what the sensors make of her.</p>
@@ -366,7 +368,7 @@ export function trafficHtml(u: Universe, here: World, g: GameState): string {
     ${list.length ? `<table class="trade traffic"><tr><th>Contact</th><th>Transponder</th><th class="num">Range</th><th>Sensor detail</th><th>Doing</th></tr>
       ${list.map(({ c, km, band, known }) => `<tr data-contact="${esc(c.id)}" class="${c.id === V.sensorsTarget ? "on" : ""}"><td>${contactName(g, u, here, c, known)}${known ? `<span class="m">${esc(c.kind)}, ${c.tons} t</span>` : `<span class="m">${c.thrust ? `drive lit, ${c.thrust} G` : "drives cold"}</span>`}</td>
         <td>${c.transponder ? "on" : `<span class="loss">off</span>`}</td>
-        <td class="num">${band}<span class="m">${kmText(km)}</span></td><td>${scanOf(c, band, sensorKinds(SHIP.sensors, !!g.ship.dark)).level}</td><td>${known ? esc(c.mission) : "unknown"}</td></tr>`).join("")}</table>`
+        <td class="num">${band}<span class="m">${kmText(km)}</span></td><td>${pictureOf(c, km, g, S.crew).level}</td><td>${known ? esc(c.mission) : "unknown"}</td></tr>`).join("")}</table>`
       : `<p class="note">No ships in the system.</p>`}
-    <details class="why how"><summary>How this works</summary><p class="note">Traffic follows the trade routes (Far Trader's route classes: a minor route brings about a ship a day, a major one fifty) and gathers where the Core Rulebook says ships do: the main world and its highport, the jump limit, gas giants and belts (p155). Range bands and what the sensors make out at each are the Core Rulebook's (p160); identifying a ship is High Guard's check (p77). The traffic changes every six hours.</p></details>`;
+    <details class="why how"><summary>How this works</summary><p class="note">Traffic follows the trade routes (Far Trader's route classes: a minor route brings about a ship a day, a major one fifty) and gathers where the Core Rulebook says ships do: the main world and its highport, the jump limit, gas giants and belts (p155). Range bands and what the sensors make out at each are the Core Rulebook's (p160); making a ship out within 50,000 km is High Guard's check (p77), and a success shows her a level clearer. The traffic changes every six hours.</p></details>`;
 }

@@ -37,11 +37,9 @@ import { type Body, portOf, bodyByKey } from "./bodies";
 import { starportOf } from "./starport";
 import { clearOf, along, LOCAL_KM, ORBIT_KM, type Location } from "./travel";
 import { lanesOf, otherEnd, shipsForBtn, type Lane } from "./lanes";
-import { SHIP } from "./ship";
 import { sensorPost, type CrewMember } from "./crew";
-import { canAct, handOf, UNTRAINED } from "./skills";
+import { canAct, handOf } from "./skills";
 import type { GameState } from "./game";
-import { moraleDM } from "./payroll";
 import { trackEnd, trackState, type Track } from "./track";
 import { targetContact } from "./chase";
 import { hasHiddenBase, hiddenBaseBody } from "./corsair";
@@ -700,25 +698,6 @@ export function sensorOperator(crew: readonly CrewMember[]): CrewMember | undefi
   const byPost = [...crew].sort((a, b) => sensorPost(a) - sensorPost(b)), way = { skill: "Electronics", spec: "sensors", stats: ["EDU" as const] };
   const dm = Math.max(...byPost.filter(canAct).map((m) => handOf(m, way).dm));
   return byPost.find((m) => canAct(m) && handOf(m, way).dm === dm);
-}
-
-/**
- * Whether a contact is identified: its transponder names it (DM+6 to the
- * check, which then always succeeds by the numbers here), else an Average
- * (8+) Electronics (sensors) check, seeded by the contact (High Guard p77).
- */
-export function identified(c: Pick<Contact, "id" | "transponder" | "derelict" | "tl"> & { kind: ContactKind; thrust?: number }, g: GameState, crew: readonly CrewMember[]): boolean {
-  // A find to salvage (encounters.ts Derelict) was told when met.
-  if (c.transponder || c.derelict || (g.ship.hailed ?? []).includes(c.id)) return true;
-  const op = sensorOperator(crew);
-  // The sensor suite's DM counts on every sensor check (Core p181: Civilian -2, Military 0...).
-  // The Initial Detection DMs (High Guard p76): her Thrust, her power plant (+1), our sensors, and +1 for each TL we
-  // are above her.
-  const dm = (op ? handOf(op, { skill: "Electronics", spec: "sensors", stats: ["EDU"] }).dm : UNTRAINED) + (c.thrust ?? KIND[c.kind].thrust) + 1 + SHIP.sensorDM
-    + Math.max(0, SHIP.tl - (c.tl ?? SHIP.tl))
-    + ((g.ship.quirks ?? []).includes("sensors") ? -1 : 0) + moraleDM(g);
-  const r = rng(c.id, "identify");
-  return Math.floor(r() * 6) + Math.floor(r() * 6) + 2 + dm >= 8;
 }
 
 /** km between two points, AU. */

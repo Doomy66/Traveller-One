@@ -16,13 +16,15 @@ import { nobodyAboard, rescuePlea, jobOfContact, warnOffRival, rivalOf, rivalWor
 import type { CrewMember } from "./crew";
 import { startPirates, startAttack, outgunning, closeCombat, firedOn, victimOf, fightCircumstance, lawLost, type PirateStart } from "./combat/game";
 import { contrabandAboard } from "./trade/contraband";
-import { identified, contactsIn, contactPosition, type Contact } from "./traffic";
+import { contactsIn, contactPosition, type Contact } from "./traffic";
 import { rangeBand, VERY_LONG_KM, bandAt, kmText } from "./distance";
 import { beatenOf, dropTarget } from "./pursuit";
 import { coverOf } from "./marque";
 import { hullLost } from "./upkeep";
 import { carried, courtFirst } from "./tasks";
-import { roleOf } from "./combat/targets";
+import { roleOf, contactShip } from "./combat/targets";
+import { callForHelp } from "./combat/distress";
+import { identified, recognised, type Witness } from "./sensing";
 import { outcomeText, enemiesOf, theirShips, canFire, inRange } from "./combat/engine";
 import { estateOfTheDead } from "./funds";
 import { mortgageState } from "./mortgage";
@@ -31,7 +33,7 @@ import { moraleDM } from "./payroll";
 import { starportOf } from "./starport";
 import { positionOf, shipAt, tripHours, type Location } from "./travel";
 import { AU_KM } from "@planethex/gen/jump";
-import { shuffled } from "./seeded";
+import { shuffled, mulberry32, hashByChar } from "./seeded";
 import { now, later } from "./gameclock";
 import { loggedInOrder, loggedOn, logged, logDate } from "./shiplog";
 
@@ -140,7 +142,7 @@ export function hailShip(g: GameState, crew: readonly CrewMember[], c: Contact, 
     : rescuePlea(g, c.id) ? rescuePlea(g, c.id)
     : role === "patrol" ? `"This is the ${c.kind} ${c.name}, ${c.kind === "Fleet Tanker" ? c.mission : "on patrol"}. State your business."`
     : `"This is the ${c.kind} ${c.name}, ${c.mission}. Go ahead."`;
-  const who = identified(c, g, crew) ? `the ${c.name}` : "an unidentified contact";
+  const who = identified(c, km, g, crew) ? `the ${c.name}` : "an unidentified contact";
   const line = answer ? `Hailed ${who} at ${kmText(km)}: ${answer}` : `Hailed ${who} at ${kmText(km)}: no answer${silent ? `; ${silent}` : ""}.`;
   return { text: answer ?? (silent ? `No answer: ${c.transponder ? "her transponder squawks, but " : ""}${silent}.` : "No answer on any channel."),
     g: { ...g, ship: { ...g.ship, log: logged(g, line),
@@ -213,7 +215,7 @@ export function standDown(g0: GameState, crew0: CrewMember[], u: Universe): { g:
   // Each of theirs by her own kind (combat/engine.ts ShipKind): the lawful ones we attacked, a target and her escort.
   // The patrol come for us and fired on is an attack of ours too (the user's, 15 December 2026: shooting at the police
   // is an offence, whoever started it; review 4.3a had it add nothing).
-  let reported: boolean | undefined;
+  let reported: boolean | undefined, named = !after.ship.dark;
   const shotLaw = !!c && c.by !== "player" && firedOn(c);
   const lawfulHit = c ? theirShips(c).filter((x) => (c.by === "player" ? x.kind.lawful : shotLaw && x.kind.foe === "patrol")) : [];
   if ((c?.by === "player" || shotLaw) && lawfulHit.length && c.outcome && c.outcome !== "jumped" && c.outcome !== "destroyed" && !nobodyAboard(after, c.contact ?? "")) {
@@ -222,31 +224,33 @@ export function standDown(g0: GameState, crew0: CrewMember[], u: Universe): { g:
     // silence (combat/game.ts hushCrew).
     const final = c.focus ?? "e0";
     const left = lawfulHit.filter((x) => x.outcome !== "pirates destroyed" && !(x.key === final && (c.scuttled || c.hush?.ok)));
-    // A ship destroyed may still have got a distress call off: her Comms (2D+1, 8+) against our sensor operator's jamming.
-    // So may one we silenced afterwards, if she ran first (a merchant calls for help as she runs).
-    let distress = false;
-    if (c.outcome === "pirates destroyed" || c.scuttled || (c.hush?.ok && c.fleeing)) {
-      const r = shuffled(c.seed ^ 0x9e3779b9), d = () => Math.floor(r() * 6) + 1;
-      const hers = d() + d() + 1, ours = d() + d() + c.ships.player.crew.sensors.dm + c.ships.player.sensorDM;
-      distress = hers >= 8 && hers > ours;
-    }
-    const witnesses = bystanders(after, crew, u).filter((b) => b.id !== c.contact && Math.hypot(b.dx, b.dy) <= VERY_LONG_KM && !emptyHulk(after, b.id)).length;
+    // Her call for help, rolled as we attacked her (combat/distress.ts); a patrol come for us and fired on makes hers now.
+    const called = structuredClone(c);
+    if (!called.call) callForHelp(called, !!after.ship.dark);
+    const { out: distress, named: herWord, sighting } = called.call!;
+    const witnesses = bystanders(after, crew, u).filter((b) => b.id !== c.contact && Math.hypot(b.dx, b.dy) <= VERY_LONG_KM && !emptyHulk(after, b.id));
     // Reported to whoever's space it happened in (law.ts): the last attack in their space, for "moving on".
     const auth = authorityOf(here, u), last = lawNow(after, auth).lastAttack, lastAt = last ? u.byHex.get(last.at) : undefined;
     // An attack on a mission's own target is the mission's (missionplay.ts): a pardon covers it.
     const mission = missionOfAttack(g0, c.contact);
+    // Running dark, we are named if she knew us and got word out, or one looking on made us out (sensing.ts recognised).
+    const seen = after.ship.dark ? recognised(c.ships.player, witnesses.map((b): Witness => ({ name: `${b.c.kind} ${b.c.name}`, ship: contactShip(b.c, mulberry32(hashByChar(b.id))).ship,
+      band: bandAt(Math.hypot(b.dx, b.dy)) })), shuffled(c.seed ^ 0x51ab3c7d)) : null;
+    const byHer = herWord && (distress || left.length > 0), tales = [...(distress || left.length ? [sighting] : []), seen?.text];
+    const tale = byHer ? sighting : seen?.named ? seen.text : tales.filter(Boolean).join("; ");
+    named = byHer || !!seen?.named || !after.ship.dark;
     // Firing back at the patrol of a power our letter of marque is against: the letter covers it, as it would an attack.
     const cover = shotLaw ? coverOf(after, u, here, {}) : null;
     const r = reportAttack(after, { auth, at: here.at, where: here.name, port: starportOf(here.uwp, here.seed).cls, victim: victimOf(c), fight: c.seed,
-      survived: left.length > 0, reporters: victimOf(c, left.map((x) => x.key)), distress, witnesses, named: !after.ship.dark, circumstance: fightCircumstance(c), ...(lawfulHit.some((x) => x.kind.foe === "patrol") ? { onLaw: true } : {}), ...(c.marque ? { marque: true, marqueBy: c.marque.issuer } : shotLaw && cover ? { marque: true, marqueBy: cover.issuer } : {}), ...(lastAt ? { parsecs: parsecs(here, lastAt) } : {}),
+      survived: left.length > 0, reporters: victimOf(c, left.map((x) => x.key)), distress, witnesses: witnesses.length, named, ...(tale ? { sighting: tale } : {}), circumstance: fightCircumstance(c), ...(lawfulHit.some((x) => x.kind.foe === "patrol") ? { onLaw: true } : {}), ...(c.marque ? { marque: true, marqueBy: c.marque.issuer } : shotLaw && cover ? { marque: true, marqueBy: cover.issuer } : {}), ...(lastAt ? { parsecs: parsecs(here, lastAt) } : {}),
       lawLevel: here.profile.law, ...(mission ? { mission } : {}) });
     after = { ...r.g, ship: { ...r.g.ship, log: loggedOn(r.g, logDate(after), ...[...r.lines].reverse()) } };
     reported = r.known;
   }
   // The law's own ships beaten (law.ts countBeaten): held against us where it can name us. An attack of ours, if it was
-  // reported with our transponder on; else (hunters, who had found us) with it on, or a Warning out with our name on it.
+  // reported and we were named; else (hunters, who had found us) with it on, or a Warning out with our name on it.
   const beaten = c && !c.training ? lawLost(c) : 0, sent = c?.law?.auth;
-  if (beaten && sent && (reported === undefined ? !after.ship.dark || !!lawNow(after, sent).warning : reported && !after.ship.dark)) after = countBeaten(after, sent, beaten);
+  if (beaten && sent && (reported === undefined ? !after.ship.dark || !!lawNow(after, sent).warning : reported && named)) after = countBeaten(after, sent, beaten);
   // The missions' goals the fight met (missionplay.ts): a target dealt with, pirates beaten in an area, captives taken.
   if (c && !c.training) after = missionAfterFight(after, c, crew);
   const plot = g.ship.plot;
@@ -270,9 +274,10 @@ export function standDown(g0: GameState, crew0: CrewMember[], u: Universe): { g:
 }
 
 /** The system's traffic from our ship (km east and north), for the fight's plot: the ship we're fighting left out. Kept for the watch. */
-let bystanderCache: { key: string; list: { id: string; dx: number; dy: number; label: string }[] } | null = null;
+interface Bystander { id: string; c: Contact; dx: number; dy: number; label: string }
+let bystanderCache: { key: string; list: Bystander[] } | null = null;
 
-export function bystanders(g: GameState, crew: readonly CrewMember[], u: Universe): { id: string; dx: number; dy: number; label: string }[] {
+export function bystanders(g: GameState, crew: readonly CrewMember[], u: Universe): Bystander[] {
   if (g.ship.jump) return [];
   const gNow = now(g), key = `${g.at}|${clockHours(gNow).toFixed(2)}|${g.ship.combat?.contact ?? ""}`;
   if (bystanderCache?.key === key) return bystanderCache.list;
@@ -280,7 +285,8 @@ export function bystanders(g: GameState, crew: readonly CrewMember[], u: Univers
   const at = shipAt(g, system, bodies);
   const list = contactsIn(u, here, bodies, gNow).filter((c) => c.id !== g.ship.combat?.contact).map((c) => {
     const p = contactPosition(c, (l) => positionOf(l, system, bodies), hr);
-    return { id: c.id, dx: (p.x - at.x) * AU_KM, dy: -(p.y - at.y) * AU_KM, label: identified(c, g, crew) ? c.name : "?" };
+    const dx = (p.x - at.x) * AU_KM, dy = -(p.y - at.y) * AU_KM;
+    return { id: c.id, c, dx, dy, label: identified(c, Math.hypot(dx, dy), g, crew) ? c.name : "?" };
   });
   bystanderCache = { key, list };
   return list;

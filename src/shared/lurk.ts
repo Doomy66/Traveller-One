@@ -8,13 +8,14 @@
  * How long a ship takes to come by depends on where: at a busy world's highport, minutes; at a gas giant, its own
  * skimmers and the odd trader topping up, often many hours; in a quiet system's outer reaches, perhaps never.
  */
+import { identified } from "./sensing";
 import { bodiesFor } from "./bases";
 import { AU_KM } from "@planethex/gen/jump";
 import { type GameState } from "./game";
 import { systemOfWorld, type Universe, type World } from "./universe";
 import { dayOf, addDays, clockHours } from "./calendar";
 import { type Body } from "./bodies";
-import { contactPosition, contactsIn, type Contact, identified } from "./traffic";
+import { contactPosition, contactsIn, type Contact } from "./traffic";
 import { positionOf, heldInShadow, shipPlace } from "./travel";
 import type { CrewMember } from "./crew";
 import { hereOf, systemNow } from "./whereabouts";
@@ -79,7 +80,7 @@ export function waitForShip(g0: GameState, crew: readonly CrewMember[], u: Unive
   const gNow = now(g);
   const found = lurk(gNow, u, here, max, (bodies, system) => shipPlace(loc, system, bodies));
   const hours = found ? found.hours : max, end = later(gNow, hours);
-  const who = found ? (identified(found.contact, g, crew) ? `the ${found.contact.kind} ${found.contact.name}` : "an unidentified ship") : "";
+  const who = found ? (identified(found.contact, found.km, g, crew) ? `the ${found.contact.kind} ${found.contact.name}` : "an unidentified ship") : "";
   const log = found ? `${end.date} After ${travelLabel(hours)} lying in wait, ${who} came within range, ${kmText(found.km)} off.`
     : `${end.date} Lay in wait ${travelLabel(hours)}: no ship came within range.`;
   const waiting = addTask(g, { kind: "lurk", label: LURKING, hours, log });

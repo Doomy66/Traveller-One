@@ -35,6 +35,7 @@ const ICONS: [RegExp, string][] = [
   // Ships met.
   [/^Hail$/, "📡"],
   [/^Answer it/, "📡"],
+  [/^Detailed scan$/, "🔍"],
   [/^Order her to heave to/, "✋"],
   [/^Open fire/, "🎯"],
   [/^Target her/, "🔭"],

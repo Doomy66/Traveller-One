@@ -1,6 +1,7 @@
 /**
  * Piloting: the system map, where the ship is, and where she can go.
  */
+import { identified } from "../shared/sensing";
 import { signed, esc, cr } from "../shared/text";
 import { S } from "./session";
 import { V } from "./view";
@@ -26,7 +27,7 @@ import { authorityOf, watchText, watchElsewhere, nameDM, nameText, portLawOf } f
 import { prizeCourtHere, prizeAward } from "../shared/marque";
 import { chaseHtml, missionShipHtml, hailHtml, wireMissionShip, wireChase } from "./contacts";
 import { prizeVerb, prizeCargoValue } from "./lawview";
-import { contactsIn, identified, kmBetween, contactPosition } from "../shared/traffic";
+import { contactsIn, kmBetween, contactPosition } from "../shared/traffic";
 import { rangeBand, kmText } from "../shared/distance";
 import { atStation } from "./atstation";
 import { busyText, holdsShip, doing } from "../shared/tasks";
@@ -136,8 +137,8 @@ function contactInfo(chart: Chart, id: string): string | null {
   // Gone from the traffic: nothing selected any more.
   if (!c) { V.pilotContact = null; return null; }
   const hr = clockHours(now(gNow));
-  const known = identified(c, gNow, S.crew);
   const km = kmBetween(shipNow(), contactPosition(c, (l) => positionOf(l, system, bodies), hr));
+  const known = identified(c, km, gNow, S.crew);
   const act = chaseHtml(gNow, c);
   return `<p class="world"><b>${known ? esc(c.name) : "Unidentified ship"}</b>${known ? ` <span class="m">${esc(c.kind)}, ${c.tons} t</span>` : ""}${isTarget ? ` <span class="m">targeted</span>` : ""}</p>
     <dl><dt>From ship</dt><dd>${kmText(km)} <span class="m">${rangeBand(km)}</span></dd>

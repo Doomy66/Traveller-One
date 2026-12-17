@@ -13,10 +13,10 @@ import { warheadOf } from "../shared/combat/ordnance";
 import { lurkBlock, waitForShip, stopLurking } from "../shared/lurk";
 import { V } from "./view";
 import { jobOfContact, type WarnHow } from "../shared/missionplay";
-import { wireMissionShip, wireDerelict, wireChase, hailContact, warnRival, attackContact, byRange, contactName } from "./contacts";
+import { wireMissionShip, wireDerelict, wireChase, hailContact, scanContact, warnRival, attackContact, byRange, contactName } from "./contacts";
 import { shipActsHtml, shipNotesHtml } from "./shipacts";
 import { sensorOperator, trafficOf } from "../shared/traffic";
-import { scanOf, sensorKinds, SENSOR_NAME } from "../shared/scan";
+import { pictureOf } from "../shared/sensing";
 import { skillOf } from "../shared/skills";
 import { atStation } from "./atstation";
 import { routeLabel } from "../shared/trade/fartrader";
@@ -88,6 +88,10 @@ function wireOrders(d: Desk, root: HTMLElement): void {
     const pick = d.contacts().find((x) => x.c.id === V.sensorsTarget);
     if (pick) hailContact(pick.c, pick.km);
   });
+  root.querySelector<HTMLButtonElement>("button[data-shipscan]")?.addEventListener("click", (e) => {
+    const pick = d.contacts().find((x) => x.c.id === V.sensorsTarget);
+    if (pick && !(e.currentTarget as HTMLButtonElement).disabled) scanContact(pick.c, pick.km);
+  });
   for (const b of root.querySelectorAll<HTMLButtonElement>("button[data-warn]")) b.addEventListener("click", () => {
     const pick = d.contacts().find((x) => x.c.id === V.sensorsTarget);
     if (!pick || b.disabled) return;
@@ -128,7 +132,7 @@ export function trafficSide(d: Desk, id: string | null): void {
     <p>About <b>${t.arrivals}</b> ship${t.arrivals === 1 ? "" : "s"} a day arrive on the trade routes, and ${t.local} local craft work the system.</p>
     ${t.routes.length ? `<dl>${t.routes.map((r) => `<dt>${esc(r.world.name)}</dt><dd>${esc(routeLabel(r.btn))}</dd>`).join("")}</dl>` : `<p class="note">No regular trade routes.</p>`}
     <p>${esc(t.space.label)}.</p>
-    <p class="m">Sensors: ${esc(op?.name ?? "nobody")}, Electronics (sensors) ${Math.max(-3, skillOf(op, "Electronics", "sensors"))}. Ships with their transponders on name themselves; the rest take an Average (8+) Electronics (sensors) check to identify.</p>`)) wireOrders(d, side);
+    <p class="m">Sensors: ${esc(op?.name ?? "nobody")}, Electronics (sensors) ${Math.max(-3, skillOf(op, "Electronics", "sensors"))}. Ships with their transponders on name themselves; the rest have to be made out, within 50,000 km, by an Average (8+) Electronics (sensors) check or a detailed scan.</p>`)) wireOrders(d, side);
 }
 
 /** The picked ship's reading: what she shows of herself, and what the sensors make of her. */
@@ -137,7 +141,7 @@ function contactHtml(d: Desk, pick: Sighting): string {
   const { c, km, known, dx, dy } = pick, band = rangeBand(km), dark = c.kind === "Unknown";
   const bearing = Math.round(((90 - (Math.atan2(dy, dx) * 180) / Math.PI) + 360) % 360);
   return `<div class="cblock"><h3>Contact</h3>
-    <p class="world"><b>${known ? esc(c.name) : "Unidentified"}</b>${known ? ` <span class="m">${esc(c.kind)}</span>` : ""}</p>
+    <p class="world"><b>${known ? esc(c.name) : "Unidentified"}</b>${known && !dark ? ` <span class="m">${esc(c.kind)}</span>` : ""}</p>
     <dl><dt>Range</dt><dd><span data-live="d-range">${band}, ${kmText(km)}</span>${band === "Very Long" || band === "Distant" ? ` <span class="m">beyond the turrets' working range</span>` : ""}</dd><dt>Bearing</dt><dd><span data-live="d-bearing">${String(bearing).padStart(3, "0")}°</span></dd>
       <dt>Transponder</dt><dd>${c.transponder ? "on" : "off"}</dd>
       ${(() => {
@@ -155,15 +159,15 @@ function contactHtml(d: Desk, pick: Sighting): string {
       })()}
       ${known && !dark ? `<dt>Class</dt><dd>${esc(c.kind)}</dd><dt>Tonnage</dt><dd>${c.tons.toLocaleString()} t</dd>` : ""}${known ? `<dt>Doing</dt><dd>${esc(c.mission)}</dd>` : ""}</dl></div>
     ${(() => {
-      // What the sensors make of her (scan.ts, Core p160): the detail at this range, and what it shows.
-      const sc = scanOf(c, band, sensorKinds(SHIP.sensors, !!S.game!.ship.dark));
+      // What the sensors make of her (sensing.ts): the detail at this range, and what it shows.
+      const sc = pictureOf(c, km, S.game!, S.crew);
       // A ship running dark (Unknown) gives no class or tonnage of her own: those are what the sensors make of her,
       // about her size at Limited detail, her design and true tonnage at Full (Short range or nearer).
       const lines = sc.lines.filter((l) => !(known && !dark && (l.label === "Tonnage" || l.label === "Class")));
-      return `<div class="cblock"><h3>Sensors</h3><p class="m">${sc.level === "None" ? "Nothing at this range." : `${sc.level} detail, from the ${SENSOR_NAME[sc.by!]}${S.game!.ship.dark ? " (radar and lidar passive while running dark)" : ""}.`}</p>
+      return `<div class="cblock"><h3>Sensors</h3><p class="m">${sc.level === "None" ? "Nothing at this range." : `${esc(`${sc.level} detail, ${sc.by}`)}.`}</p>
         ${lines.length ? `<dl>${lines.map((l) => `<dt>${esc(l.label)}</dt><dd>${esc(l.text)}</dd>`).join("")}</dl>` : ""}`;
     })()}
-    ${known ? "" : `<p class="note">No transponder, and the sensors couldn't identify it (Average (8+) Electronics (sensors)). Hail her, or it may become clear closer in.</p>`}
+    ${known ? "" : `<p class="note">No transponder, and the sensors can't tell who she is from here. Hail her, scan her, or get closer.</p>`}
     </div>${shipNotesHtml(S.game!, pick)}`;
 }
 
@@ -183,7 +187,7 @@ export function showLocal(d: Desk, id: string | null, lowerOnly: boolean): void 
     ${atStation("sensors")}
     <div class="${S.game!.ship.dark ? "event" : ""}"><p>Transponder: <b>${S.game!.ship.dark ? `<span class="loss">off, running dark</span>` : "on"}</b>
       <button type="button" class="small" id="transponder">${S.game!.ship.dark ? "Switch it on" : "Switch it off"}</button></p>
-      <p class="note">${S.game!.ship.dark ? "Yellow alert. Nobody can name us from our transponder: a ship we attack can only describe us. No starport will clear a ship running dark to dock or land." : "Ships we attack, and anyone watching, know exactly who we are. Switched off, we run dark."}</p></div>
+      <p class="note">${S.game!.ship.dark ? "Yellow alert. Nobody can name us from our transponder. A ship we attack, or one looking on, has to work out who we are through our jamming. No starport will clear a ship running dark to dock or land." : "Ships we attack, and anyone watching, know exactly who we are. Switched off, we run dark."}</p></div>
     ${lurkHtml()}
     ${result ? `<div class="event"><p class="world"><b>${esc(result.title)}</b></p>${result.lines.map((l) => `<p>${esc(l)}</p>`).join("")}
       ${S.game!.ship.event ? `<p class="note">${esc(S.game!.ship.event.title)}: waiting at Piloting.</p>` : ""}<button type="button" class="small" id="fight-ok">OK</button></div>` : ""}

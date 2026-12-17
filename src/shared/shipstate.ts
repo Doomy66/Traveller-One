@@ -302,6 +302,8 @@ export interface Meetings {
   looted?: Record<string, { d66: number; name: string; tons: number }[]>;
   /** Contacts we have hailed: they named themselves. */
   hailed?: string[];
+  /** Contacts a Detailed Scan has shown us (sensing.ts scanShip), newest first; `inside`: her cargo and crew too. */
+  scanned?: { id: string; inside: boolean }[];
   /** Pirate ships fought (combat/raiders.ts): newest first, with what became of each. */
   raiders?: import("./combat/raiders").Raider[];
   /** Finds on the sensors to salvage (encounters.ts Derelict). */

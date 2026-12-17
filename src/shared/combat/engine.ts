@@ -314,6 +314,8 @@ export interface CombatState {
   jumpbreaker?: number;
   /** A ship that yielded to us, her crew paid off or threatened into silence (combat/game.ts hushCrew): whether it worked, and what it cost. */
   hush?: { how: "pay" | "threat"; ok: boolean; cost: number };
+  /** The call for help of the ship we attacked (distress.ts): whether it got out, whether she knew who we were, what she made of us running dark, and the rolls in words, for the ship's log. */
+  call?: { out: boolean; named: boolean; sighting?: string; lines: string[] };
   /**
    * A mission's target that struck to us, then destroyed where she lay because the mission wants her destroyed
    * (missionplay.ts scuttleHer; the user's, 8 December 2026). Her outcome stays "yielded" (she was boarded and looted);
@@ -373,7 +375,7 @@ const WHOSE = {
   foe: "kind", temper: "kind", lawful: "kind",
   heldClock: "fight", training: "fight", nameDM: "fight", marque: "fight", surprise: "fight", illegal: "fight", by: "fight", contact: "fight", law: "fight",
   cause: "fight", seed: "fight", rolls: "fight", round: "fight", step: "fight", order: "fight", wing: "fight", target: "fight", fallen: "fight",
-  hijack: "fight", fired: "fight", acting: "fight", salvos: "fight", struck: "fight", pending: "fight", log: "fight", surrendered: "fight",
+  hijack: "fight", call: "fight", fired: "fight", acting: "fight", salvos: "fight", struck: "fight", pending: "fight", log: "fight", surrendered: "fight",
   jumpFuel: "fight", canJump: "fight", minutes: "fight", roundTimed: "fight", jumpbreaker: "fight",
   scuttled: "fight", reviewDue: "fight", outcome: "fight",
 } as const satisfies { [K in keyof CombatState]-?: "fight" | "key" | "kind" | "repairs" | "hers" | { hers: string } };
@@ -1022,16 +1024,19 @@ export interface PirateMind {
 
 /**
  * A fight we start (combat/targets.ts), on a ship out of the traffic: we call on her to heave to, or open fire
- * without a word, catching her unawares: she can take no actions in the first round (Core p165). Then the rounds run as any fight's.
+ * without a word, catching her unawares: she can take no actions in the first round (Core p165). `told` is what she does
+ * at that (her call for help: distress.ts). Then the rounds run as any fight's.
  */
-export function playerOpens(s0: CombatState, how: "demand" | "fire", mind: PirateMind): CombatState {
+export function playerOpens(s0: CombatState, how: "demand" | "fire", mind: PirateMind, told?: (s: CombatState) => void): CombatState {
   const s = structuredClone(s0) as CombatState;
   const them = s.ships.pirate;
   if (how === "fire") {
     say(s, "player", `We open fire on the ${them.name} without warning, at ${BAND_NAME[s.range]} range.`, undefined, "shot");
     s.surprise = "player";
+    told?.(s);
   } else {
     say(s, "player", `We call on the ${them.name} (${them.type}, ${them.tons} t) to heave to, at ${BAND_NAME[s.range]} range.`, undefined, "move");
+    told?.(s);
     // She heaves to; in a group, the others fight on.
     if (mind.answer) { if (mind.answer(s)) { s.outcome = "yielded"; if (!dropFocused(s)) return s; } }
     else say(s, "pirate", foeOf(s.foe).refuse ?? "They refuse.", undefined, "move");

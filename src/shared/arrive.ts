@@ -82,10 +82,13 @@ export function miningStopped(before: GameState, g: GameState): GameState {
 }
 
 /**
- * The ship's scans with those of finished tasks recorded (dated `date`), the latest of each world kept, and any hidden
- * corsair base they found (corsair.ts): none if none finished.
+ * The ship's scans with those of finished tasks recorded (dated `date`), the latest of each world kept, any hidden
+ * corsair base they found (corsair.ts), and ships scanned: none if none finished.
  */
-function scansAfter(ship: ShipState, done: readonly Task[], date: string): Pick<ShipState, "scans" | "corsairs"> {
+function scansAfter(ship: ShipState, done: readonly Task[], date: string): Pick<ShipState, "scans" | "corsairs" | "scanned"> {
+  // Ships scanned (sensing.ts scanShip).
+  const ships = done.flatMap((k) => (k.shipScan ? [k.shipScan] : [])), seen = ship.scanned ?? [];
+  const scanned = ships.length ? { scanned: [...ships, ...seen.filter((s) => !ships.some((x) => x.id === s.id))].slice(0, 40) } : {};
   // A world searched well enough for a hidden base stays searched, whatever a later scan makes of it.
   const was = (seed: string) => (ship.scans ?? []).find((s) => s.seed === seed);
   const now = done.filter((k) => k.scan).map((k) => {
@@ -96,10 +99,10 @@ function scansAfter(ship: ShipState, done: readonly Task[], date: string): Pick<
     const deep = !!k.scan!.deep || baseSearched(prev);
     return { seed: k.scan!.seed, date, ok: k.scan!.ok, ...(k.scan!.deep !== undefined || deep ? { deep } : {}) };
   });
-  if (!now.length) return {};
+  if (!now.length) return scanned;
   const found = done.flatMap((k) => (k.scan?.base ? [{ ...k.scan.base, date }] : []))
     .filter((b) => !(ship.corsairs ?? []).some((c) => c.at === b.at && c.seed === b.seed));
-  return { scans: [...now, ...(ship.scans ?? []).filter((s) => !now.some((x) => x.seed === s.seed))].slice(0, 200),
+  return { ...scanned, scans: [...now, ...(ship.scans ?? []).filter((s) => !now.some((x) => x.seed === s.seed))].slice(0, 200),
     ...(found.length ? { corsairs: [...(ship.corsairs ?? []), ...found] } : {}) };
 }
 

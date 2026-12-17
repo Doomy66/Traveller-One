@@ -1,6 +1,7 @@
 /**
  * Piloting's map: what it shows besides the system's bodies.
  */
+import { identified } from "../shared/sensing";
 import type { GameState } from "../shared/game";
 import { targetAt, areaRel } from "../shared/missions";
 import { running, areaCentre, rivalOf, areaKm, MISSION_COLOUR } from "../shared/missionplay";
@@ -11,7 +12,7 @@ import { AU_KM } from "@planethex/gen/jump";
 import { shipPlace, positionOf, pathState } from "../shared/travel";
 import { sitesOnMap, fieldsOnMap } from "./prospectview";
 import { DERELICT_COLOUR, contactColour } from "./contacts";
-import { contactsIn, identified, contactPosition, type Contact } from "../shared/traffic";
+import { contactsIn, contactPosition, kmBetween, type Contact } from "../shared/traffic";
 import { scannedClosely } from "../shared/corsair";
 import { trackEnd, trackState, type Vec } from "../shared/track";
 import { whenOf, later, now } from "../shared/gameclock";
@@ -38,7 +39,7 @@ export function mapOptions(c: Chart): Omit<SystemViewOptions, "onSelect"> {
     if (key !== shownWatch) { shownWatch = key; contacts = contactsIn(u, here, bodies, gNow); }
     return contacts.map((c) => {
       const p = contactPosition(c, (l) => positionOf(l, system, bodies), hr);
-      const known = identified(c, gNow, S.crew) || !!c.job;
+      const known = identified(c, kmBetween(shipNow(), p), gNow, S.crew) || !!c.job;
       if (c.derelict) return { ...p, id: c.id, label: `${c.name} · ${c.mission === "struck to us" ? "prize" : "salvage"}`, colour: DERELICT_COLOUR };
       return { ...p, id: c.id, label: known ? `${c.name} · ${c.kind}${c.job ? (rivalOf(gNow, c.id) ? " · rival" : " · mission") : ""}` : "unidentified", colour: contactColour(gNow, u, here, c, known) };
     });

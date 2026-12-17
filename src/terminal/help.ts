@@ -450,9 +450,15 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         <li><b>What the sensors show</b> depends on range and the ship's sensors: close in, a ship's class, tonnage and
         weapons; further out, her rough size and whether she is armed; at the edge, little more than that she is there.
         A densitometer shows how full her hold is, a neural activity scanner how many are aboard. Running dark, the
-        radar only listens and sees less. Who she is takes her transponder, a hail, or a sensor check.</li>
-        <li><b>Transponder:</b> switch it off to run dark. Nobody can name the ship, but no starport will clear her
-        to dock or land.</li>
+        radar only listens and sees less. Within 50,000 km the sensor operator tries to make each ship out, once, on
+        Electronics (sensors), Average (8+): a success shows her one level clearer, and an Effect of 6+ two levels, with
+        her cargo and how many are aboard. A better sensor suite helps, and so does a lit drive. Her stealth counts
+        against it. Full detail, her transponder or a hail tells who she is.</li>
+        <li><b>Detailed scan</b> tries again, Routine (6+), in 1D × 10 minutes. A success shows her class, weapons and
+        name at any range, for as long as she is about, and an Effect of 6+ her cargo and crew too. If it fails, scan
+        her again.</li>
+        <li><b>Transponder:</b> switch it off to run dark. The transponder no longer names the ship, but witnesses may still
+        work out who she is (see The law), and no starport will clear her to dock or land.</li>
         <li><b>Lie in wait</b> holds the ship where she is until a ship comes in range, or for up to six hours, a day or a week. In a body's jump shadow she keeps her place by the nearest such body as it moves on its orbit; clear of every shadow, she holds a fixed point. <b>Stop waiting</b> (here, or Stop on the bridge HUD) ends it where the clock has got to.</li>
         <li><b>Planet:</b> the world the ship is at (or the moon, or the gas giant): its map as PlanetHex draws it,
         what it is like, its profile digit by digit, and for a main world its starport, law and trade.</li>
@@ -516,12 +522,20 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
       was done in, and the record stays with the ship, not the crew. An extradition request, with any bounty and
       agents, names the crew: it follows them to another ship, and they can be arrested on it there.</p>
       <ul>
-        <li><b>A Warning</b> comes of an attack made with the transponder on: they know the ship by name. Its
+        <li><b>A Warning</b> comes of an attack by a ship they can name: her transponder was on, or somebody
+        worked out who she was. Its
         starports and naval bases arrest her, unless the crew talk their way past, and its patrols come to arrest her
         in its space.</li>
-        <li><b>An Advisory</b> comes of one made running dark: they have only a description. It makes the police
+        <li><b>An Advisory</b> comes of one made running dark, when nobody worked out who she was: they have only a
+        description. It makes the police
         checks on approach and the searches harder. A ship built for piracy (a corsair, or one with a breaching tube,
         a grappling arm, barbettes or bays) is on one everywhere.</li>
+        <li><b>Running dark</b>, witnesses have to work out who we are. The ship attacked rolls as the fight begins, and
+        the best placed of the ships within 50,000 km as it ends: Electronics (sensors), 8+ and more than our sensor
+        operator's jamming roll. Being close helps them. Our stealth, sensor suite and operator count against them.</li>
+        <li><b>Her call for help</b> goes out once, when we order her to heave to or open fire: Electronics (comms), 8+
+        and more than our jamming. The fight's log shows both rolls. Once the call is out, destroying her or paying off
+        her crew won't keep the attack quiet.</li>
         <li><b>The response</b> to each known attack can bring bounties, agents, and warships sent to hunt the ship.
         The power's Piracy Response Indicator (PRI) makes each response worse, and fades with time. Beat its ships, and
         it sends heavier ones: one beaten, escorts and a mercenary cruiser; three, frigates and battle cruisers; five, a

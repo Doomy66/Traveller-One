@@ -280,7 +280,7 @@ export function mountCombat(onAct: (id: string) => void, onClose: () => void, tr
         <span class="m">${esc(who.pay)}, +2 for paying</span></p>
       <p><button type="button" class="small" data-act="hush:threat">Threaten them</button>
         <span class="m">${esc(who.threat)}</span></p>
-      <p class="m">Her distress call, if she ran, and other ships that saw still count.</p>`;
+      <p class="m">Her call for help, if it got out, and other ships that saw still count.</p>`;
   };
   const button = (a: Action) => `<button type="button" class="${a.id === "done" ? "act" : a.id === "surrender" ? "small danger" : a.group === "react" ? "act react" : "small"}" data-act="${esc(a.id)}" ${a.disabled ? `disabled title="${esc(a.disabled)}"` : ""}>${esc(a.label)}${a.detail ? `<span class="m">${esc(a.detail)}</span>` : ""}</button>`;
 

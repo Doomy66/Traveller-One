@@ -21,6 +21,7 @@ import { GOODS } from "../trade/tables";
 import { act, actions, run, startCombat, outcomeText, boardFightText, playerOpens, cantMove, firepowerAt, theirShips, thrustNow, type CombatState, type ShipKind } from "./engine";
 import { foeOf, type FoeId } from "./foes";
 import { contactShip, mindOf } from "./targets";
+import { callForHelp } from "./distress";
 import { wingOf, mountPrice, pirateShip, strengthOf, craftShip, crewedShip, type CombatShip } from "./ships";
 import { BAND_KM, type Band, BAND_NAME } from "../distance";
 import { shipName, type ContactKind } from "../traffic";
@@ -238,10 +239,10 @@ export function startAttack(g: GameState, crew: readonly CrewMember[], contact: 
     cause: theirs ? `The ${target.ship.type} ${target.ship.name} opened fire on us` : `${how === "fire" ? "We opened fire on" : "We called on"} the ${target.ship.type} ${target.ship.name}`,
     ...(opts.law ? { law: opts.law } : {}), ...(opts.bearing !== undefined ? { bearing: opts.bearing } : {}), ...(opts.jumpFuel !== undefined ? { jumpFuel: { need: opts.jumpFuel, aboard: g.ship.fuel } } : {}) };
   if (begun.wing) begun.wing = begun.wing.map((p, i) => ({ ...p, kind: theirs ? { foe: target.foe, lawful: false } : kinds[i] ?? { foe: target.foe, lawful: target.lawful } }));
-  const combat = theirs ? begun : playerOpens(begun, how, mindOf(begun));
+  const combat = theirs ? begun : playerOpens(begun, how, mindOf(begun), target.lawful ? (s) => callForHelp(s, !!g.ship.dark) : undefined);
   const held = setPaused(stopFastForward(g), true);
   const said = theirs ? `The ${target.ship.type} ${target.ship.name} opened fire on us at ${BAND_NAME[range]} range. Red alert.` : `${how === "fire" ? "Opened fire on" : "Called on"} the ${target.ship.type} ${target.ship.name} at ${BAND_NAME[range]} range${how === "demand" ? " to heave to" : ""}. Red alert.`;
-  return passTime({ ...held, ship: { ...held.ship, combat, log: logged(g, said) } },
+  return passTime({ ...held, ship: { ...held.ship, combat, log: logged(g, ...[...(combat.call?.lines ?? [])].reverse(), said) } },
     (combat.minutes - begun.minutes) / 60);
 }
 
