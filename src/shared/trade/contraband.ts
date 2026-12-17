@@ -61,7 +61,7 @@ import { parsecs, type Universe, type World } from "../universe";
 import { dayOf, addDays, periodOf } from "../calendar";
 import { atBaseStation, atStarport, baseInspectionDM, hasNavalBase, portSecurityOf } from "../bases";
 import { GOODS, PURCHASE_PCT, SALE_PCT, pctFor, SUPPLIER_BROKER, banOf, type Good } from "./tables";
-import { dmFor, codesOf, canTrade, crewBroker, cargoTons, prospectFrom, resaleBlock, type Dealer, type Offer, type Prospect, cantAfford } from "./market";
+import { dmFor, codesOf, canTrade, crewBroker, cargoTons, prospectFrom, resaleBlock, shutAway, stolenBlock, type Dealer, type Offer, type Prospect, cantAfford } from "./market";
 import { SHIP } from "../ship";
 import { spanD, hoursText } from "../rules";
 import { handFor, type CrewMember } from "../crew";
@@ -350,9 +350,8 @@ export function sellBlack(g: GameState, w: World, crew: readonly CrewMember[], i
   if (held) return `${held}.`;
   if (!dealing(g, w)) return "Find the black market first.";
   if (!isContraband(lot, w)) return `${lot.name} is legal at ${w.name}: sell it on the open market.`;
-  const again = resaleBlock(g, w, lot, port);
-  if (again) return again;
-  if (lot.hidden === "fuel" && !compartmentsOf(g).fuelOpen) return `The ${lot.name} is in a fuel tank compartment: it can only be reached with the tanks a quarter full or less.`;
+  const why = stolenBlock(g, w, lot) ?? resaleBlock(g, w, lot, port) ?? shutAway(g, lot);
+  if (why) return why;
   const v = blackSaleValue(g, w, crew, lot, port);
   const gain = v.total - lot.paid * lot.tons;
   return addTask({ ...g, ship: { ...g.ship, credits: g.ship.credits + v.total, books: booked(g.ship, "sales", v.total, lot.name), hold: g.ship.hold.filter((_, i) => i !== index),

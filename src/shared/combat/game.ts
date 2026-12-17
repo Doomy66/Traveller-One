@@ -626,12 +626,12 @@ export const cargoLeft = (w: CombatShip): { d66: number; name: string; tons: num
 
 /**
  * Board a ship that struck to us and take what our hold will carry, the most valuable first, and her safe. Under a
- * letter of marque the goods are marked as its issuer's prize goods.
+ * letter of marque the goods are its issuer's prize goods, and ours; otherwise they are stolen (trade/stolen.ts).
  */
 export function boardAndLoot(g: GameState, them: { name: string; type?: string; design?: string; cargo: readonly { d66: number; name: string; tons: number }[]; purse: number }, marque?: string): { ship: GameState["ship"]; line: string; rest: { d66: number; name: string; tons: number }[]; nothing: boolean } {
   const worth = (d66: number) => GOODS.find((x) => x.d66 === d66)?.base ?? 0;
   const { hold, took, rest, room } = fillHold(g, [...them.cargo].sort((a, b) => worth(b.d66) - worth(a.d66)),
-    (l, tons) => ({ kind: "goods", d66: l.d66, name: l.name, tons, paid: 0, from: g.at, bought: logDate(g), stolen: true, ...(marque ? { marque } : {}) }));
+    (l, tons) => ({ kind: "goods", d66: l.d66, name: l.name, tons, paid: 0, from: g.at, bought: logDate(g), ...(marque ? { marque } : { stolen: true }) }));
   const carried = them.cargo.reduce((t, l) => t + l.tons, 0);
   if (them.purse) took.push(`Cr${them.purse.toLocaleString()} from her safe`);
   // A tanker's load is fuel, refined aboard her (the Fuel Skimmer's purification plant): pumped across to top up our

@@ -29,11 +29,11 @@ export type Lot =
   | { kind: "goods"; d66: number; name: string; tons: number; /** Cr per ton, broker's cut included. */ paid: number; from: string; bought: string;
       /** The starport it was bought at (trade/market.ts portAt): its system's hex, or that and the body. */
       port?: string;
-      /** Taken from a ship we boarded (combat/game.ts), not bought. No buyer asks (the user's, 16 December 2026); a piracy court takes it back (contraband.ts reclaim). */
+      /** Looted from a ship we boarded (combat/game.ts), with no letter of marque to make it ours: stolen.ts says who will have it, and a piracy court takes it back (contraband.ts reclaim). */
       stolen?: boolean;
       /** Stowed out of sight (trade/contraband.ts): in a concealed compartment, or a fuel tank compartment. Not in the hold. */
       hidden?: "compartment" | "fuel";
-      /** Taken in an attack a letter of marque covered (marque.ts): whose (an authority id). Kept on record; nothing asks for it now. */
+      /** Taken in an attack a letter of marque covered (marque.ts): whose (an authority id). Ours to sell, not stolen. */
       marque?: string;
       /** A patron's secret cargo (patrons.ts): theirs, not ours to sell; delivered for them. */
       mission?: string;

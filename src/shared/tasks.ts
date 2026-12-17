@@ -24,7 +24,7 @@ export type TaskKind =
   // Repairs by the crew: a fault, the hull, a fault of a crippled ship's, a stuck ship dug free. At a shipyard: repairs, a part replaced, a refit, the overhaul.
   | "repair" | "patch" | "herRepair" | "dig" | "yardRepair" | "replace" | "refit" | "overhaul"
   // Trade at a port.
-  | "buy" | "sell" | "board" | "load"
+  | "buy" | "sell" | "clean" | "board" | "load"
   // The law: customs or the port police aboard, held by the port, in prison, and what is arranged about it.
   | "customs" | "police" | "held" | "prison" | "doctor" | "bribe"
   // Asking round: for work, a regular called on, a hand, a black market, its fixer met, a letter of marque (startfixes.ts oldMarqueAsk only).
@@ -39,7 +39,7 @@ export const STATIONS_OF: Record<TaskKind, readonly StationId[]> = {
   plot: ["astrogation"], scan: ["sensors"], beltscan: ["sensors"], siteSearch: ["sensors"], sweep: ["sensors"], lurk: ["sensors"],
   mine: ["engineering"],
   repair: ["engineering"], patch: ["engineering"], herRepair: ["engineering"], dig: ["engineering"], yardRepair: ["engineering"], replace: ["engineering"], refit: ["engineering"], overhaul: ["engineering"],
-  buy: ["comms"], sell: ["comms"], board: ["comms"], load: ["comms"],
+  buy: ["comms"], sell: ["comms"], clean: ["comms"], board: ["comms"], load: ["comms"],
   customs: ["admin"], police: ["admin"], held: [], prison: [], doctor: [], bribe: [],
   ask: ["comms"], call: ["comms"], hand: ["comms"], blackMarket: ["comms"], fixer: ["comms"], marque: ["comms"],
   distress: ["piloting"], salvage: ["engineering"], prize: [], prizeCourt: [],

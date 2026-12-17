@@ -6,7 +6,8 @@ import type { GameState } from "../shared/game";
 import type { World } from "../shared/universe";
 import { fixerBriber, briber, isContraband, blackProspects, blackSaleValue, hasBlackMarket, contactAt, streetwise, fixerAt, searchChance, checkChance, finding, FIXER, streetwiseOf, searchParty, portSupplierDM, supplierTries, supplierDM, dealing, blackDealer, blackMarketOf, blackPurchasePct, doctorable, arrangedAt, policeCost, bribeLawDM, lookForSupplier, doctorLists, arrangePolice, hireFixer, buyBlack, sellBlack } from "../shared/trade/contraband";
 import { S } from "./session";
-import { canTrade, resaleBlock } from "../shared/trade/market";
+import { canTrade, resaleBlock, stolenBlock } from "../shared/trade/market";
+import { stolenHtml } from "./stolenview";
 import { portSecurityOf } from "../shared/bases";
 import { updateBuyLabel, tonsSlider, buyLabel } from "./html";
 import { chance as chance2D, untrainedText } from "../shared/skills";
@@ -30,12 +31,12 @@ const howBlack = `<details class="why how"><summary>How this works</summary><p c
 function contrabandHtml(d: Dealings, offered: boolean): string {
   const { inspected, port, trading, g, u, here } = d;
   const mine = g.ship.hold.map((l, i) => ({ l, i })).filter(({ l }) => l.kind === "goods" && isContraband(l, here));
-  return `<h3>Contraband aboard</h3>${mine.length ? `<table class="trade"><tr><th>Lot</th><th class="num">Tons</th><th class="num">Paid / t</th><th>Offered here</th><th></th></tr>
+  return `${stolenHtml(d)}<h3>Contraband aboard</h3>${mine.length ? `<table class="trade"><tr><th>Lot</th><th class="num">Tons</th><th class="num">Paid / t</th><th>Offered here</th><th></th></tr>
     ${mine.map(({ l, i }) => { if (l.kind !== "goods") return "";
       const from = `<td>${esc(l.name)}<span class="m">from ${esc(u.byHex.get(l.from)?.name ?? l.from)}, ${l.bought}${l.hidden ? `, stowed ${l.hidden === "fuel" ? "in the fuel tanks" : "in a hidden compartment"}` : ""}</span></td><td class="num">${l.tons}</td><td class="num">${cr(l.paid)}</td>`;
       if (l.mission) return `<tr>${from}<td><span class="m">A patron's cargo: delivered for the job, not sold.</span></td><td></td></tr>`;
       if (!offered) return `<tr>${from}<td><span class="m">${trading ? "Find a contact to sell it." : "Banned here."}</span></td><td></td></tr>`;
-      const v = blackSaleValue(g, here, S.crew, l, port), gain = v.total - l.paid * l.tons, again = resaleBlock(g, here, l, port);
+      const v = blackSaleValue(g, here, S.crew, l, port), gain = v.total - l.paid * l.tons, again = stolenBlock(g, here, l) ?? resaleBlock(g, here, l, port);
       return `<tr>${from}
         <td>${again ? `<span class="m">${esc(again)}</span>` : `<b>${cr(v.perTon)}</b>/t (${v.pct}%): profit <span class="${gain >= 0 ? "gain" : "loss"}">${gain >= 0 ? "+" : "−"}${cr(Math.abs(Math.round(gain / l.tons)))}/t</span> <span class="mi">(${cr(v.total)} for the ${l.tons} t, ${gain >= 0 ? "+" : "−"}${cr(Math.abs(gain))} in all)</span>`}</td>
         <td class="num">${again ? "" : `<button type="button" class="small" data-bmsell="${i}"${inspected ? ` disabled title="${esc(inspected)}"` : ""}>Sell</button>`}</td></tr>`; }).join("")}</table>` : `<p class="note">None that is banned here.</p>`}`;
@@ -81,7 +82,7 @@ export function blackHtml(d: Dealings): { top: string; bottom: string } {
     bottom: `${blackHead}<p class="note">Only in port.</p>${contrabandHtml(d, false)}${howBlack}` };
   const law = here.profile.law;
   if (!atBase && !hasBlackMarket(here)) return { top: `${head}<p class="note">Law Level 0: nothing is enforced at ${esc(here.name)}, so there is no black market to find.</p>`,
-    bottom: `${blackHead}<p class="note">None: nothing is banned here, so anything sells on the open market.</p>${contrabandHtml(d, false)}${howBlack}` };
+    bottom: `${blackHead}<p class="note">None: nothing is banned here, so anything sells on the open market, stolen goods too.</p>${contrabandHtml(d, false)}${howBlack}` };
   const c = contactAt(g, here), sw = streetwise(S.crew), fixer = fixerAt(here, period);
   const sec = portSecurityOf(here);
   const pct = (where: "hold" | "compartment" | "fuel") => `${Math.round(searchChance(g, here, sec.searchDM, where) * 100)}%`;

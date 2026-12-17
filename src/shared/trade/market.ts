@@ -582,10 +582,10 @@ export const RESALE_DAYS = 28;
  * p241, the Trade Checklist: "Travel to another market"); a price turned down means another buyer or a month's wait
  * (p243). So goods bought at a starport can't be sold back there for 28 days: the same planet (its highport counts
  * as it), not the whole system, so another world's or moon's starport in the system will buy them. Goods not bought,
- * taken (stolen) or salvaged (nothing paid), can. `port` is where the ship is now (portAt).
+ * taken or salvaged (nothing paid), can. `port` is where the ship is now (portAt).
  */
 export function resaleBlock(g: GameState, w: World, lot: Lot, port = w.at): string | null {
-  if (lot.kind !== "goods" || lot.stolen || lot.paid <= 0 || (lot.port ?? lot.from) !== port) return null;
+  if (lot.kind !== "goods" || lot.paid <= 0 || (lot.port ?? lot.from) !== port) return null;
   const left = RESALE_DAYS - (dayOf(g.date) - dayOf(lot.bought));
   return left > 0 ? `Bought here on ${lot.bought}: goods are sold at another starport (another world or moon in this system, or another system), or back here after a month (${left} day${left === 1 ? "" : "s"} more).` : null;
 }
@@ -625,14 +625,20 @@ export interface SaleValue {
   glut: number;
 }
 
+/** Why stolen goods can't be sold here as they are (stolen.ts), or null: only a corsair base, or a world of Law Level 0, buys them. */
+export const stolenBlock = (g: GameState, w: World, lot: Lot): string | null => (lot.kind === "goods" && lot.stolen && w.profile.law > 0 && !atCorsairBase(g)
+  ? "Stolen: only a corsair base or a Law Level 0 world buys it as it is. A black market will clean it, or it can be handed in at a starport." : null);
+
+/** Why a lot stowed in a fuel tank compartment can't be reached, or null. */
+export const shutAway = (g: GameState, lot: Lot & { kind: "goods" }): string | null =>
+  (lot.hidden === "fuel" && g.ship.fuel > SHIP.fuelCapacity * 0.25 + 1e-9 ? `The ${lot.name} is in a fuel tank compartment: it can only be reached with the tanks a quarter full or less.` : null);
+
 /** Why a lot of goods can't be sold here, or null. */
 function noSaleOf(g: GameState, u: Universe, w: World, lot: Lot & { kind: "goods" }): string | null {
   const held = inspectionBlock(g);
   if (held) return `${held}.`;
   if (banOf(GOODS.find((x) => x.d66 === lot.d66)!, w.profile.law) !== null) return `${lot.name} can't be sold openly at ${w.name}: only on the black market.`;
-  const again = resaleBlock(g, w, lot, portAt(u, g, w));
-  if (again) return again;
-  return lot.hidden === "fuel" && g.ship.fuel > SHIP.fuelCapacity * 0.25 + 1e-9 ? `The ${lot.name} is in a fuel tank compartment: it can only be reached with the tanks a quarter full or less.` : null;
+  return stolenBlock(g, w, lot) ?? resaleBlock(g, w, lot, portAt(u, g, w)) ?? shutAway(g, lot);
 }
 
 /** One buyer's deal (buyerAt): what they want of the lot, the rest left aboard, the market glutted the more. */

@@ -202,6 +202,11 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         fuel tank compartment). Pirates who board, and a patrol that searches after a fight, roll the same way, and
         take only what they find there. A world of Law Level 0 bans nothing and has no
         black market: its open market buys the Imperium's illegal goods, though it never sells them.</li>
+        <li><b>Stolen goods</b> are what we loot from a ship, a pirate's too, unless a letter of marque covers it. They
+        have their own place in the hold, under a pirate flag. Carrying them is no crime and searches don't look for
+        them, but the open market won't buy them. A corsair base or a world of Law Level 0 pays full price for them. Any black market contact
+        cleans them for 10% of their market value, and then they sell like any others. Or hand them in at a starport,
+        or a naval or scout base, for 5%. If we're arrested for piracy, goods stolen in that power's space are taken.</li>
       </ul>`,
   },
   {
@@ -565,7 +570,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
       of the power (Comms, Contacts): Cr500,000, paid whether or not it is granted, and the answer in 1D days. A
       letter covers attacks on the enemy's ships in the enemy's space, with the transponder on. The enemy still calls
       it piracy, but a merchant that strikes, or an enemy patrol ship crippled or boarded, can be taken as a prize with
-      two of our crew aboard her, or looted, from her Sensors panel alongside her. The power's prize court, at its class A or B starports, pays 5% of her value new
+      two of our crew aboard her, or looted, from her Sensors panel alongside her. Goods looted under the letter are ours to sell anywhere, not stolen. The power's prize court, at its class A or B starports, pays 5% of her value new
       and of her cargo's; the cash in her safe is ours when she is taken. A merchant robbed with no letter can be taken whole
       too, as long as she can still fly: only a corsair base buys her, for 2% of her value, and if
       a court has the crew first she goes back to her owners.</p>

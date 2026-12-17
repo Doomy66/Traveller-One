@@ -182,6 +182,8 @@ const SAVE_FIXES: readonly SaveFix[] = [
     if (!marked(s.event) && !s.derelicts?.some((d) => marked(d.beaten))) return null;
     return { ...s, ...(marked(s.event) ? { event: put(s.event!) } : {}), ...(s.derelicts ? { derelicts: s.derelicts.map((d) => (marked(d.beaten) ? { ...d, beaten: put(d.beaten!) } : d)) } : {}) };
   },
+  // Goods taken under a letter of marque aren't stolen (trade/stolen.ts, 17 December 2026).
+  (s) => (Array.isArray(s.hold) && s.hold.some((l) => l.kind === "goods" && l.marque && l.stolen) ? { ...s, hold: s.hold.map((l) => (l.kind === "goods" && l.marque ? (({ stolen: _s, ...rest }) => rest)(l) : l)) } : null),
 ];
 
 /** What a task from before they had kinds is, by its label. */

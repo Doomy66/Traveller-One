@@ -582,7 +582,7 @@ export function missionAfterFight(g: GameState, c: CombatState, crew: readonly C
         // The cargo wanted goes aboard first: what our boarders took besides makes way for it.
         let hold = [...g.ship.hold];
         const room = () => SHIP.cargoCapacity - hold.reduce((s, l) => s + l.tons, 0);
-        for (let i = hold.length - 1; i >= 0 && room() < t.cargo.tons; i--) { const l = hold[i]!; if (l.kind === "goods" && l.stolen && l.bought === today) hold.splice(i, 1); }
+        for (let i = hold.length - 1; i >= 0 && room() < t.cargo.tons; i--) { const l = hold[i]!; if (l.kind === "goods" && (l.stolen || l.marque) && l.bought === today) hold.splice(i, 1); }
         const tons = Math.max(0, Math.min(t.cargo.tons, Math.floor(room())));
         if (tons) hold = [...hold, { kind: "goods", d66: t.cargo.d66, name: t.cargo.name, tons, paid: 0, from: g.at, bought: today, stolen: true, mission: job.id }];
         g = { ...g, ship: { ...g.ship, hold } };

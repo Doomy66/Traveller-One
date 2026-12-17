@@ -6,7 +6,7 @@
 const KINDS: { icon: string; label: string; test: RegExp }[] = [
   { icon: "🚀", label: "The ship", test: /^Bought (a new|an? \d+-year-old)|repossessed|ship's story ends/i },
   { icon: "⚖️", label: "The law", test: /police|customs|court|smuggl|exiled|prison|fixer|black market|contraband|port authority|black list/i },
-  { icon: "🛒", label: "Trade", test: /^(Bought|Sold) \d/ },
+  { icon: "🛒", label: "Trade", test: /^(Bought|Sold|Handed in) \d/ },
   { icon: "🧳", label: "Passengers", test: /passenger|^Boarded|disembark|revived/i },
   { icon: "📦", label: "Freight and mail", test: /^(Loaded|Delivered|Dumped)\b|freight|\bmail\b/i },
   { icon: "📡", label: "Traffic control", test: /traffic control/i },
