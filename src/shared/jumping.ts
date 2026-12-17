@@ -22,7 +22,7 @@ import { skipping, huntCheck } from "./mortgage";
 import { readSettings, paceMs } from "./settings";
 import { lapseOffers } from "./patrons";
 import { hereOf } from "./whereabouts";
-import { jumpFuel } from "./route";
+import { jumpFuel, jumpRange } from "./route";
 import { addTask } from "./tasks";
 import { clockUp } from "./gameclock";
 import { logDate } from "./shiplog";
@@ -229,7 +229,10 @@ export function jumpReady(g: GameState, u: Universe): boolean {
   const plot = g.ship.plot;
   if (!plot || !plot.ok || !jumpDriveWorks(g) || jumpPowerShort(g)) return false;
   const next = u.byHex.get(plot.to);
-  return !!next && g.ship.fuel >= jumpFuel(parsecs(hereOf(u, g), next));
+  if (!next) return false;
+  // Plotted before a ship with a shorter jump came into our charge: further than she can come with us.
+  const pc = parsecs(hereOf(u, g), next);
+  return pc <= jumpRange(g) && g.ship.fuel >= jumpFuel(pc);
 }
 
 /** Plot the jump to `next`, aimed at a body of it; `dest`: the world the course goes on to. */

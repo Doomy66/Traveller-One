@@ -360,7 +360,8 @@ The book's 63, Protect a target (Core p93); it gives no fee.
   Navy's to a naval base where there is one. One ship in our charge at a time.
 - **Pay**: 4D x Cr10,000 a jump, half as much again from the Navy, when she comes in with us. Damage to her doesn't
   touch it. Late, nothing.
-- **Run**: she keeps company as a prize does, and our jumps are no longer than hers (route.ts jumpRange).
+- **Run**: she keeps company as a prize does, and our jumps are no longer than hers (route.ts jumpRange), a
+  jump plotted before we took her on too.
 - **Attacks**: at each system on the way, the last too, attackers are waiting on 2D 8+, and come within two hours:
   pirates, or on a Navy job, 1D 1-2, a rival power's raiders, who go for her. They size up the two of us first.
 - **Failed**: she is destroyed or taken, or left behind when we get away. If we jump out of the fight she jumps too, if
