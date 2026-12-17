@@ -28,7 +28,7 @@
  * The 2022 books say nothing of laying a ship up, so all of this is house rule beside the book's berthing (p154).
  */
 import { livingCrew } from "./crewstore";
-import { cr } from "./text";
+import { cr, possessive } from "./text";
 import type { Vessel } from "./shipstate";
 import { type GameState, type ShipState } from "./game";
 import type { Location } from "./travel";
@@ -43,6 +43,7 @@ import { FAULT_TEXT, LIFE_SUPPORT, OVERHAUL_HOURS, maintenanceOf, type Fault } f
 import { plotFuelledCourse, jumpFuel, portFuelOf } from "./route";
 import { starportOf } from "./starport";
 import { hashByChar } from "./seeded";
+import { bedless, noBeds } from "./trade/passengers";
 import { laidUp, loanParked, replaceLaidUp } from "./laidup";
 import { addTask } from "./tasks";
 import { logged, loggedInOrder } from "./shiplog";
@@ -55,7 +56,7 @@ export const LAY_UP_DAYS = 28;
 
 /** A ship's own part of the record (shipstate.ts Vessel), every field of it: it stays with her when she is laid up. */
 const VESSEL_KEYS = Object.keys({
-  fuel: 1, unrefined: 1, hold: 1, spares: 1, condition: 1, faults: 1, quirks: 1, maintDue: 1, maintRolled: 1, lastOverhaul: 1,
+  fuel: 1, unrefined: 1, hold: 1, spares: 1, crewInHold: 1, condition: 1, faults: 1, quirks: 1, maintDue: 1, maintRolled: 1, lastOverhaul: 1,
   price: 1, refitValue: 1, extraShares: 1, paidShares: 1, pirateName: 1, laws: 1, tradedAt: 1, paxRep: 1,
 } satisfies Record<keyof Vessel, 1>) as (keyof Vessel)[];
 
@@ -132,7 +133,7 @@ export function atHerBerth(g: GameState, p: ParkedShip): boolean {
 /** Why not, when the ship isn't in her berth: where she lies, highport or downport, and what to do to get there. */
 function berthWhy(p: ParkedShip, doing: string): string {
   const landed = p.loc.mode === "landed";
-  return `The ${p.type} is ${landed ? "landed at" : "docked at"} ${p.port}'s ${landed ? "downport" : "highport"}: ${landed ? "land there" : "dock there"} to ${doing}.`;
+  return `The ${p.type} is ${landed ? "landed at" : "docked at"} ${possessive(p.port)} ${landed ? "downport" : "highport"}: ${landed ? "land there" : "dock there"} to ${doing}.`;
 }
 
 // ---- Buying a second ship ------------------------------------------------------
@@ -159,6 +160,7 @@ export function secondShipTerms(g: GameState, yard: Shipyard, l: Listing): Secon
   const why = yard.cls !== "A" ? "Only a class A yard keeps a ship laid up for you."
     : g.ship.repossessed ? "The bank has the ship."
     : noTradeIn(g)
+    ?? noBeds(l.ship, livingCrew(g.ship.crewSeed), 0)
     ?? (g.ship.credits < pay ? (loan ? `The ${onLaid ? `${onLaid.type} laid up at ${onLaid.port}` : SHIP.type} is still mortgaged, so the new ship must be paid for in full: ${cr(pay)}, and the account holds ${cr(g.ship.credits)}.`
       : `The crew's stake of ${stake} ship share${stake === 1 ? "" : "s"} in the ${SHIP.type} must be bought back first: ${cr(pay)}, and the account holds ${cr(g.ship.credits)}.`) : null);
   return { why, mortgage: !loan, pay, stake };
@@ -177,7 +179,7 @@ export function buySecondShip(g: GameState, w: World, yard: Shipyard, l: Listing
   let ship: ShipState = {
     ...withoutVessel(g.ship),
     // A new ship's tanks and hold are empty; her upkeep starts from today.
-    fuel: 0, hold: [], spares: 0, condition: l.condition, faults, quirks: l.quirks,
+    fuel: 0, hold: [], spares: 0, crewInHold: bedless(l.ship, livingCrew(g.ship.crewSeed)) || undefined, condition: l.condition, faults, quirks: l.quirks,
     maintDue: addDays(g.date, PERIOD_DAYS), lastOverhaul: g.date, price: l.price,
     credits: g.ship.credits - t.pay, books: booked(g.ship, "ships", -t.pay),
     market: { ...(g.ship.market ?? {}), ...(l.isNew ? {} : { [`sold|${l.id}`]: 1 }) },
@@ -232,7 +234,8 @@ export function reclaimTerms(g: GameState, w: World, id: string): ReclaimTerms {
   const cost = overhaul ? Math.round(upkeepOf(g, p) * surchargeAt(g, w)) : 0;
   const why = p.delivery ? `The ${p.type} is on her way to ${p.delivery.port}, due ${p.delivery.due}.`
     : !atHerBerth(g, p) ? berthWhy(p, "take her back")
-    : noTradeIn(g) ?? (g.ship.credits < cost ? `She needs the annual overhaul first, ${cr(cost)}, and the account holds ${cr(g.ship.credits)}.` : null);
+    : noTradeIn(g) ?? noBeds(shipOf(p.design, p.name), livingCrew(g.ship.crewSeed), p.vessel.spares + p.vessel.hold.reduce((s, l) => s + (l.kind === "goods" && l.hidden ? 0 : l.tons), 0))
+    ?? (g.ship.credits < cost ? `She needs the annual overhaul first, ${cr(cost)}, and the account holds ${cr(g.ship.credits)}.` : null);
   return { why, overhaul, cost };
 }
 
@@ -253,7 +256,7 @@ export function reclaimShip(g: GameState, w: World, id: string): GameState | str
   const { software: _s, softwareOff: _o, softwareKept: _k, softwarePick: _p, ...kept } = p.vessel as Vessel & Pick<ShipState, "software" | "softwareOff" | "softwareKept" | "softwarePick">;
   const vessel = { ...kept, maintDue: addDays(p.vessel.maintDue ?? g.date, days) };
   // The ship flown takes her place in the list.
-  let ship: ShipState = { ...withoutVessel(g.ship), ...vessel, loc: p.loc, laidUp: replaceLaidUp(g.ship, id, parked) } as ShipState;
+  let ship: ShipState = { ...withoutVessel(g.ship), ...vessel, crewInHold: bedless(shipOf(p.design, p.name), livingCrew(g.ship.crewSeed)) || undefined, loc: p.loc, laidUp: replaceLaidUp(g.ship, id, parked) } as ShipState;
   if (flownLoan) { const { skip: _s, hunted: _h, ...rest } = ship; ship = rest; }
   const lines = [`Took the ${p.name} back at ${p.port} after ${days} day${days === 1 ? "" : "s"} laid up; the ${SHIP.name} is laid up in her place.`];
   let next: GameState = { ...g, ship };

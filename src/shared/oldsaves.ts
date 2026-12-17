@@ -173,11 +173,11 @@ const SAVE_FIXES: readonly SaveFix[] = [
   },
   // A pirate ship that struck was a wreck with a mark on it, not a prize on offer (marque.ts PrizeOffer).
   (s) => {
-    type Old = NonNullable<ShipState["event"]> & { pirate?: { prize?: boolean; crew?: number; value?: number; condition?: number } };
+    type Old = NonNullable<ShipState["event"]> & { pirate?: { ship: string; prize?: boolean; crew?: number; value?: number; condition?: number } };
     const marked = (e?: ShipState["event"]) => (e as Old | undefined)?.pirate?.prize !== undefined;
     const put = (e: NonNullable<ShipState["event"]>): NonNullable<ShipState["event"]> => {
       const { pirate, ...rest } = e as Old, { prize, crew, value, condition, ...wreck } = pirate!;
-      return prize ? { ...rest, prizeOffer: { name: wreck.ship, type: "pirate ship", tons: 400, value: value ?? 0, condition: condition ?? 1, cargo: [], purse: 0, issuer: "", enemy: "", pirates: crew ?? 1 } } : { ...rest, pirate: wreck };
+      return prize ? { ...rest, prizeOffer: { name: wreck.ship, type: "pirate ship", tons: 400, value: value ?? 0, condition: condition ?? 1, cargo: [], purse: 0, issuer: "", enemy: "", pirates: crew ?? 1 } } : { ...rest, pirate: wreck } as NonNullable<ShipState["event"]>;
     };
     if (!marked(s.event) && !s.derelicts?.some((d) => marked(d.beaten))) return null;
     return { ...s, ...(marked(s.event) ? { event: put(s.event!) } : {}), ...(s.derelicts ? { derelicts: s.derelicts.map((d) => (marked(d.beaten) ? { ...d, beaten: put(d.beaten!) } : d)) } : {}) };

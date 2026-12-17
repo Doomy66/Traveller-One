@@ -32,6 +32,8 @@ export interface Vessel {
   hold: Lot[];
   /** Tons of spare parts aboard, in the hold. */
   spares: number;
+  /** How many of the crew sleep in the hold, for want of beds (trade/passengers.ts bedless). */
+  crewInHold?: number;
   /** 0 to 1: how much of the hull is undamaged. */
   condition: number;
   /** What is broken (upkeep.ts). */
@@ -108,7 +110,7 @@ export interface Whereabouts {
    * The starport the ship has paid berthing at (its system's hex, and the port's name), and the date it is paid until
    * (market.ts berth()). `left`: she has left it, the week still paid, so a return before then costs nothing.
    */
-  berth?: { at: string; until: string; port?: string; left?: true };
+  berth?: { at: string; until: string; port?: string; left?: true; /** Berthing the account couldn't cover, Cr: paid as soon as it can. */ owed?: number };
   /** The last detailed sensor scan of each world scanned (scan.ts), by its seed: when, and whether it succeeded. `deep`: good enough to find a hidden base (Effect 4+, corsair.ts); absent on scans from before it was kept. */
   scans?: { seed: string; date: string; ok: boolean; deep?: boolean }[];
   /** Hidden corsair bases the ship's scans have found (corsair.ts): known for good. */
@@ -286,10 +288,6 @@ export interface Meetings {
   encounterHour?: number;
   /** An encounter waiting on the captain: a distress call or a find to salvage. */
   event?: { id: string; kind: "distress" | "salvage"; title: string; text: string;
-    /** A beaten pirate ship (encounters.ts pirateSalvage): a wreck to strip, with her turrets and their price new. */
-    pirate?: { ship: string; turrets: { label: string; value: number; state: string }[];
-      /** A lawful ship we destroyed ourselves: no claim to register. */
-      victim?: boolean };
     /** A ship that yielded to an attack a letter of marque covered (marque.ts): to take as a prize, or loot. */
     prizeOffer?: import("./marque").PrizeOffer };
   /** A fight under way (combat/engine.ts): the clock waits on it, a round of six minutes at a time. */

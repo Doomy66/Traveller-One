@@ -11,9 +11,13 @@
  * - The response (p69): 2D + the port's DM + the attack's circumstances + the Piracy Response Indicator; on 12+,
  *   the Action table (2D + PRI): bounties, agents, and from 10 ships sent to hunt the pirates for months. PRI goes
  *   down 1 every 2D weeks; an attack 6+ parsecs from the last may persuade them the trouble has moved on (p71).
- * - Hunters search near where they were sent: each hour within 3 parsecs of it, a chance of meeting them.
+ * - Hunters search near where they were sent: each hour within 3 parsecs of it, a chance of meeting them. They are the law to
+ *   a ship wanted where they find her (wantedLookup); one known only by an Advisory they inspect (combat/inspect.ts), and
+ *   having let her go they leave her be until there is another attack (Law cleared).
+ * - A court tries an attack by the Law Level of the world it was made at, wherever the crew are caught (crimeScene).
  * - The ship's name as a pirate (the Drinaxian Companion pp69-70, house rules on how it is earned): every attack that
- *   becomes known moves it towards that attack's Circumstance DM (0.6 of the old and 0.4 of the new), and it drifts
+ *   becomes known moves it towards that attack's Circumstance DM, 0.7 of the way for one worse than the name and 0.2 for
+ *   one better (the user's, 17 December 2026: a massacre was forgotten for the next polite robbery), and it drifts
  *   back towards nothing by a point every 90 days; it takes two known attacks to make one. One name for every authority: word of a ship travels. It is the
  *   Circumstance table's DM on the response to each attack: −1 to −4 as "good guys" (from −1 down), +2 for a
  *   reputation for violence (from +2), +4 for an extremely bad one (from +3.5). Merchants called on to heave to
@@ -32,7 +36,7 @@
  *   ships on the port's Law Level, not the world's, and a port without a security force arrests and searches nobody.
  */
 import { logDate, logged } from "./shiplog";
-import { cap, signed, andList } from "./text";
+import { cap, signed, andList, possessive } from "./text";
 import { type GameState } from "./game";
 import { parsecs as parsecsApart, type Universe, type World } from "./universe";
 import { dayOf, addDays, PERIOD_DAYS } from "./calendar";
@@ -104,7 +108,7 @@ export const stored = (g: GameState, id: string): Law | undefined => {
 
 /** The extradition requests out for the crew, with the bounties on them, which follow them to another ship: said when they change ships. "" if none. */
 export function followsCrew(g: GameState, ship: string): string {
-  const out = lawIds(g).flatMap((id) => { const w = lawNow(g, id).wanted; return w ? [`${w.where}'s extradition request${w.bounty ? `, with its Cr${w.bounty.toLocaleString()} bounty,` : ""}`] : []; });
+  const out = lawIds(g).flatMap((id) => { const w = lawNow(g, id).wanted; return w ? [`${possessive(w.where)} extradition request${w.bounty ? `, with its Cr${w.bounty.toLocaleString()} bounty,` : ""}`] : []; });
   return out.length ? `${andList(out)} follow${out.length === 1 ? "s" : ""} the crew to another ship. Anything else the law has on the ${ship} stays with her.` : "";
 }
 
@@ -156,6 +160,8 @@ export interface Law {
    * (missionplay.ts): a pardon wipes the record only when every attack on it was the mission's (docs/missions.md).
    */
   offences?: Offence[];
+  /** Its hunters have inspected us and let us go (combat/inspect.ts): they leave us be until another attack. */
+  cleared?: boolean;
   /** Pardons given (missionplay.ts): when, by whose mission. */
   pardons?: { date: string; who: string; wiped: string[] }[];
 }
@@ -174,8 +180,15 @@ export interface Offence {
   named?: boolean;
   /** Its Circumstance DM (p70), for the court (worstOnRecord). */
   circumstance?: number;
-  /** Nobody aboard her to testify: lost with all hands, or her crew paid off or threatened into silence (unproven). */
+  /** Nobody to say it was us: none of her crew left to testify, and nobody who made us out (unproven). */
   noTestimony?: boolean;
+  /** The world whose system it was in, and its Law Level, for the court (crimeScene). Old records have neither. */
+  where?: string;
+  level?: number;
+  /** The fight's own number, for what was taken in it (trade/cargo.ts raid). */
+  fight?: number;
+  /** Not named: how good a description went out, as a DM to know us by it (sensing.ts sightDM). */
+  look?: number;
   /** A letter of marque covered it (marque.ts), and whose. */
   marque?: boolean;
   marqueBy?: string;
@@ -267,7 +280,7 @@ export function lawNow(g: GameState, auth: Authority | string): Law {
     ...((() => { const b = beatenNow(l, g.date); return b.beaten ? { beaten: b.beaten, beatenOn: b.on } : {}; })()),
     ...(l.wanted && live(l.wanted.until) ? { wanted: l.wanted } : {}),
     ...(l.offences?.some((o) => live(o.until)) ? { offences: l.offences.filter((o) => live(o.until)) } : {}),
-    ...(l.pardons?.length ? { pardons: l.pardons } : {}),
+    ...(l.pardons?.length ? { pardons: l.pardons } : {}), ...(l.cleared ? { cleared: true } : {}),
   };
 }
 
@@ -279,7 +292,7 @@ export function noticesLapsed(g: GameState): GameState | null {
   for (const id of lawIds(g)) {
     const l = stored(g, id)!;
     const over = (x: { until: string } | undefined) => !!x && dayOf(x.until) < today;
-    const gone = [over(l.warning) ? "the Warning" : "", over(l.advisory) ? "the Advisory" : "", over(l.wanted) ? `${l.wanted!.where}'s extradition request` : ""].filter(Boolean);
+    const gone = [over(l.warning) ? "the Warning" : "", over(l.advisory) ? "the Advisory" : "", over(l.wanted) ? `${possessive(l.wanted!.where)} extradition request` : ""].filter(Boolean);
     if (!gone.length) continue;
     const next = { ...l };
     if (over(l.warning)) delete next.warning;
@@ -292,7 +305,7 @@ export function noticesLapsed(g: GameState): GameState | null {
 }
 
 /** The attacks an authority has against us: the ship's record, and those an extradition request was raised for, which go with the crew. */
-const attacksOf = (law: Law): Offence[] => [...(law.offences ?? []), ...(law.wanted?.attacks ?? []).filter((a) => !law.offences?.some((o) => isOffence(o, a.id ?? a.why)))];
+export const attacksOf = (law: Law): Offence[] => [...(law.offences ?? []), ...(law.wanted?.attacks ?? []).filter((a) => !law.offences?.some((o) => isOffence(o, a.id ?? a.why)))];
 
 /**
  * An authority's law with some attacks taken off it, tried (contraband.ts settleWarning) or pardoned: off the record, and off
@@ -336,7 +349,7 @@ export function laidUpWithout(g: GameState, id: string, gone: (o: Offence) => bo
 export function pardon(g: GameState, auth: Authority, mission: string, who: string): { g: GameState; lines: string[] } {
   const law = lawNow(g, auth), all = attacksOf(law), mine = (o: Offence) => o.mission === mission;
   const ours = all.filter(mine), others = all.filter((o) => !mine(o)), whose = cap(possessive(auth.name));
-  const onLists = (l: Law) => [l.warning ? "the Warning" : "", l.advisory ? "the Advisory" : "", l.wanted ? `${l.wanted.where}'s extradition request` : ""];
+  const onLists = (l: Law) => [l.warning ? "the Warning" : "", l.advisory ? "the Advisory" : "", l.wanted ? `${possessive(l.wanted.where)} extradition request` : ""];
   const had = onLists(law).filter(Boolean);
   if (!had.length) return { g, lines: [`${whose} pardon was offered, but there was nothing on the record to wipe.`] };
   const on = `${others.map((o) => o.why).join("; ")} stand${others.length === 1 ? "s" : ""}`;
@@ -446,6 +459,8 @@ export interface Attack {
   named: boolean;
   /** Running dark: who had the best look at us, and what she made of it (sensing.ts recognised). */
   sighting?: string;
+  /** How well the best placed of those who tell of it saw us (sensing.ts sightDM). */
+  look?: number;
   /** The Circumstance DM (p70): -4 nobody harmed, only cargo taken, up to +4 significant casualties. */
   circumstance: number;
   /** On the law's own ship (a patrol): +2 on the response roll only (house rule; the record and the court weigh what was done). */
@@ -465,7 +480,7 @@ export interface Attack {
 export function reportAttack(g: GameState, a: Attack): { g: GameState; lines: string[]; known: boolean } {
   // The day it happened: the stored date is the day a trip under way began (logDate).
   const today = logDate(g);
-  const law = lawNow(g, a.auth), lines: string[] = [], their = possessive(a.auth.name), who = cap(their);
+  const { cleared: _c, ...law }: Law = lawNow(g, a.auth), lines: string[] = [], their = possessive(a.auth.name), who = cap(their);
   const r = rng(a.at, today, g.hour.toFixed(3), a.victim, "law");
   const known = a.survived || a.distress || a.witnesses > 0;
   if (!known) {
@@ -475,7 +490,9 @@ export function reportAttack(g: GameState, a: Attack): { g: GameState; lines: st
   const how = [a.survived ? `the ${a.reporters || a.victim} reported it` : "", a.distress ? "her distress call got out" : "", a.witnesses ? `${a.witnesses} other ship${a.witnesses === 1 ? "" : "s"} saw it` : ""].filter(Boolean).join(", ");
   // On the record until its notice lapses, with the mission it was part of (a pardon covers only those).
   const record = (until: string) => { law.offences = [...(law.offences ?? []), { id: attackId(today, a.victim, a.where, a.fight), why: `the attack on the ${a.victim} at ${a.where}`, until,
-    ...(a.mission ? { mission: a.mission } : {}), ...(a.named ? { named: true } : {}), circumstance: a.circumstance, ...(a.survived ? {} : { noTestimony: true }),
+    ...(a.mission ? { mission: a.mission } : {}), ...(a.named ? { named: true } : {}), circumstance: a.circumstance, where: a.where, ...(a.lawLevel !== undefined ? { level: a.lawLevel } : {}), fight: a.fight,
+    // Named, somebody who knew us told of it, and that proves it whatever became of her crew (the user's, 17 December 2026).
+    ...(a.survived || a.named ? {} : { noTestimony: true }), ...(a.named || a.look === undefined ? {} : { look: a.look }),
     ...(a.marque ? { marque: true, ...(a.marqueBy ? { marqueBy: a.marqueBy } : {}) } : {}) }]; };
   // The watch lists (pp76-77).
   if (a.named) {
@@ -507,8 +524,8 @@ export function reportAttack(g: GameState, a: Attack): { g: GameState; lines: st
   // Only a ship they can name: one that ran dark is a description, no more (the second outlaw run).
   const before = nameText(g);
   if (a.named) {
-  const value = Math.max(-4, Math.min(8, nameNow(g) * 0.6 + a.circumstance * 0.4));
-  g = { ...g, ship: { ...g.ship, pirateName: { value, date: today, count: (g.ship.pirateName?.count ?? 0) + 1 } } };
+    const was = nameNow(g), value = Math.max(-4, Math.min(8, was + (a.circumstance - was) * (a.circumstance > was ? 0.7 : 0.2)));
+    g = { ...g, ship: { ...g.ship, pirateName: { value, date: today, count: (g.ship.pirateName?.count ?? 0) + 1 } } };
   }
   if (nameText(g) !== before) lines.push(`Word of the ship gets about: ${nameText(g) === "no name to speak of" ? "she has no name to speak of now" : `her name now is as ${nameText(g)}`} (DM${signed(nameDM(g))} on the authorities' response to an attack).`);
   // The response (pp69-70), with the name as this attack leaves it (the user's pick 24.1b, 15 December 2026: the roll
@@ -557,7 +574,7 @@ export const violenceOf = (circumstance: number) => (circumstance >= 4 ? 4 : cir
  * its own, or the Warning's for a record that carries none. Undefined if it isn't there.
  */
 export function circumstanceOf(g: GameState, auth: Authority | string, key: string | undefined): number | undefined {
-  const law = lawNow(g, auth), o = key ? attacksOf(law).find((x) => isOffence(x, key)) : undefined;
+  const law = lawNow(g, auth), o = onRecord(g, auth, key);
   return o?.circumstance ?? (o || (key && (law.warning?.id === key || law.warning?.why === key)) ? law.warning?.violence : undefined);
 }
 
@@ -572,12 +589,21 @@ export function attackViolence(g: GameState, auth: Authority | string, key: stri
 }
 
 /**
- * Whether the attack a court tries is "not proven", DM-4 at trial (contraband.ts piracyCourt): only when nobody aboard
- * the victim testifies, lost with all hands or her crew paid off or threatened into silence (combat/game.ts hushCrew)
- * (the user's, 15 December 2026, bug 3.2c). A house rule: the
- * books leave the evidence to the Referee (Drinaxian Companion p76), and a named attack has our transponder's record.
+ * Whether the attack a court tries is "not proven", DM-4 at trial (contraband.ts piracyCourt): nobody who knew us told of it
+ * (her call for help got out, or an onlooker's word), and nobody aboard the victim testifies, lost with all hands or her crew
+ * paid off or threatened into silence (combat/game.ts hushCrew) (the user's, 15 and 17 December 2026). A house rule: the
+ * books leave the evidence to the Referee (Drinaxian Companion p76).
  */
-export const unproven = (g: GameState, auth: Authority | string, key?: string) => !!key && !!attacksOf(lawNow(g, auth)).find((o) => isOffence(o, key))?.noTestimony;
+export const unproven = (g: GameState, auth: Authority | string, key?: string) => !!onRecord(g, auth, key)?.noTestimony;
+
+/** One attack on an authority's record, by its id (or its words, for one from before ids). */
+const onRecord = (g: GameState, auth: Authority | string, key?: string) => (key ? attacksOf(lawNow(g, auth)).find((o) => isOffence(o, key)) : undefined);
+
+/** Where an attack was made and the Law Level it is tried by (the user's, 17 December 2026: it was the arresting world's). Undefined for an old record. */
+export function crimeScene(g: GameState, auth: Authority | string, key?: string): { where: string; level: number } | undefined {
+  const o = onRecord(g, auth, key);
+  return o?.level === undefined ? undefined : { where: o.where ?? "", level: o.level };
+}
 
 /**
  * Piracy on the Crimes table (Traveller Companion 2024 p143): armed robbery is Moderate (Law Level -2). A crime can be
@@ -639,7 +665,7 @@ export function worldResponse(g: GameState, a: Attack, law: Law): { wanted?: Non
   // Asked for as much or more already: the heavier request is the one that stands (mergedWanted), so say so (playtest, 16 December 2026).
   const old = law.wanted && dayOf(law.wanted.until) >= dayOf(logDate(g)) ? law.wanted : undefined, w = resp.wanted;
   const adds = !old || !w || w.parsecs > old.parsecs || (w.bounty ?? 0) > (old.bounty ?? 0) || (w.agents ?? 0) > (old.agents ?? 0);
-  const line = `${cap(a.where)}'s government: ${resp.text}.${adds ? "" : ` ${old!.where}'s earlier request asks as much or more, and stands.`}`;
+  const line = `${possessive(cap(a.where))} government: ${resp.text}.${adds ? "" : ` ${possessive(old!.where)} earlier request asks as much or more, and stands.`}`;
   if (!resp.wanted) return { line };
   const request: ExtraditionRequest = { at: a.at, where: a.where, level: a.lawLevel, until: law.warning.until, ...resp.wanted };
   return { line, wanted: { ...request, ...(law.offences?.length ? { attacks: [{ ...law.offences.at(-1)!, request }] } : {}) } };
@@ -680,6 +706,15 @@ export function extraditionAt(g: GameState, w: World, u: Universe): { from: Worl
   return null;
 }
 
+/** What the crew are arrested on at a world: the Warning or request, and the court that tries it. `asked`: on an extradition request. */
+export interface Charge { bench: { at: string; where: string; level: number; auth: Authority }; warning: NonNullable<Law["warning"]>; asked?: boolean }
+
+/** What the law at a world can arrest us for: its own Warning, or else an extradition request reaching it, tried by the court that asked. Null if we aren't wanted there. */
+export function chargeAt(g: GameState, w: World, u: Universe): Charge | null {
+  const own = warningOf(g, w), ext = own ? null : extraditionAt(g, w, u), from = ext?.from ?? w, warning = own ?? ext?.warning;
+  return warning ? { bench: { at: from.at, where: from.name, level: ext?.level ?? w.profile.law, auth: authorityOf(from, u) }, warning, ...(ext ? { asked: true } : {}) } : null;
+}
+
 // ---- The starport's own law (Traveller Companion 2024 pp140-141) ----------------------
 
 const PORT_LAW_DM: Record<string, number> = { A: 7, B: 5, F: 5, C: 3, G: 3, D: 1, H: 1, E: 0 };
@@ -702,12 +737,14 @@ export function portLawOf(w: World): number {
   return Math.max(0, w.profile.law + off);
 }
 
-/** "the Imperium's", "the Sword Worlds'". */
-export const possessive = (s: string) => (s.endsWith("s") ? `${s}'` : `${s}'s`);
+/** An authority's hunters have inspected us and let us go, and nothing has named us since: they leave us be. */
+export const letGo = (l: Law): boolean => !!l.cleared && !l.warning && !l.wanted;
 
-/** Hunters searching near a world (within 3 parsecs of where they were sent), sent by its own authority: their tons, or 0. */
+/** Hunters searching near a world (within 3 parsecs of where they were sent), sent by its own authority: their tons, or 0. None once they have inspected us and let us go. */
 export function huntersNear(g: GameState, w: World, parsecsTo: (hex: string) => number): number {
-  return (lawNow(g, authorityOf(w)).hunters ?? []).filter((h) => parsecsTo(h.near) <= 3).reduce((t, h) => t + h.tons, 0);
+  const law = lawNow(g, authorityOf(w));
+  if (letGo(law)) return 0;
+  return (law.hunters ?? []).filter((h) => parsecsTo(h.near) <= 3).reduce((t, h) => t + h.tons, 0);
 }
 
 /** One authority's watch lists, said briefly. */

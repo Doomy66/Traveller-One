@@ -16,7 +16,7 @@ import type { CrewMember } from "./crew";
 import { bestHand, ehexDigit, handDMs, handOf, skillCheck, checkText } from "./skills";
 import { dayOf } from "./calendar";
 import type { GameState } from "./game";
-import { partyText } from "./text";
+import { partyText, possessive } from "./text";
 
 export type Phys = "STR" | "DEX" | "END";
 const PHYS: readonly Phys[] = ["STR", "DEX", "END"];
@@ -256,11 +256,11 @@ export function healCrew(crew: readonly CrewMember[], date: string, care: number
             // Back, nearest whole first, so that one is whole again as soon as can be.
             let pts = Math.max(1, effect);
             for (const k of (["STR", "DEX", "END"] as Phys[]).sort((a, b) => left[a] - left[b])) { const t = Math.min(left[k], pts); left[k] -= t; pts -= t; }
-            lines.push(`${m.name}'s surgery went well (Medic, Effect +${effect}).`);
+            lines.push(`${possessive(m.name)} surgery went well (Medic, Effect +${effect}).`);
           } else {
             const worse = Math.min(phys.END, left.END + 3 - effect) - left.END;
             left.END += worse;
-            lines.push(`${m.name}'s surgery went badly (Medic, Effect ${effect}): ${worse ? `${worse} more point${worse === 1 ? "" : "s"} lost` : "no worse for it, but no better"}.`);
+            lines.push(`${possessive(m.name)} surgery went badly (Medic, Effect ${effect}): ${worse ? `${worse} more point${worse === 1 ? "" : "s"} lost` : "no worse for it, but no better"}.`);
           }
         } else if (endDM < 0) left.END = Math.min(phys.END, left.END - endDM);
         else { let pts = endDM; for (const k of ["STR", "DEX", "END"] as Phys[]) { const t = Math.min(left[k], pts); left[k] -= t; pts -= t; } }

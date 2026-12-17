@@ -1,7 +1,7 @@
 /**
  * The crew to and from Traveller-Char-Gen: edited there, and saved as its files.
  */
-import { errText } from "../shared/text";
+import { errText, possessive } from "../shared/text";
 import { updatedFrom, type CrewMember, changedText } from "../shared/crew";
 import { charGenFiles } from "../shared/chargen-export";
 import { galaxyHome } from "../shared/universe";
@@ -62,7 +62,7 @@ export function charGenReturned(r: { key: string; text: string }): void {
     const gone = was.benefits.possessions.filter((p) => !now.benefits.possessions.includes(p));
     const spent = was.benefits.cash - now.benefits.cash;
     const kit = [got.length ? `bought ${got.join(", ")}` : "", gone.length ? `gave up ${gone.join(", ")}` : "", spent ? `${spent > 0 ? "spent" : "got back"} Cr${Math.abs(spent).toLocaleString("en-GB")} of their own cash` : ""].filter(Boolean).join("; ");
-    const line = `${now.name}'s record was updated from Char-Gen${changedText(was, now)}${now.name !== was.name ? `, once ${was.name}` : ""}${kit ? `: ${kit}` : ""}. Their roles stay as they were.`;
+    const line = `${possessive(now.name)} record was updated from Char-Gen${changedText(was, now)}${now.name !== was.name ? `, once ${was.name}` : ""}${kit ? `: ${kit}` : ""}. Their roles stay as they were.`;
     const moved = rekeyMember(S.game, memberKey(was), memberKey(now));
     S.game = { ...moved, ship: { ...moved.ship, log: logged(moved, line) } };
     writeGame(S.game, S.crew);

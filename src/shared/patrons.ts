@@ -28,7 +28,7 @@
  *   a world (a Detailed Scan), or finding a corsair base they suspect. Its jobs are taken and reported at the base,
  *   never a trap; one let down (late, or the cargo lost) closes that power's naval bases to the ship for 84 days.
  */
-import { signed } from "./text";
+import { signed, possessive } from "./text";
 import { type GameState } from "./game";
 import { parsecs, systemOfWorld, type Universe, type World } from "./universe";
 import { dayOf, addDays, periodOf, periodEnd, clockHours } from "./calendar";
@@ -262,7 +262,7 @@ function portRumour(u: Universe, here: World, d: Dice, date: string): Rumour | n
   const { w, e } = pickOf(d, near);
   const until = periodEnd(date, period);
   return { id: `${here.at}|${date}|p${w.at}|${period}`, heard: date, where: here.name, kind: "port", about: w.at, until,
-    text: `${e.name} at ${w.name}'s starport: ${e.text}.` };
+    text: `${e.name} at ${possessive(w.name)} starport: ${e.text}.` };
 }
 
 /** A rumour, rolled from `seed`: a market tip, or (one in three) a corsair base, or (one in six) news of a port. */
@@ -848,7 +848,7 @@ export function springTrap(g: GameState): { g: GameState; cause: string; seed: n
   const seed = times31(p.id);
   // Whoever set us up is no regular of ours (playtest: a setup patron stayed one).
   const regulars = dropRegular(g.ship.regulars, p);
-  return { g: { ...g, ship: { ...g.ship, hold, passengers, patrons, regulars, log: loggedInOrder(g, line) } }, cause: `An ambush: ${p.who}'s job was a trap`, seed: seed % 100_000 };
+  return { g: { ...g, ship: { ...g.ship, hold, passengers, patrons, regulars, log: loggedInOrder(g, line) } }, cause: `An ambush: ${possessive(p.who)} job was a trap`, seed: seed % 100_000 };
 }
 
 /** A Navy job let down (patrons.ts navyLetDown): the base's world (hex), the day, the power (old saves may lack it). */

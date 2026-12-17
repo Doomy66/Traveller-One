@@ -28,7 +28,7 @@
  * while (half a day to two days, ships coming and going one at a time), and the
  * lanes' traders keep their schedules: the traffic never changes all at once.
  */
-import { shipName, uniqueName } from "./shipnames";
+import { pirateName, shipName, uniqueName } from "./shipnames";
 import { bodiesFor, hasNavalBase, hasScoutBase, portSecurityOf } from "./bases";
 import { AU_KM } from "@planethex/gen/jump";
 import { formatImperialDate, parseImperialDate, DAYS_IN_YEAR } from "@planethex/traveller";
@@ -45,7 +45,7 @@ import { targetContact } from "./chase";
 import { hasHiddenBase, hiddenBaseBody } from "./corsair";
 import { contactShip } from "./combat/targets";
 import { KIND, type ContactKind } from "./kinds";
-import { targetAt, areaRel, onSensors, herWreck } from "./missions";
+import { targetAt, stillAbout, areaRel, onSensors, herWreck } from "./missions";
 import { rng, mulberry32, hashByChar, dice } from "./seeded";
 import { clockHours, dayOf } from "./calendar";
 import { spanD, hoursText } from "./rules";
@@ -315,7 +315,7 @@ export function contactsIn(u: Universe, w: World, bodies: readonly Body[], g: Ga
       mission = r() < 0.5 ? "waiting at the jump limit" : "just out of jump"; thrust = r() < 0.5 ? 1 : 0;
     }
     // No two ships in the system with one name: a clash is the second of the name, II (no extra dice, so the rest stay as they were).
-    const name = uniqueName(shipName(r), names);
+    const name = uniqueName(shipName(r, w.allegiance), names);
     names.add(name);
     const transponder = r() >= spec.dark;
     // A ship we fought is gone (the dice still rolled for her, so the others stay as they were).
@@ -393,8 +393,7 @@ export const jumpedOut = (id: string, day: number): string => `${id}@${day}`;
 export function isGone(g: GameState, id: string): boolean {
   if ((g.ship.gone ?? []).some((x) => x.startsWith(`${id}@`) && dayOf(g.date) - Number(x.slice(id.length + 1)) < 7)) return true;
   if (!(g.ship.gone ?? []).includes(id)) return false;
-  return !(g.ship.patrons ?? []).some((p) => id === `m|${p.id}|t` && p.taken && !p.done && p.mission.target?.taken && !p.mission.target.destroyed
-    && (p.mission.goals ?? []).some((x) => x.id === "destroy" && !x.done));
+  return !(g.ship.patrons ?? []).some((p) => id === `m|${p.id}|t` && p.taken && !p.done && p.mission.target?.taken && stillAbout(p.mission));
 }
 
 /**
@@ -418,10 +417,6 @@ function shipBehind(c: Contact): { tons: number; design: string } {
 const apartKm = (a: Body, b: Body): number => Math.hypot(a.x - b.x, a.y - b.y) * AU_KM;
 
 const trueSize = (cs: Contact[]): Contact[] => cs.map((c) => (c.kind === "Unknown" && !c.derelict ? { ...c, ...shipBehind(c) } : c));
-
-/** A pirate's name: "Black Jack", "Grim Reaver". */
-const pirateName = (r: () => number) =>
-  `${["Black", "Red", "Grim", "Iron", "Night", "Mad", "Cruel", "Bloody"][Math.floor(r() * 8)]} ${["Jack", "Wolf", "Reaver", "Hound", "Fang", "Shrike", "Knife", "Viper"][Math.floor(r() * 8)]}`;
 
 /** The hidden corsair bases within BASE_REACH parsecs of each world (the base's own included), worked out once. */
 const BASE_REACH = 2;
@@ -460,7 +455,7 @@ function baseShips(u: Universe, g: GameState, w: World, bodies: readonly Body[],
     const r = rng("corsair", base.at, w.at, stay), phase = r();
     // Mostly nobody: a ship about a third of the time in the base's own system, a tenth in one near it.
     if (phase >= (home ? 0.3 : 0.1)) continue;
-    const name = pirateName(r), limit = kept({ body: main.key, mode: "clear" as Location["mode"] }, start);
+    const name = pirateName(r, w.allegiance), limit = kept({ body: main.key, mode: "clear" as Location["mode"] }, start);
     let place: Contact["place"], mission: string, thrust = 1;
     if (home) {
       const orbit = { body: baseBody!.key, mode: "orbit" as Location["mode"] }, inbound = phase < 0.15;
@@ -501,7 +496,7 @@ function missionShips(u: Universe, g: GameState, w: World, bodies: readonly Body
     // A target ship at a stop of her route.
     const t = m.target;
     // Taken (she struck to us) but still wanted destroyed: she is still about, to be finished (the user's, 8 December 2026).
-    if (t && !t.destroyed && (!t.taken || (m.goals ?? []).some((x) => x.id === "destroy" && !x.done))) {
+    if (t && stillAbout(m)) {
       const at = targetAt(t, hours), s = at && !at.inJump ? t.route[at.stop] : undefined;
       if (s && s.at === w.at) {
         const spec = KINDS[t.kind], prev = t.route[at!.stop - 1]?.name ?? "deep space", next = t.route[at!.stop + 1]?.name ?? "deep space";
@@ -532,7 +527,7 @@ function missionShips(u: Universe, g: GameState, w: World, bodies: readonly Body
         const r = rng(p.id, w.at, k, stay, "pirate"), phase = r();
         // Some stays the place is empty: a low number in the area (the user's), more in the base's own system.
         if (!home && phase < 0.35) continue;
-        const name = pirateName(r);
+        const name = pirateName(r, w.allegiance);
         let place: Contact["place"], mission: string, thrust = 1;
         const limit = kept({ body: main.key, mode: "clear" as Location["mode"] }, start);
         if (home) {
@@ -626,7 +621,7 @@ function fleetAt(u: Universe, w: World, hours: number, runFor: (thrust: number, 
       // On the busy lanes a merchant is now and then the Swan, built for jump-3 runs between busy worlds (her own dice).
       const k0 = traderKind(l, r), kind: ContactKind = k0 === "Subsidised Merchant" && l.btn >= 10 && rng(lane, k, "swan")() < 0.25 ? "Swan" : k0;
       const spec = KINDS[kind], hoursIn = at * 24;
-      const name = shipName(r), transponder = r() >= spec.dark;
+      const name = shipName(r, l.a.allegiance), transponder = r() >= spec.dark;
       // In: from the jump limit to the port; out: from the port to the jump limit, leaving in time to reach it as her
       // stay ends (her own Thrust, as far as the limit is): no trader vanishes before she gets where she is going.
       // Where the limit is so far out that both runs and a few hours at the port won't fit her stay, she is already

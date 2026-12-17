@@ -13,12 +13,12 @@
  * The right panel adds the briefing, the goals with their pay, and the kind's own section (the search, the target
  * ship, the area).
  */
-import { cap, cr, andList } from "../shared/text";
+import { cap, cr, andList, possessive } from "../shared/text";
 import { type GameState } from "../shared/game";
 import { dayOf, clockHours } from "../shared/calendar";
 import { missionText, crimeOf, lateDelivery, reportsAt, type Patron } from "../shared/patrons";
-import { goalsPay, goalsEarned, hourText, contractWith, cargoWorth, whenOf as missionWhen, type Goal } from "../shared/missions";
-import { goalsOf, handInOf, heldFor, missionComplete, reportHere, reportLate, reportPay, captivesOf, rescuedOf, uncovered, fitToMove, besideBlock, wreckOf, neverMoved, TOO_FAR, HER_FAULT, targetWhere, SALVAGE_SHARE } from "../shared/missionplay";
+import { SALVAGE_SHARE, goalsPay, goalsEarned, hourText, contractWith, cargoWorth, whenOf as missionWhen, type Goal } from "../shared/missions";
+import { goalsOf, handInOf, heldFor, missionComplete, reportHere, reportLate, reportPay, captivesOf, rescuedOf, uncovered, fitToMove, besideBlock, wreckOf, neverMoved, TOO_FAR, HER_FAULT, targetWhere } from "../shared/missionplay";
 import { letterCoversStop, powerName, prizeCrewFrom } from "../shared/marque";
 import type { CrewMember } from "../shared/crew";
 import { actButton, type Act } from "./html";
@@ -278,7 +278,7 @@ export function missionViews(c: MissionContext) {
       ${p.taken ? `<p>${esc(targetWhere(g, p))}</p>` : ""}
       <table class="trade"><tr><th>Her route</th><th>Arrives</th><th>Leaves</th>${lettered ? "<th>Our letter</th>" : ""}</tr>${t.route.map((s) => `<tr><td>${place(s.at, s.name)}</td><td>${t.exact ? hourText(g, s.arrive) : missionWhen(g, s.arrive).date}</td><td>${t.exact ? hourText(g, s.leave) : "?"}</td>${lettered ? `<td>${covers(s) === "covers" ? `<span class="gain">covers her</span>` : covers(s) === "lapsed" ? `<span class="m">lapsed by then</span>` : `<span class="m">not here</span>`}</td>` : ""}</tr>`).join("")}</table>
       <p class="m">${t.exact ? "The patron gave her times to the hour." : "The patron knows only the days she arrives."} She shows in the mission colour on Piloting and Sensors once she is in the system.</p>
-      ${t.deliver ? `<p>Deliver to ${place(t.deliver.at, t.deliver.name)}'s starport.</p>` : ""}`;
+      ${t.deliver ? `<p>Deliver to ${possessive(place(t.deliver.at, t.deliver.name))} starport.</p>` : ""}`;
   };
   const areaSection = (p: Patron): string => {
     const a = p.mission.anti;

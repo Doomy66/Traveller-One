@@ -7,6 +7,8 @@
  * one word is on one ship in a few hundred.
  */
 
+import { possessive } from "./text";
+
 const FIRST = [
   "Amber", "Ashen", "Autumn", "Azure", "Bold", "Brave", "Bright", "Brisk", "Bronze", "Calm", "Careful", "Cheerful",
   "Clever", "Cobalt", "Constant", "Copper", "Coral", "Coreward", "Crimson", "Dauntless", "Distant", "Dusky", "Eager",
@@ -76,8 +78,41 @@ const OF_B = [
   "the Spinward Reach", "the Trailing Stars", "Old Terra", "Vland", "the Highport", "the Downport",
 ] as const;
 
-/** A ship's name, from a random source: "Copper Heron", "Second Thoughts", "Tamsin's Wager", "Pride of the Rim". */
-export function shipName(r: () => number): string {
+/**
+ * The names ships of other powers go by, whoever flies them: merchants, police, hunters and pirates (the user's,
+ * 17 December 2026: "Hound of Rhylanor" hunted us in the Sword Worlds). By the start of the allegiance code of the
+ * space they are met in; anywhere else, the names below. Each is one of `a` run on into one of `b`, or somebody's (`whose`).
+ */
+const POWER_NAMES: readonly { space: RegExp; a: readonly string[]; whose?: true; b: readonly string[] }[] = [
+  // Zhodani.
+  { space: /^Zh/, a: ["Iezh", "Chti", "Shti", "Zdie", "Vle", "Tlia", "Dlia", "Prie", "Stie", "Zhda", "Ka", "Yeb", "Nin", "Shia", "Qie", "Tsa", "Zhan", "Dre", "Enje", "Brie"],
+    b: ["diapr", "vlats", "plqie", "dl", "zhdia", "nzh", "antl", "vl", "tl", "nchiash", "bl", "zh", "shav", "driefl", "ntiash"] },
+  // Sword Worlds: somebody's oath or blade.
+  { space: /^Sw/, whose: true, a: ["Sigurd", "Hrafn", "Hjalmar", "Gunnar", "Ragnhild", "Brynhild", "Ingvar", "Thorvald", "Astrid", "Sigrun", "Egil", "Hervor", "Leif", "Gudrun", "Starkad", "Ulf", "Halfdan", "Signy", "Bjarke", "Freydis"],
+    b: ["Oath", "Blade", "Shield", "Hammer", "Spear", "Wrath", "Honour", "Saga", "Raven", "Wolf", "Hearth", "Anvil", "Helm", "Ring", "Voyage"] },
+  // Darrian.
+  { space: /^Da/, a: ["Dar", "Tarn", "Lin", "Mir", "Zam", "Jor", "Ster", "Kand", "Ell", "Roc", "Nos", "Ilm", "Var", "Cun", "Engr", "Debar", "Ator", "Sal", "Teb", "Ond"],
+    b: ["yen", "ine", "ange", "elar", "ith", "amis", "oril", "une", "essa", "adin", "ova", "eth", "arre", "isse", "alon"] },
+  // Aslan.
+  { space: /^As/, a: ["Ao", "Hrai", "Khtei", "Aih", "Eakh", "Fta", "Htyo", "Iuh", "Khau", "Roa", "Tlai", "Uaw", "Wahto", "Yerl", "Hkei", "Ftei", "Aes", "Loah", "Trei", "Syoi"],
+    b: ["iyah", "eakhte", "oirl", "arleah", "aiw", "eahyu", "akhir", "yulea", "ealrew", "oi", "leiha", "ahrao", "erlea", "ikhea", "ouah"] },
+  // Vargr.
+  { space: /^V/, a: ["Gha", "Rru", "Kfo", "Aek", "Ue", "Gvoe", "Dzo", "Kna", "Oue", "Aeg", "Llu", "Thae", "Khou", "Ur", "Igh", "Ksue", "Vou", "Rra", "Fue", "Angf"],
+    b: ["rrou", "gz", "ruzeng", "nou", "rrgh", "rz", "gvoun", "llae", "ksogh", "dhang", "rrakh", "ghzoe", "nguer", "kfaeg", "rrogh"] },
+];
+
+/** A name as ships go by in another power's space (an allegiance code, or its law's key: law.ts authorityOf). Undefined where that has none of its own. */
+export function powerShipName(r: () => number, space = ""): string | undefined {
+  const p = POWER_NAMES.find((x) => x.space.test(space));
+  if (!p) return undefined;
+  const a = p.a[Math.floor(r() * p.a.length)]!, b = p.b[Math.floor(r() * p.b.length)]!;
+  return p.whose ? `${possessive(a)} ${b}` : a + b;
+}
+
+/** A ship's name, from a random source: "Copper Heron", "Second Thoughts", "Tamsin's Wager", "Pride of the Rim"; in another power's space, one of its own. */
+export function shipName(r: () => number, space?: string): string {
+  const theirs = powerShipName(r, space);
+  if (theirs) return theirs;
   const pick = <T>(a: readonly T[]) => a[Math.floor(r() * a.length)]!;
   const shape = r();
   if (shape < 0.62) {
@@ -114,8 +149,10 @@ const PIRATE_B = [
   "Wager", "Marauder", "Hyena",
 ] as const;
 
-/** A pirate's name: "Rusty Cleaver", "Sly Jackal". */
-export function pirateName(r: () => number): string {
+/** A pirate's name: "Rusty Cleaver", "Sly Jackal"; in another power's space, one of its own. */
+export function pirateName(r: () => number, space?: string): string {
+  const theirs = powerShipName(r, space);
+  if (theirs) return theirs;
   const pick = <T>(a: readonly T[]) => a[Math.floor(r() * a.length)]!;
   return `${pick(PIRATE_A)} ${pick(PIRATE_B)}`;
 }

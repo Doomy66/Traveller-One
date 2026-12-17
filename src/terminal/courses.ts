@@ -1,7 +1,7 @@
 /**
  * Piloting's courses: the ship where she is now, and the buttons that take her somewhere.
  */
-import { esc } from "../shared/text";
+import { esc, possessive } from "../shared/text";
 import { S } from "./session";
 import { showMessage } from "./shell";
 import { systemAtStart } from "../shared/whereabouts";
@@ -43,7 +43,7 @@ export function chartOf(u: Universe) {
     if (loc.mode !== "space") return { mode: "clear", body: round.key };
     return clearSpot(clear, bodies);
   })();
-  const shadowNames = [clear.insideStar ? "the star's" : "", ...clear.inside.map((b) => `${esc(b.name)}'s`)]
+  const shadowNames = [clear.insideStar ? "the star's" : "", ...clear.inside.map((b) => `${possessive(esc(b.name))}`)]
     .filter(Boolean).join(", ") || "none";
   // Fuel the pilot takes on: skimming a gas giant (a Pilot check) and water from the wilds. Buying it at the port is Engineering's.
   const fuel = trip ? [] : fuelOptions(g, loc, at, main, surchargeAt(g, here)).filter((o) => o.task !== "Refuelling");
@@ -108,7 +108,7 @@ export function coursesFrom(c: Chart) {
     if ("why" in w) return `<button type="button" class="act" disabled title="${esc(w.why)}">Wild refuelling: land on ${esc(b.name)}</button><p class="note">${esc(w.why)}.</p>`;
     const ice = w.kind === "ice", n = ftu();
     return `${go({ mode: "landed", body: b.key, site: ice ? "ice" : "shore" }, `Wild refuelling: land on ${esc(b.name)}${ice ? "'s ice" : ""}`)}
-      <p class="note">${ice ? `Land out on ${esc(b.name)}'s frozen sea and melt the ice: about ${Math.round(3.5 * n)} t an hour (1D an hour${n > 1 ? ` for each of ${n} transfer units` : ""})`
+      <p class="note">${ice ? `Land out on ${possessive(esc(b.name))} frozen sea and melt the ice: about ${Math.round(3.5 * n)} t an hour (1D an hour${n > 1 ? ` for each of ${n} transfer units` : ""})`
         : `Land on dry ground at the shoreline and pump water aboard: about ${6 * n} t an hour (3D3 an hour${n > 1 ? ` for each of ${n} transfer units` : ""})`}, unrefined. Setting down on unprepared ground is an Average (8+) Pilot check, its Effect on the Wilderness Landing table (Companion p92): a bad one tilts the ship, hurts the crew, or crashes her.</p>`;
   };
   const wildOk = (b: Body) => { const w = wildWater(b, system, !(b.main && fuelLacks(g, here) === "fuel")); return !!w && "kind" in w; };

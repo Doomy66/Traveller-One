@@ -54,7 +54,7 @@ function shipsOf(c: CombatState): Seen[] {
   const focusState: FoeState = !c.outcome ? "fighting"
     : c.outcome === "pirates destroyed" ? "destroyed"
     : c.outcome === "pirates fled" || c.outcome === "escaped" || c.outcome === "jumped" ? "gone"
-    : c.outcome === "pirates disabled" || c.outcome === "yielded" || c.outcome === "taken" || c.outcome === "boarders repelled" ? "disabled"
+    : c.outcome === "pirates disabled" || c.outcome === "yielded" || c.outcome === "taken" ? "disabled"
     : "fighting";
   out.push({ key: focusKey, ship: c.ships.pirate, range: c.range, docked: !!c.docked, fleeing: !!c.fleeing, moving: c.turns.pirate.intent.move !== "hold", state: focusState });
   for (const p of c.wing ?? []) {

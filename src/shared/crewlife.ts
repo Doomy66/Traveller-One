@@ -4,7 +4,7 @@
  * in the save), or null when nothing has changed.
  */
 
-import { cr } from "./text";
+import { cr, possessive } from "./text";
 import { logWith } from "./logarchive";
 import { type GameState } from "./game";
 import { rolesText, type CrewMember, payUnsalaried } from "./crew";
@@ -249,7 +249,7 @@ export async function termsServed(g0: GameState, due: { m: CrewMember; plan: Ter
   g = { ...g, ship: { ...g.ship, credits, books: booked(g.ship, "medical", credits - g.ship.credits) } };
   for (const [from, to] of moved) g = rekeyMember(g, from, to);
   if (dead.length) g = withDeaths(estateOfTheDead(g, dead, mortgageState(g).paidOff), dead.map((m) => deathOf(m, "of ageing, their care more than the account could pay", logDate(g), "died")));
-  const lines = results.map((x) => `${x.name}'s term${x.lines.filter((l) => /^Term \d+/.test(l)).length > 1 ? "s" : ""} aboard: ${x.lines.join(" ")}`);
+  const lines = results.map((x) => `${possessive(x.name)} term${x.lines.filter((l) => /^Term \d+/.test(l)).length > 1 ? "s" : ""} aboard: ${x.lines.join(" ")}`);
   g = { ...g, ship: { ...g.ship, log: loggedInOrder(g, ...lines) } };
   return { results, after: (crew) => ({ g, crew: crewAfter(crew) }) };
 }

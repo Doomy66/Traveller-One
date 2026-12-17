@@ -1,14 +1,14 @@
 /**
  * The law, a letter of marque and the prizes taken, for Admin and Comms.
  */
-import { signed, esc, andList } from "../shared/text";
+import { signed, esc, andList, possessive } from "../shared/text";
 import { running } from "../shared/missionplay";
 import { type GameState } from "../shared/game";
 import { parsecs, type Universe, type World } from "../shared/universe";
 import { dayOf } from "../shared/calendar";
 import { marqueHere, marqueHand, standingDM, powerName, MARQUE_FEE, marqueNow, powers, cargoBase, prizeCourtHere, prizeAward, PRIZE_SHARE, OUTLAW_SHARE, condemnPrize, type Prize, jobOver, letPrizeGo } from "../shared/marque";
 import { S } from "./session";
-import { authorityOf, possessive, nameDM, nameText, lawIds, lawNow, piracySeverity, violenceOf, circumstanceOf, beatenFalls, heavierShips } from "../shared/law";
+import { authorityOf, nameDM, nameText, lawIds, lawNow, piracySeverity, violenceOf, circumstanceOf, beatenFalls, heavierShips, letGo } from "../shared/law";
 import { chance as chance2D } from "../shared/skills";
 import { atMarket, canTrade, saleValue } from "../shared/trade/market";
 import { atCorsairBase, baseRumourDisproved } from "../shared/corsair";
@@ -82,8 +82,8 @@ export function lawSection(g: GameState, u: Universe, here: World): string {
     const row = (k: string, v: string) => rows.push(`<dt>${k}</dt><dd>${v}</dd>`);
     if (l.warning) row("Warning", `<span class="loss">until ${l.warning.until}, for ${esc(l.warning.why)}</span> <span class="m">${esc(piracySeverity(violenceOf(circumstanceOf(g, id, l.warning.id ?? l.warning.why) ?? l.warning.violence)).name)}${l.warning.marque ? "; under a letter of marque" : ""}. Its ports, naval bases and patrols arrest us</span>`);
     if (l.advisory) row("Advisory", `DM+${l.advisory.dm} to their customs searches, until ${l.advisory.until}`);
-    if (l.wanted) row("Extradition", `${esc(l.wanted.where)}'s request, to the worlds within ${l.wanted.parsecs} parsecs, until ${l.wanted.until}${l.wanted.bounty ? `; a Cr${l.wanted.bounty.toLocaleString()} bounty` : ""}${l.wanted.agents ? `; ${l.wanted.agents} agent${l.wanted.agents === 1 ? "" : "s"}${l.wanted.taskForce ? " (a task force)" : ""}` : ""}${l.warning ? "" : ` <span class="m">it's out for the crew, not this ship: this power's own ports in reach arrest us for it too</span>`}`);
-    if (l.hunters?.length) row("Hunters", l.hunters.map((h) => `${h.tons.toLocaleString()} t searching from ${esc(h.where)}, until ${h.until}`).join("<br>"));
+    if (l.wanted) row("Extradition", `${possessive(esc(l.wanted.where))} request, to the worlds within ${l.wanted.parsecs} parsecs, until ${l.wanted.until}${l.wanted.bounty ? `; a Cr${l.wanted.bounty.toLocaleString()} bounty` : ""}${l.wanted.agents ? `; ${l.wanted.agents} agent${l.wanted.agents === 1 ? "" : "s"}${l.wanted.taskForce ? " (a task force)" : ""}` : ""}${l.warning ? "" : ` <span class="m">it's out for the crew, not this ship: this power's own ports in reach arrest us for it too</span>`}`);
+    if (l.hunters?.length) row("Hunters", l.hunters.map((h) => `${h.tons.toLocaleString()} t searching from ${esc(h.where)}, until ${h.until}`).join("<br>") + (letGo(l) ? ` <span class="m">they have inspected us and let us go: they leave us be until another attack</span>` : ""));
     row("PRI", `${l.pri} <span class="m">the Piracy Response Indicator, added to their response to each attack; it drops by 1 every 2D weeks without one</span>`);
     if (l.beaten) {
       const b = l.beaten, heavier = heavierShips(l);
@@ -101,10 +101,10 @@ export function lawSection(g: GameState, u: Universe, here: World): string {
   const arranged = Object.entries(g.ship.arranged ?? {}).filter(([, until]) => live(until))
     .map(([at, until]) => `<li>The port police at ${esc(u.byHex.get(at)?.name ?? at)} wave us through until ${until}.</li>`);
   const exiled = (g.ship.exiled ?? []).map((at) => `<li>Exiled from ${esc(u.byHex.get(at)?.name ?? at)}: its traffic control turns us away.</li>`);
-  const court = g.ship.court ? [`<li class="loss">A case waits before ${esc(g.ship.court.where)}'s court: ${esc(g.ship.court.what)}.</li>`] : [];
+  const court = g.ship.court ? [`<li class="loss">A case waits before ${possessive(esc(g.ship.court.where))} court: ${esc(g.ship.court.what)}.</li>`] : [];
   // Safe conduct while an official patron's contract runs (missions.ts safeConductAt).
   const safe = (g.ship.patrons ?? []).filter((p) => p.taken && !p.done && p.mission.official)
-    .map((p) => `<li class="gain">Safe conduct at ${p.station ? `the ${p.station} base at ` : ""}${esc(p.where)} while ${esc(p.who)}'s contract runs: no arrest, and no check or search on arriving.</li>`);
+    .map((p) => `<li class="gain">Safe conduct at ${p.station ? `the ${p.station} base at ` : ""}${esc(p.where)} while ${possessive(esc(p.who))} contract runs: no arrest, and no check or search on arriving.</li>`);
   const ports = [...court, ...safe, ...arranged, ...exiled];
   // Corsair bases known: found by a scan, or a rumour of one (which may be false), nearest first.
   const found = g.ship.corsairs ?? [];

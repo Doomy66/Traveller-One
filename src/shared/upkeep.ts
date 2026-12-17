@@ -25,7 +25,7 @@ import { seededRandom } from "@chargen/engine/dice";
 import { type Universe } from "./universe";
 import { dayOf, addDays, periodsDue, PERIOD_DAYS } from "./calendar";
 import { SHIP, type Ship } from "./ship";
-import type { CrewMember } from "./crew";
+import { rolesOf, type CrewMember } from "./crew";
 import { bestHand, chance as odds, handDMs, skillCheck, type DM, type Hand, type Way } from "./skills";
 import { readSettings } from "./settings";
 import { spanD, hoursText } from "./rules";
@@ -455,13 +455,15 @@ export function hullLost(g: GameState): number {
 }
 
 /**
- * Who patches the hull: everyone aboard with Mechanic (at 0 or better), best first, each taking a lost point of their
- * own (the user's pick, 9 December 2026: each point is its own check, Core p159, so two Mechanics patch two at once).
- * With nobody trained, the best hand alone, as before.
+ * Who patches the hull (the user's, 17 December 2026: it was everyone with Mechanic, 42 of them on a big ship): the best
+ * mechanic aboard, whatever their role, then everyone in the maintenance role and any engineer with Mechanic above 0. Each
+ * takes a lost point of their own (each point is its own check, Core p159, so two patch two at once).
  */
 export function hullTeam(crew: readonly CrewMember[]): ReturnType<typeof repairerFor>[] {
-  const trained = crew.filter((m) => m.skills["Mechanic"]).map((m) => repairerFor([m], "hull")).filter((r) => r.who);
-  return trained.length ? trained.sort((a, b) => b.hand.dm - a.hand.dm) : [repairerFor(crew, "hull")];
+  const lead = repairerFor(crew, "hull"), holds = (m: CrewMember, role: string) => rolesOf(m).includes(role);
+  const rest = crew.filter((m) => m !== lead.who && (holds(m, "maintenance") || holds(m, "engineer") || holds(m, "astrogator-engineer"))).map((m) => repairerFor([m], "hull"))
+    .filter((r) => r.who && (holds(r.who, "maintenance") || r.skill > 0));
+  return [lead, ...rest.sort((a, b) => b.hand.dm - a.hand.dm)];
 }
 
 /** Hours to patch this many points with this many hands: an hour a point each, worked side by side. */
@@ -470,7 +472,7 @@ export const hullHours = (points: number, hands: number) => Math.ceil(points / M
 /**
  * Patch the hull (Core p159, 2022 update): a Routine (6+) Mechanic check an hour for each lost point, using spare
  * parts by the Effect (the Critical Hit and Hull Repair table: a ton at Effect 0-1 down to none at 6+). The team
- * (hullTeam) works side by side, each Mechanic on a point of their own each hour. The work stops when the spares run
+ * (hullTeam) works side by side, each on a point of their own each hour. The work stops when the spares run
  * short for a roll made.
  */
 export function repairHull(g: GameState, crew: readonly CrewMember[], attempt: number): { g: GameState; text: string } {

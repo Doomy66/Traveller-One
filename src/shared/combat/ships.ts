@@ -13,6 +13,7 @@
  * proper raider. A design that carries an empty turret has a pulse laser and a
  * sandcaster fitted, as pirates would.
  */
+import { possessive } from "../text";
 import { FOES, type Foe } from "./foes";
 import { parse } from "@shipdesign/io/save";
 import { sheet } from "@shipdesign/engine/sheet";
@@ -22,7 +23,7 @@ import type { Design } from "@shipdesign/engine/design";
 import { BARBETTES, BAY_SIZES, BAY_WEAPONS, POINT_DEFENCE, SPINAL_WEAPONS, TURRET_WEAPONS, type TurretWeapon } from "@shipdesign/rules/weapons";
 import { ordnanceKey } from "./ordnance";
 import { DESIGNS } from "../ship";
-import { pirateName } from "../shipnames";
+import { pirateName, powerShipName } from "../shipnames";
 import { DUTY_POSTS, ENGINEERS, PILOTS, sensorPost, type CrewMember } from "../crew";
 import { rolesOf } from "../looks";
 import { handOf as handAt, skillOf } from "../skills";
@@ -643,11 +644,13 @@ export function pirateShip(r: () => number, foe: Foe = FOES.pirates): CombatShip
 }
 
 /**
- * A name for one of a foe's ships. Pirates mostly from the generator's 600-odd (shipnames.ts pirateName), now and then
+ * A name for one of a foe's ships: their own power's where it has its own, or that of the space they are met in. Pirates mostly from the generator's 600-odd (shipnames.ts pirateName), now and then
  * one of foes.ts's own: from those ten alone the same pirate came back twice in a hundred days, once after we'd
  * surrendered to her and once to be destroyed (the user's playtest, 14 December 2026).
  */
 export function foeShipName(foe: Foe, r: () => number): string {
+  const theirs = powerShipName(r, foe.space);
+  if (theirs) return theirs;
   if (foe.id === "pirates" && r() < 0.8) return pirateName(r);
   return foe.names[Math.floor(r() * foe.names.length)] ?? "";
 }
@@ -749,7 +752,7 @@ export function wingOf(r: () => number, foe: Foe, lead: CombatShip, ours: number
       const d = craftDesign(c.label);
       if (!d) continue;
       for (let k = 0; k < Math.min(c.quantity ?? 1, 4); k++) {
-        const sh = craftShip(d.text, `${lead.name}'s ${c.label.toLowerCase()}${(c.quantity ?? 1) > 1 ? ` ${k + 1}` : ""}`, foe, r);
+        const sh = craftShip(d.text, `${possessive(lead.name)} ${c.label.toLowerCase()}${(c.quantity ?? 1) > 1 ? ` ${k + 1}` : ""}`, foe, r);
         if (!sh || !fits(sh)) break;
         out.push(sh);
       }

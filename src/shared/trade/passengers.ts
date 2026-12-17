@@ -25,9 +25,9 @@
 import { type CrewMember, rolesOf, skillOf } from "../crew";
 import { bestHand, canAct, chance, handDMs, skillCheck, UNTRAINED, type DM, type Way } from "../skills";
 import type { GameState } from "../game";
-import { SHIP } from "../ship";
+import { SHIP, type Ship } from "../ship";
 import type { World } from "../universe";
-import type { Passenger } from "./cargo";
+import { tenths, type Passenger } from "./cargo";
 
 export type Passage = Passenger["passage"];
 export const PASSAGES: readonly Passage[] = ["high", "middle", "basic", "low"];
@@ -131,7 +131,7 @@ export function trafficFor(total: number, roll: (n: number) => number, extra: Pa
 /** Berths: staterooms and low berths, what the crew and passengers aboard use, and what is free. */
 export interface Berths {
   staterooms: number;
-  /** The crew who sleep in the staterooms (the marines in barracks don't), and the staterooms they take. */
+  /** The crew who sleep in the staterooms (the marines in barracks don't, nor those bedded down in the hold), and the staterooms they take. */
   crewInRooms: number;
   crewRooms: number;
   /** Staterooms the passengers aboard take: one each for high and middle, one for every two basic. */
@@ -182,12 +182,33 @@ export function roomsFor(n: Record<Passage, number>, inHold = 0): number {
   return n.high + n.middle + Math.ceil(Math.max(0, n.basic - inHold) / 2);
 }
 
+/** The crew who sleep in a ship's staterooms: all but the marines, who live in the design's barracks (ship.ts: as many as it carries). */
+function roomers(ship: Ship, crew: readonly CrewMember[]): number {
+  const barracks = ship.crew.find((c) => c.role === "marine")?.count ?? 0;
+  return crew.length - Math.min(barracks, crew.filter((m) => m.post === "marine").length);
+}
+
+/**
+ * The crew a ship has no bed for. Changing ships (shipyard.ts buyShip, fleet.ts) they sleep in her hold, 2 t each as basic
+ * passengers do (the user's, 17 December 2026: a ship was bought with too few beds and nothing said), until enough leave
+ * or there are more staterooms (bunksFreed). Nobody is hired without a bed.
+ */
+export const bedless = (ship: Ship, crew: readonly CrewMember[]): number => Math.max(0, roomers(ship, crew) - ship.staterooms * (ship.doubleOccupancy ? 2 : 1));
+
+/** Why the crew with no bed on another ship can't sleep in her hold, which will have `tons` in it already: null if they can. */
+export function noBeds(ship: Ship, crew: readonly CrewMember[], tons: number): string | null {
+  const n = bedless(ship, crew), room = Math.max(0, ship.cargoCapacity - tons);
+  return n * BASIC_HOLD_TONS > room ? `The ${ship.type} has no beds for ${n} of the crew, and a bed in her hold for ${n === 1 ? "them" : "each"} would take ${n * BASIC_HOLD_TONS} t, with ${tenths(room)} t free.` : null;
+}
+
+/** Fewer of the crew need a bed in the hold than do now: what the hold gets back. Null if none. */
+export function bunksFreed(g: GameState, crew: readonly CrewMember[]): GameState | null {
+  const now = g.ship.crewInHold ?? 0, n = Math.min(now, bedless(SHIP, crew));
+  return n === now ? null : { ...g, ship: { ...g.ship, crewInHold: n || undefined } };
+}
+
 export function berthsOf(g: GameState, crew: readonly CrewMember[]): Berths {
-  const n = aboard(g);
-  // The design's marines live in its barracks, not the staterooms (ship.ts: as many as it carries).
-  const barracks = SHIP.crew.find((c) => c.role === "marine")?.count ?? 0;
-  const inBarracks = Math.min(barracks, crew.filter((m) => m.post === "marine").length);
-  const crewInRooms = crew.length - inBarracks;
+  const n = aboard(g), crewInRooms = roomers(SHIP, crew) - (g.ship.crewInHold ?? 0);
   const crewRooms = Math.ceil(crewInRooms / (SHIP.doubleOccupancy ? 2 : 1));
   const passengerRooms = roomsFor(n, basicInHold(g) + inBrigs(g));
   return {

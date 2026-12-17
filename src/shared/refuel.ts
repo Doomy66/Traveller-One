@@ -25,7 +25,7 @@
  *   Law Level 6+, where the authorities keep ships to the port; a hull that can land in its air (ship.ts hullAir); and an Average (8+)
  *   Pilot check to set down on unprepared ground (piloting.ts), a failure costing 1D hull points.
  */
-import { cr } from "./text";
+import { cr, possessive } from "./text";
 import { atBaseStation } from "./bases";
 import { SHIP, hullAir } from "./ship";
 import { type Body, portOf } from "./bodies";
@@ -58,7 +58,7 @@ export function wildWater(b: Body, system: StarSystem, portSells = true): { kind
   if (digit(b.uwp, 3) < 1) return null;
   const port = b.uwp[0]!.toUpperCase(), law = digit(b.uwp, 6);
   if (portSells && "ABCF".includes(port)) return { why: `${b.name} has a ${"ABC".includes(port) ? `class ${port} starport` : "good spaceport"}: ships take on fuel there, not in the wilds` };
-  if (law >= 6) return { why: `${b.name}'s Law Level is ${law}: its authorities keep ships to the port` };
+  if (law >= 6) return { why: `${possessive(b.name)} Law Level is ${law}: its authorities keep ships to the port` };
   const air = hullAir(digit(b.uwp, 2));
   if (!air.can) return { why: air.why! };
   const index = b.kind === "moon" && b.parent ? b.parent.orbit.index : b.orbit.index;

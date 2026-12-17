@@ -25,7 +25,7 @@
  *   ship jumps to, 2D + DMs, on 8+ the bank's tracers find her there; berthing at any
  *   starport in that system, she is repossessed and sold, half its price, the bank
  *   taking what it is owed and the rest going to the ship's account.
- * Paying all that is owed clears it. So does refinancing, at a class A or B
+ * Paying all that is owed clears it. So does refinancing, for a ship behind with her payments, at a class A or B
  * starport: the arrears and fees and a charge are
  * rolled into the loan (the charge 2% of what is still to pay), and the payments drop by a quarter, so there are more
  * of them and more to pay in all.
@@ -254,8 +254,9 @@ export function refinanceTerms(g: GameState): { charge: number; payment: number;
   return { charge, payment, paymentsLeft: payment > 0 ? Math.ceil(left / payment) : 0, total: m.total + m.fees + charge };
 }
 
-/** Why the bank won't refinance now, or null: once a year (house rule; without it no payment need ever fall due). */
+/** Why the bank won't refinance now, or null: only for a ship behind with her payments (the user's, 17 December 2026: it was open to anyone, for payments a quarter lower), and once a year (house rule; without it no payment need ever fall due). */
 export function refinanceBlock(g: GameState): string | null {
+  if (!mortgageState(g).months) return "The bank refinances only a ship that is behind with her payments";
   const last = g.ship.mortgageRefi?.last, again = last && addDays(last, REFI_AGAIN_DAYS);
   return again && dayOf(now(g).date) < dayOf(again) ? `Refinanced on ${last}: the bank won't do it again before ${again}` : null;
 }
@@ -263,7 +264,7 @@ export function refinanceBlock(g: GameState): string | null {
 /** Days before the bank refinances a loan again. */
 const REFI_AGAIN_DAYS = 365;
 
-/** Refinance (at a bank port): arrears, fees and the charge rolled in, payments a quarter lower; behind, the next is four weeks on, else it falls due as it was going to. */
+/** Refinance (at a bank port): arrears, fees and the charge rolled in, payments a quarter lower, the next four weeks on. */
 export function refinance(g: GameState): GameState | string {
   const why = refinanceBlock(g);
   if (why) return why;
@@ -272,7 +273,7 @@ export function refinance(g: GameState): GameState | string {
   const refi = g.ship.mortgageRefi ?? { factor: 1, extra: 0, times: 0 };
   return { ...g, ship: { ...g.ship,
     mortgageRefi: { factor: refi.factor * REFI_PAYMENT, extra: refi.extra + m.fees + t.charge, times: refi.times + 1, last: now(g).date },
-    ...(m.months ? { mortgageDue: addDays(now(g).date, MORTGAGE_DAYS) } : {}),
+    mortgageDue: addDays(now(g).date, MORTGAGE_DAYS),
     log: logged(g, `Refinanced the mortgage: Cr${(m.fees + t.charge).toLocaleString()} added, payments now Cr${t.payment.toLocaleString()}.`) } };
 }
 

@@ -22,7 +22,7 @@
  * Turning a setting off cashes everyone out; turning it on buys them in, the
  * same as leaving and joining.
  */
-import { andList } from "./text";
+import { andList, possessive } from "./text";
 import { logWith } from "./logarchive";
 import { type GameState } from "./game";
 import { shareCount, type CrewMember } from "./crew";
@@ -186,9 +186,9 @@ export function estateOfTheDead(g: GameState, dead: readonly CrewMember[], paidO
   const p = loanParked(g.ship), onParked = !!p;
   const names = andList(dead.map((m) => m.name));
   const lines = [
-    ...(moved ? [`${logDate(g)} ${names}'s ${moved} pooled ship share${moved === 1 ? "" : "s"} went to ${onParked ? `the ${p!.type} laid up` : "the ship"}'s additional shares.`] : []),
-    ...(lapsed ? [`${logDate(g)} ${names}'s stake of ${lapsed} ship share${lapsed === 1 ? "" : "s"} in the paid-off ship lapses: no one is paid out for it.`] : []),
-    ...(units && cr >= 1 ? [`${logDate(g)} ${names}'s part of the pooled account, Cr${cr.toLocaleString()}, stays in it as the ship's own.`] : []),
+    ...(moved ? [`${logDate(g)} ${possessive(names)} ${moved} pooled ship share${moved === 1 ? "" : "s"} went to ${onParked ? `the ${p!.type} laid up` : "the ship"}'s additional shares.`] : []),
+    ...(lapsed ? [`${logDate(g)} ${possessive(names)} stake of ${lapsed} ship share${lapsed === 1 ? "" : "s"} in the paid-off ship lapses: no one is paid out for it.`] : []),
+    ...(units && cr >= 1 ? [`${logDate(g)} ${possessive(names)} part of the pooled account, Cr${cr.toLocaleString()}, stays in it as the ship's own.`] : []),
   ];
   return {
     ...g, ship: {

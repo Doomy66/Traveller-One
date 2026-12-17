@@ -1,7 +1,7 @@
 /**
  * Astrogation: the star map, the course, and plotting and making the jump.
  */
-import { signed, esc, cr } from "../shared/text";
+import { signed, esc, cr, possessive } from "../shared/text";
 import { systemOfWorld, subsectorOfWorld, unpublishedOf, parsecs, type Universe, type World, worldNamed } from "../shared/universe";
 import { jobWorlds } from "../shared/patrons";
 import { S } from "./session";
@@ -163,7 +163,7 @@ export function astrogation(): () => void {
         stops = `<h3>Stops</h3><ol class="stops">${legs.map((l, i) => `<li><details${i === 0 ? " open" : ""}>
             <summary><b>${esc(l.to.name)}</b>${l.to === target ? " (destination)" : ""} <span class="m">J-${l.pc} · ${jumpFuel(l.pc)} t · refuel: ${refuel(l.to, "main")}</span></summary>
             ${worldInfo(u, l.to)}
-            <button type="button" class="small viewstop" data-at="${l.to.at}">View ${esc(l.to.name)}'s system map</button>
+            <button type="button" class="small viewstop" data-at="${l.to.at}">View ${possessive(esc(l.to.name))} system map</button>
           </details></li>`).join("")}</ol>`;
         card = `
           <div class="nextjump">

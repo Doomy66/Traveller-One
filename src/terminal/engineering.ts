@@ -1,7 +1,7 @@
 /**
  * Engineering: the ship herself, her power and fuel, maintenance, faults and repairs, software and refits.
  */
-import { cr, signed, esc, andList, partyText } from "../shared/text";
+import { cr, signed, esc, andList, partyText, possessive } from "../shared/text";
 import { repairable, critEffect, thrustNow, type CombatState } from "../shared/combat/engine";
 import { LOCATIONS, LOCATION_NAME } from "../shared/combat/ships";
 import { body, buyLabel, updateBuyLabel, sidePanel } from "./html";
@@ -164,11 +164,11 @@ export function engineering(): () => void {
         : `<tr><td class="loss">${esc(f.text)}<span class="m">since ${f.since}${(f.severity ?? 1) > 1 ? ` · Severity ${f.severity}` : ""}</span></td>
         <td>${esc(repairerText(g, S.crew, f.kind))} vs 8+${oddsText(g, repairChance(g, S.crew, f))}</td>
         <td class="num"><button type="button" class="small" data-repair="${f.id}" ${moving ? `disabled title="Not while under way"` : working(f.id) ? `disabled title="Being worked on"` : repairChance(g, S.crew, f) === 0 ? `disabled title="${NO_SPARES}"` : ""}>Repair</button></td></tr>`; }).join("")}
-      ${lost ? `<tr><td class="loss">${lost} hull point${lost === 1 ? "" : "s"} lost</td><td>${(() => { const h = repairerFor(S.crew, "hull"), team = hullTeam(S.crew), hrs = hullHours(lost, team.length); return `${esc(repairerText(g, S.crew, "hull"))} vs 6+ (Routine), ${Math.round(chance2D(repairDM(g, h, true), 6) * 100)}% a try; up to 1 t of spares and an hour for each point${team.length > 1 ? `, ${team.length} with Mechanic working side by side (${esc(partyText(team.map((r) => r.who?.name ?? "")))})` : ""}: about ${hrs} hour${hrs === 1 ? "" : "s"}`; })()}</td>
+      ${lost ? `<tr><td class="loss">${lost} hull point${lost === 1 ? "" : "s"} lost</td><td>${(() => { const h = repairerFor(S.crew, "hull"), team = hullTeam(S.crew), hrs = hullHours(lost, team.length); return `${esc(repairerText(g, S.crew, "hull"))} vs 6+ (Routine), ${Math.round(chance2D(repairDM(g, h, true), 6) * 100)}% a try; up to 1 t of spares and an hour for each point${team.length > 1 ? `, ${team.length} working side by side (${esc(partyText(team.map((r) => r.who?.name ?? "")))})` : ""}: about ${hrs} hour${hrs === 1 ? "" : "s"}`; })()}</td>
         <td class="num"><button type="button" class="small" id="repairhull" ${moving ? `disabled title="Not while under way: once the ship has stopped"` : sparesFree(g) < 1 ? `disabled title="${g.ship.spares < 1 ? (g.ship.spares > 0 ? `Only ${t1(g.ship.spares)} t of spare parts aboard: it takes a ton` : "No spare parts aboard") : "The spare parts aboard are for the repairs under way"}"` : working("hull") ? `disabled title="Already being patched"` : ""}>Patch the hull</button></td></tr>` : ""}
       </table>
-      <p class="note">A repair is an Average (8+) check taking up to 6 hours (1D); it needs up to a ton of spare parts (fewer the better the check). Whoever aboard does it best does it: Engineer in the part's speciality (another speciality counts as 0) or Mechanic, with the better of their characteristics; the hull is patched with Mechanic. The log keeps every roll.</p>
-      ${(() => { const q = yardRepairQuote(g, surYard, fixes === "hull"); if (!q.hull && !q.faults.length) return fixes === "hull" && (g.ship.faults ?? []).length ? `<p class="note">${esc(here.name)}'s starport has limited repair facilities: the hull only.</p>` : "";
+      <p class="note">A repair is an Average (8+) check taking up to 6 hours (1D); it needs up to a ton of spare parts (fewer the better the check). Whoever aboard does it best does it: Engineer in the part's speciality (another speciality counts as 0) or Mechanic, with the better of their characteristics; the hull is patched with Mechanic, by the best mechanic aboard with everyone in a maintenance role and any engineer who has Mechanic above 0, an hour a point each. The log keeps every roll.</p>
+      ${(() => { const q = yardRepairQuote(g, surYard, fixes === "hull"); if (!q.hull && !q.faults.length) return fixes === "hull" && (g.ship.faults ?? []).length ? `<p class="note">${possessive(esc(here.name))} starport has limited repair facilities: the hull only.</p>` : "";
         return fixes ? `<p class="pay">Or have ${yardName} do it${fixes === "hull" ? " (the hull only here)" : ""}: ${[q.hull ? `${q.hull} hull point${q.hull === 1 ? "" : "s"}` : "", q.faults.length ? `${q.faults.length} fault${q.faults.length === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ")}, <b>${cr(q.cost)}</b>, ${hoursText(q.hours)}
           <button type="button" class="act" id="yardrepair" ${moving ? `disabled title="Not while under way"` : doing(g, "yardRepair") ? `disabled title="Under way now"` : g.ship.credits < q.cost ? `disabled title="Not enough credits"` : ""}>Shipyard repairs</button></p>
           <p class="note">The yard supplies the parts (at the spares price, plus 10% for the work) and its own people: no spares from the hold, no rolls. Destroyed parts are replaced separately.</p>`
@@ -177,7 +177,7 @@ export function engineering(): () => void {
     ${running(g).filter((p) => p.mission.rescue?.found && p.mission.rescue.faults?.length && p.mission.rescue.at === g.at && !p.mission.rescue.crewed && !p.mission.rescue.salvaged && !p.mission.rescue.stripped).map((p) => {
       // A crippled ship found on a search and rescue (missionplay.ts): her faults, repaired with our crew and spares.
       const r = p.mission.rescue!, why = repairHerBlock(g, p, herKm(g, u, p));
-      return `<fieldset class="group"><legend>The ${esc(r.ship.name)}'s damage <span class="m">${esc(p.who)}'s mission</span></legend><table class="faults">
+      return `<fieldset class="group"><legend>The ${possessive(esc(r.ship.name))} damage <span class="m">${possessive(esc(p.who))} mission</span></legend><table class="faults">
         ${r.faults!.map((f) => `<tr><td class="loss">${esc(HER_FAULT[f.kind])}<span class="m">${f.destroyed ? "destroyed" : `Severity ${f.severity}`}</span></td>
           <td>${f.destroyed ? "Only a shipyard can replace it." : `${esc(repairerText(g, S.crew, herKind(f)))} vs 8+${oddsText(g, herChance(g, S.crew, f))}`}</td>
           <td class="num">${f.destroyed ? "" : `<button type="button" class="small" data-herfix="${esc(f.id)}" ${why ?? (herChance(g, S.crew, f) === 0 ? NO_SPARES : null) ? `disabled title="${esc(why ?? NO_SPARES)}"` : ""}>Repair</button>`}</td></tr>`).join("")}

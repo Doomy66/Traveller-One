@@ -1,7 +1,7 @@
 /**
  * Hiring: the applicants at a port, asking round for someone, and those let go here.
  */
-import { cr, signed, esc, errText } from "../shared/text";
+import { cr, signed, esc, errText, possessive } from "../shared/text";
 import type { GameState } from "../shared/game";
 import { levelFor, postStat, rolesText, HAND_SKILLS, takeRole, forPost, writePool, fromSaved, updatedFrom, rollLeaning, leanFor, hireDM, poolKey, weekOf, beltersAt, readPool, rollApplicants, applicantCount, BELTER, type CrewMember, changedText } from "../shared/crew";
 import { S } from "./session";
@@ -160,7 +160,7 @@ export async function showApplicants(side: HTMLElement, g: GameState, post: stri
       const was = S.crew[j]!, now = updatedFrom(was, text, post);
       S.crew = S.crew.map((x, k) => (k === j ? now : x));
       if (S.game) {
-        const line = `${now.name}'s record was updated from a saved character${changedText(was, now)}. Their roles stay as they were.`;
+        const line = `${possessive(now.name)} record was updated from a saved character${changedText(was, now)}. Their roles stay as they were.`;
         const moved = rekeyMember(S.game, memberKey(was), memberKey(now));
         S.game = { ...moved, ship: { ...moved.ship, log: logged(moved, line) } };
         writeGame(S.game, S.crew);

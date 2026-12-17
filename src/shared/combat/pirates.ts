@@ -30,7 +30,7 @@
 import { foeOf } from "./foes";
 import { LOCATIONS, type Location, type CombatShip, type Mount } from "./ships";
 import {
-  firepowerAt, breakOff, dock, heavyReaction, pointDefence, thrustNow, canFire, inRange, bandIndex, sensorReach, cantFire, check, say, lockOn, breakOurs, fixIt, jamIt, board, warheadIn,
+  firepower, breakOff, dock, heavyReaction, pointDefence, thrustNow, canFire, inRange, bandIndex, sensorReach, cantFire, check, say, lockOn, breakOurs, fixIt, jamIt, board, warheadIn,
   type CombatState, type Pending, type PirateMind, type Reaction,
 } from "./engine";
 
@@ -38,13 +38,13 @@ import {
  * Drive dead and guns dark only from ion hits: her captain decides, once for each new ion hit, whether to surrender
  * (the user's, 9 December 2026: as a merchant does, but they don't give up as easily). 2D 10+: DM+1 if we outgun her two
  * to one, +1 if her hull is holed, +1 within Short range (we can be alongside before her power is back). A crew who
- * fight to the last (no temper to stop) never do. True if she yields.
+ * fight to the last (no temper to hold their fire) never do. True if she yields.
  */
 function yieldToIon(s: CombatState, onlyIon: boolean, gunsNow: boolean, outgunned: boolean): boolean {
   const sh = s.ships.pirate, temper = s.temper ?? foeOf(s.foe).temper;
   if (!onlyIon || gunsNow || thrustNow(s, "pirate") > 0 || (sh.ionHits ?? 0) <= (sh.ionAsked ?? 0)) return false;
   sh.ionAsked = sh.ionHits;
-  if (temper.stopAt <= 0) return false;
+  if (temper.holdAt <= 0) return false;
   const r = check(s, "her captain", "Surrender? (10+)", [
     { label: "we outgun her two to one", dm: outgunned ? 1 : 0 },
     { label: "her hull holed", dm: sh.hull < sh.hullMax ? 1 : 0 },
@@ -53,11 +53,6 @@ function yieldToIon(s: CombatState, onlyIon: boolean, gunsNow: boolean, outgunne
   if (r.effect! >= 0) { say(s, "pirate", `Dead in space, the ${sh.name} signals that she surrenders.`, r, "end"); s.outcome = "yielded"; return true; }
   say(s, "pirate", `Dead in space, the ${sh.name} holds on, waiting for her power to come back.`, r, "move");
   return false;
-}
-
-/** What a ship's guns are worth at this range (engine.ts firepowerAt). */
-function firepower(s: CombatState, side: "player" | "pirate"): number {
-  return firepowerAt(s.ships[side], s.range);
 }
 
 /** Come to arrest us, not to rob us: a patrol, or pirate hunters. */
@@ -129,7 +124,8 @@ function holdFire(s: CombatState): boolean | "away" {
   // The law can't board us while we can still run from her: she shoots at the drive until we can't.
   if (lawmen(s) && !driveOut && !canClamp(s)) return false;
   const gunsOut = !them.mounts.some((m) => canFire(them, m) && m.groups.some((g) => !g.sand));
-  return (hurt && !close) || (close && driveOut && gunsOut) || (tp.stopAt > 0 && them.hull <= them.hullMax * tp.stopAt);
+  return (hurt && !close) || (close && driveOut && gunsOut)
+    || (tp.stopAt > 0 && them.hull <= them.hullMax * tp.stopAt && s.ships.pirate.hull >= s.ships.pirate.hullMax * (tp.soundAt ?? 0));
 }
 
 export const PIRATES: PirateMind = {
@@ -247,9 +243,9 @@ export const PIRATES: PirateMind = {
     // With her power back: an ion drain only stops her for a round or so, so it isn't her guns out.
     const drain = sh.ionDrain;
     sh.ionDrain = 0;
-    const armed = gunsUp(sh), driveBack = thrustNow(s, "pirate") > 0, theirs = firepower(s, "pirate");
+    const armed = gunsUp(sh), driveBack = thrustNow(s, "pirate") > 0, theirs = firepower(sh);
     sh.ionDrain = drain;
-    const outgunned = firepower(s, "player") > 2 * theirs;
+    const outgunned = firepower(s.ships.player) > 2 * theirs;
     if (drain && yieldToIon(s, armed || driveBack, gunsUp(sh), outgunned)) return;
     if (s.fleeing) return;
     // A group that has lost half its strength to us, by tonnage, has had enough (playtest, 16 December 2026: by number, a

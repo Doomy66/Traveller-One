@@ -62,10 +62,10 @@ export function remembered(old: readonly Raider[] | undefined, met: readonly Rai
 }
 
 /** A name for a new pirate ship: as rolled, unless that one has been met, when rolled again from `r` until it is new. */
-export function freshName(name: string, taken: ReadonlySet<string>, r: () => number): string {
+export function freshName(name: string, taken: ReadonlySet<string>, r: () => number, space?: string): string {
   if (!taken.has(name)) return name;
   let n = name;
-  for (let i = 0; i < 200 && taken.has(n); i++) n = pirateName(r);
+  for (let i = 0; i < 200 && taken.has(n); i++) n = pirateName(r, space);
   return n;
 }
 

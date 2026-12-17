@@ -199,9 +199,13 @@ const SIGHT_DM: Readonly<Record<Detail, number | null>> = { None: null, Minimal:
 /** A ship that saw what we did: what she is called, the ship herself, and how far off. */
 export interface Witness { name: string; ship: CombatShip; band: Band }
 
+/** How good a look a ship gets of us at a range, as a DM: +2 made out in full, 0 in part, −2 little but a hull; null if nothing shows. */
+export const sightDM = (band: Band): number | null =>
+  SIGHT_DM[ANY_SHIP.map((k) => detailOf(k, BAND_NAME[band])).reduce((a, b) => (RANK[b] > RANK[a] ? b : a))];
+
 /** A witness's DMs to work out who we are: her sensor operator, her suite, her TL over ours, the range, and our stealth. Null if nothing of us shows. */
 export function witnessDMs(ours: CombatShip, w: Witness): DM[] | null {
-  const level = ANY_SHIP.map((k) => detailOf(k, BAND_NAME[w.band])).reduce((a, b) => (RANK[b] > RANK[a] ? b : a)), range = SIGHT_DM[level];
+  const range = sightDM(w.band);
   return range === null ? null : [{ label: "Electronics", dm: w.ship.crew.sensors.dm }, { label: "sensor suite", dm: w.ship.sensorDM },
     { label: "her TL over ours", dm: Math.max(0, w.ship.tl - ours.tl) }, { label: `${BAND_NAME[w.band]} range`, dm: range }, { label: "our stealth", dm: ours.stealthDM ?? 0 }];
 }

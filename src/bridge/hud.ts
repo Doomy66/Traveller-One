@@ -3,7 +3,7 @@
  * the last action, with its buttons.
  */
 import { crewNow } from "../shared/crewstore";
-import { esc } from "../shared/text";
+import { esc, possessive } from "../shared/text";
 import { routeStopsOf } from "../shared/route";
 import { ROUTE_TARGET_KEY } from "../shared/keys";
 import { rumourHud } from "../shared/patrons";
@@ -171,7 +171,7 @@ export function buildHud(u: Universe, systemFor: Outside["systemFor"], latest: (
     if (g.ship.event) body += `<div class="pay">&#x26A0; ${g.ship.event.title}: see <button type="button" class="golink" data-go="piloting">Piloting</button></div>`;
     // The ship we're closing on has hailed us (chase.ts): our answer is given at Piloting.
     if (g.ship.chase?.stage === "hailed" && g.ship.target) body += `<div class="pay">&#x26A0; The ${g.ship.target.name} hails us: answer at <button type="button" class="golink" data-go="piloting">Piloting</button></div>`;
-    if (g.ship.court) body += `<div class="pay">&#x26A0; Before ${g.ship.court.where}'s court: see <button type="button" class="golink" data-go="piloting">Piloting</button></div>`;
+    if (g.ship.court) body += `<div class="pay">&#x26A0; Before ${possessive(g.ship.court.where)} court: see <button type="button" class="golink" data-go="piloting">Piloting</button></div>`;
     if (g.ship.ended) body += `<div class="pay">The ship's story has ended: ${g.ship.ended.why}</div>`;
     // What the crew's checks made of the last action (hudlines.ts withHud): kept until the next is done, or dismissed.
     if (g.ship.hud?.length) {

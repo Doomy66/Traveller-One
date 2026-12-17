@@ -1,7 +1,7 @@
 /**
  * Comms' market and the hold: buying and selling, the goods' guides, stowing and dumping.
  */
-import { cr, esc, signed } from "../shared/text";
+import { cr, esc, signed, possessive } from "../shared/text";
 import { dayOf, PERIOD_DAYS } from "../shared/calendar";
 import { isContraband, blackProspects, contrabandAboard, stow } from "../shared/trade/contraband";
 import { S } from "./session";
@@ -65,7 +65,7 @@ export function marketHtml(d: Dealings): string {
             ${o.can >= 1 && o.best[0] ? `<span class="m">${o.can} t: expected about ${money(o.best[0].profit * o.can)}, could be ${money(o.best[0].low * o.can)} to ${money(o.best[0].high * o.can)}</span>` : ""}</td></tr>`).join("")}
       </table>
       <p class="note">Trade lanes at ${esc(here.name)}: ${esc(laneHere.label)}, ${laneNote(laneHere)} (a house rule: busy lanes bring goods in and buyers well supplied; quiet ones leave a world short).</p>
-      <details class="why how"><summary>How this works</summary><p class="note">Prices are ${esc(dealer.name)}'s, this period (${PERIOD_DAYS} days). "Expected" is the average of the price roll ${esc(ours.name)} would get at that world's starport, with that world's trade codes and lanes, after what a tainted bay would spoil, against what a ton costs here in all; the real offer is rolled when you get there, and swings a long way either side: half the time it falls in the range shown, and the chance says how often it covers the cost. The profit is before fuel, berthing and the time it takes. A poor offer can be waited out: prices change every period. Ordered by the expected profit with the hold space and credits you have.</p></details>`;
+      <details class="why how"><summary>How this works</summary><p class="note">Prices are ${possessive(esc(dealer.name))}, this period (${PERIOD_DAYS} days). "Expected" is the average of the price roll ${esc(ours.name)} would get at that world's starport, with that world's trade codes and lanes, after what a tainted bay would spoil, against what a ton costs here in all; the real offer is rolled when you get there, and swings a long way either side: half the time it falls in the range shown, and the chance says how often it covers the cost. The profit is before fuel, berthing and the time it takes. A poor offer can be waited out: prices change every period. Ordered by the expected profit with the hold space and credits you have.</p></details>`;
   }
   return `<h3 class="top">Market</h3><p class="note">${canTrade(here) ? "Dock at the highport or land at the starport to trade." : `${esc(here.name)} has no starport to trade at.`}</p>`;
 }
@@ -110,7 +110,7 @@ export function holdHtml(d: Dealings): string {
     const job = l.kind === "freight" && l.mission ? patronOf(g, l.mission) : undefined;
     // A job's that is over (missionplay.ts overdueJobs): nobody's now, worth nothing, and free to dump.
     const lapsed = l.kind === "freight" && !job && !l.fee;
-    const what = l.kind === "mail" ? `Mail, ${l.containers} container${l.containers === 1 ? "" : "s"}` : job ? `${job.who}'s cargo${l.kind === "freight" && l.dangerous ? " (dangerous)" : ""}` : lapsed ? "Cargo of a job that is over" : "Freight";
+    const what = l.kind === "mail" ? `Mail, ${l.containers} container${l.containers === 1 ? "" : "s"}` : job ? `${possessive(job.who)} cargo${l.kind === "freight" && l.dangerous ? " (dangerous)" : ""}` : lapsed ? "Cargo of a job that is over" : "Freight";
     const late = l.kind === "freight" && dayOf(g.date) > dayOf(l.due);
     return `<tr><td>${esc(what)}<span class="m">for ${esc(to)}</span></td><td class="num">${l.tons}</td><td class="num">${cr(job ? job.mission.pay : l.fee)}<span class="m">${job ? "the job's pay" : "on delivery"}</span></td>
       <td>${lapsed ? "Nobody is waiting for it: dump it" : l.kind === "freight" ? `<span class="${late ? "loss" : ""}">Due ${l.due}${late ? (job ? ": late, the patron pays less (1D+4 tenths off)" : ": late, pays less") : ""}</span>` : "Flat fee, no deadline"}</td>

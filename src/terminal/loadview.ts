@@ -1,7 +1,7 @@
 /**
  * Comms' freight, mail and passengers.
  */
-import { cr, signed, esc } from "../shared/text";
+import { cr, signed, esc, possessive } from "../shared/text";
 import { dayOf } from "../shared/calendar";
 import { S } from "./session";
 import { canTrade, cargoTons, FREIGHT_DAYS, boardingBlock, board, loadFreight, type Route } from "../shared/trade/market";
@@ -56,14 +56,14 @@ export function passengersHtml(d: Dealings): string {
   const noLuggage = free < LUGGAGE_TONS.middle ? "no room in the hold for their luggage" : free < LUGGAGE_TONS.high ? "no room in the hold for a high passenger's luggage, 1 t" : "";
   const top = `<h3 class="top">Berths and stewards</h3>
     <dl class="berths">
-      <dt>Staterooms</dt><dd><b>${berths.freeRooms}</b> free of ${berths.staterooms} <span class="m">the crew use ${berths.crewRooms}${SHIP.doubleOccupancy ? " (double occupancy)" : ""}, passengers ${berths.passengerRooms}</span></dd>
+      <dt>Staterooms</dt><dd><b>${berths.freeRooms}</b> free of ${berths.staterooms} <span class="m">the crew use ${berths.crewRooms}${SHIP.doubleOccupancy ? " (double occupancy)" : ""}, passengers ${berths.passengerRooms}${g.ship.crewInHold ? `; ${g.ship.crewInHold} of the crew sleep in the hold, 2 t each` : ""}</span></dd>
       <dt>Takes</dt><dd>${!berths.freeRooms && !holdBeds ? `nobody more <span class="m">no stateroom free, and no room in the hold</span>` : `${berths.freeRooms} high or middle passenger${berths.freeRooms === 1 ? "" : "s"}${noLuggage ? ` <span class="loss">but ${noLuggage}</span>` : ""}, or ${berths.freeRooms * 2} basic <span class="m">${holdBeds ? `and ${holdBeds} more basic bedded down in the hold, 2 t each` : "no room for more in the hold"}</span>`}</dd>
       <dt>Low berths</dt><dd><b>${berths.freeLow}</b> free of ${berths.lowBerths}</dd>
       <dt>Stewards</dt><dd>${stewards.length ? stewards.map((m) => `${esc(m.name)} <span class="m">Steward ${Math.max(0, skillOf(m, "Steward"))}</span>`).join(", ") : `<span class="loss">nobody holds the steward post</span>`}</dd>
       <dt>They can take</dt><dd>${berths.stewards ? `<b>${berths.room.high}</b> more high <span class="m">or</span> <b>${berths.room.middle}</b> more middle <span class="m">a level of Steward looks after 10 high or 100 middle passengers; Steward 0, 10 middle</span>` : `<span class="loss">no high or middle passengers: they need a steward</span>`}</dd>
       <dt>Aboard</dt><dd>${PASSAGES.filter((p) => n[p]).map((p) => `${n[p]} ${p}`).join(", ") || "nobody"}</dd>
       <dt>Reputation</dt><dd><b>${paxRepText(g)}</b> <span class="m">${paxRepDM(g) ? `DM${signed(paxRepDM(g))} to high and middle passengers wanting passage` : "no DM to passengers wanting passage"}; good service raises it, poor service and trouble lower it, and it fades back over a few months</span></dd>
-      ${df.high || df.middle || df.low ? `<dt>Designed for</dt><dd>${PASSAGES.filter((p) => p !== "basic" && df[p as "high" | "middle" | "low"]).map((p) => `${df[p as "high" | "middle" | "low"]} ${p}`).join(", ")} <span class="m">the ${esc(SHIP.type)}'s plan, which sized its stewards: a guide, not a limit</span></dd>` : ""}
+      ${df.high || df.middle || df.low ? `<dt>Designed for</dt><dd>${PASSAGES.filter((p) => p !== "basic" && df[p as "high" | "middle" | "low"]).map((p) => `${df[p as "high" | "middle" | "low"]} ${p}`).join(", ")} <span class="m">the ${possessive(esc(SHIP.type))} plan, which sized its stewards: a guide, not a limit</span></dd>` : ""}
     </dl>
     ${pax.length ? `<table class="trade"><tr><th>Passage</th><th class="num">Aboard</th><th class="num">Fare paid</th><th>For</th></tr>
       ${pax.map((p) => `<tr><td>${PASSAGE_NAME[p.passage]}<span class="m">from ${esc(u.byHex.get(p.from)?.name ?? p.from)}, ${p.boarded}</span></td><td class="num">${p.count}${p.inHold ? `<span class="m">${p.inHold} in the hold</span>` : ""}${p.inBrig ? `<span class="m">${p.inBrig} in the brig</span>` : ""}</td>

@@ -8,13 +8,13 @@ import { ourShip } from "./combat/ourship";
 import { type GameState } from "./game";
 import { parsecs, type Universe } from "./universe";
 import { clockHours } from "./calendar";
-import { authorityOf, lawShips, lawNow, reportAttack, countBeaten, type Authority } from "./law";
+import { authorityOf, chargeAt, lawShips, lawNow, reportAttack, countBeaten } from "./law";
 import { hereOf, stopHere, shipShadow, systemNow } from "./whereabouts";
 import { jumpReady, engageJump } from "./jumping";
 import { jumpFuel } from "./route";
 import { nobodyAboard, rescuePlea, jobOfContact, warnOffRival, rivalOf, rivalWords, missionOfAttack, missionAfterFight, type WarnHow } from "./missionplay";
 import type { CrewMember } from "./crew";
-import { startPirates, startAttack, outgunning, closeCombat, firedOn, victimOf, fightCircumstance, lawLost, type PirateStart } from "./combat/game";
+import { startPirates, startAttack, outgunning, closeCombat, firedOn, victimOf, fightCircumstance, lawLost, ofTheLaw, type PirateStart } from "./combat/game";
 import { contrabandAboard } from "./trade/contraband";
 import { contactsIn, contactPosition, type Contact } from "./traffic";
 import { rangeBand, VERY_LONG_KM, bandAt, kmText } from "./distance";
@@ -23,8 +23,9 @@ import { coverOf } from "./marque";
 import { hullLost } from "./upkeep";
 import { carried, courtFirst } from "./tasks";
 import { roleOf, contactShip } from "./combat/targets";
+import { HEAVY_TEMPER, type Temper } from "./combat/foes";
 import { callForHelp } from "./combat/distress";
-import { identified, recognised, type Witness } from "./sensing";
+import { identified, recognised, sightDM, type Witness } from "./sensing";
 import { outcomeText, enemiesOf, theirShips, canFire, inRange } from "./combat/engine";
 import { estateOfTheDead } from "./funds";
 import { mortgageState } from "./mortgage";
@@ -37,10 +38,10 @@ import { shuffled, mulberry32, hashByChar } from "./seeded";
 import { now, later } from "./gameclock";
 import { loggedInOrder, loggedOn, logged, logDate } from "./shiplog";
 
-/** What every fight starts from, here and now: whether we can jump out and the fuel it takes, and whose law it is. */
-function fightContext(g: GameState, u: Universe): { canJump: boolean; jumpFuel?: number; law: { at: string; where: string; level: number; auth: Authority } } {
-  const here = hereOf(u, g), next = g.ship.plot ? u.byHex.get(g.ship.plot.to) : undefined;
-  return { canJump: jumpReady(g, u), ...(next ? { jumpFuel: jumpFuel(parsecs(here, next)) } : {}), law: { at: here.at, where: here.name, level: here.profile.law, auth: authorityOf(here, u) } };
+/** What every fight starts from, here and now: whether we can jump out and the fuel it takes, whose law it is, and what it wants us for. */
+function fightContext(g: GameState, u: Universe): { canJump: boolean; jumpFuel?: number; law: NonNullable<PirateStart["law"]> } {
+  const here = hereOf(u, g), charge = chargeAt(g, here, u), next = g.ship.plot ? u.byHex.get(g.ship.plot.to) : undefined;
+  return { canJump: jumpReady(g, u), ...(next ? { jumpFuel: jumpFuel(parsecs(here, next)) } : {}), law: { at: here.at, where: here.name, level: here.profile.law, auth: authorityOf(here, u), ...(charge ? { charge } : {}) } };
 }
 
 /** A contact with nobody aboard to see anything: a find adrift (not a prize whose crew struck to us), or a mission's empty ship. */
@@ -150,12 +151,12 @@ export function hailShip(g: GameState, crew: readonly CrewMember[], c: Contact, 
 }
 
 /** The heavier ships the law sends once its usual ones have been beaten (law.ts lawShips), for a fight's start. */
-export function lawFleet(g: GameState, u: Universe): { ships?: readonly { name: string; weight: number }[]; temper?: { holdAt: number; stopAt: number; breakOff: number }; hail?: string } {
-  // Warships sent after a ship that has beaten the law's own: they fire everything, and stop only when she surrenders.
-  // Their hail says so (playtest, 16 December 2026: "We'd rather take you alive", then 24 missiles a salvo to the end).
+export function lawFleet(g: GameState, u: Universe): { ships?: readonly { name: string; weight: number }[]; temper?: Temper; hail?: string } {
+  // Warships sent after a ship that has beaten the law's own: they fire everything (foes.ts HEAVY_TEMPER). Their hail says
+  // so (playtest, 16 December 2026: "We'd rather take you alive", then 24 missiles a salvo to the end).
   const ships = lawShips(g, hereOf(u, g));
-  return ships ? { ships, temper: { holdAt: 0, stopAt: 0, breakOff: 0.2 },
-    hail: "Your ship is wanted, and we've come in strength. Heave to and surrender now: this is the only offer, and once we open fire we won't stop." } : {};
+  return ships ? { ships, temper: HEAVY_TEMPER,
+    hail: "Your ship is wanted, and we've come in strength. Heave to and surrender now: if we have to open fire, it will be with everything we have." } : {};
 }
 
 /** Those dead in `after` who weren't in `before` (crew.ts dead). */
@@ -213,18 +214,18 @@ export function standDown(g0: GameState, crew0: CrewMember[], u: Universe): { g:
   // An attack of ours on a lawful ship (law.ts): who saw, and what the authorities do about it.
   // Not a ship with nobody aboard (a mission's wreck, called on before that was stopped): no crime, nobody to tell.
   // Each of theirs by her own kind (combat/engine.ts ShipKind): the lawful ones we attacked, a target and her escort.
-  // The patrol come for us and fired on is an attack of ours too (the user's, 15 December 2026: shooting at the police
-  // is an offence, whoever started it; review 4.3a had it add nothing).
+  // The law come for us and fired on is an attack of ours too (the user's, 15 December 2026: shooting at the police is an
+  // offence, whoever started it; and 17 December: at hunters where we are wanted, the same). combat/game.ts ofTheLaw.
   let reported: boolean | undefined, named = !after.ship.dark;
   const shotLaw = !!c && c.by !== "player" && firedOn(c);
-  const lawfulHit = c ? theirShips(c).filter((x) => (c.by === "player" ? x.kind.lawful : shotLaw && x.kind.foe === "patrol")) : [];
+  const lawfulHit = c ? theirShips(c).filter((x) => (c.by === "player" ? x.kind.lawful : shotLaw && ofTheLaw(c, x.kind))) : [];
   if ((c?.by === "player" || shotLaw) && lawfulHit.length && c.outcome && c.outcome !== "jumped" && c.outcome !== "destroyed" && !nobodyAboard(after, c.contact ?? "")) {
     const here = hereOf(u, after);
     // One of them left to report it: not destroyed, nor (the last of them) scuttled, paid off or threatened into
     // silence (combat/game.ts hushCrew).
     const final = c.focus ?? "e0";
     const left = lawfulHit.filter((x) => x.outcome !== "pirates destroyed" && !(x.key === final && (c.scuttled || c.hush?.ok)));
-    // Her call for help, rolled as we attacked her (combat/distress.ts); a patrol come for us and fired on makes hers now.
+    // Her call for help, rolled as we attacked her (combat/distress.ts); one of the law's come for us and fired on makes hers now.
     const called = structuredClone(c);
     if (!called.call) callForHelp(called, !!after.ship.dark);
     const { out: distress, named: herWord, sighting } = called.call!;
@@ -237,12 +238,14 @@ export function standDown(g0: GameState, crew0: CrewMember[], u: Universe): { g:
     const seen = after.ship.dark ? recognised(c.ships.player, witnesses.map((b): Witness => ({ name: `${b.c.kind} ${b.c.name}`, ship: contactShip(b.c, mulberry32(hashByChar(b.id))).ship,
       band: bandAt(Math.hypot(b.dx, b.dy)) })), shuffled(c.seed ^ 0x51ab3c7d)) : null;
     const byHer = herWord && (distress || left.length > 0), tales = [...(distress || left.length ? [sighting] : []), seen?.text];
+    // How good a description they can give of us, the best of those who tell of it.
+    const looks = [...(distress || left.length ? [c.range] : []), ...witnesses.map((b) => bandAt(Math.hypot(b.dx, b.dy)))].flatMap((b) => sightDM(b) ?? []);
     const tale = byHer ? sighting : seen?.named ? seen.text : tales.filter(Boolean).join("; ");
     named = byHer || !!seen?.named || !after.ship.dark;
-    // Firing back at the patrol of a power our letter of marque is against: the letter covers it, as it would an attack.
+    // Firing back at the law of a power our letter of marque is against: the letter covers it, as it would an attack.
     const cover = shotLaw ? coverOf(after, u, here, {}) : null;
     const r = reportAttack(after, { auth, at: here.at, where: here.name, port: starportOf(here.uwp, here.seed).cls, victim: victimOf(c), fight: c.seed,
-      survived: left.length > 0, reporters: victimOf(c, left.map((x) => x.key)), distress, witnesses: witnesses.length, named, ...(tale ? { sighting: tale } : {}), circumstance: fightCircumstance(c), ...(lawfulHit.some((x) => x.kind.foe === "patrol") ? { onLaw: true } : {}), ...(c.marque ? { marque: true, marqueBy: c.marque.issuer } : shotLaw && cover ? { marque: true, marqueBy: cover.issuer } : {}), ...(lastAt ? { parsecs: parsecs(here, lastAt) } : {}),
+      survived: left.length > 0, reporters: victimOf(c, left.map((x) => x.key)), distress, witnesses: witnesses.length, named, ...(tale ? { sighting: tale } : {}), look: looks.length ? Math.max(...looks) : -2, circumstance: fightCircumstance(c), ...(lawfulHit.some((x) => ofTheLaw(c, x.kind)) ? { onLaw: true } : {}), ...(c.marque ? { marque: true, marqueBy: c.marque.issuer } : shotLaw && cover ? { marque: true, marqueBy: cover.issuer } : {}), ...(lastAt ? { parsecs: parsecs(here, lastAt) } : {}),
       lawLevel: here.profile.law, ...(mission ? { mission } : {}) });
     after = { ...r.g, ship: { ...r.g.ship, log: loggedOn(r.g, logDate(after), ...[...r.lines].reverse()) } };
     reported = r.known;

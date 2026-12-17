@@ -34,14 +34,14 @@
  *   robbery is, and a court that tries us for it takes her back (contraband.ts).
  * - The cash in her safe is ours when she is taken, as when she is looted; not part of the award (the user's).
  */
-import { cap, signed } from "./text";
+import { cap, signed, possessive } from "./text";
 import { logWith } from "./logarchive";
 import { moraleDM } from "./payroll";
 import type { GameState } from "./game";
 import { atStarport, dockedBase, type BaseKind, served, SERVICE } from "./bases";
 import type { Universe, World } from "./universe";
 import { dayOf, addDays, clockHours } from "./calendar";
-import { authorityOf, possessive, warningOf, type Authority, powerName, lawNow } from "./law";
+import { authorityOf, warningOf, type Authority, powerName, lawNow } from "./law";
 import { starportOf } from "./starport";
 import { skillOf, type CrewMember } from "./crew";
 import { bestHand, canAct } from "./skills";
@@ -120,6 +120,8 @@ export interface PrizeOffer { name: string; type: string;
   cargo: { d66: number; name: string; tons: number }[]; purse: number; issuer: string; enemy: string; mission?: string;
   /** Looted already (combat/game.ts lootPrize): what's left aboard her is all a prize court gets. */
   looted?: boolean;
+  /** The fight she was beaten in (its seed), for what is taken off her (trade/cargo.ts raid). */
+  raid?: number;
   /** Her manoeuvre drive or her power gone: she can't be sailed anywhere, but what is left aboard can be fetched. */
   stranded?: boolean;
   /** A merchant robbed with no letter: she can be taken whole, and sold at a corsair base. */
@@ -192,15 +194,15 @@ export function marqueHand(g: GameState, crew: readonly CrewMember[]): { who?: C
 /** Ask for a letter of marque here: the fee paid and the check made now, the answer kept for 1D days (marqueAnswer). */
 export function applyForMarque(g: GameState, w: World, crew: readonly CrewMember[], u?: Universe): GameState | string {
   const h = marqueHere(g, w, u);
-  if (!h || h.why) return h?.why ?? `${w.name}'s government grants no letters of marque.`;
+  if (!h || h.why) return h?.why ?? `${possessive(w.name)} government grants no letters of marque.`;
   const d = dice(w.at, g.date, g.hour.toFixed(3), "marque"), hand = marqueHand(g, crew);
   const standing = standingDM(h.missions), dm = hand.dm + standing;
   const a = d(), b = d(), total = a + b + dm, days = spanD(1, rng(w.at, g.date, g.hour.toFixed(3), "marque days"));
   const against = h.against.map(powerName).join(" and ");
   const ok = total >= 8;
   const line = ok
-    ? `${cap(h.name)} granted us a letter of marque against ${against}, for a year (${hand.who?.name ?? "the captain"}'s ${hand.skill} ${signed(hand.dm)}, standing with the Navy ${signed(standing)} for ${h.missions} naval mission${h.missions === 1 ? "" : "s"}: 2D ${a + b} = ${total} vs 8+).`
-    : `${cap(h.name)} refused us a letter of marque (${hand.who?.name ?? "the captain"}'s ${hand.skill} ${signed(hand.dm)}, standing with the Navy ${signed(standing)} for ${h.missions} naval mission${h.missions === 1 ? "" : "s"}: 2D ${a + b} = ${total} vs 8+): we may ask again in four weeks.`;
+    ? `${cap(h.name)} granted us a letter of marque against ${against}, for a year (${possessive(hand.who?.name ?? "the captain")} ${hand.skill} ${signed(hand.dm)}, standing with the Navy ${signed(standing)} for ${h.missions} naval mission${h.missions === 1 ? "" : "s"}: 2D ${a + b} = ${total} vs 8+).`
+    : `${cap(h.name)} refused us a letter of marque (${possessive(hand.who?.name ?? "the captain")} ${hand.skill} ${signed(hand.dm)}, standing with the Navy ${signed(standing)} for ${h.missions} naval mission${h.missions === 1 ? "" : "s"}: 2D ${a + b} = ${total} vs 8+): we may ask again in four weeks.`;
   const dueH = clockHours(g) + days * 24, due = addDays(g.date, Math.floor(g.hour / 24 + days));
   const asked = `${hand.who?.name ?? "The captain"} asked ${h.name} for a letter of marque against ${against}, Cr${MARQUE_FEE.toLocaleString()} paid: the answer comes in ${hoursText(days * 24)}, by ${due}, wherever we are.`;
   const marqueAsked: MarqueAsk = { issuer: h.issuer, name: h.name, against: h.against, at: w.at, asked: g.date, due, dueH, ok, line };
@@ -384,7 +386,7 @@ export function condemnPrize(g: GameState, w: World, crew: readonly CrewMember[]
   const a = prizeAward(p, cargoValue);
   const back = prizeCrewBack(p, crew);
   const line = p.salvage ? `Sold the salvaged ${p.type} at ${w.name}: Cr${a.ship.toLocaleString()} for her (${Math.round(p.condition * 100)}% sound)${a.cargo ? ` and Cr${a.cargo.toLocaleString()} for her cargo` : ""}.`
-    : `${p.outlaw ? `The corsairs at ${w.name} bought` : `${w.name}'s ${p.pirates ? "authorities" : "prize court"} condemned`} the ${p.type} ${p.name}: Cr${a.ship.toLocaleString()} for the ship${p.condition < 1 ? ` (${Math.round(p.condition * 100)}% sound)` : ""}${a.cargo ? ` and Cr${a.cargo.toLocaleString()} for her cargo` : ""}, Cr${a.total.toLocaleString()} in all. Her prize crew are back aboard.`;
+    : `${p.outlaw ? `The corsairs at ${w.name} bought` : `${possessive(w.name)} ${p.pirates ? "authorities" : "prize court"} condemned`} the ${p.type} ${p.name}: Cr${a.ship.toLocaleString()} for the ship${p.condition < 1 ? ` (${Math.round(p.condition * 100)}% sound)` : ""}${a.cargo ? ` and Cr${a.cargo.toLocaleString()} for her cargo` : ""}, Cr${a.total.toLocaleString()} in all. Her prize crew are back aboard.`;
   const next = { ...g, ship: { ...g.ship, credits: g.ship.credits + a.total, books: booked(g.ship, "prizes", a.total), prizes: (g.ship.prizes ?? []).filter((x) => x !== p), log: logged(g, line) } };
   // 1D days; at a naval or scout base, the lower of two 1D rolls (the user's, 15 December 2026).
   const days = Math.min(spanD(1, rng(p.id, "court")), dockedBase(g) ? spanD(1, rng(p.id, "court", 2)) : Infinity);

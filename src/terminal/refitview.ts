@@ -1,7 +1,7 @@
 /**
  * Refitting the ship at a yard, from Engineering.
  */
-import { cr, signed, esc } from "../shared/text";
+import { cr, signed, esc, possessive } from "../shared/text";
 import { fitOf, quoteRefit, MOUNT_KINDS, MOUNTS, TURRET_WEAPON_KINDS, TURRET_WEAPONS, BARBETTE_KINDS, BARBETTES, SENSOR_GRADES, SENSORS, computersFor, CAT_LABEL, moveMount, orderRefit, type Fit, type RefitContext } from "../shared/refit";
 import { type GameState } from "../shared/game";
 import type { World } from "../shared/universe";
@@ -42,7 +42,7 @@ function refitBar(g: GameState, here: World): string | null {
   // A naval base fits navy-surplus weapons (bases.ts): no shipyard needed for those.
   const naval = dockedBase(g) === "naval";
   if (!naval && !(atMarket(g) && canTrade(here) && hasShipyard(here.profile.starport))) return "Refits are done at a shipyard: docked or landed at a class A or B starport (or navy-surplus weapons at a naval base).";
-  if (!naval && shipyardLacking(here)) return `${here.name}'s starport has no shipyard (${portFeature(here)?.name}).`;
+  if (!naval && shipyardLacking(here)) return `${possessive(here.name)} starport has no shipyard (${portFeature(here)?.name}).`;
   return null;
 }
 

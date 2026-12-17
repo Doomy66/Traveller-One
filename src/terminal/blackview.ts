@@ -1,7 +1,7 @@
 /**
  * Comms' black market: finding a contact, dealing in what is banned, and the officials who can be bought.
  */
-import { cr, signed, esc } from "../shared/text";
+import { cr, signed, esc, possessive } from "../shared/text";
 import type { GameState } from "../shared/game";
 import type { World } from "../shared/universe";
 import { fixerBriber, briber, isContraband, blackProspects, blackSaleValue, hasBlackMarket, contactAt, streetwise, fixerAt, searchChance, checkChance, finding, FIXER, streetwiseOf, searchParty, portSupplierDM, supplierTries, supplierDM, dealing, blackDealer, blackMarketOf, blackPurchasePct, doctorable, arrangedAt, policeCost, bribeLawDM, lookForSupplier, doctorLists, arrangePolice, hireFixer, buyBlack, sellBlack } from "../shared/trade/contraband";
@@ -11,7 +11,7 @@ import { stolenHtml } from "./stolenview";
 import { portSecurityOf } from "../shared/bases";
 import { updateBuyLabel, tonsSlider, buyLabel } from "./html";
 import { chance as chance2D, untrainedText } from "../shared/skills";
-import { portLawOf, authorityOf, possessive } from "../shared/law";
+import { portLawOf, authorityOf } from "../shared/law";
 import { show, current, written } from "./shell";
 import { doing } from "../shared/tasks";
 import type { Dealings } from "./dealings";

@@ -52,7 +52,7 @@
  *   life or death end the game. The lenient setting caps sentences at a fine
  *   or exile.
  */
-import { andList } from "../text";
+import { andList, possessive } from "../text";
 import { readCrew } from "../crewstore";
 import { type Dice, dice } from "../seeded";
 import { moraleDM } from "../payroll";
@@ -67,7 +67,7 @@ import { spanD, hoursText } from "../rules";
 import { handFor, type CrewMember } from "../crew";
 import { bestHand, better, chance, handOf, type Hand, type Stat } from "../skills";
 import { readSettings } from "../settings";
-import { possessive, stored as storedLaw, isOffence, wantedLookup, withoutAttacks, laidUpWithout, type Offence, advisoryDM, authorityOf, extraditionAt, honoursLetters, lawNow, piracySeverity, portLawOf, raisedAdvisory, unproven, warningOf, withLaw, attackViolence, type Authority, type Court, type Sentence } from "../law";
+import { stored as storedLaw, chargeAt, type Charge, crimeScene, isOffence, wantedLookup, withoutAttacks, laidUpWithout, type Offence, advisoryDM, authorityOf, honoursLetters, lawNow, piracySeverity, portLawOf, raisedAdvisory, unproven, warningOf, withLaw, attackViolence, type Authority, type Court, type Sentence } from "../law";
 import { atCorsairBase } from "../corsair";
 import type { Prize } from "../marque";
 import { safeConductAt } from "../missions";
@@ -121,7 +121,7 @@ export function stow(g: GameState, w: World, index: number, to: Stowed): GameSta
   hold.splice(index, 1, moved, ...(left > 0 ? [{ ...lot, tons: left }] : []));
   // Back with the rest of the same lot where it went (bought together, at one price), as one lot again.
   const same = (a: Lot, b: Lot) => a !== b && a.kind === "goods" && b.kind === "goods" && a.d66 === b.d66 && a.paid === b.paid && a.from === b.from
-    && a.bought === b.bought && !!a.stolen === !!b.stolen && stowedOf(a) === stowedOf(b);
+    && a.bought === b.bought && !!a.stolen === !!b.stolen && a.raid === b.raid && stowedOf(a) === stowedOf(b);
   const twin = hold.findIndex((x) => same(x, moved));
   if (twin >= 0) {
     const t = hold[twin] as Extract<Lot, { kind: "goods" }>;
@@ -404,8 +404,14 @@ function whatOf(lots: readonly Extract<Lot, { kind: "goods" }>[]): string {
   return [...by].map(([n, t]) => `${t} t of ${n}`).join(", ").replace(/, ([^,]*)$/, " and $1");
 }
 
-/** The sentences on the book's table for a total (CRB p257), fines rolled per ton; the lenient setting stops at a fine or exile. */
-function sentences(total: number, tons: number, d: Dice, lenient: boolean): Sentence[] {
+/** The sentences on the book's table for a total (CRB p257), fines rolled per ton; the lenient setting stops at a fine or exile. Never exile from a world we are exiled from already (`exiled`): it was a free way out. */
+function sentences(total: number, tons: number, d: Dice, lenient: boolean, exiled: boolean): Sentence[] {
+  const all = tableOf(total, tons, d, lenient);
+  return exiled ? all.filter((s) => s.k !== "exile") : all;
+}
+
+/** The book's table itself, before anything is struck off it. */
+function tableOf(total: number, tons: number, d: Dice, lenient: boolean): Sentence[] {
   const fine = (n: number, per: number): Sentence => ({ k: "fine", cr: d.roll(n) * per * Math.max(1, Math.ceil(tons)) });
   if (total <= 0) return [{ k: "dismissed" }];
   if (total <= 2) return [fine(1, 1_000)];
@@ -436,8 +442,8 @@ function courtCase(g: GameState, w: World, how: string, d: Dice, found?: readonl
     seize: [...new Set(lots.map((l) => `${l.d66}|${stowedOf(l)}`))],
     court: {
       id: `${w.at}|${g.date}|${g.hour.toFixed(3)}`, at: w.at, where: w.name, what: whatOf(lots), tons, how,
-      roll: `2D ${roll} + ${banDM} (Law Level ${law}${banDM !== law ? `, less the ban's ${law - banDM}` : ""})${effect ? ` − ${effect} (${adv.m!.name}'s Advocate)` : ""} = ${total}${lenient ? "; the lenient setting caps it at a fine or exile" : ""}`,
-      options: sentences(total, tons, d, lenient),
+      roll: `2D ${roll} + ${banDM} (Law Level ${law}${banDM !== law ? `, less the ban's ${law - banDM}` : ""})${effect ? ` − ${effect} (${possessive(adv.m!.name)} Advocate)` : ""} = ${total}${lenient ? "; the lenient setting caps it at a fine or exile" : ""}`,
+      options: sentences(total, tons, d, lenient, exiledFrom(g, w)),
     },
   };
 }
@@ -446,34 +452,36 @@ function courtCase(g: GameState, w: World, how: string, d: Dice, found?: readonl
  * Arrested for attacking a ship (combat/game.ts, or on arrival): the book's sentence table (CRB p257) on 2D + the Law
  * Level + the crime's DM on the Companion's Crimes table (2024 p143, law.ts piracySeverity: armed robbery -2, shots
  * fired -1, harm done +0, a crewed ship destroyed, mass murder, +2), less an Advocate check's Effect. `violence`: 0 no
- * shots, 1 fired, 3 hits, 4 a ship destroyed (violenceOf). Nothing is seized; the lenient setting stops at a fine or exile.
+ * shots, 1 fired, 3 hits, 4 a ship destroyed (violenceOf). The Law Level is that of where it was done (law.ts crimeScene),
+ * not of where we were caught (the user's, 17 December 2026). Nothing is seized; the lenient setting stops at a fine or exile.
  */
-export function piracyCourt(g: GameState, law: { at: string; where: string; level: number; auth?: Authority }, what: string, violence: number,
+export function piracyCourt(g: GameState, law: { at: string; where: string; level: number; auth?: Authority; crime?: { where: string; level: number } }, what: string, violence: number,
   how = "Arrested by the system patrol", proven = true, marque = false): Court {
   const d = dice(law.at, g.date, g.hour.toFixed(3), "piracy");
   const crew = readCrew(g.ship.crewSeed) ?? [];
   const adv = bestAt(crew, "Advocate", ["EDU"]);
   const effect = adv.m && adv.level >= 0 ? Math.max(0, d.roll(2) + adv.dm - 8) : 0;
-  // Not proven (law.ts unproven): nobody aboard the victim to testify (lost with all hands, paid off or threatened). DM-4, a house rule.
+  // Not proven (law.ts unproven): nobody to say it was us. DM-4, a house rule.
   // Raiders under a letter of marque, tried as combatants rather than pirates (marque.ts): DM-2 (not in the Imperium's courts).
   const raider = marque ? 2 : 0;
   const sev = piracySeverity(violence), crime = { dm: sev.dm, name: `${sev.name}: ${sev.what}` };
-  const roll = d.roll(2), doubt = proven ? 0 : 4, total = roll + law.level + crime.dm - effect - doubt - raider;
+  const roll = d.roll(2), doubt = proven ? 0 : 4, level = law.crime?.level ?? law.level, total = roll + level + crime.dm - effect - doubt - raider;
   const lenient = readSettings().lenientSentences;
   return {
     id: `${law.at}|${g.date}|${g.hour.toFixed(3)}|piracy`, at: law.at, where: law.where, what, tons: 0, how, ...(law.auth ? { auth: law.auth.id } : {}),
-    roll: `2D ${roll} + ${law.level} (Law Level) ${crime.dm < 0 ? `− ${-crime.dm}` : `+ ${crime.dm}`} (${crime.name})${doubt ? ` − ${doubt} (not proven)` : ""}${raider ? ` − ${raider} (a letter of marque)` : ""}${effect ? ` − ${effect} (${adv.m!.name}'s Advocate)` : ""} = ${total}${lenient ? "; the lenient setting caps it at a fine or exile" : ""}`,
-    options: sentences(total, 1, d, lenient),
+    roll: `2D ${roll} + ${level} (${law.crime && law.crime.where !== law.where ? `${possessive(law.crime.where)} Law Level, where it was done` : "Law Level"}) ${crime.dm < 0 ? `− ${-crime.dm}` : `+ ${crime.dm}`} (${crime.name})${doubt ? ` − ${doubt} (not proven)` : ""}${raider ? ` − ${raider} (a letter of marque)` : ""}${effect ? ` − ${effect} (${possessive(adv.m!.name)} Advocate)` : ""} = ${total}${lenient ? "; the lenient setting caps it at a fine or exile" : ""}`,
+    options: sentences(total, 1, d, lenient, (g.ship.exiled ?? []).includes(law.at)),
   };
 }
 
 /**
  * Arrested on a Warning (or an extradition request carrying one): the case for the attack it names, before `bench`'s
- * court. The attack it names, on the record of `auth`, sets the crime (law.ts attackViolence) and whether it is proven
+ * court. Or for an attack hunters had us for (combat/inspect.ts). The attack, on the record of the court's authority, sets the crime (law.ts attackViolence) and whether it is proven
  * (unproven); its letter of marque, if it covered the attack, counts where the courts honour letters.
  */
-function warningCourt(g: GameState, bench: Parameters<typeof piracyCourt>[1], auth: Authority, warned: NonNullable<ReturnType<typeof warningOf>>, how: string): Court {
-  return { ...piracyCourt(g, bench, `piracy: ${warned.why}`, attackViolence(g, auth, warned.id ?? warned.why), how, !unproven(g, auth, warned.id ?? warned.why), !!warned.marque && honoursLetters(auth.id)), tried: warned.id ?? warned.why };
+export function warningCourt(g: GameState, bench: Charge["bench"], warned: Pick<Offence, "id" | "why" | "marque">, how: string): Court {
+  const key = warned.id ?? warned.why, auth = bench.auth;
+  return { ...piracyCourt(g, { ...bench, crime: crimeScene(g, auth, key) }, `piracy: ${warned.why}`, attackViolence(g, auth, key), how, !unproven(g, auth, key), !!warned.marque && honoursLetters(auth.id)), tried: key };
 }
 
 /** Caught: the contraband seized, and the case waiting on the captain. */
@@ -503,10 +511,10 @@ export function searchChance(g: GameState, w: World, dm = 0, where: Stowed = "ho
 export function wantedAt(g: GameState, u: Universe, w: World): string | null {
   if (!portSecurityOf(w).force || arrangedAt(g, w) || safeConductAt(g, w.at, "port")) return null;
   const past = "the port police arrest the crew on arrival unless they're talked past (Deception or Diplomat, 8+ at DM−6)";
-  const own = warningOf(g, w);
-  if (own) return `Wanted here: on ${w.name}'s watch list (a Warning, for ${own.why}); ${past}`;
-  const ext = extraditionAt(g, w, u);
-  return ext ? `Wanted here: ${ext.from.at === w.at ? `${w.name}'s own request is out for the crew` : `${ext.from.name}'s extradition request reaches ${w.name}`} (for ${ext.warning.why}); ${past}` : null;
+  const c = chargeAt(g, w, u);
+  if (!c) return null;
+  if (!c.asked) return `Wanted here: on ${possessive(w.name)} watch list (a Warning, for ${c.warning.why}); ${past}`;
+  return `Wanted here: ${c.bench.at === w.at ? `${possessive(w.name)} own request is out for the crew` : `${possessive(c.bench.where)} extradition request reaches ${w.name}`} (for ${c.warning.why}); ${past}`;
 }
 
 /**
@@ -530,7 +538,7 @@ export function lawArrives(g: GameState, u: Universe, crew: readonly CrewMember[
 export function navyWantedAt(g: GameState, w: World): string | null {
   if (safeConductAt(g, w.at, "naval")) return null;
   const own = warningOf(g, w);
-  return own ? `Wanted here: on ${authorityOf(w).name}'s watch list (a Warning, for ${own.why}); the Navy arrests the crew on docking unless they're talked past (Deception or Diplomat, 8+ at DM−6)` : null;
+  return own ? `Wanted here: on ${possessive(authorityOf(w).name)} watch list (a Warning, for ${own.why}); the Navy arrests the crew on docking unless they're talked past (Deception or Diplomat, 8+ at DM−6)` : null;
 }
 
 /**
@@ -563,30 +571,30 @@ export function arrivalLaw(g: GameState, u: Universe, crew: readonly CrewMember[
   const log: string[] = [];
   // Safe conduct (missionplay.ts, house rule): an official patron's contract met here, no arrest, no check, no search.
   const sc = safeConductAt(g, w.at, naval ? "naval" : "port");
-  if (sc) return { log: [naval ? `The Navy at ${naval} let us in under safe conduct: our contract with ${sc.who} (${sc.title}).` : `${w.name}'s port police let us in under safe conduct: our contract with ${sc.who} (${sc.title}).`] };
+  if (sc) return { log: [naval ? `The Navy at ${naval} let us in under safe conduct: our contract with ${sc.who} (${sc.title}).` : `${possessive(w.name)} port police let us in under safe conduct: our contract with ${sc.who} (${sc.title}).`] };
   // An arrangement with this port's police: no arrest on the watch lists, no check, no search.
   if (!naval && arrangedAt(g, w)) {
     const why = [warningOf(g, w) ? "the Warning on the watch lists" : "", contrabandAboard(g, w).length ? "what's in the hold" : ""].filter(Boolean).join(" and ");
-    return { log: [`${w.name}'s port police waved us through as arranged${why ? ` (never mind ${why})` : ""}.`] };
+    return { log: [`${possessive(w.name)} port police waved us through as arranged${why ? ` (never mind ${why})` : ""}.`] };
   }
   // Named on the watch lists (law.ts, the Drinaxian Companion p77): arrest on arrival, unless an Average (8+)
   // Deception or Diplomat check at DM-6 talks the crew past it. A port with a security force reads the lists
   // (the Companion's Port Enforcement table, p141). Wanted by a world of another authority whose extradition request
   // reaches this far, with a treaty between the two (Companion p144, law.ts extraditionAt): the same, for that
   // world's court (house rule: the case is heard here; the ship stays put).
-  const own = warningOf(g, w), ext = own || naval ? null : extraditionAt(g, w, u), warned = own ?? ext?.warning;
-  if (warned) {
+  const charge = chargeAt(g, w, u);
+  if (charge && !(naval && charge.asked)) {
+    const { bench, warning: warned, asked } = charge, atHome = bench.at === w.at;
     const t = better(bestAt(crew, "Deception", ["INT", "SOC"]), bestAt(crew, "Diplomat", ["SOC", "EDU"]));
     const roll = d.roll(2) + t.dm - 6;
-    const list = ext ? (ext.from.at === w.at ? "its own extradition request" : `an extradition request from ${ext.from.name}`) : "a Warning";
-    const lists = naval ? `The Navy has us on ${authorityOf(w).name}'s watch list` : `${w.name} has us on its watch list`;
-    if (roll >= 8) log.push(`${lists} (${list}, for ${warned.why}); ${t.m?.name ?? "the captain"}'s ${t.skill} talked our way past it (${roll}).`);
+    const list = asked ? (atHome ? "its own extradition request" : `an extradition request from ${bench.where}`) : "a Warning";
+    const lists = naval ? `The Navy has us on ${possessive(authorityOf(w).name)} watch list` : `${w.name} has us on its watch list`;
+    if (roll >= 8) log.push(`${lists} (${list}, for ${warned.why}); ${possessive(t.m?.name ?? "the captain")} ${t.skill} talked our way past it (${roll}).`);
     else {
-      const bench = ext ? { at: ext.from.at, where: ext.from.name, level: ext.level, auth: authorityOf(ext.from) } : { at: w.at, where: w.name, level: w.profile.law, auth: authorityOf(w) };
-      const why = naval ? `Arrested by the Navy on docking at ${naval}` : ext ? `Arrested by ${w.name}'s port police on arrival, ${ext.from.at === w.at ? "on its own extradition request" : `at ${ext.from.name}'s request`}` : "Arrested by the port police on arrival";
-      const court = warningCourt(g, bench, authorityOf(ext?.from ?? w), warned, why);
+      const why = naval ? `Arrested by the Navy on docking at ${naval}` : asked ? `Arrested by ${possessive(w.name)} port police on arrival, ${atHome ? "on its own extradition request" : `at ${possessive(bench.where)} request`}` : "Arrested by the port police on arrival";
+      const court = warningCourt(g, bench, warned, why);
       const who = naval ? `marines arrested the crew as we docked at ${naval}` : "the port police arrested the crew on arrival";
-      log.push(`${lists} (${list}, for ${warned.why}): ${who} (${t.m?.name ?? "the captain"}'s ${t.skill}, ${roll} at DM−6). The case goes before ${bench.where}'s court.`);
+      log.push(`${lists} (${list}, for ${warned.why}): ${who} (${possessive(t.m?.name ?? "the captain")} ${t.skill}, ${roll} at DM−6). The case goes before ${possessive(bench.where)} court.`);
       return { log, court };
     }
   }
@@ -594,8 +602,8 @@ export function arrivalLaw(g: GameState, u: Universe, crew: readonly CrewMember[
   if (!naval && g.ship.lawSeen !== g.at && law > 0 && d.roll(2) - ((g.ship.quirks ?? []).includes("blacklisted") ? 1 : 0) - advisoryDM(g, w) <= law + tighter(g, w)) {
     const t = better(bestAt(crew, "Admin", ["EDU"]), bestAt(crew, "Streetwise", ["INT"]));
     // An Advisory: explaining ourselves is harder (DM-1 to -4).
-    if (d.roll(2) + t.dm - advisoryDM(g, w) >= 8) log.push(`${w.name}'s police checked the ship on approach; ${t.m?.name ?? "the captain"}'s ${t.skill} satisfied them.`);
-    else { log.push(`${w.name}'s police checked the ship on approach and weren't satisfied: they are searching it.`); searched = true; }
+    if (d.roll(2) + t.dm - advisoryDM(g, w) >= 8) log.push(`${possessive(w.name)} police checked the ship on approach; ${possessive(t.m?.name ?? "the captain")} ${t.skill} satisfied them.`);
+    else { log.push(`${possessive(w.name)} police checked the ship on approach and weren't satisfied: they are searching it.`); searched = true; }
   }
   if (!searched) return log.length ? { log } : undefined;
   // 1D+1 hours, as a span (rules.ts spanD), not whole hours.
@@ -614,7 +622,7 @@ function searchFinds(g: GameState, w: World, by: SearchBy): { after?: string[]; 
   const r = search(g, w, by.naval ? 0 : portSecurityOf(w).searchDM + tighter(g, w), d);
   if (!r.found) return contrabandAboard(g, w).length || !by.customs ? { after: [`${who} searched the ship and ${r.text}.`] } : {};
   const c = courtCase(g, w, by.naval ? `The Navy searched the ship on docking at ${by.naval}` : `${who} searched the ship on arrival at ${w.name}`, d, r.lots);
-  return { after: [`${who} searched the ship and found ${c.court.what}: seized, and the case goes before ${w.name}'s court.${missedText(g, w, r.lots)}`], court: c.court, seize: c.seize };
+  return { after: [`${who} searched the ship and found ${c.court.what}: seized, and the case goes before ${possessive(w.name)} court.${missedText(g, w, r.lots)}`], court: c.court, seize: c.seize };
 }
 
 /** A search under way, what it will find worked out again for what is where now. */
@@ -658,7 +666,7 @@ export function departureLaw(g: GameState, u: Universe): GameState | null {
   const g2: GameState = { ...g, ship: { ...g.ship, blackMarket: undefined } };
   if (!r.found) return { ...g2, ship: { ...g2.ship, log: logged(g, `The port police searched the ship as we made ready to leave: someone tipped them off. They ${r.text}.`) } };
   const cc = courtCase(g, w, "Tipped off by our fixer, the port police searched the ship as it made ready to leave", d, r.lots);
-  return arrest(g2, cc, `The port police, tipped off by our fixer, searched the ship as we made ready to leave and found ${cc.court.what}: seized, and the case goes before ${w.name}'s court.${missedText(g, w, r.lots)}`);
+  return arrest(g2, cc, `The port police, tipped off by our fixer, searched the ship as we made ready to leave and found ${cc.court.what}: seized, and the case goes before ${possessive(w.name)} court.${missedText(g, w, r.lots)}`);
 }
 
 /** Police met in space: a ship carrying contraband is boarded on 2D at or under the Law Level, and searched. Null if not. */
@@ -667,7 +675,7 @@ export function policeBoard(g: GameState, w: World, d: Dice, date: string): Game
   const r = search(g, w, 0, d);
   if (!r.found) return { ...g, ship: { ...g.ship, log: loggedOn(g, date, `A police vessel boarded and searched us. They ${r.text}.`) } };
   const cc = courtCase(g, w, "A police vessel boarded and searched the ship", d, r.lots);
-  return arrest(g, cc, `A police vessel boarded and searched us, and found ${cc.court.what}: seized, and the case goes before ${w.name}'s court.${missedText(g, w, r.lots)}`, date);
+  return arrest(g, cc, `A police vessel boarded and searched us, and found ${cc.court.what}: seized, and the case goes before ${possessive(w.name)} court.${missedText(g, w, r.lots)}`, date);
 }
 
 /** A sentence, for the court's card and the log. */
@@ -701,7 +709,7 @@ function settleWarning(g: GameState, auth: string, tried?: string): { g: GameSta
     const named = (left.offences ?? []).filter((o) => o.named && dayOf(o.until) >= today);
     return { g: after, left: `The Warning stands for ${named.length <= 1 ? w.why : `${named.length} attacks, the latest ${w.why}`}, until ${w.until}.` };
   }
-  return { g: after, ...(left.wanted ? { left: `${left.wanted.where}'s extradition request stands, for ${left.wanted.attacks!.at(-1)!.why}, until ${left.wanted.until}.` } : {}) };
+  return { g: after, ...(left.wanted ? { left: `${possessive(left.wanted.where)} extradition request stands, for ${left.wanted.attacks!.at(-1)!.why}, until ${left.wanted.until}.` } : {}) };
 }
 
 /**
@@ -745,24 +753,24 @@ export function serve(g: GameState, choice: number, u?: Universe): GameState {
   switch (s.k) {
     case "dismissed":
       // A piracy case seizes nothing (piracyCourt), so only a smuggling case has anything to keep.
-      return { ...base, ship: { ...ship, log: line(`${c.where}'s court dismissed the case against us.${piracy ? "" : " What was seized stays seized."}`) } };
+      return { ...base, ship: { ...ship, log: line(`${possessive(c.where)} court dismissed the case against us.${piracy ? "" : " What was seized stays seized."}`) } };
     case "fine":
-      return { ...base, ship: { ...ship, credits: ship.credits - s.cr, books: booked(ship, "law", -s.cr), log: line(`${c.where}'s court fined us Cr${s.cr.toLocaleString()} for ${crime}.`) } };
+      return { ...base, ship: { ...ship, credits: ship.credits - s.cr, books: booked(ship, "law", -s.cr), log: line(`${possessive(c.where)} court fined us Cr${s.cr.toLocaleString()} for ${crime}.`) } };
     case "exile": {
       const here = g.at === c.at && (g.ship.loc.mode === "docked" || (g.ship.loc.mode === "landed" && !g.ship.loc.site)) && !g.ship.trip;
       return { ...base, ship: { ...ship, exiled: [...new Set([...(ship.exiled ?? []), c.at])], ...(here ? { loc: { mode: "orbit", body: "main" } } : {}),
-        log: line(`${c.where}'s court exiled us for ${crime}: ${here ? "escorted off-world, and " : ""}never to return.`) } };
+        log: line(`${possessive(c.where)} court exiled us for ${crime}: ${here ? "escorted off-world, and " : ""}never to return.`) } };
     }
     case "prison": {
       const days = s.months * 30;
-      const jailed = addTask({ ...base, ship: { ...ship, log: line(`${c.where}'s court sentenced the crew to ${s.months} month${s.months === 1 ? "" : "s"} in prison for ${crime}; the ship is impounded.`) } },
+      const jailed = addTask({ ...base, ship: { ...ship, log: line(`${possessive(c.where)} court sentenced the crew to ${s.months} month${s.months === 1 ? "" : "s"} in prison for ${crime}; the ship is impounded.`) } },
         { kind: "prison", label: `In prison at ${c.where}`, hours: days * 24, log: `${addDays(g.date, days)} Released from prison at ${c.where}, the ship with us.` });
       const t = jailed.ship.busy!.tasks.at(-1)!;
       return fastForwardTo(jailed, t.startH + t.hours);
     }
     default:
       return { ...base, ship: { ...ship, ended: { by: "court", date: g.date, court: c.where, why: sentenceText(s, c.where).replace(/: the end.*$/, "") },
-        log: line(`${c.where}'s court: ${sentenceText(s, c.where).replace(/: the end.*$/, "").toLowerCase()} for ${crime}. The ship's story ends here.`) } };
+        log: line(`${possessive(c.where)} court: ${sentenceText(s, c.where).replace(/: the end.*$/, "").toLowerCase()} for ${crime}. The ship's story ends here.`) } };
   }
 }
 
@@ -803,7 +811,7 @@ export function doctorable(g: GameState, w: World): { what: "warning" | "advisor
   const law = lawNow(g, authorityOf(w)), scale = 1 + w.profile.law / 5, out: { what: "warning" | "advisory"; label: string; cost: number; dm: number }[] = [];
   if (law.warning) out.push({ what: "warning", label: `the Warning for ${law.warning.why}`, cost: Math.round((50_000 + 10_000 * Math.max(0, law.warning.violence)) * scale), dm: bribeLawDM(w) - 2 });
   // The crew wanted in another ship, with no Warning on her: the request itself, at a Warning's price.
-  else if (law.wanted) out.push({ what: "warning", label: `${law.wanted.where}'s extradition request`,
+  else if (law.wanted) out.push({ what: "warning", label: `${possessive(law.wanted.where)} extradition request`,
     cost: Math.round((50_000 + 10_000 * Math.max(0, ...(law.wanted.attacks ?? []).map((o) => o.circumstance ?? 0))) * scale), dm: bribeLawDM(w) - 2 });
   if (law.advisory) out.push({ what: "advisory", label: `the Advisory (DM+${law.advisory.dm})`, cost: Math.round(5_000 * law.advisory.dm * scale), dm: bribeLawDM(w) });
   return out;
@@ -842,14 +850,14 @@ export function doctorLists(g: GameState, w: World, crew: readonly CrewMember[],
     const left = (had ?? []).filter((o) => (what === "warning") !== !!o.named);
     const kept = left.length ? { ...bare, offences: left } : bare;
     next = withLaw({ ...g, ship: { ...g.ship, credits: g.ship.credits - entry.cost, books: booked(g.ship, "law", -entry.cost) } }, auth, kept);
-    line = `${end} For Cr${entry.cost.toLocaleString()}, an official at ${w.name} saw to it that ${entry.label} went missing from ${possessive(auth.name)} watch lists (${b.name}'s ${b.skill}, ${total}).`;
+    line = `${end} For Cr${entry.cost.toLocaleString()}, an official at ${w.name} saw to it that ${entry.label} went missing from ${possessive(auth.name)} watch lists (${possessive(b.name)} ${b.skill}, ${total}).`;
   } else if (effect <= -6) {
     const months = d.roll(1);
     next = reported({ ...g, ship: { ...g.ship, credits: g.ship.credits - entry.cost, books: booked(g.ship, "law", -entry.cost) } }, w, months);
-    line = `${end} The official at ${w.name} took Cr${entry.cost.toLocaleString()} and reported us: a ship of our description is on ${possessive(auth.name)} watch lists for trying to bribe an officer (${b.name}'s ${b.skill}, ${total}).`;
+    line = `${end} The official at ${w.name} took Cr${entry.cost.toLocaleString()} and reported us: a ship of our description is on ${possessive(auth.name)} watch lists for trying to bribe an officer (${possessive(b.name)} ${b.skill}, ${total}).`;
   } else {
     next = g;
-    line = `${end} The official at ${w.name} wouldn't touch the watch lists, and kept clear of us (${b.name}'s ${b.skill}, ${total}, needed 8).`;
+    line = `${end} The official at ${w.name} wouldn't touch the watch lists, and kept clear of us (${possessive(b.name)} ${b.skill}, ${total}, needed 8).`;
   }
   return addTask(next, { kind: "doctor", label: DOCTORING, hours: days * 24, log: line });
 }
@@ -867,7 +875,7 @@ const HUNT_PRICE = 50_000;
 /** What the corsair base here can doctor on our record with its power, and the price; null if there's nothing. */
 export function baseDoctoring(g: GameState, w: World): { auth: Authority; cost: number; clears: string[] } | null {
   const auth = authorityOf(w), law = lawNow(g, auth), lists = doctorable(g, w), hunts = law.hunters?.length ?? 0;
-  const clears = [...lists.map((e) => e.label), ...(law.wanted && law.warning ? [`${law.wanted.where}'s extradition request`] : []),
+  const clears = [...lists.map((e) => e.label), ...(law.wanted && law.warning ? [`${possessive(law.wanted.where)} extradition request`] : []),
     ...(hunts ? [hunts === 1 ? "the hunters out after us" : `the ${hunts} hunts out after us`] : [])];
   if (!clears.length) return null;
   return { auth, clears, cost: BASE_DOCTOR_TIMES * (lists.reduce((t, e) => t + e.cost, 0) + HUNT_PRICE * hunts) };
@@ -916,13 +924,13 @@ export function arrangePolice(g: GameState, w: World, crew: readonly CrewMember[
   if (effect >= 0) {
     const until = addDays(g.date, ARRANGED_DAYS);
     next = { ...g, ship: { ...g.ship, credits: g.ship.credits - cost, books: booked(g.ship, "law", -cost), arranged: { ...(g.ship.arranged ?? {}), [w.at]: until } } };
-    line = `${logDate(g)} For Cr${cost.toLocaleString()}, ${w.name}'s port police will wave us through until ${until}: no checks, no searches, whatever the lists say (${b.name}'s ${b.skill}, ${total}).`;
+    line = `${logDate(g)} For Cr${cost.toLocaleString()}, ${possessive(w.name)} port police will wave us through until ${until}: no checks, no searches, whatever the lists say (${possessive(b.name)} ${b.skill}, ${total}).`;
   } else if (effect <= -6) {
     next = reported({ ...g, ship: { ...g.ship, credits: g.ship.credits - cost, books: booked(g.ship, "law", -cost) } }, w, d.roll(1));
-    line = `${logDate(g)} The police officer at ${w.name} took Cr${cost.toLocaleString()} and reported us: a ship of our description is on ${possessive(auth.name)} watch lists for trying to bribe the police (${b.name}'s ${b.skill}, ${total}).`;
+    line = `${logDate(g)} The police officer at ${w.name} took Cr${cost.toLocaleString()} and reported us: a ship of our description is on ${possessive(auth.name)} watch lists for trying to bribe the police (${possessive(b.name)} ${b.skill}, ${total}).`;
   } else {
     next = g;
-    line = `${logDate(g)} ${w.name}'s port police wouldn't be bought (${b.name}'s ${b.skill}, ${total}, needed 8).`;
+    line = `${logDate(g)} ${possessive(w.name)} port police wouldn't be bought (${possessive(b.name)} ${b.skill}, ${total}, needed 8).`;
   }
   return addTask(next, { kind: "bribe", label: ARRANGING, hours: spanD(1), log: line });
 }

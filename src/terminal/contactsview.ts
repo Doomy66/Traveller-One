@@ -17,6 +17,7 @@ import { berthsOf } from "../shared/trade/passengers";
 import { askRound } from "../shared/askround";
 import { chance as chance2D } from "../shared/skills";
 import { moraleDM } from "../shared/payroll";
+import { salvageWork } from "./contacts";
 import { regularsHere, callBlock, spentThisMonth, regularDM, regularPay, reportOutlook, reportMission, callOn, takeHerCrew, takeHerCargo, crewHer } from "../shared/missionplay";
 import { baseMark, missionViews } from "./missionview";
 import { herKm, interceptHer, stopBeside } from "../shared/pursuit";
@@ -154,7 +155,7 @@ Report it anyway?`)) return;
         (seed) => rumourAt(u, g0, here, seed)));
     } else if (set.herintercept) { const r = interceptHer(g0, u, set.herintercept); if (typeof r === "string") showMessage(r); else redo(r); }
     else if (set.takecrew) redo(takeHerCrew(stopBeside(g0, u), S.crew, set.takecrew));
-    else if (set.takecargo) redo(takeHerCargo(stopBeside(g0, u), set.takecargo));
+    else if (set.takecargo) { salvageWork(takeHerCargo(stopBeside(g0, u), set.takecargo)); show("comms"); }
     else if (set.crewher) {
       const party = prizeCrewFrom(S.crew);
       if (!party) return;

@@ -34,7 +34,7 @@ import { serviceRank, type CrewMember } from "../crew";
 import { characteristicDM } from "@chargen/rules/tables";
 import { bestHand, type Hand } from "../skills";
 import { moraleDM } from "../payroll";
-import { settleVoyages, paxRepDM } from "./paxevents";
+import { settleVoyages, giveUp, paxRepDM } from "./paxevents";
 import {
     PASSAGES, PASSAGE_NAME, LUGGAGE_TONS, PASSENGER_LIFE_SUPPORT, aboard, berthsOf, fareFor, findingEffect, passengerWorldDM,
     revive, stewardSkill, stewardsCover, trafficFor, basicInHold, podsInHold, POD_TONS, inBrigs, BASIC_HOLD_TONS, type Passage,
@@ -535,10 +535,10 @@ export function fillHold<C extends { d66: number; name: string; tons: number }>(
 export function cargoTons(g: GameState): number {
   // Passengers' luggage travels in the hold: a ton each for high passage, 100 kg for middle.
   const n = aboard(g);
-  // Basic passengers bedded down in the hold take two tons each.
+  // Basic passengers bedded down in the hold take two tons each, and so do crew with no bed of their own.
   // Goods stowed in hidden compartments (contraband.ts) take none of it.
   return Math.round((g.ship.hold.reduce((s, l) => s + (l.kind === "goods" && l.hidden ? 0 : l.tons), 0) + (g.ship.spares ?? 0) + PASSAGES.reduce((s, p) => s + n[p] * LUGGAGE_TONS[p], 0)
-    + basicInHold(g) * BASIC_HOLD_TONS + podsInHold(g) * POD_TONS) * 10) / 10;
+    + (basicInHold(g) + (g.ship.crewInHold ?? 0)) * BASIC_HOLD_TONS + podsInHold(g) * POD_TONS) * 10) / 10;
 }
 
 /** Keep only this period's market records. */
@@ -993,18 +993,25 @@ export function berthRate(at: string, name: string, cls: string): number {
 /**
  * Berthing (CRB p154 and p257): a weekly cost while docked at a starport's
  * highport or landed at it, 1D times the class's rate, charged on arriving and
- * again each week the ship stays; leaving (a trip, orbit, a jump) ends the stay.
+ * again each week the ship stays; leaving (a trip, orbit, a jump) ends the stay. With the account short it is owed, as
+ * other bills are, and paid as soon as the account covers it, wherever the ship is (the user's, 17 December 2026: it put
+ * the account in debt).
  */
 export function berth(g: GameState, u: Universe): GameState | null {
   // Held, and the hold has run its course: free to go.
   if (g.ship.held && !doing(g, "held")) return { ...g, ship: { ...g.ship, held: undefined } };
+  const owing = g.ship.berth?.owed;
+  if (owing && g.ship.credits >= owing) {
+    const { owed: _o, ...paid } = g.ship.berth!;
+    return { ...g, ship: { ...g.ship, berth: paid, credits: g.ship.credits - owing, books: booked(g.ship, "berthing", -owing), log: logged(g, `Paid the berthing we owed: Cr${owing.toLocaleString()}.`) } };
+  }
   // Leaving port ends the stay, and a search for a black-market contact still unfinished; a contact found stays its
   // 28 days (contraband.ts, the user's rule), there to deal with again on coming back.
   const bm = g.ship.blackMarket, keepBm = bm?.found && bm.until ? bm : undefined;
   // Leaving port: the week paid stays paid (the user's ruling, 14 December 2026: a ship back within the week paid for
   // it twice), so a return before it runs out costs nothing.
   if (!atMarket(g)) {
-    const b = g.ship.berth, kept = b && dayOf(g.date) < dayOf(b.until) ? { ...b, left: true as const } : undefined;
+    const b = g.ship.berth, kept = b && (b.owed || dayOf(g.date) < dayOf(b.until)) ? { ...b, left: true as const } : undefined;
     const same = kept && b?.left;
     return (b && !same) || (bm && !keepBm) ? { ...g, ship: { ...g.ship, berth: kept, blackMarket: keepBm } } : null;
   }
@@ -1032,9 +1039,10 @@ export function berth(g: GameState, u: Universe): GameState | null {
   // Every week that has run out is paid for, however long the stay ran on (a long task, a spell in prison).
   const weeks = again ? Math.floor((dayOf(g.date) - dayOf(b.until)) / 7) + 1 : 1;
   const cost = berthRate(g.at, name, cls) * weeks;
+  const due = (b0?.owed ?? 0) + cost, owed = due > 0 && due > g.ship.credits ? due : 0, charge = owed ? 0 : cost;
   const span = weeks === 1 ? "week" : `${weeks} weeks`;
-  let log = cost ? logged(g, `Berthing at ${name} (class ${cls}), ${again ? "another" : "a"} ${span}: Cr${cost.toLocaleString()}.`) : g.ship.log;
-  let next: GameState = { ...g, ship: { ...g.ship, berth: { at: g.at, port: name, until: again ? addDays(b.until, weeks * 7) : addDays(g.date, 7) }, credits: g.ship.credits - cost, books: booked(g.ship, "berthing", -cost), log } };
+  let log = cost ? logged(g, `Berthing at ${name} (class ${cls}), ${again ? "another" : "a"} ${span}: Cr${cost.toLocaleString()}${owed ? `, owed until the account can cover it${due > cost ? `, Cr${due.toLocaleString()} in all` : ""}` : ""}.`) : g.ship.log;
+  let next: GameState = { ...g, ship: { ...g.ship, berth: { at: g.at, port: name, until: again ? addDays(b.until, weeks * 7) : addDays(g.date, 7), ...(owed ? { owed } : {}) }, credits: g.ship.credits - charge, books: booked(g.ship, "berthing", -charge), log } };
   // A Black-listed ship arriving at a strict port (a Red Zone, or Law Level 9+): on 8+ the
   // authorities hold it for 1D days, unless the fine is paid (house rule).
   if (!again && (g.ship.quirks ?? []).includes("blacklisted") && (here.zone === "R" || here.profile.law >= 9)) {
@@ -1060,10 +1068,10 @@ export function deliver(g0: GameState, u: Universe): GameState | null {
   // Passengers for here leave first; low passengers are revived, and some may not live.
   // A patron's passenger is the job's (patrons.ts jobsHere), not a fare's.
   const leaving = (g0.ship.passengers ?? []).filter((p) => p.to === g0.at && !p.mission);
-  let g = g0;
+  let g = giveUp(g0, u, here);
   if (leaving.length) {
     const crew = readCrew(g0.ship.crewSeed) ?? [];
-    let log = g0.ship.log ?? [];
+    let log = g.ship.log ?? [];
     const lost = new Map<string, number>();
     for (const p of leaving) {
       if (p.passage === "low") {
@@ -1077,13 +1085,13 @@ export function deliver(g0: GameState, u: Universe): GameState | null {
       }
     }
     // The revivals rest on the Medic aboard: on the bridge HUD with the rest of the arrival.
-    const revived = log.slice(0, log.length - (g0.ship.log ?? []).length).filter((l) => l.includes("low passenger"));
+    const revived = log.slice(0, log.length - (g.ship.log ?? []).length).filter((l) => l.includes("low passenger"));
     // How their trip went: the service, any event, the ship's name with passengers (paxevents.ts).
-    g = settleVoyages({ ...g0, ship: { ...g0.ship, log: log.slice(0, LOG_CAP) } }, here, crew, leaving, lost, u);
+    g = settleVoyages({ ...g, ship: { ...g.ship, log: log.slice(0, LOG_CAP) } }, here, crew, leaving, lost, u);
     g = withHud({ ...g, ship: { ...g.ship, passengers: (g.ship.passengers ?? []).filter((p) => !leaving.includes(p)) } }, [...revived].reverse());
   }
   const due = g.ship.hold.filter((l) => l.kind !== "goods" && l.to === g.at && !(l.kind === "freight" && l.mission));
-  if (!due.length) return leaving.length ? g : null;
+  if (!due.length) return g === g0 ? null : g;
   let credits = g.ship.credits, mailIn = 0;
   let log = g.ship.log ?? [];
   for (const l of due) {

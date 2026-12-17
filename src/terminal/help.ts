@@ -109,7 +109,9 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         held. A Hazard ends the work and damages us. A 12 on a ship means she can be repaired: crew her home with a
         prize crew of two and sell her at any starport, naval base or scout base, or claim her, paid once you dock or land at that system's
         starport. A 12 on anything else is a claim paid the same way. Leave her, and she's gone from the sensors. A
-        mission's lost ship found a wreck is salvaged the same way, besides taking her cargo off.</li>
+        mission's lost ship found a wreck is salvaged the same way, besides taking her cargo off, and so is a ship we
+        destroyed in a fight, though what we take from her hold is stolen goods unless a letter of marque covers it.
+        When several were beaten, pick one: once work starts on her, the others drift away.</li>
         <li><b>Asteroid belts</b> show as dotted rings; click one to go there. A belt's sites, once scanned, are
         marked on it (see Prospecting and mining).</li>
         <li>The find box at the bottom shows another system's map, to look at but not to fly to. On the map, <b>S</b>
@@ -147,8 +149,8 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         <li><b>Faults</b> show here, each with who would repair it and their chances. The engineers use spare parts
         from the hold, or a starport's yard does the work for a price (class A to C everything, D the hull only). Buy
         spares here at a starport, or sell them back at half the price. Each lost hull point is a Routine (6+) Mechanic
-        check of an hour, and everyone aboard with Mechanic works side by side, each on a point of their own, so two
-        Mechanics patch the hull in half the time.</li>
+        check of an hour. The best mechanic aboard does it, whatever their role, with everyone in a maintenance role and
+        any engineer who has Mechanic above 0. Each takes a point of their own, so two patch the hull in half the time.</li>
         <li><b>Refits and software:</b> plan a minor refit (weapons, sensors, computer, repair drones, fuel kit,
         accommodation, hidden compartments) and have a class A or B yard fit it. The yard takes a tenth of a day for
         each MCr1 of what it fits, at least a day; the jobs are done at once, so the biggest sets the time (a house
@@ -183,8 +185,10 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         remember.</li>
         <li><b>Passengers:</b> high and middle passage need a stateroom each and enough stewards; basic passengers
         double up or bed down in the hold; low passengers go in low berths. The crew need staterooms too: nobody is hired
-        without a berth to sleep in. Boarding takes 1D hours. Good service
-        builds the ship's name with passengers; lateness or poor service costs it.</li>
+        without a berth to sleep in. Change to a ship with too few beds, and the crew left over sleep in her hold at 2
+        tons each; if they don't fit, you can't change. Boarding takes 1D hours. Good service
+        builds the ship's name with passengers; lateness or poor service costs it. Four weeks past the time they were
+        promised, all but low passengers leave at the next starport and take their whole fare back.</li>
         <li><b>The starport:</b> some ports have a feature of their own (a trade nexus, a freeport, one short of a
         service...), listed with the port's details. Some have something going on for four weeks (a boom, a clampdown,
         piracy in the region...), shown on Comms while you are in the system. Each says what it changes.</li>
@@ -202,7 +206,8 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         fuel tank compartment). Pirates who board, and a patrol that searches after a fight, roll the same way, and
         take only what they find there. A world of Law Level 0 bans nothing and has no
         black market: its open market buys the Imperium's illegal goods, though it never sells them.</li>
-        <li><b>Stolen goods</b> are what we loot from a ship, a pirate's too, unless a letter of marque covers it. They
+        <li><b>Stolen goods</b> are what we loot from a ship, a pirate's too, unless a letter of marque covers it,
+        and a job's cargo still aboard when its time has run out. They
         have their own place in the hold, under a pirate flag. Carrying them is no crime and searches don't look for
         them, but the open market won't buy them. A corsair base or a world of Law Level 0 pays full price for them. Any black market contact
         cleans them for 10% of their market value, and then they sell like any others. Or hand them in at a starport,
@@ -316,7 +321,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         her roll to fire; if hers are worth twice ours, the other way round. The note under the buttons says which. She opened fire, so the fight is no crime of ours. After either, she won't hear
         another word. Beaten in a fight, she leaves too. Found, she can be worked on from within 10,000 km of her, stopped, or
         keeping station on her after an intercept (no need to close in); further off, her panel offers Intercept her.
-        Her crew can be taken aboard (staterooms, low berths, then the hold), her cargo taken off, her damage repaired
+        Her crew can be taken aboard (staterooms, low berths, then the hold), her cargo taken off, which takes 1D hours, her damage repaired
         from Engineering, and a prize crew of two put aboard to bring her in once she can move: her cargo comes in with
         her, so with a small hold that's the way to bring it all. A destroyed drive or power plant, or a destroyed jump
         drive with home a jump away, means she can never be moved: once all her crew are off she's abandoned, a
@@ -429,9 +434,10 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         <li>Salaries, maintenance and the mortgage are paid automatically as they fall due, if the account can cover
         them. Settings turns that off, to pay each by hand. Each pay day the crew put a fifth of their pay by, added
         to their mustering-out cash on their record; it comes out of the salary, not on top of it.</li>
-        <li><b>The mortgage:</b> pay what is due, pay it off, or refinance. Miss payments and the bank flags the ship,
+        <li><b>The mortgage:</b> pay what is due, or pay it off. Miss payments and the bank flags the ship,
         then makes a final demand. Ignore that and its tracers hunt her down; found at a starport, she is
-        repossessed.</li>
+        repossessed. A ship behind with her payments can be refinanced at a class A or B starport, once a year: what is
+        owed and a 2% charge go on the loan, and the payments drop by a quarter.</li>
         <li><b>The crew's benefits:</b> their mustering-out ship shares can count against the mortgage, and their cash
         can be pooled into the account (Settings). They take their part with them when they leave.</li>
       </ul>`,
@@ -503,13 +509,14 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         drive. Hits that land together add up, so more ion cannons stop bigger ships. Dead in space from the drain alone,
         a merchant decides whether to yield (8+, DM+2) and anyone else whether to surrender (10+), once for each ion hit;
         alongside her, boarding takes only Pilot 6+. When it ends, stand down to see what
-        came of it. A pirate destroyed leaves a wreck to strip; one that strikes, or is crippled and her crew surrender, is a prize: the bounty
+        came of it. A ship destroyed leaves a wreck to salvage; one that strikes, or is crippled and her crew surrender, is a prize: the bounty
         on each of her crew and the cash in her safe at once, and two of our crew sail her to any starport, naval base or scout base (not a
         corsair base), where she is condemned for 5% of her value new and of her cargo's, so taking her pays better. She stays on
         the sensors where the fight ended: pick her at Sensors and, alongside her, salvage her, take her or let her go. A ship
         that gives in to pirates loses what cargo their holds will carry, but not goods in hidden compartments they
         fail to find, and the cash aboard: Cr10,000 of petty cash and Cr1,000 for each of those aboard. The ship's
-        account is out of their reach.
+        account is out of their reach. A renowned pirate we were hired to stop counts once she is destroyed, or once our
+        prize crew are aboard her. Looting a prize takes 1D hours.
         <b>Last fight</b> keeps the most recent fight's log.</li>
         <li><b>Combat training</b> sets up a practice fight of your choosing, and shows how ready the ship is to
         fight. Nothing that happens in it counts.</li>
@@ -530,10 +537,13 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         <li><b>A Warning</b> comes of an attack by a ship they can name: her transponder was on, or somebody
         worked out who she was. Its
         starports and naval bases arrest her, unless the crew talk their way past, and its patrols come to arrest her
-        in its space.</li>
+        in its space. Hunters sent after us are the law wherever we are wanted, by a Warning or an extradition request
+        that reaches there.</li>
         <li><b>An Advisory</b> comes of one made running dark, when nobody worked out who she was: they have only a
         description. It makes the police
-        checks on approach and the searches harder. A ship built for piracy (a corsair, or one with a breaching tube,
+        checks on approach and the searches harder. Hunters with only an Advisory may inspect us: they roll Electronics
+        (sensors), 8+ with DM+2 to −2 for how good the description is, and look for goods stolen in that attack. If either
+        fits, they arrest us; if not, they let us go. Whoever fires first is in the wrong. A ship built for piracy (a corsair, or one with a breaching tube,
         a grappling arm, barbettes or bays) is on one everywhere.</li>
         <li><b>Running dark</b>, witnesses have to work out who we are. The ship attacked rolls as the fight begins, and
         the best placed of the ships within 50,000 km as it ends: Electronics (sensors), 8+ and more than our sensor
@@ -550,13 +560,15 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         another power with a treaty then arrests us on arrival; so do the power's own worlds in reach, if we have moved
         to a ship with no Warning on her.</li>
         <li><b>Our name as pirates</b> comes of how we treat our victims. A gentlemanly name softens the response and
-        makes merchants likelier to heave to; a violent one does the opposite.</li>
+        makes merchants likelier to heave to; a violent one does the opposite. An attack worse than our name moves it
+        most of the way there; a better one moves it back only a little.</li>
       </ul>
       <p><b>Clearing the record.</b></p>
       <ul>
         <li><b>The court:</b> surrender, or be arrested, and the case is heard. Whatever the sentence, it
         settles the attack it tried; once no attack they can name is left, the Warning, the extradition request and the
-        hunters go. The PRI and any Advisory stay.</li>
+        hunters go. The PRI and any Advisory stay. The court goes by the Law Level where the crime was done. With nobody
+        left to testify, and nobody who knew us having told of it, the case isn't proven (DM−4).</li>
         <li><b>A bought official</b> at a starport, found through a black-market contact (Comms, Contacts), can take
         the local power's Warning or Advisory off its lists, for a price and a Persuade check. Or the port police can
         be paid to wave the ship through there for three months.</li>

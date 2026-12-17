@@ -1,7 +1,7 @@
 /**
  * What Comms' panels share: the ship at this port, who deals for her, her course, and the words for prices.
  */
-import { cr, signed, esc } from "../shared/text";
+import { cr, signed, esc, possessive } from "../shared/text";
 import type { GameState } from "../shared/game";
 import type { World, Universe } from "../shared/universe";
 import { periodOf } from "../shared/calendar";
@@ -63,7 +63,7 @@ export function dealings(g: GameState, u: Universe, here: World) {
   const illegalAt = (good: Good | undefined, w: World) => {
     const ban = good ? banOf(good, w.profile.law) : null;
     if (ban === null) return "";
-    const why = good!.illegal ? `${esc(good!.name)} is illegal everywhere` : `${esc(good!.name)} is banned at Law Level ${ban} and over; ${esc(w.name)}'s is ${w.profile.law}`;
+    const why = good!.illegal ? `${esc(good!.name)} is illegal everywhere` : `${esc(good!.name)} is banned at Law Level ${ban} and over; ${possessive(esc(w.name))} is ${w.profile.law}`;
     return ` <span class="illegal" title="Illegal at ${esc(w.name)}: ${why}. The price is the black market's, if the crew find a supplier there (or a fixer, for 20%), and a search there would find it.">🚫</span>`;
   };
   /** "Jewell (1 jump): expected profit about +Cr9,000/t, could be −Cr2,000 to +Cr15,000" and the next best, quietly. */

@@ -289,7 +289,7 @@ export function mountCombat(onAct: (id: string) => void, onClose: () => void, tr
     const foes = enemiesOf(s), gone = s.fallen ?? [];
     if (foes.length + gone.length < 2) return "";
     const focus = s.focus ?? "e0";
-    const how: Record<string, string> = { "pirates destroyed": "destroyed", "pirates disabled": "disabled", "pirates fled": "fled", "boarders repelled": "cast off", yielded: "struck", escaped: "lost", taken: "taken" };
+    const how: Record<string, string> = { "pirates destroyed": "destroyed", "pirates disabled": "disabled", "pirates fled": "fled", yielded: "struck", escaped: "lost", taken: "taken" };
     return `<div class="cship pirate"><p class="world"><b>Their ships</b> <span class="m">${foes.length} in the fight</span></p><dl>
       ${foes.map((p) => `<dt>${p.key === focus ? "▶ " : ""}${esc(p.ship.name)}</dt><dd>${esc(p.ship.type)} · ${esc(BAND_NAME[p.range])}${p.docked ? ", docked" : ""} · hull ${p.ship.hull} of ${p.ship.hullMax}${p.fleeing ? ` · <span class="loss">running</span>` : ""}${p.locks.player ? " · locked on" : ""}${p.locks.pirate ? ` · <span class="loss">has a lock on us</span>` : ""}</dd>`).join("")}
       ${gone.map((f) => `<dt><s>${esc(f.ship.name)}</s></dt><dd><span class="m">${esc(f.ship.type)} · ${how[f.outcome] ?? f.outcome}</span></dd>`).join("")}</dl></div>`;

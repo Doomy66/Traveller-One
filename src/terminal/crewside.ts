@@ -1,7 +1,7 @@
 /**
  * Admin's side panel for the crew: one's record, their ageing, and every skill aboard.
  */
-import { cr, signed, esc, errText } from "../shared/text";
+import { cr, signed, esc, errText, possessive } from "../shared/text";
 import type { GameState } from "../shared/game";
 import { termsDue, ageNow, defaultPlan, ageingRolls, ownAnagathics, ANAGATHICS_CR, termEnds, termsOf, aimOptions, TERM_DAYS, termPension, SKILL_CHOICES, skillLevel, CAREER_CHOICES, tablesFor, LOSE_ORDERS, DOSES_A_TERM, DOSE_CR, aimedPlan, type TermPlan, type AnagathicsPay } from "../shared/ageing";
 import { shareCount, shipEquity, statScore, postStat, standardRoles, rolesText, skillChips, skillStatOf, aboardText, type CrewMember } from "../shared/crew";
@@ -139,7 +139,7 @@ export function showAgeing(side: HTMLElement, fresh = false): void {
       <p><b>${esc(m.name)}</b> <span class="m">${esc(m.postName || "no post")} · age ${ageNow(m, today)} · ${terms} term${terms === 1 ? "" : "s"}</span></p>
       <p class="m">${n === 1 ? "A term" : `${n} terms`} aboard ended${n > 1 ? `, the last` : ""} on ${ended}. ${r ? `${r === n ? (n === 1 ? "It ends" : "Each ends") : `${r} of them end`} with an ageing roll, 2D DM−${terms + 1 + n - r}${r > 1 ? " and worse" : ""}.` : "No ageing roll yet: under four terms."}</p>
       <label class="row">Aim for <select data-ageaim="${k}">${opt("", "Nothing: I'll choose the service and table", !p.aim)}${SKILL_CHOICES.map((s) => { const l = skillLevel(m, s); return opt(s, `${s}${l >= 0 ? ` (now ${l})` : ""}`, s === p.aim); }).join("")}</select></label>
-      ${p.aim ? (() => { const a = aims.find((x) => x.career === p.career && x.table === p.table) ?? aims[0]; return a ? `<p class="m">${a.rows === 1 ? "One" : a.rows} of the six rows of ${esc(a.label)}'s ${esc(a.table)} give${a.rows === 1 ? "s" : ""} ${esc(p.aim)}; advancement (${a.advancement}, ${Math.round(a.pass * 100)}%) gives another roll.${skillLevel(m, p.aim) >= 4 ? ` <span class="bad">${esc(p.aim)} is at 4 already: no more.</span>` : ""}</p>` : ""; })() : ""}
+      ${p.aim ? (() => { const a = aims.find((x) => x.career === p.career && x.table === p.table) ?? aims[0]; return a ? `<p class="m">${a.rows === 1 ? "One" : a.rows} of the six rows of ${possessive(esc(a.label))} ${esc(a.table)} give${a.rows === 1 ? "s" : ""} ${esc(p.aim)}; advancement (${a.advancement}, ${Math.round(a.pass * 100)}%) gives another roll.${skillLevel(m, p.aim) >= 4 ? ` <span class="bad">${esc(p.aim)} is at 4 already: no more.</span>` : ""}</p>` : ""; })() : ""}
       <label class="row">Served as <select data-agecareer="${k}">${(p.aim ? [...new Map(aims.map((x) => [x.career, x.label]))].map(([value, label]) => ({ value, label })) : CAREER_CHOICES).map((c) => opt(c.value, c.label, c.value === p.career)).join("")}</select></label>
       <label class="row">Skill table <select data-agetable="${k}">${p.aim
         ? aims.filter((x) => x.career === p.career).map((x) => opt(x.table, `${x.table} (${x.rows} of 6)`, x.table === p.table)).join("")

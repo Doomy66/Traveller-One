@@ -268,8 +268,8 @@ counter-espionage.
 - **A renowned pirate** is a real pirate, so attacking her is lawful anyway (law.ts counts only attacks on lawful
   ships). She is more dangerous than the run of pirates, and the police action is offered by officials, the local
   government or the Navy. She may be on the Navy's wanted list already.
-- **Disabled instead of destroyed**: for a police action, a pirate brought in alive as a prize (with her captain
-  aboard) counts as a full success. For revenge and the rest, she must be destroyed.
+- **Disabled instead of destroyed**: for a police action, a pirate taken as a prize, our prize crew aboard her,
+  counts as a full success (the user's, 17 December 2026: not merely disabled). For revenge and the rest, she must be destroyed.
 - **Proof**: the game knows when she is destroyed, so no proof is asked for.
 
 ## Anti-piracy (the user's description, 4 December 2026)
@@ -500,7 +500,7 @@ Agreed (Naval Intelligence and the Scout Service pay half as much again, as now;
 | Search and rescue: her location only | 2D x Cr5,000 | Cr35,000 |
 | Search and rescue: the crew rescued | 3D x Cr10,000 | Cr105,000 |
 | Search and rescue: the cargo retrieved | a quarter of the cargo's value | |
-| Search and rescue: the vessel brought in | a salvage award, a tenth of her value new (as a prize court's) | |
+| Search and rescue: the vessel brought in | a salvage award, 5% of her value new (as a prize court's) | |
 | Anti-piracy: the base found (the least partial success) | 4D x Cr20,000 | Cr280,000 |
 | Anti-piracy: each pirate ship destroyed or taken | 2D x Cr10,000, on top of bounties and finder's shares | Cr70,000 |
 | Anti-piracy: each captive handed in | Cr5,000, on top of the bounty | |

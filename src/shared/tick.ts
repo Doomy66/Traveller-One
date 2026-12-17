@@ -5,7 +5,7 @@
  * before it returns.
  */
 
-import { noticesLapsed } from "./law";
+import { noticesLapsed, chargeAt } from "./law";
 import { waitTick } from "./waituntil";
 import { crewUnsaved, writeCrew, readCrew } from "./crewstore";
 import { type Universe } from "./universe";
@@ -22,6 +22,7 @@ import { parkedUpkeep } from "./fleet";
 import { marqueAnswer } from "./marque";
 import { lawArrives } from "./trade/contraband";
 import { berth, atMarket, deliver } from "./trade/market";
+import { bunksFreed } from "./trade/passengers";
 import { payClaims, resolveEncounters } from "./encounters";
 import { OVERHEARD, rumourAt, withRumour, rumourHud, lostJobs, jobsHere, springTrap } from "./patrons";
 import { stationHere } from "./bases";
@@ -134,6 +135,8 @@ export function fallingDue(P: Play): void {
   if (next) { keep(P, next); }
   // The wounded heal as the days pass (crewlife.ts healed).
   if (P.game && P.universe) put(P, healed(P.game, P.crew, P.universe));
+  const bunks = P.game && P.crew.length ? bunksFreed(P.game, P.crew) : null;
+  if (bunks) keep(P, bunks);
 }
 
 /** What comes of being where she is: the law and the berth, the crew who leave, claims paid, a rumour, jobs done or lost, freight and mail delivered. Then what is out there (outThere). */
@@ -265,7 +268,9 @@ function nextEncounter(P: Play, on: Screens): boolean {
   const met = resolveEncounters(P.game, now(P.game), P.universe, (g, hour, kind, ship) => startFight(g, P.crew, P.universe!, hour,
     kind === "hostile" ? { foe: "raiders", ...(ship ? { ships: [{ name: ship, weight: 1 }] } : {}) }
     : kind === "arrest" ? { foe: "patrol", cause: "The system patrol, come to arrest us (we're on the watch lists)", ...lawFleet(g, P.universe!) }
-    : kind === "hunters" ? { foe: "hunters", cause: "Pirate hunters, sent after us", ...lawFleet(g, P.universe!) } : {}),
+    // Hunters are the law to a ship wanted where they find her; one they only have a description of, they inspect (foes.ts).
+    : kind === "hunters" ? chargeAt(g, hereOf(P.universe!, g), P.universe!) ? { foe: "hunters", cause: "Pirate hunters, sent after us", ...lawFleet(g, P.universe!) }
+      : { foe: "inspectors", cause: "Pirate hunters, after a ship of our description", ships: lawFleet(g, P.universe!).ships } : {}),
     // How far from the main world she was at the encounter's hour: the highport's DM counts only near it
     // (encounters.ts NEAR_PORT_KM). A trip's state keeps its start's clock, so her progress then is from that (a
     // fast-forward flies on hours past it before the terminal sees it: the review, 10 December 2026).

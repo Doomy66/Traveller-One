@@ -8,6 +8,7 @@
  * jump. Clearing the shadows uses the same method as PlanetHex's
  * clearOfShadows, keeping the heading as well so the ship can be drawn there.
  */
+import { possessive } from "./text";
 import { type GameState } from "./game";
 import { kmText } from "./distance";
 import { type StarSystem, starShadowAu } from "@planethex/gen/system";
@@ -600,7 +601,7 @@ export function destination(to: Location, bodies: readonly Body[]): string {
     case "docked": return b.name;
     case "landed": return to.site === "shore" ? `the shore of ${b.name}` : to.site === "ice" ? `the ice of ${b.name}` : to.site === "spot" ? (to.spot?.base ? `the corsair base on ${b.name}` : `the marked site on ${b.name}`) : `${b.name} starport`;
     case "orbit": return `orbit round ${b.name}`;
-    case "clear": return `deep space, clear of ${round.name}'s jump shadow`;
+    case "clear": return `deep space, clear of ${possessive(round.name)} jump shadow`;
     default: return "open space";
   }
 }

@@ -11,7 +11,9 @@
  * - Called on to heave to, a merchant yields on 2D 8+: DM+2 if she is unarmed and we are armed, +2 within Short
  *   range, -2 at Long or beyond, +1 if we outgun her two to one, -2 if she outguns us two to one, -1 if she is twice
  *   our tonnage or -2 at four times (the user's, 15 December 2026, design question A-Q7d: an 800 t Swan with four mounts
- *   yielded as readily as an unarmed Free Trader), -2 if her drive is the better, -4 if we are unarmed.
+ *   yielded as readily as an unarmed Free Trader), -2 if her drive is the better, -4 if we are unarmed. Only guns that
+ *   reach at the range she is at count, ours and hers (the user's, 17 December 2026: a laser drill good at Adjacent had
+ *   three merchants strike at up to 5,000 km); missiles reach at any.
  * - A merchant that runs gets away once she has kept the range at Medium or beyond for half an hour (five rounds)
  *   with a drive as good as ours, making for the jump limit or the starport's protection.
  */
@@ -22,7 +24,7 @@ import { KIND, kindAt, type ContactKind, type Role } from "../kinds";
 import { FOES, type FoeId } from "./foes";
 import { crewedShip, foeShipName, pirateShip, shipOfDesign, type CombatShip, handsOf, theirPosts } from "./ships";
 import {
-    pointDefence, thrustNow, canFire, inRange, bandIndex, sensorReach, check, say, lockOn, warheadIn, cantFire,
+    pointDefence, thrustNow, canFire, firepower, inRange, bandIndex, sensorReach, check, say, lockOn, warheadIn, cantFire,
     type CombatState, type PirateMind
 } from "./engine";
 import { PIRATES, gunsUp, readyToFire, jamIncoming, fixWorst } from "./pirates";
@@ -123,20 +125,18 @@ export function contactShip(c: { name: string; kind: ContactKind; tons?: number;
   return { ship, foe: foe.id, lawful: true };
 }
 
-const guns = (sh: CombatShip) => sh.mounts.filter((m) => canFire(sh, m)).reduce((t, m) => t + m.groups.reduce((u, g) => u + (g.sand || g.repulsor ? 0 : g.missile ? 4 * g.count : g.dice * g.count * g.multiple), 0), 0);
-
 /** A merchant captain's DMs to yield: called on to heave to, or her power drained by an ion hit. */
 function yieldDMs(s: CombatState): { label: string; dm: number }[] {
   const me = s.ships.player, sh = s.ships.pirate;
-  const ourGuns = guns(me), theirs = guns(sh), band = bandIndex(s.range);
+  const ourGuns = firepower(me, s.range), theirs = firepower(sh, s.range), band = bandIndex(s.range);
   return [
-    { label: "she's unarmed, we're not", dm: ourGuns > 0 && theirs === 0 ? 2 : 0 },
+    { label: firepower(sh) > 0 ? "none of her guns reaches, ours do" : "she's unarmed, we're not", dm: ourGuns > 0 && theirs === 0 ? 2 : 0 },
     { label: band <= bandIndex("short") ? "within Short range" : band >= bandIndex("long") ? "Long range or more" : "range", dm: band <= bandIndex("short") ? 2 : band >= bandIndex("long") ? -2 : 0 },
     { label: "we outgun her two to one", dm: theirs > 0 && ourGuns >= 2 * theirs ? 1 : 0 },
     { label: "she outguns us two to one", dm: ourGuns > 0 && theirs >= 2 * ourGuns ? -2 : 0 },
     { label: sh.tons >= 4 * me.tons ? "she's four times our size" : "she's twice our size", dm: sh.tons >= 4 * me.tons ? -2 : sh.tons >= 2 * me.tons ? -1 : 0 },
     { label: "her drive is the better", dm: thrustNow(s, "pirate") > thrustNow(s, "player") ? -2 : 0 },
-    { label: "we're unarmed", dm: ourGuns === 0 ? -4 : 0 },
+    { label: firepower(me) > 0 ? "none of our guns reaches her" : "we're unarmed", dm: ourGuns === 0 ? -4 : 0 },
     // Our name as pirates (law.ts nameYieldDM), carried into the fight from the game.
     ...(s.nameDM ? [{ label: s.nameDM > 0 ? "our name for letting crews go" : "our name for violence", dm: s.nameDM }] : []),
   ];

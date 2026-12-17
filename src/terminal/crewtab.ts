@@ -3,7 +3,7 @@
  */
 import { writeCrew } from "../shared/crewstore";
 import { ourShip } from "../shared/combat/ourship";
-import { signed, esc } from "../shared/text";
+import { signed, esc, possessive } from "../shared/text";
 import type { GameState } from "../shared/game";
 import { termsDue, ageNow } from "../shared/ageing";
 import { rosterOf, levelFor, postStatOf, statScore, postStat, standardRoles, rolesText, takeRole, giveRole, type CrewMember } from "../shared/crew";
@@ -245,7 +245,7 @@ export function wireCrew(b: HTMLElement, side: HTMLElement, g: GameState): () =>
       // They stay at the port looking for a berth, and can be hired back here for a while (formerHere); the dead are
       // given into the port's care.
       S.crew = S.crew.filter((_, j) => j !== i);
-      if (m.dead) { S.game = { ...g, ship: { ...g.ship, log: logged(g, `${m.name} (${rolesText(m)}), dead since ${m.dead}, given into the care of ${hereOf(S.universe!, g).name}'s port.`) } }; writeGame(S.game, S.crew); }
+      if (m.dead) { S.game = { ...g, ship: { ...g.ship, log: logged(g, `${m.name} (${rolesText(m)}), dead since ${m.dead}, given into the care of ${possessive(hereOf(S.universe!, g).name)} port.`) } }; writeGame(S.game, S.crew); }
       else writeGame(withFormer(S.game!, m), S.crew);
       poolFunds(S);
       show("admin");

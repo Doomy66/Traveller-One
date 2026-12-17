@@ -2,10 +2,10 @@
  * What waits on the captain at Piloting: encounters, courts, searches, and being stranded.
  */
 import { cameOf } from "../shared/shiplog";
-import { esc } from "../shared/text";
+import { esc, possessive } from "../shared/text";
 import type { GameState } from "../shared/game";
 import { areaRel } from "../shared/missions";
-import { running, areaCentre, inSearchArea, sweepBlock, uncovered, startSweep } from "../shared/missionplay";
+import { running, areaCentre, inSearchArea, sweepBlock, uncovered, startSweep, takeBeaten } from "../shared/missionplay";
 import { S } from "./session";
 import { V } from "./view";
 import { show, showMessage, switchTo, current, did, written } from "./shell";
@@ -16,10 +16,10 @@ import { sentenceText, serve } from "../shared/trade/contraband";
 import { payFine } from "../shared/trade/market";
 import { mortgageState } from "../shared/mortgage";
 import { hoursText, d6 } from "../shared/rules";
-import { prizeBar, prizeCrewFrom, takePrize } from "../shared/marque";
+import { prizeBar, prizeCrewFrom } from "../shared/marque";
 import { holdNote, prizeNote } from "./contacts";
 import { handInPrize } from "./lawview";
-import { answerDistress, salvage, ignoreEvent, leaveFind } from "../shared/encounters";
+import { answerDistress, ignoreEvent, leaveFind } from "../shared/encounters";
 import { startFight } from "../shared/fights";
 import { lootPrize } from "../shared/combat/game";
 import type { CrewMember } from "../shared/crew";
@@ -74,11 +74,11 @@ export function eventsHtml(c: Chart, q: Courses): string {
   const eventHtml = resultHtml + (ev ? `<div class="event"><p class="world"><b>${esc(ev.title)}</b></p><p>${esc(ev.text)}</p>
     ${ev.prizeOffer ? (() => { const why = prizeBar(g, S.crew, ev.prizeOffer); return `<button type="button" class="act" id="ev-takeprize" ${why ? `disabled title="${esc(why)}"` : ""}>Take her as a prize</button>
       <button type="button" class="act" id="ev-loot" ${ev.prizeOffer.looted ? `disabled title="Looted already"` : ""}>Loot her</button>${holdNote(ev.prizeOffer)}${why ? `<p class="note">${esc(why)}.</p>` : prizeNote(ev.prizeOffer, prizeCrewFrom(S.crew)!)}`; })()
-    : ev.kind === "distress" ? `<button type="button" class="act" id="ev-answer">Answer it</button>` : `<button type="button" class="act" id="ev-salvage">Salvage it</button>`}
-    <button type="button" class="small" id="ev-ignore">${ev.kind === "distress" ? "Ignore it" : ev.prizeOffer ? "Let her go" : "Leave it"}</button></div>` : "");
+    : `<button type="button" class="act" id="ev-answer">Answer it</button>`}
+    <button type="button" class="small" id="ev-ignore">${ev.prizeOffer ? "Let her go" : "Ignore it"}</button></div>` : "");
   // Caught with contraband (contraband.ts): the court's sentence, a choice where it gives one.
   const ct = g.ship.court;
-  const courtHtml = ct ? `<div class="event court"><p class="world"><b>Before ${esc(ct.where)}'s court</b></p>
+  const courtHtml = ct ? `<div class="event court"><p class="world"><b>Before ${possessive(esc(ct.where))} court</b></p>
     <p>${ct.id.endsWith("|piracy") ? `${esc(ct.how)}, for ${esc(ct.what)}. Piracy: ${esc(ct.roll)}.` : `${esc(ct.how)} and found ${esc(ct.what)}, now seized. Smuggling: ${esc(ct.roll)}.`}</p>
     <p>${ct.options.length > 1 ? "The court lets us choose:" : "The sentence:"}</p>
     ${ct.options.map((s, i) => `<button type="button" class="${s.k === "fine" || s.k === "dismissed" || s.k === "exile" || s.k === "prison" ? "act" : "small danger"}" data-icon="⚖️" data-serve="${i}" ${trip ? "disabled title=\"Heard once the ship has stopped\"" : ""}>${esc(sentenceText(s, ct.where))}</button>`).join(" ")}
@@ -91,7 +91,7 @@ export function eventsHtml(c: Chart, q: Courses): string {
     const goThere = c && anchor && !inArea && !g.ship.combat ? go({ mode: "space", body: anchor.key, x: c.x, y: c.y, rel: { x: c.x - anchor.x, y: c.y - anchor.y } }, "Go to the search area") : "";
     const left = uncovered(r).length;
     return `<h3 class="mission-head">Search: the ${esc(r.ship.name)}</h3>
-      <p class="m">${esc(p.who)}'s mission. Lost ${esc(r.where)}: ${left} of ${r.patches} patches still to search, shaded on the map.</p>
+      <p class="m">${possessive(esc(p.who))} mission. Lost ${esc(r.where)}: ${left} of ${r.patches} patches still to search, shaded on the map.</p>
       ${goThere}
       <div class="acts"><button type="button" class="act" data-sweep="${esc(p.id)}" ${why ? `disabled title="${esc(why)}"` : ""}>Search the area · 1D hours</button></div>
       <p class="note">${why ? `${esc(why)}. ` : ""}One sweep is Analysing Sensor Data: Average (8+) Electronics (sensors), INT, with the sensors' DM. Success covers a patch, Effect 4+ two.</p>`;
@@ -111,7 +111,6 @@ export function wireEvents(side: HTMLElement, c: Chart): void {
     showMessage(r.text, false);
   });
   side.querySelector<HTMLButtonElement>("#ev-answer")?.addEventListener("click", () => settleEvent((g) => answerDistress(g, (x) => startFight(x, S.crew, u, 7, { range: "close", cause: "A pirate's trap", surprise: true }))));
-  side.querySelector<HTMLButtonElement>("#ev-salvage")?.addEventListener("click", () => settleEvent((g) => salvage(g, u)));
   // Stranded: the SOS sent (sos.ts), charged now.
   side.querySelector<HTMLButtonElement>("#sos-send")?.addEventListener("click", () => {
     const g = S.game!, here = hereOf(u, g);
@@ -120,7 +119,7 @@ export function wireEvents(side: HTMLElement, c: Chart): void {
   });
   side.querySelector<HTMLButtonElement>("#ev-loot")?.addEventListener("click", () => settleEvent(lootPrize));
   side.querySelector<HTMLButtonElement>("#ev-takeprize")?.addEventListener("click", () => {
-    did(takePrize(S.game!, S.crew), (r) => { S.crew = r.crew; settleEvent(() => r.g, r.crew); });
+    did(takeBeaten(S.game!, S.crew), (r) => { S.crew = r.crew; settleEvent(() => r.g, r.crew); });
   });
   side.querySelector<HTMLButtonElement>("#ev-ignore")?.addEventListener("click", () => settleEvent(ignoreEvent));
   // A find's notice: intercept her (targeted, as Sensors would), or leave her adrift.

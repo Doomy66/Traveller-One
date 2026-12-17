@@ -1,7 +1,7 @@
 /**
  * Old saves put right as the terminal starts: the few fixes that need the charts or the crew (oldsaves.ts has the rest).
  */
-import { derelictOf, withFind } from "./encounters";
+import { aboutAboard, WRECK_DM, WRECK_TEXT, derelictOf, withFind } from "./encounters";
 import type { Play } from "./tick";
 import type { Universe } from "./universe";
 import type { GameState } from "./game";
@@ -28,10 +28,14 @@ export function gameFixes(P: Play, u: Universe): void {
   if (asked) keep(asked);
   // A find waited on the captain as an encounter; now she is on the sensors (encounters.ts Derelict), and targeted.
   const ev = P.game!.ship.event;
-  if (ev?.kind === "salvage" && !ev.prizeOffer && !ev.pirate) {
+  if (ev?.kind === "salvage" && !ev.prizeOffer) {
     const { event: _e, ...ship } = P.game!.ship, what = ev.title.replace(/^Salvage: /, "");
     keep(withFind({ ...P.game!, ship }, { ...derelictOf(ev.id, P.game!.date, P.game!.at, /pod/i.test(what) ? null : { what }), aim: true }));
   }
+  // A beaten ship's wreck was an encounter of its own, its turrets sold one by one: now a derelict like any other (encounters.ts wreckFind).
+  const finds = P.game!.ship.derelicts;
+  if (finds?.some((d) => d.beaten && !d.beaten.prizeOffer)) keep({ ...P.game!, ship: { ...P.game!.ship, derelicts: finds.map(({ beaten, ...d }) => (!beaten || beaten.prizeOffer ? { ...d, ...(beaten ? { beaten } : {}) }
+    : { ...d, what: "a wreck", dm: WRECK_DM, hurt: WRECK_TEXT, ...aboutAboard(d.tons), loot: { stolen: true as const } })) } });
   // Docking or landing didn't drop the target: berthed, with no chase under way, she goes.
   if (P.game!.ship.target && !P.game!.ship.chase && berthed(P.game!)) { const { target: _t, ...ship } = P.game!.ship; keep({ ...P.game!, ship }); }
   // A chase from before targets were kept (chase.ts): dropped; any course it set is flown to its end.

@@ -6,21 +6,21 @@ import { cameOf } from "../shared/shiplog";
 import { type GameState } from "../shared/game";
 import { contactsIn, kmBetween, contactPosition, type Contact } from "../shared/traffic";
 import { rangeBand, kmText } from "../shared/distance";
-import { jobOfContact, rivalOf, RIVAL_COLOUR, MISSION_COLOUR, takeHerCrew, takeHerCargo, salvageHer, crewHer, lostShipJob, nobodyAboard, repairHerBlock, type WarnHow } from "../shared/missionplay";
+import { jobOfContact, rivalOf, RIVAL_COLOUR, MISSION_COLOUR, takeHerCrew, takeBeaten, huntedFor, sinkBeaten, takeHerCargo, salvageHer, crewHer, lostShipJob, nobodyAboard, repairHerBlock, type WarnHow } from "../shared/missionplay";
 import { type Universe, type World } from "../shared/universe";
 import { clockHours } from "../shared/calendar";
 import { nearestBase } from "../shared/corsair";
-import { coverOf, cargoBase, prizeWorth, PRIZE_SHARE, OUTLAW_SHARE, prizeBar, prizeCrewFrom, takePrize, crewFind, type PrizeOffer } from "../shared/marque";
+import { coverOf, cargoBase, prizeWorth, PRIZE_SHARE, OUTLAW_SHARE, prizeBar, prizeCrewFrom, crewFind, type PrizeOffer } from "../shared/marque";
 import { S } from "./session";
 import { attackShip, warnShip, hailShip } from "../shared/fights";
 import { switchTo, showMessage, did, written } from "./shell";
 import { V } from "./view";
 import { missionViews } from "./missionview";
 import { actButton, type Act } from "./html";
-import { esc, signed, andList } from "../shared/text";
+import { esc, signed, andList, possessive } from "../shared/text";
 import { herKm, besideFind, stopByFind, interceptHer, stopBeside, chaseBlocked, targetHer, interceptTarget, closeIn, breakOffChase, dropTarget, answerHer, letHerGo } from "../shared/pursuit";
 import type { CrewMember } from "../shared/crew";
-import { claimWorth, salvageHours, salvageDM, asEvent, salvage, ignoreEvent, salvageDerelict, leaveFind, claimFind } from "../shared/encounters";
+import { claimWorth, findName, pickOne, salvageHours, salvageDM, asEvent, ignoreEvent, salvageDerelict, leaveFind, claimFind } from "../shared/encounters";
 import { hoursText } from "../shared/rules";
 import { boardAndLoot, lootPrize } from "../shared/combat/game";
 import type { StationId } from "../shared/stations";
@@ -118,7 +118,7 @@ export function missionShip(g: GameState, c: Contact) {
   // Damage of hers our crew can mend, at Engineering.
   const mend = lost && !!r?.found && !r.crewed && !r.salvaged && !r.stripped && (r.faults ?? []).some((f) => !f.destroyed);
   const full = `The mission in full: <button type="button" class="link" data-mopen="${esc(j.id)}">Comms, Contacts</button>.`;
-  return { j, views, title: `${j.who}'s mission`, full, repair: mend ? { why: repairHerBlock(g, j, km(j)) } : null };
+  return { j, views, title: `${possessive(j.who)} mission`, full, repair: mend ? { why: repairHerBlock(g, j, km(j)) } : null };
 }
 
 /** The same on Piloting, buttons and all. */
@@ -129,10 +129,10 @@ export function missionShipHtml(g: GameState, c: Contact): string {
 }
 
 /**
- * Salvage work begun alongside a find (encounters.ts salvageDerelict, missionplay.ts salvageHer): what came of it on the
+ * Work begun alongside a find (encounters.ts salvageDerelict, missionplay.ts salvageHer and takeHerCargo): what came of it on the
  * HUD, and the hours it takes fast-forwarded, as a search is.
  */
-function salvageWork(r: { g: GameState; text: string; hours: number }, crew?: CrewMember[]): void {
+export function salvageWork(r: { g: GameState; text: string; hours: number }, crew?: CrewMember[]): void {
   if (!r.text) return;
   if (crew) S.crew = crew;
   const k = r.hours > 0 ? r.g.ship.busy?.tasks[r.g.ship.busy.tasks.length - 1] : undefined;
@@ -146,7 +146,7 @@ function salvageWork(r: { g: GameState; text: string; hours: number }, crew?: Cr
 export const DERELICT_COLOUR = LOOKS.salvage.colour;
 
 /**
- * What an encounter worked from Sensors came to (a beaten ship's wreck or prize, encounters.ts asEvent): the lines it
+ * What an encounter worked from Sensors came to (a beaten ship's prize, encounters.ts asEvent): the lines it
  * logged, and the hours of the work it started, for salvageWork.
  */
 function eventWork(before: GameState, after: GameState): { g: GameState; text: string; hours: number } {
@@ -176,21 +176,18 @@ export function findOf(g: GameState, c: Contact, km: number): { group: ActGroup;
   const d = c.derelict ? (g.ship.derelicts ?? []).find((x) => x.id === c.derelict) : undefined;
   if (!d) return null;
   const why = besideFind(g, c.id, km), id = esc(d.id);
-  // A ship beaten in a fight: her wreck to strip, or a prize to take (or, under a letter, to loot), as at Piloting before.
-  if (d.beaten) {
-    const ev = d.beaten, o = ev.prizeOffer, head = `<h3>${esc(ev.title)}</h3><p class="m">${esc(ev.text)}</p>`;
-    if (o) {
-      const pw = why ?? prizeBar(g, S.crew, o);
-      return { html: `${head}${holdNote(o)}${pw ? "" : prizeNote(o, prizeCrewFrom(S.crew)!)}`, group: { title: "Prize", note: pw ?? undefined, acts: [
+  // A ship that struck to us in a fight: a prize to take, or to loot.
+  const ev = d.beaten, o = ev?.prizeOffer;
+  if (ev && o) {
+    const head = `<h3>${esc(ev.title)}</h3><p class="m">${esc(ev.text)}</p>`;
+    const pw = why ?? prizeBar(g, S.crew, o);
+    return { html: `${head}${holdNote(o)}${pw ? "" : prizeNote(o, prizeCrewFrom(S.crew)!)}`, group: { title: "Prize", note: pw ?? undefined, acts: [
         { label: "Take her as a prize", data: `data-beatprize="${id}"`, why: pw },
         { label: "Loot her", data: `data-beatloot="${id}"`, why: why ?? (o.looted ? "Looted already" : boardAndLoot(g, o).nothing ? (o.cargo.length ? "Our hold is full" : "She has nothing to take") : null) },
+        ...(huntedFor(g, o) ? [{ label: "Destroy her", data: `data-beatsink="${id}"`, why }] : []),
         { label: "Let her go", data: `data-beatleave="${id}"` }] } };
-    }
-    return { html: head, group: { title: "Salvage", note: why ?? undefined, acts: [
-      { label: "Salvage her", data: `data-beatwork="${id}"`, why },
-      { label: "Leave her", data: `data-beatleave="${id}"` }] } };
   }
-  const title = `<h3>Salvage: the ${esc(d.name.toLowerCase())}</h3>`, leave = { label: d.pod ? "Leave it" : "Leave her", data: `data-findleave="${id}"` };
+  const title = `<h3>Salvage: the ${esc(findName(d))}</h3>`, leave = { label: d.pod ? "Leave it" : "Leave her", data: `data-findleave="${id}"` };
   if (d.repairable) {
     const crewWhy = why ?? prizeBar(g, S.crew), party = prizeCrewFrom(S.crew);
     return { html: `${title}
@@ -209,17 +206,17 @@ export function findOf(g: GameState, c: Contact, km: number): { group: ActGroup;
 
 /** The buttons of a find (findOf). */
 export function wireDerelict(root: HTMLElement): void {
-  for (const b of root.querySelectorAll<HTMLButtonElement>("button[data-findwork], button[data-findleave], button[data-findclaim], button[data-findcrew], button[data-beatwork], button[data-beatloot], button[data-beatprize], button[data-beatleave]")) b.addEventListener("click", () => {
+  for (const b of root.querySelectorAll<HTMLButtonElement>("button[data-findwork], button[data-findleave], button[data-findclaim], button[data-findcrew], button[data-beatloot], button[data-beatprize], button[data-beatsink], button[data-beatleave]")) b.addEventListener("click", () => {
     if (b.disabled || !S.game || !S.universe) return;
     const d = b.dataset, g0 = S.game, u = S.universe;
     // A beaten ship: put back as the encounter she was, and worked as one (encounters.ts asEvent).
-    const beat = d.beatwork ?? d.beatloot ?? d.beatprize;
+    const beat = d.beatloot ?? d.beatprize ?? d.beatsink;
     if (beat) {
-      const g1 = asEvent(stopByFind(g0, u), beat);
+      const g1 = asEvent(pickOne(stopByFind(g0, u), beat), beat);
       if (!g1) return;
-      if (d.beatwork) salvageWork(eventWork(g1, salvage(g1, u)));
-      else if (d.beatloot) salvageWork(eventWork(g1, lootPrize(g1)));
-      else did(takePrize(g1, S.crew), (r) => salvageWork(eventWork(g1, r.g), r.crew));
+      if (d.beatloot) salvageWork(eventWork(g1, lootPrize(g1)));
+      else if (d.beatsink) salvageWork(eventWork(g1, sinkBeaten(g1)));
+      else did(takeBeaten(g1, S.crew), (r) => salvageWork(eventWork(g1, r.g), r.crew));
       return;
     }
     // Left or claimed, an intercept of her ends where we are.
@@ -238,7 +235,7 @@ export function wireMissionShip(root: HTMLElement): void {
     const d = b.dataset, g0 = S.game!, u = S.universe!;
     if (d.herintercept) { const r = interceptHer(g0, u, d.herintercept); if (typeof r === "string") showMessage(r); else writeGame(r); }
     else if (d.takecrew) writeGame(takeHerCrew(stopBeside(g0, u), S.crew, d.takecrew));
-    else if (d.takecargo) writeGame(takeHerCargo(stopBeside(g0, u), d.takecargo));
+    else if (d.takecargo) salvageWork(takeHerCargo(stopBeside(g0, u), d.takecargo));
     else if (d.salvageher) salvageWork(salvageHer(stopBeside(g0, u), d.salvageher));
     else if (d.crewher) {
       const party = prizeCrewFrom(S.crew);

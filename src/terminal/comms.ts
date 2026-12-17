@@ -1,7 +1,7 @@
 /**
  * Comms: the market, freight and passengers, contacts and missions, and the shipyard's ships.
  */
-import { cr, signed, esc } from "../shared/text";
+import { cr, signed, esc, possessive } from "../shared/text";
 import { courtFirst } from "../shared/tasks";
 import { periodOf } from "../shared/calendar";
 import { S } from "./session";
@@ -65,7 +65,7 @@ export function comms(): () => void {
     <h3>Dealing</h3>
     <p>${esc(dealer.name)} deals for the ship (${signed(dealer.dm)} on the price roll${dealer.cut ? `, takes ${dealer.cut * 100}%` : ""}).</p>
     ${canTrade(here) ? `<p>Trade lanes: ${esc(laneHere.label)} <span class="m">${laneNote(laneHere)}</span></p>` : ""}
-    ${canTrade(here) && (portFeature(here) || portEvent(here, periodOf(g.date))) ? `<h3>The starport</h3>${portLines(here, g, true)}${port !== here.at ? `<p class="note">These are ${esc(here.name)}'s main starport's: not this one's.</p>` : ""}` : ""}
+    ${canTrade(here) && (portFeature(here) || portEvent(here, periodOf(g.date))) ? `<h3>The starport</h3>${portLines(here, g, true)}${port !== here.at ? `<p class="note">These are ${possessive(esc(here.name))} main starport's: not this one's.</p>` : ""}` : ""}
     ${trading ? `<label class="opt"><input type="checkbox" id="hire-broker" ${hired ? "checked" : ""}> Hire a local broker
       <span class="m">Broker ${local.skill}, +2 for local knowledge (${signed(local.dm)} in all), takes 10% of every deal at ${esc(here.name)} this period. ${local.dm > ours.dm ? "Better than the crew's." : "No better than the crew's."}</span></label>` : ""}
     <h3>Hold</h3><dl><dt>Capacity</dt><dd>${SHIP.cargoCapacity} t</dd><dt>Loaded</dt><dd>${used} t</dd><dt>Credits</dt><dd>${cr(g.ship.credits)}</dd></dl>

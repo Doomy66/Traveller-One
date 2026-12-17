@@ -20,18 +20,27 @@
  * The first ship always comes, as she always has; only those with her are held back.
  */
 
-export type FoeId = "pirates" | "vargr" | "raiders" | "zhodani" | "swordWorlds" | "rebels" | "terrorists" | "merchant" | "patrol" | "hunters";
+export type FoeId = "pirates" | "vargr" | "raiders" | "zhodani" | "swordWorlds" | "rebels" | "terrorists" | "merchant" | "patrol" | "hunters" | "inspectors";
 
 export interface Temper {
   /** They hold fire, but for aimed shots up close, once the target's hull is down to this (1: always; a patrol fires only to disable). */
   holdAt: number;
   /** They stop firing even up close once it's down to this (and board instead). */
   stopAt: number;
+  /** They stop so only while their own hull is at least this (the law's heavier ships); left out, whatever it is. */
+  soundAt?: number;
   /** They break off once their own hull is below this. */
   breakOff: number;
   /** The most turrets they fire in a round (after a prize, not a wreck; terrorists fire everything). */
   volley?: number;
 }
+
+/**
+ * The heavier ships the law sends once its usual ones have been beaten (fights.ts lawFleet): they fire everything. With our
+ * hull down to 40% they stop and call on us once more, while their own is three quarters sound or better; hurt worse than
+ * that they are in a proper fight, and keep firing (the user's, 17 December 2026).
+ */
+export const HEAVY_TEMPER: Temper = { holdAt: 0, stopAt: 0.4, soundAt: 0.75, breakOff: 0.2 };
 
 export interface Foe {
   id: FoeId;
@@ -47,6 +56,8 @@ export interface Foe {
   complied?: string;
   ships: readonly { name: string; weight: number }[];
   names: readonly string[];
+  /** Whose names their ships go by (shipnames.ts powerShipName): their own power's, or the space they are met in (combat/game.ts startPirates). */
+  space?: string;
   /** Crew skill: the lowest, and the chance of one level more. */
   skill: number;
   better: number;
@@ -55,7 +66,7 @@ export interface Foe {
    * What they take if they win. `credits`: above 0, they take the cash aboard, all of it (combat/game.ts cashAboard: Cr10,000 and Cr1,000 a head; the
    * user's, 9 December 2026). The figure itself no longer counts: it was the most of the account they took.
    */
-  take: { cargo: boolean; credits: number; spares?: boolean; fuel?: number; search?: boolean; arrest?: boolean };
+  take: { cargo: boolean; credits: number; spares?: boolean; fuel?: number; search?: boolean; arrest?: boolean; /** Arrested only if they find we are who they are after (combat/inspect.ts). */ inspect?: boolean };
   /** Their answer when we demand they heave to (a ship we picked out of the traffic), if they refuse. */
   refuse?: string;
   /** Outcomes said their own way, "{ship}" for her name (combat/engine.ts outcomeText). */
@@ -69,6 +80,42 @@ export interface Foe {
 }
 
 const PIRATE_SHIPS = [{ name: "Free Trader", weight: 4 }, { name: "Scout/Courier", weight: 3 }, { name: "Far Trader", weight: 2 }, { name: "Safari Ship", weight: 1 }, { name: "Corsair", weight: 1 }];
+
+// Sent to hunt pirates after an attack provoked a response (law.ts): mercenaries or a world's own warships,
+// who want the crew alive for the court (and the bounty).
+const HUNTERS: Foe = {
+  id: "hunters", label: "Pirate hunters", they: "the hunters", craft: "the hunters' ship",
+  hail: "Pirate vessel, you are wanted for piracy. Heave to and surrender. We'd rather take you alive.",
+  comply: "They board and arrest the crew: the case goes before the court",
+  complied: "The ship heaved to; the hunters came aboard and arrested the crew.",
+  ships: [{ name: "Patrol Corvette", weight: 3 }, { name: "Corsair", weight: 1 }, { name: "Gazelle", weight: 1 }],
+  names: ["Retribution", "Long Arm", "Justice Done", "Nemesis", "Steel Warrant", "Pursuit"],
+  skill: 2, better: 0.6, temper: { holdAt: 0.7, stopAt: 0.4, breakOff: 0.3, volley: 2 }, take: { cargo: false, credits: 0, arrest: true },
+  group: { budget: 3, more: [0.35], craft: true },
+  outcomes: {
+    surrendered: "We surrendered; the hunters boarded and arrested the crew.",
+    boarded: "The hunters fought their way aboard and arrested the crew.",
+    "pirates fled": "The hunters broke off.",
+    "pirates disabled": "The hunters' ship was disabled.",
+    "pirates destroyed": "The hunters' ship was destroyed.",
+    taken: "Our boarders took the hunters' ship; her crew are our prisoners.",
+    escaped: "We got clear of the hunters.",
+  },
+};
+
+/**
+ * Hunters where nothing names us: an Advisory, but neither a Warning nor an extradition request that reaches here. They have
+ * no right to arrest us out of hand, so they stop us for an inspection (combat/inspect.ts), and firing back when they
+ * fire first is no offence (the user's, 17 December 2026). In all else they are hunters.
+ */
+const INSPECTORS: Foe = {
+  ...HUNTERS, id: "inspectors",
+  hail: "We're hunting a pirate, and you fit the description. Heave to and stand by to be inspected.",
+  comply: "They come aboard, hold the ship up to the description on the Advisory and look for what was stolen: if either fits they arrest the crew, and if not they let us go",
+  complied: "The ship heaved to, and the hunters came aboard to inspect her.",
+  take: { ...HUNTERS.take, inspect: true },
+  outcomes: { ...HUNTERS.outcomes, surrendered: "We surrendered, and the hunters came aboard to inspect the ship.", boarded: "The hunters fought their way aboard." },
+};
 
 export const FOES: Readonly<Record<FoeId, Foe>> = {
   pirates: {
@@ -85,7 +132,7 @@ export const FOES: Readonly<Record<FoeId, Foe>> = {
     hail: "Cut your drive and open your hold. Do it now, or we open you.",
     comply: "They take as much cargo as they can carry and the cash aboard; no shots fired",
     ships: [{ name: "Corsair", weight: 3 }, { name: "Free Trader", weight: 2 }, { name: "Far Trader", weight: 1 }],
-    names: ["Ghaerrou's Fang", "Rrugz", "Kforuzeng", "Aeknou Raider", "Thirsting Moon", "Uerrgh", "Long Hunt", "Gvoerz"],
+    names: [], space: "V",
     skill: 1, better: 0.5, temper: { holdAt: 0.6, stopAt: 0.3, breakOff: 0.5, volley: 2 }, take: { cargo: true, credits: 0.24 },
     // A pack: Vargr corsairs seldom hunt alone.
     group: { budget: 2, more: [0.5, 0.3], craft: true },
@@ -105,7 +152,7 @@ export const FOES: Readonly<Record<FoeId, Foe>> = {
     comply: "They board and search the hold: contraband seized and fined, and the ship sent on its way",
     complied: "The ship heaved to for inspection.",
     ships: [{ name: "Patrol Corvette", weight: 1 }],
-    names: ["Iezhdiapr", "Chtiavlats", "Shtiaplqie", "Zdiedl", "Vlezhdia", "Tlianzh"],
+    names: [], space: "Zh",
     skill: 2, better: 0.5, temper: { holdAt: 1, stopAt: 0.4, breakOff: 1 / 3, volley: 1 }, take: { cargo: false, credits: 0, search: true },
     group: { budget: 3, flight: { name: "Kia Heavy Fighter", chance: 0.35, min: 2, max: 3, callsign: "Iezhd" } },
   },
@@ -115,7 +162,7 @@ export const FOES: Readonly<Record<FoeId, Foe>> = {
     comply: "They board and search the hold: contraband seized and fined, and the ship sent on its way",
     complied: "The ship heaved to for inspection.",
     ships: [{ name: "Patrol Corvette", weight: 1 }],
-    names: ["Hrafnkel", "Sigurd's Oath", "Tyrfing", "Gram", "Skofnung", "Hjalmar", "Dainsleif"],
+    names: [], space: "Sw",
     skill: 2, better: 0.5, temper: { holdAt: 1, stopAt: 0.4, breakOff: 1 / 3, volley: 1 }, take: { cargo: false, credits: 0, search: true },
     group: { budget: 3, flight: { name: "Wasp Heavy Fighter", chance: 0.35, min: 2, max: 3, callsign: "Valkyrie" } },
   },
@@ -176,27 +223,8 @@ export const FOES: Readonly<Record<FoeId, Foe>> = {
       escaped: "We got clear of the patrol.",
     },
   },
-  // Sent to hunt pirates after an attack provoked a response (law.ts): mercenaries or a world's own warships,
-  // who want the crew alive for the court (and the bounty).
-  hunters: {
-    id: "hunters", label: "Pirate hunters", they: "the hunters", craft: "the hunters' ship",
-    hail: "Pirate vessel, you are wanted for piracy. Heave to and surrender. We'd rather take you alive.",
-    comply: "They board and arrest the crew: the case goes before the court",
-    complied: "The ship heaved to; the hunters came aboard and arrested the crew.",
-    ships: [{ name: "Patrol Corvette", weight: 3 }, { name: "Corsair", weight: 1 }, { name: "Gazelle", weight: 1 }],
-    names: ["Retribution", "Long Arm", "Justice Done", "Nemesis", "Hound of Rhylanor", "Steel Warrant", "Pursuit"],
-    skill: 2, better: 0.6, temper: { holdAt: 0.7, stopAt: 0.4, breakOff: 0.3, volley: 2 }, take: { cargo: false, credits: 0, arrest: true },
-    group: { budget: 3, more: [0.35], craft: true },
-    outcomes: {
-      surrendered: "We surrendered; the hunters boarded and arrested the crew.",
-      boarded: "The hunters fought their way aboard and arrested the crew.",
-      "pirates fled": "The hunters broke off.",
-      "pirates disabled": "The hunters' ship was disabled.",
-      "pirates destroyed": "The hunters' ship was destroyed.",
-      taken: "Our boarders took the hunters' ship; her crew are our prisoners.",
-      escaped: "We got clear of the hunters.",
-    },
-  },
+  hunters: HUNTERS,
+  inspectors: INSPECTORS,
 };
 
 export const foeOf = (id: string | undefined): Foe => FOES[(id ?? "pirates") as FoeId] ?? FOES.pirates;

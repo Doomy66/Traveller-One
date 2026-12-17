@@ -2,6 +2,7 @@
  * Plotting and making a jump, with the rolls (rules.ts has the procedure),
  * and where the ship comes out.
  */
+import { possessive } from "./text";
 import { kmText } from "./distance";
 import { bodiesFor } from "./bases";
 import { type Universe, type World, systemOfWorld, parsecs } from "./universe";
@@ -101,8 +102,8 @@ export function makeJump(u: Universe, from: World, to: World, targetKey: string,
     const targets = jumpTargets(u, to, arrive);
     const t = bodyByKey(targets, targetKey) ?? targets[0]!;
     return { hours, arrival: { at: to.at, loc: { mode: "clear", body: targetKey }, outcome, checks,
-      summary: outcome === "late" ? `Misjump, failed by 1: emerged at ${to.name}, on the edge of ${t.name}'s jump shadow, but ${hoursText(late)} late.`
-        : `Accurate jump: emerged at ${to.name}, on the edge of ${t.name}'s jump shadow.` } };
+      summary: outcome === "late" ? `Misjump, failed by 1: emerged at ${to.name}, on the edge of ${possessive(t.name)} jump shadow, but ${hoursText(late)} late.`
+        : `Accurate jump: emerged at ${to.name}, on the edge of ${possessive(t.name)} jump shadow.` } };
   }
   if (outcome === "astray") {
     const { loc, summary } = offTarget(u, to, targetKey, arrive, d6());

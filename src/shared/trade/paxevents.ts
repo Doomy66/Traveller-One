@@ -19,10 +19,11 @@
  *   for events gone wrong and for low passengers who don't wake. It drifts back
  *   towards 0, a point every 60 days, and is a DM on the high and middle passenger
  *   traffic rolls (the book lets the referee add their own).
+ * - Four weeks past the promised time, they leave at the next starport we visit and take their fare back (giveUp).
  * - The low passengers' lottery (the book's custom): each bets on how many won't
  *   wake; the pot goes to whoever guesses right, else to the ship's steward.
  */
-import { signed } from "../text";
+import { signed, possessive } from "../text";
 import { logWith } from "../logarchive";
 import { type GameState } from "../game";
 import { seededRandom } from "@chargen/engine/dice";
@@ -107,6 +108,24 @@ function expectedDays(u: Universe, p: Passenger): number {
   if (!a || !b) return 10;
   const jumps = Math.max(1, Math.ceil(parsecs(a, b) / Math.max(1, SHIP.jump)));
   return jumps * 10 + Math.ceil((shadowHours(u, a, p.boarded) + shadowHours(u, b, p.boarded)) / 24);
+}
+
+/** Days past the promised time before passengers give us up. */
+const PATIENCE_DAYS = 28;
+
+/**
+ * High, middle and basic passengers four weeks past the promised time leave at the next starport we visit, with their whole
+ * fare back, and the ship's name suffers (the user's, 17 December 2026: they stayed aboard for ever). Low passengers sleep
+ * through it, and a patron's passenger is the job's. The state as it was if nobody goes.
+ */
+export function giveUp(g: GameState, u: Universe, here: World): GameState {
+  const days = (p: Passenger) => dayOf(g.date) - dayOf(p.boarded);
+  const gone = (g.ship.passengers ?? []).filter((p) => p.passage !== "low" && !p.mission && p.to !== here.at && days(p) > 10 + PATIENCE_DAYS && days(p) > expectedDays(u, p) + PATIENCE_DAYS);
+  if (!gone.length) return g;
+  const back = gone.reduce((t, p) => t + p.fare, 0);
+  const lines = gone.map((p) => `${p.count} ${PASSAGE_NAME[p.passage].toLowerCase()} passenger${p.count === 1 ? "" : "s"} for ${u.byHex.get(p.to)?.name ?? p.to}, ${days(p) - expectedDays(u, p)} days later than promised, left us at ${here.name} and took their fare back: Cr${p.fare.toLocaleString()}.`);
+  const next = withRep({ ...g, ship: { ...g.ship, credits: g.ship.credits - back, books: booked(g.ship, "passengers", -back), passengers: (g.ship.passengers ?? []).filter((p) => !gone.includes(p)) } }, -1);
+  return withHud({ ...next, ship: { ...next.ship, log: logged(next, ...lines) } }, lines);
 }
 
 /**
@@ -194,7 +213,7 @@ export function settleVoyages(g0: GameState, here: World, crew: readonly CrewMem
           const tip = d.roll(1) * 1_000;
           rep += 0.5;
           g = { ...g, ship: { ...g.ship, credits: g.ship.credits + tip, books: booked(g.ship, "passengers", tip) } };
-          say(`A high passenger with exacting tastes was delighted with ${chief.m?.name ?? "the crew"}'s table (Steward, Effect ${signed(e)}): a tip of Cr${tip.toLocaleString()}.`);
+          say(`A high passenger with exacting tastes was delighted with ${possessive(chief.m?.name ?? "the crew")} table (Steward, Effect ${signed(e)}): a tip of Cr${tip.toLocaleString()}.`);
         } else { rep -= 0.5; say(`A high passenger with exacting tastes found the table wanting (Steward, Effect ${signed(e)}) and said so at the port.`); }
       } else if (kind === "sick") {
         const medic = bestHand(crew, MEDIC);

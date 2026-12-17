@@ -30,7 +30,7 @@ export type TaskKind =
   // Asking round: for work, a regular called on, a hand, a black market, its fixer met, a letter of marque (startfixes.ts oldMarqueAsk only).
   | "ask" | "call" | "hand" | "blackMarket" | "fixer" | "marque"
   // Encounters and prizes: a distress call answered, a wreck worked, a prize secured, the prize court.
-  | "distress" | "salvage" | "prize" | "prizeCourt";
+  | "distress" | "salvage" | "transfer" | "prize" | "prizeCourt";
 
 /** Whose console each kind of work keeps busy, for the crew at it (lights.ts busyStations); none for what nobody sits at. */
 export const STATIONS_OF: Record<TaskKind, readonly StationId[]> = {
@@ -42,7 +42,7 @@ export const STATIONS_OF: Record<TaskKind, readonly StationId[]> = {
   buy: ["comms"], sell: ["comms"], clean: ["comms"], board: ["comms"], load: ["comms"],
   customs: ["admin"], police: ["admin"], held: [], prison: [], doctor: [], bribe: [],
   ask: ["comms"], call: ["comms"], hand: ["comms"], blackMarket: ["comms"], fixer: ["comms"], marque: ["comms"],
-  distress: ["piloting"], salvage: ["engineering"], prize: [], prizeCourt: [],
+  distress: ["piloting"], salvage: ["engineering"], transfer: ["engineering"], prize: [], prizeCourt: [],
 };
 
 export interface Task {

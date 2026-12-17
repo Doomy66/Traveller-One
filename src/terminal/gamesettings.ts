@@ -12,7 +12,7 @@ import { S } from "./session";
 import { hereOf } from "../shared/whereabouts";
 import { readShipChoice, DESIGNS, SHIP, writeShipChoice, shipOf } from "../shared/ship";
 import { downloadText, moneyInput } from "./html";
-import { esc, errText } from "../shared/text";
+import { esc, errText, possessive } from "../shared/text";
 import { QUIRKS, stepComputer, type QuirkId } from "../shared/shipyard";
 import { mortgageState, freshMortgage } from "../shared/mortgage";
 import { crewPooledShares } from "../shared/funds";
@@ -410,7 +410,7 @@ function moveInto(nu: Universe): (() => void) | null {
   if (!w) throw new Error("That file has no worlds in it.");
   const { trip: _t, jump: _j, plot: _p, combat: _c, chase: _ch, target: _tg, ...ship } = g.ship;
   const loc: Location = { mode: "clear", body: "main" };
-  const note = `The new map doesn't have ${old ? old.name : "her world"} at hex ${g.at}, so the ship is in empty space, clear of ${w.name}'s jump shadow. To put her somewhere else, use Settings, under Where.`;
+  const note = `The new map doesn't have ${old ? old.name : "her world"} at hex ${g.at}, so the ship is in empty space, clear of ${possessive(w.name)} jump shadow. To put her somewhere else, use Settings, under Where.`;
   return () => {
     sessionStorage.setItem(MOVED_NOTE_KEY, note);
     writeGame(withHud({ ...g, at: w.at, ship: { ...ship, loc, log: logWith(ship.log, `${logDate(g)} ${note}`) } }, [note], true));
