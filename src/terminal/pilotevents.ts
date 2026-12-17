@@ -5,7 +5,7 @@ import { cameOf } from "../shared/shiplog";
 import { esc, possessive, cr, plural } from "../shared/text";
 import type { GameState } from "../shared/game";
 import { areaRel } from "../shared/missions";
-import { running, areaCentre, inSearchArea, sweepBlock, uncovered, startSweep, takeBeaten } from "../shared/missionplay";
+import { running, areaCentre, inSearchArea, sweepBlock, uncovered, startSweep, takeBeaten, lootBeaten } from "../shared/missionplay";
 import { S } from "./session";
 import { V } from "./view";
 import { show, showMessage, switchTo, current, did, written } from "./shell";
@@ -21,7 +21,6 @@ import { holdNote, prizeNote } from "./contacts";
 import { handInPrize } from "./lawview";
 import { answerDistress, ignoreEvent, leaveFind } from "../shared/encounters";
 import { startFight } from "../shared/fights";
-import { lootPrize } from "../shared/combat/game";
 import type { CrewMember } from "../shared/crew";
 import { interceptFind, stopByFind } from "../shared/pursuit";
 import { crewBack } from "../shared/tick";
@@ -116,7 +115,7 @@ export function wireEvents(side: HTMLElement, c: Chart): void {
     if (!strandedWhy(g, u, here)) return;
     if (did(sendSos(g, u, here, d6), (r) => writeGame(withHud(r.g, r.lines)))) show("piloting");
   });
-  side.querySelector<HTMLButtonElement>("#ev-loot")?.addEventListener("click", () => settleEvent(lootPrize));
+  side.querySelector<HTMLButtonElement>("#ev-loot")?.addEventListener("click", () => settleEvent((g) => lootBeaten(g, S.crew)));
   side.querySelector<HTMLButtonElement>("#ev-takeprize")?.addEventListener("click", () => {
     did(takeBeaten(S.game!, S.crew), (r) => { S.crew = r.crew; settleEvent(() => r.g, r.crew); });
   });

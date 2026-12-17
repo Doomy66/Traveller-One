@@ -9,7 +9,7 @@ import { cameOf } from "../shared/shiplog";
 import { type GameState } from "../shared/game";
 import { contactsIn, contactPosition, type Contact } from "../shared/traffic";
 import { rangeBand, kmText, kmBetween } from "../shared/distance";
-import { jobOfContact, rivalOf, RIVAL_COLOUR, MISSION_COLOUR, takeHerCrew, takeBeaten, huntedFor, sinkBeaten, takeHerCargo, salvageHer, crewHer, lostShipJob, nobodyAboard, repairHerBlock, type WarnHow } from "../shared/missionplay";
+import { jobOfContact, rivalOf, RIVAL_COLOUR, MISSION_COLOUR, takeHerCrew, takeBeaten, lootBeaten, captivesWanted, captivesIn, huntedFor, sinkBeaten, takeHerCargo, salvageHer, crewHer, lostShipJob, nobodyAboard, repairHerBlock, type WarnHow } from "../shared/missionplay";
 import { type Universe, type World } from "../shared/universe";
 import { clockHours } from "../shared/calendar";
 import { nearestBase } from "../shared/corsair";
@@ -25,7 +25,7 @@ import { herKm, besideFind, stopByFind, interceptHer, stopBeside, chaseBlocked, 
 import type { CrewMember } from "../shared/crew";
 import { claimWorth, findName, pickOne, salvageHours, salvageDM, asEvent, ignoreEvent, salvageDerelict, leaveFind, claimFind } from "../shared/encounters";
 import { hoursText } from "../shared/rules";
-import { boardAndLoot, lootPrize, lostText } from "../shared/combat/game";
+import { boardAndLoot, lostText } from "../shared/combat/game";
 import type { StationId } from "../shared/stations";
 import { systemNow, ourState, systemAtStart } from "../shared/whereabouts";
 import { intercept, CHASE_RANGE_KM, closeHours } from "../shared/chase";
@@ -166,9 +166,10 @@ export function holdNote(o: PrizeOffer): string {
 /** A prize on offer, for its panel: the prize crew who would sail her, and what she and her cargo are worth. */
 export function prizeNote(o: PrizeOffer, party: readonly CrewMember[]): string {
   const tons = tonsOf(o.cargo), base = Math.round(o.cargo.reduce((t, x) => t + cargoBase(x), 0));
+  const bounty = (o.pirates ?? 0) - (o.held ?? 0) - (S.game ? captivesIn(S.game, o) : 0);
   const share = o.outlaw ? OUTLAW_SHARE : PRIZE_SHARE, near = o.outlaw && S.game && S.universe ? nearestBase(S.game, S.universe) : null;
   const where = !o.outlaw ? "" : near ? `<p class="m">The nearest corsair base we know of is at ${esc(near.w.name)}, ${plural(near.pc, "parsec")} away.</p>` : `<p class="loss">We know of no corsair base to sell her at: a rumour or a Detailed Scan finds one.</p>`;
-  return `${where}<p class="m">Prize crew: ${esc(party.map((m) => m.name).join(" and "))}. She's worth about ${cr(prizeWorth(o.value, o.condition, share))} to a ${o.outlaw ? "corsair base" : "prize court"}, and her cargo (${tons} t) about ${cr(base * share)} (${Math.round(share * 100)}% of its ${cr(base)} at base prices)${o.purse ? `; her safe's ${cr(o.purse)} is ours now` : ""}${o.pirates ? `; her ${o.pirates} crew go for the bounty now, and she to any starport` : ""}.</p>`;
+  return `${where}<p class="m">Prize crew: ${esc(party.map((m) => m.name).join(" and "))}. She's worth about ${cr(prizeWorth(o.value, o.condition, share))} to a ${o.outlaw ? "corsair base" : "prize court"}, and her cargo (${tons} t) about ${cr(base * share)} (${Math.round(share * 100)}% of its ${cr(base)} at base prices)${o.purse ? `; her safe's ${cr(o.purse)} is ours now` : ""}${o.pirates ? `; ${bounty ? `${bounty} of her crew go for the bounty now, and ` : ""}she can go to any starport` : ""}.</p>`;
 }
 
 /** Things that can be done with a ship, under a heading: the buttons, and what to know before pressing one. */
@@ -184,9 +185,11 @@ export function findOf(g: GameState, c: Contact, km: number): { group: ActGroup;
   if (ev && o) {
     const head = `<h3>${esc(ev.title)}</h3><p class="m">${esc(ev.text)}</p>`;
     const pw = why ?? prizeBar(g, S.crew, o);
-    return { html: `${head}${holdNote(o)}${pw ? "" : prizeNote(o, prizeCrewFrom(S.crew)!)}`, group: { title: "Prize", note: pw ?? undefined, acts: [
+    // Her crew, for a job that wants captives: they go aboard us as she is taken or looted (missionplay.ts captivesOff).
+    const wanted = captivesIn(g, o);
+    return { html: `${head}${wanted ? `<p class="m">${esc(captivesWanted(g)!.job.who)} wants captives: ${wanted} of her crew come${wanted === 1 ? "s" : ""} aboard us as we take her or loot her.</p>` : ""}${holdNote(o)}${pw ? "" : prizeNote(o, prizeCrewFrom(S.crew)!)}`, group: { title: "Prize", note: pw ?? undefined, acts: [
         { label: "Take her as a prize", data: `data-beatprize="${id}"`, why: pw },
-        { label: "Loot her", data: `data-beatloot="${id}"`, why: why ?? (o.looted ? "Looted already" : boardAndLoot(g, o).nothing ? (o.cargo.length ? "Our hold is full" : "She has nothing to take") : null) },
+        { label: "Loot her", data: `data-beatloot="${id}"`, why: why ?? (wanted ? null : o.looted ? "Looted already" : boardAndLoot(g, o).nothing ? (o.cargo.length ? "Our hold is full" : "She has nothing to take") : null) },
         ...(huntedFor(g, o) ? [{ label: "Destroy her", data: `data-beatsink="${id}"`, why }] : []),
         { label: "Let her go", data: `data-beatleave="${id}"` }] } };
   }
@@ -217,7 +220,7 @@ export function wireDerelict(root: HTMLElement): void {
     if (beat) {
       const g1 = asEvent(pickOne(stopByFind(g0, u), beat), beat);
       if (!g1) { showMessage("She isn't there any more."); return; }
-      if (d.beatloot) salvageWork(eventWork(g1, lootPrize(g1)));
+      if (d.beatloot) salvageWork(eventWork(g1, lootBeaten(g1, S.crew)));
       else if (d.beatsink) { if (confirmSink(g1.ship.event!.prizeOffer!.name)) did(sinkBeaten(g1), (r) => salvageWork(eventWork(g1, r))); }
       else did(takeBeaten(g1, S.crew), (r) => salvageWork(eventWork(g1, r.g), r.crew));
       return;

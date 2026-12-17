@@ -325,9 +325,6 @@ function onRoute(d: Dice, here: World, route: readonly World[], fits: (w: World)
   return pickOf(d, on);
 }
 
-/** Days for a job: no fewer than its own, and nine a jump by the fuelled course, and the work there (route.ts jobDays). */
-const jobFor = (days: number, jumps: number, work: number, back = false) => Math.max(days, jobDays(jumps, work, back));
-
 /** Whether this government holds a Warning on us now (law.ts lawNow keeps only live ones): its officials offer us no work. */
 export const underWarning = (g: GameState, auth: string): boolean => !!lawNow(g, auth).warning;
 
@@ -416,7 +413,7 @@ function transportMission(u: Universe, g: GameState, here: World, d: Dice, m: { 
   const pay = Math.round((tons * rate * mult + (k === "person" ? d.roll(2) * 10_000 : k === "data" ? d.roll(2) * 6_000 : k === "survey" ? d.roll(3) * 10_000 : d.roll(2) * 2_000)) / 100) * 100;
   // A survey is reported back here: there and back, and time for the scan. The rest are delivered there.
   const jumps = routed?.jumps ?? inReach.get(to) ?? 1;
-  const days = k === "survey" ? jobFor(42, jumps, 5, true) : jobFor(k === "quick" ? 10 : 21, jumps, k === "quick" ? 1 : 2);
+  const days = k === "survey" ? jobDays(42, jumps, 5, true) : jobDays(k === "quick" ? 10 : 21, jumps, k === "quick" ? 1 : 2);
   const secret = k === "secret" ? GOODS.filter((x) => x.illegal)[d.roll(1) % 5]!.d66 : undefined;
   // A survey is of any world or moon in the system (the user's, 4 December 2026), the main world one time in three.
   const surveyed = k === "survey" ? surveyBody(u, to, g.date, d) : undefined;
@@ -525,7 +522,7 @@ export function navalPatronAt(u: Universe, g: GameState, here: World, seed: stri
       const mine = bases.filter((w) => authorityOf(w).id === navy);
       const routed = onRoute(d, here, route, (w) => w !== here && hasNavalBase(w));
       const to = routed?.w ?? pickOf(d, mine.length ? mine : bases), pc = Math.max(1, parsecs(here, to));
-      return ours({ kind: "courier", text: "Carry a sealed dispatch", to: to.at, toName: to.name, toPower: authorityOf(to).id, days: jobFor(7 + pc * 7, routed?.jumps ?? twoJumps.get(to) ?? 1, 1), pay: Math.round((d.roll(2) * 5_000 + pc * 5_000) * 1.5 / 100) * 100 });
+      return ours({ kind: "courier", text: "Carry a sealed dispatch", to: to.at, toName: to.name, toPower: authorityOf(to).id, days: jobDays(7 + pc * 7, routed?.jumps ?? twoJumps.get(to) ?? 1, 1), pay: Math.round((d.roll(2) * 5_000 + pc * 5_000) * 1.5 / 100) * 100 });
     }
     if (row === "secret") {
       const dests = u.worlds.filter((w) => w !== here && parsecs(here, w) <= reach && tradesWithUs(g, w));
@@ -533,7 +530,7 @@ export function navalPatronAt(u: Universe, g: GameState, here: World, seed: stri
       const routed = onRoute(d, here, route, (w) => w !== here && tradesWithUs(g, w));
       const to = routed?.w ?? pickOf(d, dests), pc = Math.max(1, parsecs(here, to)), tons = d.roll(1) * 2;
       const good = GOODS.filter((x) => x.illegal)[d.roll(1) % 5]!;
-      return ours({ kind: "secret", text: "Carry a quiet cargo", to: to.at, toName: to.name, days: jobFor(21, routed?.jumps ?? 1, 2), tons, d66: good.d66,
+      return ours({ kind: "secret", text: "Carry a quiet cargo", to: to.at, toName: to.name, days: jobDays(21, routed?.jumps ?? 1, 2), tons, d66: good.d66,
         pay: Math.round((tons * (routed?.rate ?? FREIGHT_RATE[Math.min(6, pc)]!) * 18 + d.roll(2) * 3_000) / 100) * 100 });
     }
     if (row === "survey") {
@@ -541,7 +538,7 @@ export function navalPatronAt(u: Universe, g: GameState, here: World, seed: stri
       if (!far.length) return null;
       const routed = onRoute(d, here, route, (w) => w !== here);
       const to = routed?.w ?? pickOf(d, far);
-      return ours({ kind: "survey", text: "Reconnaissance", to: to.at, toName: to.name, days: jobFor(42, routed?.jumps ?? twoJumps.get(to) ?? 2, 5, true), seed: to.seed, pay: Math.round(d.roll(3) * 15_000 / 100) * 100 });
+      return ours({ kind: "survey", text: "Reconnaissance", to: to.at, toName: to.name, days: jobDays(42, routed?.jumps ?? twoJumps.get(to) ?? 2, 5, true), seed: to.seed, pay: Math.round(d.roll(3) * 15_000 / 100) * 100 });
     }
     // Munitions to an outpost, an agent put in or a defector brought out: the book's transport jobs, at the services'
     // half as much again.

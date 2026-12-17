@@ -119,6 +119,8 @@ export interface Crew {
   /** One a mount, in the mounts' order; null where nobody can be spared to man it. */
   gunners: (Hand | null)[];
   sensors: Hand;
+  /** Who calls for help, or jams another's call: Electronics (comms). None: the sensor operator, as good at it (their ships). */
+  comms?: Hand;
   engineer: Hand;
   /** Tactics (naval) at the start, and Leadership during the fight. */
   tactics: Hand;
@@ -517,9 +519,9 @@ const posted = (crew: readonly CrewMember[], posts: readonly string[]) => {
   return at.length ? at : crew;
 };
 
-/** Everyone's hand at the sensors, best first; of two as good, whose post it is (crew.ts sensorPost), then the higher skill. */
-const atSensors = (crew: readonly CrewMember[]): Hand[] =>
-  crew.map((m) => ({ h: handOf(m, "Electronics", "sensors", ["INT", "EDU"]), post: sensorPost(m) }))
+/** Everyone's hand at the sensors, or at the radio (comms), best first; of two as good, whose post it is (crew.ts sensorPost), then the higher skill. */
+const atSensors = (crew: readonly CrewMember[], spec: "sensors" | "comms" = "sensors"): Hand[] =>
+  crew.map((m) => ({ h: handOf(m, "Electronics", spec, ["INT", "EDU"]), post: sensorPost(m) }))
     .sort((a, b) => b.h.dm - a.h.dm || a.post - b.post || b.h.skill - a.h.skill).map((x) => x.h);
 
 /**
@@ -580,6 +582,7 @@ export function playerCrew(crew: readonly CrewMember[], mounts: number): Crew {
     pilot: bestHand(posted(crew, PILOTS), "Pilot", "spacecraft", ["DEX"]),
     gunners,
     sensors: atSensors(crew)[0] ?? handOf(undefined, "Electronics", "sensors", []),
+    comms: atSensors(crew, "comms")[0] ?? handOf(undefined, "Electronics", "comms", []),
     engineer: bestHand(posted(crew, ENGINEERS), "Engineer", undefined, ["INT", "EDU"]),
     tactics: handOf(captain, "Tactics", "naval", ["INT"]),
     leadership: handOf(captain, "Leadership", undefined, ["SOC"]),
@@ -644,6 +647,8 @@ export function playerShip(designText: string, name: string, crew: readonly Crew
     if (vc !== undefined) {
       let left = 5;
       if (better(ship.crew.pilot, vc)) { ship.crew.pilot = virtual(`Virtual Crew/${vc}`, vc); left--; }
+      // The radio is the sensor operator's work too: no post of its own.
+      if (better(ship.crew.comms ?? null, vc)) ship.crew.comms = virtual(`Virtual Crew/${vc}`, vc);
       if (left && better(ship.crew.sensors, vc)) { ship.crew.sensors = virtual(`Virtual Crew/${vc}`, vc); left--; }
       ship.crew.gunners = ship.crew.gunners.map((h) => (left > 0 && better(h, vc) ? (left--, virtual(`Virtual Crew/${vc}`, vc)) : h));
     }

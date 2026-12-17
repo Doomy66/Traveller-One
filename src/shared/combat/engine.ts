@@ -356,6 +356,8 @@ export interface CombatState {
   hush?: { how: "pay" | "threat"; ok: boolean; cost: number };
   /** The call for help of the ship we attacked (distress.ts): whether it got out, whether she knew who we were, what she made of us running dark, and the rolls in words, for the ship's log. */
   call?: { out: boolean; named: boolean; sighting?: string; lines: string[] };
+  /** Our own call for help when they came for us (distress.ts callOurselves): whether it got out, and what was said of it. */
+  ourCall?: { out: boolean; text: string };
   /**
    * A mission's target that struck to us, then destroyed where she lay because the mission wants her destroyed
    * (missionplay.ts scuttleHer; the user's, 8 December 2026). Her outcome stays "yielded" (she was boarded and looted);
@@ -434,7 +436,7 @@ const WHOSE = {
   foe: "kind", temper: "kind", lawful: "kind",
   heldClock: "fight", training: "fight", nameDM: "fight", marque: "fight", surprise: "fight", illegal: "fight", by: "fight", contact: "fight", law: "fight",
   cause: "fight", seed: "fight", rolls: "fight", round: "fight", step: "fight", order: "fight", wing: "fight", target: "fight", fallen: "fight",
-  hijack: "fight", call: "fight", calls: "fight", warned: "fight", knewUs: "fight", fired: "fight", first: "fight", acting: "fight", salvos: "fight", struck: "fight", pending: "fight", log: "fight", surrendered: "fight",
+  hijack: "fight", call: "fight", ourCall: "fight", calls: "fight", warned: "fight", knewUs: "fight", fired: "fight", first: "fight", acting: "fight", salvos: "fight", struck: "fight", pending: "fight", log: "fight", surrendered: "fight",
   jumpFuel: "fight", canJump: "fight", minutes: "fight", roundTimed: "fight", jumpbreaker: "fight",
   scuttled: "fight", reviewDue: "fight", outcome: "fight", ward: "fight", forWard: "fight", plan: "fight", orders: "fight",
 } as const satisfies { [K in keyof CombatState]-?: "fight" | "key" | "kind" | "repairs" | "hers" | "between" | { hers: string } };

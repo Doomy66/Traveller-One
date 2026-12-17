@@ -51,6 +51,7 @@ function yieldToIon(s: CombatState, onlyIon: boolean, gunsNow: boolean, outgunne
     { label: "we outgun her two to one", dm: outgunned ? 1 : 0 },
     { label: "her hull holed", dm: sh.hull < sh.hullMax ? 1 : 0 },
     { label: "within Short range", dm: bandIndex(s.range) <= bandIndex("short") ? 1 : 0 },
+    { label: "our call for help is out", dm: s.ourCall?.out ? 1 : 0 },
   ], 10);
   if (r.effect! >= 0) { say(s, "pirate", `Dead in space, the ${sh.name} signals that she surrenders.`, r, "end"); s.outcome = "yielded"; return true; }
   say(s, "pirate", `Dead in space, the ${sh.name} holds on, waiting for her power to come back.`, r, "move");
@@ -59,6 +60,9 @@ function yieldToIon(s: CombatState, onlyIon: boolean, gunsNow: boolean, outgunne
 
 /** Come to arrest us, not to rob us: a patrol, or pirate hunters. */
 const lawmen = (s: CombatState): boolean => !!foeOf(s.foe).take.arrest;
+
+/** Our call for help out, they break off a little sooner: with a tenth more of their hull left (the user's, 17 December 2026: "only a -1"). */
+const nerve = (s: CombatState): number => (s.ourCall?.out ? 0.1 : 0);
 
 /** Come to destroy us. */
 const toKill = (s: CombatState): boolean => !!(s.temper ?? foeOf(s.foe).temper).kill;
@@ -310,7 +314,7 @@ export const PIRATES: PirateMind = {
     const all = [...(s.fallen ?? []), ...(s.wing ?? [])], tons = (xs: readonly { ship: CombatShip }[]) => xs.reduce((t, x) => t + x.ship.tons, 0);
     const lost = beaten.length, group = all.length + 1;
     if (lost && tons(beaten) * 2 >= tons(all) + sh.tons) breakOff(s, `with ${lost === 1 ? "one" : lost} of their ${group} lost`);
-    else if (sh.hull < sh.hullMax * (s.temper ?? foeOf(s.foe).temper).breakOff) breakOff(s, "with their hull holed");
+    else if (sh.hull < sh.hullMax * ((s.temper ?? foeOf(s.foe).temper).breakOff + nerve(s))) breakOff(s, "with their hull holed");
     else if ((sh.crits.mdrive ?? 0) >= 2) breakOff(s, "with their drive damaged");
     else if (!armed) breakOff(s, "with their guns out");
     else if (hurt && outgunned) breakOff(s, "outgunned");

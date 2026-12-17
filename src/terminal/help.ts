@@ -80,7 +80,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         this there too.</li>
         <li><b>Naval and scout bases</b> are stations of their own, further out than the highport: red on the map for
         the navy, amber for the scouts. Docking needs someone aboard who served in the Navy or the Marines (naval) or
-        the Scouts (scout), or a letter of marque from the power. A base has refined fuel at the starport's price, and
+        the Scouts (scout), or a letter of marque from the power. A base has refined fuel and spare parts at the starport's price, and
         no market, freight, passengers, bank, hiring, shipyard or berthing fee. A naval base fits navy-surplus weapons
         at three quarters of the yard's price (Engineering, Refits), and its hospital treats the crew as a class A
         port's does if someone aboard served in the Navy or the Marines. Asking round there (Comms, Contacts) has
@@ -148,7 +148,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         class A or B shipyard keeps the ship in the yard for two weeks.</li>
         <li><b>Faults</b> show here, each with who would repair it and their chances. The engineers use spare parts
         from the hold, or a starport's yard does the work for a price (class A to C everything, D the hull only). Buy
-        spares here at a starport, or sell them back at half the price. Each lost hull point is a Routine (6+) Mechanic
+        spares here at a starport or a naval or scout base, or sell them back at half the price. Each lost hull point is a Routine (6+) Mechanic
         check of an hour. The best mechanic aboard does it, whatever their role, with everyone in a maintenance role and
         any engineer who has Mechanic above 0. Each takes a point of their own, so two patch the hull in half the time.</li>
         <li><b>Refits and software:</b> plan a minor refit (weapons, sensors, computer, repair drones, fuel kit,
@@ -304,7 +304,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         to take it. Four weeks after its due date, a job that would pay nothing, with nobody aboard for it, is over and
         leaves the list.</li>
         <li><b>Distance and time:</b> a job "two jumps away" is two jumps by the course Astrogation would plot with
-        this ship's tanks, refuelling where it can. The time allowed is at least nine days a jump, there and, for a job
+        this ship's tanks, refuelling where it can. The time allowed is at least ten days a jump, there and, for a job
         reported back, back again, with a little more for the work itself.</li>
         <li><b>The mission colour:</b> a mission's ships and places show in orange everywhere: on Piloting's and
         Sensors' plots and lists, on Astrogation's map (its systems outlined), and on the bridge HUD, where a goal met
@@ -328,7 +328,8 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         derelict, and can be salvaged like a wreck, at DM−1 on the Salvage table for each destroyed system. A patron who
         wanted the ship herself pays a tenth for her logs and position. Found a
         wreck, she can be salvaged once (see Salvage):
-        what the patron said she carried is taken with Take her cargo and isn't lost to a Hazard. Her crew live 2D+7
+        what the patron said she carried is taken with Take her cargo and isn't lost to a Hazard. Salvaged and her cargo
+        taken, she has broken up and goes from the sensors. Her crew live 2D+7
         days from when she was lost.</li>
         <li><b>A target ship</b> runs a route of her own, given in the briefing: be in the system when she is, find her
         on Piloting or Sensors, and attack, board or destroy her as the job asks. Her escort may be bigger than the
@@ -337,7 +338,8 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         the law that is the same as destroying her in the fight. Left struck and not destroyed, she sails on and can be
         found again.</li>
         <li><b>Anti-piracy:</b> the patron names an area of systems; pirates come and go there, and their base is hidden
-        nearby. Beat the pirate ships the job asks for, take captives if wanted, and find the base: follow a pirate
+        nearby. Beat the pirate ships the job asks for, take captives if wanted (from a pirate crippled or stormed at once, and from
+        one that struck to us as you take her or loot her, at Sensors; there's no bounty for those), and find the base: follow a pirate
         home (target her on Piloting and her destination shows) or make a captive talk. Once you have found it, its
         ships come out after you, and so they do if you attack anyone in its system. Until you jump out it won't have
         you at its landing field. Anyone else can dock and trade there.</li>
@@ -566,8 +568,11 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         the best placed of the ships within 50,000 km as it ends: Electronics (sensors), 8+ and more than our sensor
         operator's jamming roll. Being close helps them. Our stealth, sensor suite and operator count against them.</li>
         <li><b>Her call for help</b> goes out once, when we order her to heave to or open fire: Electronics (comms), 8+
-        and more than our jamming. The fight's log shows both rolls. Once the call is out, destroying her or paying off
+        and more than our jamming, made by the best aboard at Electronics (comms). The fight's log shows both rolls. Once the call is out, destroying her or paying off
         her crew won't keep the attack quiet.</li>
+        <li><b>Our call for help</b> goes out as pirates or other raiders come for us: our best at Electronics (comms), 8+
+        and more than their jamming. Nobody comes in time, but once it's out they lose a little of their nerve: they
+        break off with a tenth more of their hull left, and have DM+1 to surrender when stopped by ion guns.</li>
         <li><b>The response</b> to each known attack can bring bounties, agents, and warships sent to hunt the ship.
         The power's Piracy Response Indicator (PRI) makes each response worse, and fades with time. It stops at 14, and
         while it is there that power's hunters have given up on taking us alive: once sure who we are they open fire,

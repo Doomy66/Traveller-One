@@ -28,7 +28,7 @@ import { type Contact } from "./traffic";
 import { KIND } from "./kinds";
 import { type Band, type RangeBand, BAND_NAME, VERY_LONG_KM, rangeBand, kmText } from "./distance";
 import { contactShipOf } from "./combat/targets";
-import { ewDM, sensorsHit, shipOfDesign, type CombatShip } from "./combat/ships";
+import { ewDM, sensorsHit, shipOfDesign, type CombatShip, type Hand } from "./combat/ships";
 import type { CrewMember } from "./crew";
 import { parse } from "@shipdesign/io/save";
 import { skillCheck, type DM, totalDM } from "./skills";
@@ -219,8 +219,11 @@ export function bestPlaced<W extends Witness>(ours: CombatShip, saw: readonly W[
 /** Whether a ship gets through our jamming, by both totals: she needs 8+, and to beat us. */
 export const beatsJam = (hers: number, ours: number): boolean => hers >= 8 && hers > ours;
 
-/** Our sensor operator's DMs to jam them: an electronic warfare check like any other in a fight (High Guard p74), in this round of it. */
-export const jammingDMs = (ours: CombatShip, round = Infinity): DM[] => [{ label: "Electronics", dm: ours.crew.sensors.dm }, { label: "sensor suite", dm: ours.sensorDM }, sensorsHit(ours), ewDM(ours, round)].filter((d, i) => i < 2 || d.dm);
+/** A ship's hand at the radio: Electronics (comms), or her sensor operator's. */
+export const radioOf = (s: CombatShip): Hand => s.crew.comms ?? s.crew.sensors;
+
+/** Our DMs to jam them (our sensor operator their sensors; `by` our radio hand, their call for help): an electronic warfare check like any other in a fight (High Guard p74), in this round of it. */
+export const jammingDMs = (ours: CombatShip, round = Infinity, by: Hand = ours.crew.sensors): DM[] => [{ label: "Electronics", dm: by.dm }, { label: "sensor suite", dm: ours.sensorDM }, sensorsHit(ours), ewDM(ours, round)].filter((d, i) => i < 2 || d.dm);
 
 /**
  * Whether anyone looking on as we ran dark works out who we are (the user's, 17 December 2026: switching the transponder

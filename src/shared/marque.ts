@@ -132,6 +132,8 @@ export interface PrizeOffer { name: string; type: string;
   outlaw?: boolean;
   /** A pirate that surrendered (combat/game.ts): her crew, for the bounty; `issuer` and `enemy` are empty. */
   pirates?: number;
+  /** Of `pirates`, those already aboard us as captives for a job (missionplay.ts takeCaptives): no bounty for them. */
+  held?: number;
   /** She has no jump drive: no prize court can be reached in her, so she can only be looted (the user's, 14 December 2026). */
   noJump?: boolean }
 
@@ -311,8 +313,8 @@ export function takePrize(g: GameState, crew: readonly CrewMember[]): { g: GameS
     issuer: o.issuer, enemy: o.enemy, taken: g.date, crew: party.map((m) => m.name), ...(o.mission ? { mission: o.mission } : {}), ...(o.pirates ? { pirates: o.pirates } : {}), ...(o.outlaw ? { outlaw: true } : {}), ...(o.raid !== undefined ? { raid: o.raid } : {}) };
   const nextCrew = crew.map((m) => (party.includes(m) ? { ...m, away: o.name } : m));
   // Paid now, not by the court (the user's): her safe, as plunder, and a pirate crew's bounty.
-  const bounty = (o.pirates ?? 0) * (o.pirates ? pirateBounty(ev.id) : 0);
-  const paid = [o.purse ? `${cr(o.purse)} from her safe` : "", bounty ? `her ${o.pirates} crew handed over for the bounty, ${cr(bounty)}` : ""].filter(Boolean).join("; ");
+  const forBounty = (o.pirates ?? 0) - (o.held ?? 0), bounty = forBounty > 0 ? forBounty * pirateBounty(ev.id) : 0;
+  const paid = [o.purse ? `${cr(o.purse)} from her safe` : "", bounty ? `${o.held ? `the other ${forBounty} of her crew` : `her ${forBounty} crew`} handed over for the bounty, ${cr(bounty)}` : ""].filter(Boolean).join("; ");
   const books = booked({ ...g.ship, books: booked(g.ship, "plunder", o.purse) }, "bounties", bounty);
   const line = o.mission ? `Took the ${o.type} ${o.name}: ${party.map((m) => m.name).join(" and ")} go aboard her as the prize crew. She keeps company with us until she is handed in where the patron said.`
     : o.pirates ? `Took the ${o.type} ${o.name} as a prize: ${party.map((m) => m.name).join(" and ")} go aboard her as the prize crew. She keeps company with us until she is handed in at a starport for her share.`

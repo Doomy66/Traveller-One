@@ -7,6 +7,7 @@ import type { GameState } from "./game";
 import type { Universe, World } from "./universe";
 import { atMarket, canTrade, portAt } from "./trade/market";
 import { atCorsairBase } from "./corsair";
+import { atBaseStation } from "./bases";
 import { periodOf } from "./calendar";
 
 /** The services where the ship is. */
@@ -19,6 +20,8 @@ export interface Services {
   yard: boolean;
   /** Repairs: everything, the hull only, or none. */
   fixes: "full" | "hull" | null;
+  /** Spare parts bought and sold: at a port, a corsair base, or docked at a naval or scout base (the user's, 17 December 2026). */
+  spares: boolean;
 }
 
 export function servicesHere(g: GameState, u: Universe, here: World): Services {
@@ -31,7 +34,7 @@ export function servicesHere(g: GameState, u: Universe, here: World): Services {
   // A port short of repairs (ports.ts): the hull only, or at class D none.
   const classFixes = atPort ? repairsAt(here.profile.starport) : null;
   const fixes = atBase ? "full" : fx?.lacks === "repairs" ? (classFixes === "full" ? "hull" : null) : classFixes;
-  return { atPort, atBase, fx, yard, fixes };
+  return { atPort, atBase, fx, yard, fixes, spares: atPort || atBase || (!g.ship.trip && !g.ship.jump && atBaseStation(g.ship.loc)) };
 }
 
 /** A class A or B starport has a shipyard. */

@@ -517,7 +517,7 @@ export function repairHull(g: GameState, crew: readonly CrewMember[], attempt: n
     text: `${who} ${worked.length > 1 ? "are" : "is"} patching the hull: ${plural(hours, "hour")}.` };
 }
 
-/** Buy spare parts at a starport: they go in the hold. */
+/** Buy spare parts at a starport or a base (services.ts): they go in the hold. */
 export function buySpares(g: GameState, tons: number, free: number, surcharge = 1): GameState | string {
   const cost = Math.round(tons * SPARES_PRICE * surcharge), court = courtFirst(g);
   if (court) return `${court}.`;

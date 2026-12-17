@@ -178,10 +178,16 @@ export function courseJumps(u: Universe, a: World, b: World, jump: number, fuel:
 
 /**
  * Days a job allows (the user's, 5 December 2026): nine a jump (a week in jump, getting to and from the jump points,
- * refuelling), there and, for one reported back where it was given, back again; and some for the work there.
+ * refuelling), there and, for one reported back where it was given, back again; and some for the work there. No fewer
+ * than `least`, the job's own. A day more for every jump on top of either (the user's, 17 December 2026: the limits were
+ * too tight).
  */
 export const DAYS_A_JUMP = 9;
-export const jobDays = (jumps: number, work: number, back = false) => DAYS_A_JUMP * Math.max(1, jumps) * (back ? 2 : 1) + work;
+const SPARE_A_JUMP = 1;
+export function jobDays(least: number, jumps: number, work: number, back = false): number {
+  const n = Math.max(1, jumps) * (back ? 2 : 1);
+  return Math.max(least, DAYS_A_JUMP * n + work) + SPARE_A_JUMP * n;
+}
 
 /** Our jump as a reach to look round in: a parsec at least. */
 export const reachOf = (g: GameState): number => Math.max(1, jumpRange(g));

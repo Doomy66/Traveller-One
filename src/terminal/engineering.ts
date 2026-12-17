@@ -94,7 +94,7 @@ const oddsText = (g: GameState, chance: number): string => `, ${Math.round(chanc
 export function engineering(): () => void {
   const g = S.game!, u = S.universe!, here = hereOf(u, g);
   const ms = maintState(g);
-  const { atPort, atBase, fx, yard, fixes } = servicesHere(g, u, here);
+  const { atPort, atBase, fx, yard, fixes, spares } = servicesHere(g, u, here);
   const yardName = atBase ? "the corsair base's yard" : "the starport's yard";
   const faults = g.ship.faults ?? [];
   const lost = hullLost(g);
@@ -206,13 +206,13 @@ export function engineering(): () => void {
     <p class="note">Automatic payment is ${readSettings().autoPayMaintenance ? "on" : "off"} (Settings).</p>
     </fieldset><fieldset class="group"><legend>Spare parts</legend>
     <p class="${g.ship.spares < 1 ? "soon" : ""}">Aboard: <b>${t1(g.ship.spares)} t</b>${g.ship.spares < 1 ? " (repairs need up to a ton each, the better the roll the less)" : ""} · ${t1(free)} t free in the hold</p>
-    ${atPort || atBase ? (() => { const most = Math.floor(free * 5) / 5, start = Math.min(1, most), price = Math.round(SPARES_PRICE * surSpares);
+    ${spares ? (() => { const most = Math.floor(free * 5) / 5, start = Math.min(1, most), price = Math.round(SPARES_PRICE * surSpares);
       return `<p><input type="range" class="slider" id="sparetons" min="0.2" step="0.2" max="${Math.max(0.2, most)}" value="${Math.max(0.2, start)}" data-price="${price}" ${most >= 0.2 ? "" : "disabled"}><output>${Math.max(0.2, start)}</output> t at ${cr(price)} a ton
       <button type="button" class="small" id="buyspares" ${most < 0.2 ? `disabled title="The hold is full"` : g.ship.credits < price * 0.2 ? `disabled title="Not enough credits: ${cr(g.ship.credits)}"` : ""}>${buyLabel(Math.max(0.2, start), price)}</button></p>`
       // Parts a repair under way will use aren't for sale (upkeep.ts sparesFree).
       + (() => { const have = Math.floor(sparesFree(g) * 5 + 1e-6) / 5, back = Math.round(SPARES_PRICE * SPARES_RESALE);
         return have >= 0.2 ? `<p><input type="range" class="slider" id="selltons" min="0.2" step="0.2" max="${have}" value="0.2" data-price="${back}" data-verb="Sell"><output>0.2</output> t at ${cr(back)} a ton, half the price
-      <button type="button" class="small" id="sellspares">${buyLabel(0.2, back, "Sell")}</button></p>` : ""; })(); })() : `<p class="note">Bought and sold at starports.</p>`}
+      <button type="button" class="small" id="sellspares">${buyLabel(0.2, back, "Sell")}</button></p>` : ""; })(); })() : `<p class="note">Bought and sold at starports, and at naval and scout bases.</p>`}
     </fieldset><fieldset class="group"><legend>Running costs, every four weeks</legend>
     <dl class="status"><dt>Salaries</dt><dd>${cr(pay)}</dd><dt>Maintenance</dt><dd>${cr(maintenanceCost(g))}</dd>
       <dt>Life support</dt><dd>${cr(lifeSupportCost(g))} <span class="m">Cr1,000 for each of ${SHIP.staterooms} staterooms and each of ${S.crew.filter((m) => !m.dead).length} crew</span></dd>

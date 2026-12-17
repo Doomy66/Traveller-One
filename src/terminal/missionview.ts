@@ -19,7 +19,7 @@ import { cap, cr, andList, possessive, plural } from "../shared/text";
 import { type GameState } from "../shared/game";
 import { dayOf, clockHours } from "../shared/calendar";
 import { missionText, crimeOf, lateDelivery, reportsAt, type Patron } from "../shared/patrons";
-import { SALVAGE_SHARE, goalsPay, goalsEarned, hourText, contractWith, cargoWorth, whenOf as missionWhen, type Goal } from "../shared/missions";
+import { SALVAGE_SHARE, goalsPay, goalsEarned, hourText, contractWith, cargoWorth, cargoInHer, whenOf as missionWhen, type Goal } from "../shared/missions";
 import { goalsOf, handInOf, heldFor, missionComplete, reportHere, reportLate, reportPay, captivesOf, rescuedOf, uncovered, fitToMove, besideBlock, wreckOf, neverMoved, TOO_FAR, HER_FAULT, targetWhere } from "../shared/missionplay";
 import { letterCoversStop, prizeCrewFrom } from "../shared/marque";
 import { officialName } from "../shared/law";
@@ -251,6 +251,7 @@ export function missionViews(c: MissionContext) {
     else if (stuck && !wreck) out.push(`<p class="m">She can never be moved (${esc(stuck)}): take all her crew off and she is abandoned, a derelict to salvage.</p>`);
     // A dead wreck: nobody to take off. Say so, and what's still to be had (the user's, 4 December 2026).
     if (f.dead && !r.crewed) out.push(`<p class="m">Nobody to take off: her crew are lost.${stuck || r.salvaged || r.find === "wreck" ? "" : " A prize crew can bring her in once she can move; or salvage her."} ${p.mission.goals?.some((x) => x.id === "found") ? `Report her position to ${esc(p.who)} at ${esc(p.where)} for the finding.` : ""}</p>`);
+    if (r.salvaged) out.push(`<p class="m">Salvaged.${cargoInHer(r) ? " Her cargo is still aboard her." : " What was left of her has broken up."}</p>`);
     if (r.crewed) out.push(`<p class="m">${esc(r.crewed.join(" and "))} aboard her, bringing her in to ${esc(p.where)}.</p>`);
     return { acts, off, notes: out.join("") };
   };
@@ -268,7 +269,7 @@ export function missionViews(c: MissionContext) {
     if (r.found) {
       const f = r.found;
       out.push(`<p>Found ${f.date}${f.by === "rival" ? ` by the ${esc(r.rival?.name ?? "rival")}` : ""}: ${r.stripped ? "stripped" : f.dead ? "a wreck, her crew lost" : r.find === "frozen" ? "crippled, her crew frozen in the low berths" : r.find === "bait" ? "a beacon, nothing more" : "crippled, her crew alive"}.</p>`);
-      if (r.faults?.length) out.push(`<p class="m">Her damage: ${r.faults.map((x) => `${HER_FAULT[x.kind]} ${x.destroyed ? "destroyed" : `Severity ${x.severity}`}`).join(", ")}. Repaired from Engineering, alongside her.</p>`);
+      if (r.faults?.length && !r.salvaged) out.push(`<p class="m">Her damage: ${r.faults.map((x) => `${HER_FAULT[x.kind]} ${x.destroyed ? "destroyed" : `Severity ${x.severity}`}`).join(", ")}. Repaired from Engineering, alongside her.</p>`);
       out.push(herActs(p));
     }
     return out.join("");

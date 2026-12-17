@@ -131,13 +131,14 @@ export interface Rescue {
 /**
  * Where a lost ship stands, read from the rescue's record in one place. `gone`: a rival other than a pirate stripped
  * her and took her (nothing left to find); `wreck`: her crew died before she was found, or a pirate rival stripped her;
- * `onSensors`: found and still out there, ours to go to (not crewed home, not gone); `cargoInHer`: her cargo still in
+ * `onSensors`: found and still out there, ours to go to (not crewed home, not gone, and not salvaged with
+ * her cargo off her: what is left has broken up, as a find met by chance goes; the user's, 17 December 2026); `cargoInHer`: her cargo still in
  * her holds; `crewInHer`: her crew alive aboard her.
  */
 export const herGone = (r: Rescue): boolean => !!r.stripped && r.rival?.kind !== "pirate";
 export const herWreck = (r: Rescue): boolean => !!r.found?.dead || !!r.stripped;
-export const onSensors = (r: Rescue): boolean => !!r.found && !r.crewed && !herGone(r);
 export const cargoInHer = (r: Rescue): boolean => !r.cargoOff && !r.stripped && r.ship.cargo.length > 0;
+export const onSensors = (r: Rescue): boolean => !!r.found && !r.crewed && !herGone(r) && !(r.salvaged && !cargoInHer(r));
 
 /** A fault on a crippled ship (house rule): 1D of them, Severity 1D-2 (at least 1), destroyed on a 6 (a yard's work). */
 export interface HerFault { id: string; kind: "mdrive" | "power" | "jdrive" | "sensors" | "hull"; severity: number; destroyed?: boolean }
@@ -421,7 +422,7 @@ function rescueMission(u: Universe, g: GameState, here: World, d: Dice, want: Wa
   if (want === "vessel") goals.push({ id: "vessel", text: `the ${name} brought in to ${backText(here, who)}`, pay: round100(value * SALVAGE_SHARE) });
   // There and back by the fuelled course, and two weeks to search.
   const jumps = jumpsFrom(u, here, reachOf(g), 2, fuelPlanFor(g)).get(w) ?? 2;
-  const days = Math.max(21, jobDays(jumps, 14, true));
+  const days = jobDays(21, jumps, 14, true);
   const whose = want === "crew" ? "Her crew are what matter" : want === "cargo" ? "Her cargo is what matters" : "The ship herself is what matters";
   const brief = `The ${kind} ${name} went missing on ${lost} in the ${w.name} system, last heard ${where}. ${whose}. ${rival ? "Others may be looking for her too. " : ""}Search the area (Piloting) once there.`;
   const text = want === "crew" ? "Find a lost crew" : want === "cargo" ? "Find a lost cargo" : "Salvage a lost ship";
@@ -516,7 +517,7 @@ function targetMission(u: Universe, g: GameState, here: World, d: Dice, goal: Ta
   const last = route[route.length - 1]!, lastLeave = last.leave;
   const fromW = u.byHex.get(last.at), toW = u.byHex.get(deliver?.at ?? here.at);
   const onward = fromW && toW ? courseJumps(u, fromW, toW, reachOf(g), fuelPlanFor(g)) ?? 2 : 2;
-  const days = Math.ceil((lastLeave - clockHours(g)) / 24) + (onward ? Math.max(14, jobDays(onward, 2)) : 14);
+  const days = Math.ceil((lastLeave - clockHours(g)) / 24) + (onward ? jobDays(14, onward, 2) : 14);
   return { kind: "target", text, to: deliver?.at ?? here.at, toName: deliver?.name ?? here.name, days, pay: 0, goals, brief, target, ...(spyWord ? { spy: spyWord } : {}) };
 }
 

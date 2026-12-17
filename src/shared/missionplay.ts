@@ -31,7 +31,7 @@ import { stationHere, type BaseKind, type Station } from "./bases";
 import { aboutAboard, wreckFind, beatenFind, damaged, salvageFind, salvageHours, withFind } from "./encounters";
 import { takePrize, type PrizeOffer } from "./marque";
 import { BAND_KM, kmText, kmBetween } from "./distance";
-import { asDisabled, boardAndLoot, cargoLeft, lostOf, transferring } from "./combat/game";
+import { asDisabled, boardAndLoot, cargoLeft, lootPrize, lostOf, transferring } from "./combat/game";
 import { kindStats } from "./combat/targets";
 import { isHeavyPirate } from "./combat/foes";
 import { SALVAGE_SHARE, stillAbout, herGone, herWreck, cargoInHer, goalsEarned, goalsPay, successOf, targetAt, cargoWorth, type HerFault, type Rescue, type TargetShip, type Goal, goalMet, areaRel, navysJob } from "./missions";
@@ -614,6 +614,38 @@ function jobOfFight(g: GameState, c: CombatState): Patron | undefined {
 /** Whether it was her target a fight was with, not a job's other ship. */
 const foughtTarget = (job: Patron, c: CombatState): boolean => !c.contact || c.contact === missionShipId(job.id, "target");
 
+/** The first anti-piracy job over this system still wanting captives, and how many more it wants; undefined if none does. */
+export function captivesWanted(g: GameState): { job: Patron; n: number } | undefined {
+  return antiAreasOf(g, g.at).map((job) => ({ job, n: job.mission.anti!.captives - captivesOf(g, job.id) })).find((x) => x.n > 0);
+}
+
+/** Of `n` pirates in our hands, as many as a job here still wants and we have room for, taken aboard as captives. `seed`: their fight's, for whether one talks. */
+function takeCaptives(g0: GameState, crew: readonly CrewMember[], n: number, seed: number): { g: GameState; taken: number; lines: string[] } {
+  const want = captivesWanted(g0);
+  if (!want || n <= 0) return { g: g0, taken: 0, lines: [] };
+  const g = captivesAboard(g0, crew, want.job, Math.min(want.n, n), false, "captive", () => g0, "the pirate crew as captives");
+  const taken = captivesOf(g, want.job.id) - captivesOf(g0, want.job.id), a = want.job.mission.anti!, today = logDate(g0), id = `${a.base}|${today}|captive`;
+  // A captured pirate may talk: the base's system (a small extra, the user's). Once from a fight's, and not twice in a day.
+  if (!taken || dice(seed, "talk").d6() < 4 || (g.ship.rumours ?? []).some((x) => x.id === id)) return { g, taken, lines: [] };
+  const rumour = { id, heard: today, where: "a captive", kind: "base" as const, about: a.base, text: `A captive pirate talked: their base is in the ${a.baseName} system.` };
+  return { g: { ...g, ship: { ...g.ship, rumours: [rumour, ...(g.ship.rumours ?? [])].slice(0, 12) } }, taken, lines: [rumour.text] };
+}
+
+/** How many of a beaten pirate's crew a job here would have as captives, taken or looted. */
+export const captivesIn = (g: GameState, o: PrizeOffer): number => Math.max(0, Math.min(captivesWanted(g)?.n ?? 0, (o.pirates ?? 0) - (o.held ?? 0)));
+
+/** The beaten pirate on offer: the captives a job here still wants taken off her before she is taken or looted (the user's, 17 December 2026: a crew that struck to us couldn't be). */
+function captivesOff(g: GameState, crew: readonly CrewMember[]): GameState {
+  const ev = g.ship.event, o = ev?.prizeOffer;
+  if (!ev || !o?.pirates) return g;
+  const r = takeCaptives(g, crew, o.pirates - (o.held ?? 0), o.raid ?? 0);
+  if (!r.taken) return r.g;
+  return { ...r.g, ship: { ...r.g.ship, event: { ...ev, prizeOffer: { ...o, held: (o.held ?? 0) + r.taken } }, ...(r.lines.length ? { log: loggedInOrder(r.g, ...r.lines) } : {}) } };
+}
+
+/** Loot the beaten ship on offer (combat/game.ts lootPrize), any captives a job wants taken off her first. */
+export const lootBeaten = (g: GameState, crew: readonly CrewMember[]): GameState => lootPrize(captivesOff(g, crew));
+
 /**
  * A fight over (fights.ts standDown, after closeCombat): its mission goals ticked off. A target destroyed, or yielded
  * and boarded (her cargo, data packet or passenger taken; a hijack offered as a prize); pirates beaten in an
@@ -707,19 +739,12 @@ export function missionAfterFight(g: GameState, c: CombatState, crew: readonly C
       g = withPatron(g, a.id, (p) => ({ ...p, mission: { ...p.mission, anti: { ...p.mission.anti!, flagship: false } } }));
       lines.push("The pirates' flagship is beaten.");
     }
-    const anti = antis.find((a) => a.mission.anti!.captives > captivesOf(g, a.id)) ?? antis[0]!;
-    const want = anti.mission.anti!.captives - captivesOf(g, anti.id);
-    if (want > 0 && o === "pirates disabled") {
-      const n = Math.min(want, 2 + Math.floor(dice(c.seed, "captives").d6() / 2));
-      g = captivesAboard(g, crew, anti, n, false, "captive", () => g, "the pirate crew as captives");
-      // A captured pirate may talk: the base's system (a small extra, the user's).
-      if (dice(c.seed, "talk").d6() >= 4) {
-        const a = anti.mission.anti!;
-        const rumour = { id: `${a.base}|${today}|captive`, heard: today, where: "a captive", kind: "base" as const, about: a.base,
-          text: `A captive pirate talked: their base is in the ${a.baseName} system.` };
-        g = { ...g, ship: { ...g.ship, rumours: [rumour, ...(g.ship.rumours ?? [])].slice(0, 12) } };
-        lines.push(rumour.text);
-      }
+    // Crippled or stormed, some are taken at once; the rest, and a crew that struck to us, when she is taken or looted (captivesOff).
+    if (o === "pirates disabled") {
+      const r = takeCaptives(g, crew, 2 + Math.floor(dice(c.seed, "captives").d6() / 2), c.seed), her = c.ships.pirate.name;
+      g = { ...r.g, ship: { ...r.g.ship, ...(r.g.ship.derelicts ? { derelicts: r.g.ship.derelicts.map((d) => (r.taken && d.fight === c.seed && d.beaten?.prizeOffer?.pirates && d.beaten.prizeOffer.name === her
+        ? { ...d, beaten: { ...d.beaten, prizeOffer: { ...d.beaten.prizeOffer, held: r.taken } } } : d)) } : {}) } };
+      lines.push(...r.lines);
     }
   }
   if (!lines.length) return g;
@@ -756,9 +781,9 @@ export function sinkBeaten(g: GameState): GameState | string {
   return withHud({ ...next, ship: { ...next.ship, log: loggedInOrder(next, line) } }, [missionLine(line)]);
 }
 
-/** Take the beaten ship on offer as a prize (marque.ts takePrize). A renowned pirate we were sent after is dealt with once our prize crew are aboard her. */
+/** Take the beaten ship on offer as a prize (marque.ts takePrize), any captives a job wants taken off her first. A renowned pirate we were sent after is dealt with once our prize crew are aboard her. */
 export function takeBeaten(g: GameState, crew: readonly CrewMember[]): ReturnType<typeof takePrize> {
-  const o = g.ship.event?.prizeOffer, r = takePrize(g, crew);
+  const o = g.ship.event?.prizeOffer, r = takePrize(captivesOff(g, crew), crew);
   const job = o && huntedFor(g, o);
   if (typeof r === "string" || !job) return r;
   const line = `The pirate ${o!.name} is taken: report it to ${job.who}.`, next = withPatron(r.g, job.id, (p) => tick(p, "destroy", logDate(g)));

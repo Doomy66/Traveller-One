@@ -3,7 +3,28 @@
  * open fire on her, and rolled there in the fight's log and the ship's. Standing down (fights.ts) tells the law of it.
  */
 import { check, say, theirShips, type CombatState } from "./engine";
-import { beatsJam, bestPlaced, jammingDMs } from "../sensing";
+import { foeOf } from "./foes";
+import type { CombatShip } from "./ships";
+import { beatsJam, bestPlaced, jammingDMs, radioOf } from "../sensing";
+
+/** A call for help against another ship's jamming: Electronics (comms), 8+ and over the jammer's, each made by her radio hand. `roll` and `why` for the log. */
+function radioed(s: CombatState, caller: CombatShip, jammer: CombatShip, whose: "our" | "their") {
+  const by = radioOf(caller), hand = radioOf(jammer), radio = check(s, by.name, "Electronics (comms): call for help", [{ label: "Electronics", dm: by.dm }], 8);
+  const block = check(s, hand.name, "Electronics (comms): jam the call", jammingDMs(jammer, s.round, hand), 8), need = Math.max(8, block.total + 1);
+  return { out: beatsJam(radio.total, block.total), roll: { ...radio, target: need, effect: radio.total - need }, why: `(${radio.total}; ${whose === "our" ? "she" : "we"} needed ${need}${need > 8 ? `, to beat ${whose} jamming's ${block.total}` : ""})` };
+}
+
+/**
+ * Our own call for help, as they come for us (the user's, 17 December 2026): not to the law itself. Nobody comes in time,
+ * but once it is out they lose a little of their nerve (pirates.ts).
+ */
+export function callOurselves(s: CombatState): CombatState {
+  if (s.by === "player" || foeOf(s.foe).take.arrest) return s;
+  const { out, roll, why } = radioed(s, s.ships.player, s.ships.pirate, "their"), text = `We call for help: ${out ? "it gets out, and they know it" : "nobody hears us"} ${why}.`;
+  say(s, "player", text, roll);
+  s.ourCall = { out, text };
+  return s;
+}
 
 /**
  * Running dark, the best placed of those we attack first tries to make out who we are: Electronics (sensors), 8+ and
@@ -22,8 +43,7 @@ export function callForHelp(s: CombatState, dark: boolean): void {
       say(s, "pirate", `The ${best.w.ship.name} ${named ? "makes out who we are through our jamming" : "can't make out who we are"}: ${hers.total}, and she needed ${Math.max(8, ours.total + 1)}${ours.total >= 8 ? ` to beat our jamming's ${ours.total}` : ""}.`, { ...hers, target: Math.max(8, ours.total + 1), effect: hers.total - Math.max(8, ours.total + 1) });
     }
   }
-  const her = s.ships.pirate, radio = check(s, her.crew.sensors.name, "Electronics (comms): call for help", [{ label: "Electronics", dm: her.crew.sensors.dm }], 8);
-  const block = check(s, op, "Electronics (comms): jam her call", jam, 8), out = beatsJam(radio.total, block.total), need = Math.max(8, block.total + 1);
-  say(s, "pirate", `The ${her.name} calls for help: ${out ? `it gets out${dark && named ? ", with our name in it" : ""}` : "nobody hears her"} (${radio.total}; she needed ${need}${need > 8 ? `, to beat our jamming's ${block.total}` : ""}).`, { ...radio, target: need, effect: radio.total - need });
+  const her = s.ships.pirate, { out, roll, why } = radioed(s, her, us, "our");
+  say(s, "pirate", `The ${her.name} calls for help: ${out ? `it gets out${dark && named ? ", with our name in it" : ""}` : "nobody hears her"} ${why}.`, roll);
   s.call = { out, named, ...(sighting ? { sighting } : {}), lines: s.log.slice(from).map((l) => l.text) };
 }

@@ -72,7 +72,7 @@ export function escortMission(u: Universe, g: GameState, here: World, d: Dice, n
     const at = all.filter(([, n]) => n === jumps).map(([w]) => w), bases = navy ? at.filter((w) => hasNavalBase(w)) : [];
     if (!at.length) continue;
     const to = pickOf(d, bases.length ? bases : at);
-    return { kind: "escort", text: navy ? "Escort a transport" : "Escort a ship", to: to.at, toName: to.name, days: Math.max(21, jobDays(jumps, 4)),
+    return { kind: "escort", text: navy ? "Escort a transport" : "Escort a ship", to: to.at, toName: to.name, days: jobDays(21, jumps, 4),
       pay: Math.round(d.roll(4) * A_JUMP * jumps * (navy ? 1.5 : 1)),
       escort: { name, kind, tons: ship.tons, jump: range, crew: ship.crew.aboard, value: kindValue(kind) } };
   }

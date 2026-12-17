@@ -394,12 +394,14 @@ export const jumpedOut = (id: string, day: number): string => `${id}@${day}`;
 
 /**
  * A ship we fought is gone from the traffic (combat/game.ts). But a mission's target that struck to us and is still
- * wanted destroyed stays, to be found and finished (the user's, 8 December 2026).
+ * wanted destroyed stays, to be found and finished (the user's, 8 December 2026). A search's lost ship is gone once
+ * she is no longer out there (missions.ts onSensors): a target on her is dropped with her.
  */
 export function isGone(g: GameState, id: string): boolean {
+  const hers = missionShipOf(id), lost = hers?.part === "lost" ? (g.ship.patrons ?? []).find((p) => p.id === hers.job)?.mission.rescue : undefined;
+  if (lost && !onSensors(lost)) return true;
   if ((g.ship.gone ?? []).some((x) => x.startsWith(`${id}@`) && dayOf(g.date) - Number(x.slice(id.length + 1)) < 7)) return true;
   if (!(g.ship.gone ?? []).includes(id)) return false;
-  const hers = missionShipOf(id);
   return hers?.part !== "target" || !(g.ship.patrons ?? []).some((p) => p.id === hers.job && p.taken && !p.done && p.mission.target?.taken && stillAbout(p.mission));
 }
 
