@@ -1,5 +1,119 @@
 # Changelog
 
+## 2.0.0, 2026-12-17
+
+**The big changes, in brief**
+
+- **Missions**: escorts, a Naval Intelligence job table, and longer limits.
+- **Pirates and fights**: tougher packs who remember you.
+- **The law**: courts, hunters and letters of marque reworked.
+- **Sensors and comms**: rolls for who sees you and who hears a call for help.
+- **Stolen goods and prizes**: kept apart from honest cargo, and handed in.
+- **Trade and money**: buyers fill up, the yard queues, the books add up.
+- **Landings**: one unbroken view from orbit to the ground.
+- **Under the hood**: the code reorganised, and many faults found by
+  year-long test games fixed.
+
+Games saved in earlier versions still load, and are brought up to date the
+first time.
+
+### Missions
+
+- **Escorts**: a ship keeps you company to the world she is for, for the
+  Navy or a patron in port. Attackers may be waiting in each system on the
+  way. She fights beside you with her own crew, and your jumps are no longer
+  than hers.
+- **Naval Intelligence**: officers roll 2D plus your standing with their Navy
+  on a table of jobs, from a sealed dispatch up to pirate hunts.
+- **Regulars** offer better paid work the more you do for them.
+- **More time**: one more day on the limit for each jump.
+- **Reporting**: a naval or scout base's job can be reported at any base of
+  the same kind and power.
+- **Captives**: a pirate who surrenders gives up her crew to a job that wants
+  captives, and pirate hunts over the same space each get their own count.
+- **Lost ships** stay where they were lost, can be repaired and crewed home,
+  and leave the sensors once salvaged and emptied.
+
+### Pirates and fights
+
+- **Tougher pirates**: more Corsairs, veteran crews and bigger packs near
+  corsair bases and in Amber and Red zones. They size you up, and mostly
+  leave a much stronger ship alone.
+- **They remember you**: pirate ships keep their names, and one that got away
+  may come back.
+- **Each enemy ship is herself**: her own kind, temper and standing with the
+  law, even in a mixed group.
+- **Vargr and Aslan crews**: in their own space and by each world's published
+  share. Their ships, and those of the Zhodani, Sword Worlds and Darrians,
+  have names of their own.
+- **Boarding** says who leads and how many fight on each side.
+
+### Sensors and comms
+
+- **Running dark** no longer hides you for certain. The ship you attack, and
+  those looking on, roll Electronics (sensors) against your jamming.
+- **Calls for help**: a ship you attack calls for help, and you call when
+  pirates come for you, with Electronics (comms) against the other side's
+  jamming. Once your call is out, pirates break off a little sooner.
+- **Making ships out**: a passing ship's class, weapons and name show at a
+  range settled by a roll. Detailed scan tries again, and a very good roll
+  shows her cargo and how many are aboard.
+- **Sensors' actions** are in one block at the top of the right-hand panel,
+  and the ship lists are in colour.
+
+### The law
+
+- **Courts** try one attack at a time, by the Law Level where it was done.
+  Being named by a call for help or an onlooker proves it.
+- **Hunters** arrest you only where you are wanted. Elsewhere they inspect
+  you. Push a power too far and its hunters shoot on sight.
+- **Letters of marque** come from the Navy, at a naval base by a class A or B
+  starport, for Cr500,000.
+- **Wanted systems** are marked on the star map.
+- **Contraband** can be hidden while a search is under way. What is found is
+  seized.
+
+### Stolen goods and prizes
+
+- **Stolen goods** have their own heading in the hold. Corsair bases pay full
+  price, a black market cleans them for 10%, and a starport or a naval or
+  scout base pays 5% for them handed in. Loot under a letter of marque isn't
+  stolen.
+- **Prizes**: a pirate who surrenders can be sailed in by two of your crew and
+  handed in at a starport or a naval or scout base. Every prize pays 5% of her
+  value and her cargo's.
+
+### Trade, money and the ship
+
+- **Markets**: a buyer takes only so much, and selling a lot of one good
+  brings its price down for a few weeks.
+- **The yard** queues repairs, replacements and refits, with times by cost and
+  Tech Level. The annual overhaul runs alongside.
+- **The books**: Admin, Accounts shows where the money went, this year, last
+  year and since the start.
+- **New refits**: prospecting gear, an armoury, a breaching tube, brigs and
+  barracks.
+- **Spare parts** are sold at naval and scout bases too.
+- **SOS**: a stranded ship can call for a tow. With the power out, the cold
+  hurts everyone aboard.
+- **The crew**: the dead stay aboard until replaced, and terms aboard can aim
+  for a skill.
+
+### Bridge and views
+
+- **Coming down** from orbit to the ground is one unbroken view, with a glow
+  and a shake on entry that are stronger in thicker air.
+- **Corsair bases** have a landing field, with ships on the pads.
+- **The skim's dive** is fixed: the gas giant swings under the bow again.
+- **Fast mode**, in Settings, keeps time running fast when nothing needs you.
+- **No jumping from a berth.** Inside a jump shadow, Astrogation has you clear
+  it first, or jump anyway with the odds shown.
+
+### For Claude
+
+- **A skill to pilot the game** comes with the installed app, so Claude can
+  play it from the terminal's screens.
+
 ## 1.9.0, 2026-12-13
 
 ### Ships

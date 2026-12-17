@@ -6,7 +6,7 @@ mortgage due every four weeks.
 
 **[TravellerOne's page](https://doomy66.github.io/Traveller-One/)** ·
 **[Download the latest release](https://github.com/Doomy66/Traveller-One/releases/latest)**,
-version 1.9.0, for Windows: an installer, or a single `.exe` that runs without installing. It keeps nothing on a server.
+version 2.0.0, for Windows: an installer, or a single `.exe` that runs without installing. It keeps nothing on a server.
 It fetches a published sector from [travellermap.com](https://travellermap.com),
 once, when you choose one, and at start-up asks GitHub whether there is a newer
 release, saying so on the HUD with its release notes and download (Settings
@@ -54,9 +54,9 @@ own screen, on a second monitor or over the bridge.
   corsair bases. With a course plotted, half the jobs go to a stop on it.
 - **Missions** from the Core Rulebook's Random Mission table: search and rescue
   (a lost ship to find, her crew to save, maybe a rival searching too), target
-  ships to take, board or destroy, and anti-piracy. Each goal pays its own line;
-  official patrons offer pardons and safe conduct, and the pleased ones call
-  again.
+  ships to take, board or destroy, ships to escort, and anti-piracy. Each goal
+  pays its own line; official patrons offer pardons and safe conduct, and the
+  pleased ones call again.
 - **The law**: each world's Law Level, police checks on approach, customs,
   searches, hidden compartments and bribed officials. Turn pirate and each power
   keeps its own record on the ship: watch lists, bounties, hunters, extradition
@@ -64,7 +64,8 @@ own screen, on a second monitor or over the bridge.
   and take prizes, and a corsair base's forger can make the record go away, for
   a price.
 - **Encounters** on the way: traffic, distress calls, derelicts to salvage,
-  pirates and corsairs.
+  pirates and corsairs. What you loot is stolen goods, to sell at a corsair base,
+  clean on a black market or hand in.
 - **Prospecting and mining** at asteroid belts: prospect for a field, scan
   it for sites and mine them with drones or the laser drills, a gunner on
   each, each step's Effect carried on as a task chain DM; the better the
