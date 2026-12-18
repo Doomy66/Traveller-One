@@ -39,6 +39,7 @@ import { doing, addTask, addYardTask, busyHours, courtFirst } from "./tasks";
 import { asOf, now, powerOn } from "./gameclock";
 import { logDate, logged, loggedDue } from "./shiplog";
 import { booked, cantAfford } from "./books";
+import { honouredHere, honourText, paidText } from "./honoured";
 
 
 /** A period's maintenance: the design's, halved or doubled by an older ship's quirks. */
@@ -65,6 +66,13 @@ export function lifeSupportCost(g: GameState): number {
 export function upkeepCost(g: GameState): number {
   return maintenanceCost(g) + lifeSupportCost(g);
 }
+
+/**
+ * The yard's rate where the ship is: 0 at a starport of a polity whose Navy or Scouts honour us (honoured.ts; the user's,
+ * 18 December 2026: maintenance, the overhaul, yard repairs and parts replaced there are free; life support and spare
+ * parts are still paid), else 1.
+ */
+export const yardRate = (g: GameState): number => (honouredHere(g) ? 0 : 1);
 
 /** Spare parts, Cr per ton (CRB p159). */
 export const SPARES_PRICE = 100_000;
@@ -117,18 +125,21 @@ export interface MaintState {
   overhaulLate: number;
   /** The DM on the Poor Maintenance roll next period: periods skipped, overhaul periods overdue. */
   risk: number;
+  /** The maintenance in it the yard here does free (yardRate), already taken off `owed`. */
+  waived: number;
 }
 
 export function maintState(g0: GameState): MaintState {
   const g = now(g0);
   const days = dayOf(g.ship.maintDue) - dayOf(g.date);
   const months = periodsDue(g.ship.maintDue, g.date);
-  const a = missed(g), owed = a.cr + (months - a.months) * upkeepCost(g);
+  const a = missed(g), gross = a.cr + (months - a.months) * upkeepCost(g), waived = Math.min(gross, maintenanceCost(g) * months * (1 - yardRate(g))), owed = gross - waived;
   const overhaulDue = addDays(g.ship.lastOverhaul, 365);
   const late = dayOf(g.date) - dayOf(overhaulDue);
-  const overhaulLate = late > 0 ? Math.floor(late / PERIOD_DAYS) + 1 : 0;
+  // The first period late is free, as skipped maintenance's is (missed; playtest, 18 December 2026: a day late rolled at once).
+  const overhaulLate = late > 0 ? Math.floor(late / PERIOD_DAYS) : 0;
   return { months, owed, due: g.ship.maintDue, days, canPay: owed > 0 && g.ship.credits >= owed,
-    overhaulDue, overhaulDays: -late, overhaulLate, risk: months + overhaulLate };
+    overhaulDue, overhaulDays: -late, overhaulLate, risk: months + overhaulLate, waived };
 }
 
 /** The periods already counted as missed (ship.upkeepArrears) and what they came to, at the crew and the ship of each. */
@@ -143,18 +154,18 @@ export function tallyUpkeep(g: GameState): GameState | null {
   if (m.months <= missed(g).months) return null;
   // A period there was no money for is said in the log (the corners run: four went by without a word).
   const log = g.ship.credits < m.owed ? logged(g, `Maintenance and life support went unpaid: ${cr(m.owed)} due, and the account has ${cr(g.ship.credits)}.`) : g.ship.log;
-  return { ...g, ship: { ...g.ship, upkeepArrears: { due: g.ship.maintDue, months: m.months, cr: m.owed }, log } };
+  return { ...g, ship: { ...g.ship, upkeepArrears: { due: g.ship.maintDue, months: m.months, cr: m.owed + m.waived }, log } };
 }
 
 /** Pay the maintenance owed (life support with it): the next falls due a period on, and the log says what it came to. `auto`: a period at a time, each on the day it fell due. */
 export function payMaintenance(g: GameState, auto = false): GameState | string {
   const each = auto && !g.ship.upkeepArrears && maintState(g).months > 0, m = maintState(each ? asOf(g, g.ship.maintDue) : g);
-  if (m.owed <= 0) return "No maintenance is owed.";
+  if (m.owed + m.waived <= 0) return "No maintenance is owed.";
   const short = cantAfford(g, m.owed);
   if (short) return short;
-  const rooms = SHIP.staterooms, people = livingCrew(g.ship.crewSeed).length;
+  const rooms = SHIP.staterooms, people = livingCrew(g.ship.crewSeed).length, by = honouredHere(g);
   const line = `Paid maintenance and life support${auto ? " automatically" : ""}: ${cr(m.owed)}${m.months > 1 ? ` for ${m.months} periods` : ""}`
-    + ` (maintenance ${cr(maintenanceCost(g) * m.months)}; life support ${cr(Math.max(0, m.owed - maintenanceCost(g) * m.months))}, for ${plural(rooms, "stateroom")} and ${people} crew).`;
+    + ` (maintenance ${m.waived && by ? honourText(by) : cr(maintenanceCost(g) * m.months)}; life support ${cr(Math.max(0, m.owed + m.waived - maintenanceCost(g) * m.months))}, for ${plural(rooms, "stateroom")} and ${people} crew).`;
   const warn = overhaulWarning(m), lines = [...(warn ? [warn] : []), line];
   const paid = { ...g, ship: { ...g.ship, credits: g.ship.credits - m.owed, books: booked(g.ship, "maintenance", -m.owed, undefined, each ? g.ship.maintDue : undefined), maintDue: addDays(g.ship.maintDue, m.months * PERIOD_DAYS), upkeepArrears: undefined, maintRolled: m.overhaulLate,
     log: each ? loggedDue(g, g.ship.maintDue, ...lines) : logged(g, ...lines) } };
@@ -178,8 +189,8 @@ export function overhaulWarning(m: MaintState): string | null {
  */
 export const OVERHAUL_HOURS = 14 * 24;
 
-/** What the overhaul costs here: the maintenance owed, or a period's. */
-export const overhaulCost = (g: GameState, surcharge = 1): number => Math.round((maintState(g).owed || upkeepCost(g)) * surcharge);
+/** What the overhaul costs here: the maintenance owed, or a period's (its maintenance free where the yard's rate is 0). */
+export const overhaulCost = (g: GameState, surcharge = 1): number => Math.round((maintState(g).owed || upkeepCost(g) - maintenanceCost(g) * (1 - yardRate(g))) * surcharge);
 
 /** At a shipyard (a sentence if it can't be done): this period's maintenance done there, which counts as the annual overhaul. */
 export function overhaul(g: GameState, u: Universe, surcharge = 1): GameState | string {
@@ -191,7 +202,7 @@ export function overhaul(g: GameState, u: Universe, surcharge = 1): GameState | 
   // Two weeks in the yard: a task like any other, so the ship stays put and the HUD can fast-forward it.
   return addTask({ ...g, ship: { ...g.ship, credits: g.ship.credits - cost, books: booked(g.ship, "yard", -cost), lastOverhaul: g.date,
     maintDue: addDays(g.ship.maintDue, Math.max(1, m.months) * PERIOD_DAYS), upkeepArrears: undefined, maintRolled: 0 } },
-    { kind: "overhaul", label: "Annual overhaul", hours: OVERHAUL_HOURS, log: `${logDate(g)} The annual overhaul at the shipyard is done.` });
+    { kind: "overhaul", label: "Annual overhaul", hours: OVERHAUL_HOURS, log: `${logDate(g)} The annual overhaul at the shipyard is done${honouredHere(g) ? `, the yard's work ${honourText(honouredHere(g)!)}` : ""}.` });
 }
 
 /** How far ahead of the annual overhaul the captain is told, stopping the clock (overhaulNotice). */
@@ -586,14 +597,17 @@ export function replaceDays(f: Fault, tl: number): number {
   return yardDays((f.kind === "jdrive" ? f.replaceCost ?? 0 : replacePrice(f)) / 1_000_000, tl);
 }
 
+/** What replacing a part costs where the ship is: free where the yard's rate is 0 (yardRate). */
+export const replaceCost = (g: GameState, f: Fault): number => replacePrice(f) * yardRate(g);
+
 export function replaceAtYard(g: GameState, faultId: string, tl: number): GameState | string {
   const f = (g.ship.faults ?? []).find((x) => x.id === faultId);
   if (!f || !f.destroyed) return "That has been seen to already.";
-  const cost = replacePrice(f), days = replaceDays(f, tl), court = courtFirst(g), no = court ? `${court}.` : cantAfford(g, cost);
+  const cost = replaceCost(g, f), days = replaceDays(f, tl), court = courtFirst(g), no = court ? `${court}.` : cantAfford(g, cost);
   if (no) return no;
   return addYardTask({ ...g, ship: { ...g.ship, credits: g.ship.credits - cost, books: booked(g.ship, "yard", -cost) } },
     { kind: "replace", label: `Replacing the ${FAULT_NAME[f.kind]}${f.mount ? ` (${f.mount})` : ""}`, hours: days * 24, fixFault: faultId, repairing: faultId,
-      log: `${logDate(g)} The shipyard replaced the ${FAULT_NAME[f.kind]}${f.mount ? ` (${f.mount})` : ""}: ${cr(cost)}, ${plural(days, "day")}.` });
+      log: `${logDate(g)} The shipyard replaced the ${FAULT_NAME[f.kind]}${f.mount ? ` (${f.mount})` : ""}: ${paidText(cost, honouredHere(g))}, ${plural(days, "day")}.` });
 }
 
 /** The shipyard's charge for labour, on top of the parts (house rule). */
@@ -609,7 +623,7 @@ export function yardRepairQuote(g: GameState, surcharge = 1, hullOnly = false): 
   const hull = hullLost(g);
   const faults = hullOnly ? [] : (g.ship.faults ?? []).filter((f) => !f.destroyed);
   const tons = 0.6 * hull + faults.reduce((t, f) => t + Math.max(1, f.severity ?? 1), 0);
-  const cost = Math.round(tons * SPARES_PRICE * (1 + YARD_LABOUR) * surcharge);
+  const cost = Math.round(tons * SPARES_PRICE * (1 + YARD_LABOUR) * surcharge * yardRate(g));
   const hours = Math.max(1, Math.ceil(hull / 4) + 2 * faults.length);
   return { cost, hours, hull, faults };
 }
@@ -623,6 +637,6 @@ export function yardRepair(g: GameState, surcharge = 1, hullOnly = false, yard =
   const what = [q.hull ? `${plural(q.hull, "hull point")}` : "", q.faults.length ? `${plural(q.faults.length, "fault")}` : ""].filter(Boolean).join(" and ");
   return addYardTask({ ...g, ship: { ...g.ship, credits: g.ship.credits - q.cost, books: booked(g.ship, "yard", -q.cost) } }, {
     kind: "yardRepair", label: "Shipyard repairs", hours: q.hours, condition: q.hull / SHIP.hullPoints, fixFaults: q.faults.map((f) => f.id),
-    log: `${logDate(g)} ${yard[0]!.toUpperCase()}${yard.slice(1)} repaired ${what}: ${cr(q.cost)}, ${hoursText(q.hours)}.`,
+    log: `${logDate(g)} ${yard[0]!.toUpperCase()}${yard.slice(1)} repaired ${what}: ${paidText(q.cost, honouredHere(g))}, ${hoursText(q.hours)}.`,
   });
 }

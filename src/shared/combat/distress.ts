@@ -51,6 +51,8 @@ export function callForHelp(s: CombatState, dark: boolean): void {
     }
   }
   const her = s.ships.pirate, { out, roll, why } = radioed(s, her, us, "our");
+  // Dark, but she knew us from before: say so, not the transponder (N2's playtest).
+  if (dark && s.knewUs) sighting = `the ${her.type} ${her.name} knew us from before`;
   say(s, "pirate", `The ${her.name} calls for help: ${out ? `it gets out${dark && named ? ", with our name in it" : ""}` : "nobody hears her"} ${why}.`, roll);
   s.call = { out, named, ...(sighting ? { sighting } : {}), lines: s.log.slice(from).map((l) => l.text) };
 }

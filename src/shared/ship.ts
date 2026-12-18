@@ -91,6 +91,8 @@ export interface Ship {
   /** The sensor suite, and the DM it gives every sensor check (Core p181). */
   sensors: string;
   sensorDM: number;
+  /** A countermeasures suite's DM on all jamming and electronic warfare (High Guard p54): 4, a military suite's 6, or 0 (countermeasuresOf). */
+  countermeasures: number;
   /** Mining drones (Core p158): sets of five; a mineral detection suite (High Guard p57). For prospecting (prospect.ts). */
   miningDrones: number;
   mineralSuite: boolean;
@@ -99,6 +101,15 @@ export interface Ship {
   software: { software: string; level: number }[];
   /** Why the design looks built for piracy (a standing Advisory on the watch lists: law.ts), or null. */
   piratical: string | null;
+}
+
+/**
+ * The DM a design's countermeasures give all its jamming and electronic warfare (High Guard p54): a military
+ * countermeasures suite +6, a countermeasures suite +4, else 0. The best of them, not added.
+ */
+export function countermeasuresOf(d: Pick<Design, "systems">): 0 | 4 | 6 {
+  const has = (id: string) => (d.systems ?? []).some((x) => "flat" in x && x.flat === id);
+  return has("militaryCountermeasuresSuite") ? 6 : has("countermeasuresSuite") ? 4 : 0;
 }
 
 /** The DM a sensor suite gives every check made with it (Core p181). */
@@ -211,6 +222,7 @@ function shipFrom(text: string, name: string, military?: boolean): Ship {
     repairDrones: (design.systems ?? []).some((x) => "perTon" in x && x.perTon === "repairDrones"),
     sensors: design.sensors ?? "basic",
     sensorDM: SENSOR_DM[design.sensors ?? "basic"] ?? -4,
+    countermeasures: countermeasuresOf(design),
     miningDrones: (design.systems ?? []).reduce((t, x) => t + ("flat" in x && x.flat === "miningDrones" ? x.quantity ?? 1 : 0), 0),
     mineralSuite: (design.systems ?? []).some((x) => "flat" in x && x.flat === "mineralDetectionSuite"),
     processing: s.software.processing,
@@ -318,5 +330,5 @@ export function hullAir(atm: number, s: Pick<Ship, "streamline"> = SHIP): { can:
 /** hullAir's DM as a Pilot check's DM, or none. */
 export function hullAirDMs(atm: number): { label: string; dm: number }[] {
   const h = hullAir(atm);
-  return h.dm ? [{ label: "partially streamlined, in thick air", dm: h.dm }] : [];
+  return h.dm ? [{ label: "partially streamlined, in Atmosphere 4+", dm: h.dm }] : [];
 }

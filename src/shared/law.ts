@@ -60,6 +60,9 @@ export const POWERS: [string, string][] = [["Im", "the Imperium"], ["Sw", "the S
 /** "the Imperium", or the authority id for another power. */
 export const powerName = (id: string): string => POWERS.find(([p]) => p === id)?.[1] ?? id;
 
+/** Our standing with a service at a level, 1 to 3 (honours.ts): "Friend of the Navy", "Honoured by the Scouts", "Hero to the Navy". */
+export const honourTitle = (service: "naval" | "scout", level: number): string => `${["", "Friend of", "Honoured by", "Hero to"][level] ?? ""} the ${service === "naval" ? "Navy" : "Scouts"}`;
+
 /** A government by name: a power, or a non-aligned world's own ("@hex"), by the name of the world it was met at. */
 export const officialName = (id: string, world: string): string => (id.startsWith("@") ? `the government of ${world}` : powerName(id));
 
@@ -244,6 +247,8 @@ export interface Offence {
   /** A letter of marque covered it (marque.ts), and whose. */
   marque?: boolean;
   marqueBy?: string;
+  /** A job's: the power whose official gave it. Its own ports don't act on another world's request for it (extraditionAt). */
+  jobFor?: string;
 }
 
 /** An attack's id: the day, the victim and where (one fight's, so a court can name it before it is reported). */
@@ -420,9 +425,12 @@ export function pardon(g: GameState, auth: Authority, mission: string, who: stri
   const ours = all.filter(mine), others = all.filter((o) => !mine(o)), whose = cap(possessive(auth.name));
   const onLists = (l: Law) => [l.warning ? "the Warning" : "", l.advisory ? "the Advisory" : "", l.wanted ? `${possessive(l.wanted.where)} extradition request` : ""];
   const had = onLists(law).filter(Boolean);
-  if (!had.length) return { g, lines: [`${whose} pardon was offered, but there was nothing on the record to wipe.`] };
+  // The mission's attacks on other powers' records: no pardon of this one's reaches them (playtest, 18 December 2026).
+  const away = [...new Set(lawIds(g).filter((id) => id !== auth.id).flatMap((id) => attacksOf(lawNow(g, id)).filter(mine).map((o) => o.where ?? o.why)))];
+  const also = away.length ? [`It doesn't reach ${andList(away)}: the mission's attacks there stay on that record.`] : [];
+  if (!had.length) return { g, lines: [`${whose} pardon was offered, but there was nothing on its record to wipe.`, ...also] };
   const on = `${others.map((o) => o.why).join("; ")} stand${others.length === 1 ? "s" : ""}`;
-  if (others.length && !ours.length) return { g, lines: [`${whose} pardon covers only the mission's own attacks, and none is on the record: ${on}, and the record with it.`] };
+  if (others.length && !ours.length) return { g, lines: [`${whose} pardon covers only the mission's own attacks, and none is on the record: ${on}, and the record with it.`, ...also] };
   let left: Law;
   if (others.length) {
     left = withoutAttacks(law, g.date, mine);
@@ -440,8 +448,8 @@ export function pardon(g: GameState, auth: Authority, mission: string, who: stri
   const still = onLists(left), wiped = onLists(law).filter((x, i) => x && !still[i]);
   const after = laidUpWithout(withLaw(g, auth, { ...left, ...(wiped.length ? { pardons: [...(law.pardons ?? []), { date: g.date, who, wiped }] } : {}) }), auth.id, mine);
   const hunters = law.hunters?.length && !left.hunters ? ", and the hunters sent after us are called off" : "";
-  if (!others.length) return { g: after, lines: [`Pardoned by ${auth.name} for the mission: ${andList(wiped)} wiped${hunters}.`] };
-  return { g: after, lines: [`Pardoned by ${auth.name} for the mission's own attacks and no others: ${ours.map((o) => o.why).join("; ")} forgiven${wiped.length ? `, ${andList(wiped)} wiped` : ""}${hunters}. ${cap(on)}${left.warning ? `, with a Warning until ${left.warning.until}` : ""}.`] };
+  if (!others.length) return { g: after, lines: [`Pardoned by ${auth.name} for the mission: ${andList(wiped)} wiped${hunters}.`, ...also] };
+  return { g: after, lines: [`Pardoned by ${auth.name} for the mission's own attacks and no others: ${ours.map((o) => o.why).join("; ")} forgiven${wiped.length ? `, ${andList(wiped)} wiped` : ""}${hunters}. ${cap(on)}${left.warning ? `, with a Warning until ${left.warning.until}` : ""}.`, ...also] };
 }
 
 /**
@@ -543,8 +551,9 @@ export interface Attack {
   parsecs?: number;
   /** The Law Level of the world whose system it was in, for its government's response (Companion p144). */
   lawLevel?: number;
-  /** Part of a mission (missionplay.ts): its patron's id, for a pardon. */
+  /** Part of a mission (missionplay.ts): its patron's id, for a pardon; and the power whose official gave it. */
   mission?: string;
+  jobFor?: string;
   /** Where there is no law to report it to (lawless). */
   lawless?: boolean;
 }
@@ -564,7 +573,7 @@ export function reportAttack(g: GameState, a: Attack): { g: GameState; lines: st
   const how = [a.survived ? `the ${a.reporters || a.victim} reported it` : "", a.distress ? "her distress call got out" : "", a.witnesses ? `${plural(a.witnesses, "other ship")} saw it` : "", a.tower ? "the highport's traffic control saw it" : ""].filter(Boolean).join(", ");
   // On the record until its notice lapses, with the mission it was part of (a pardon covers only those).
   const offence: Offence = { id: attackId(today, a.victim, a.where, a.fight), why: `the attack on the ${a.victim} at ${a.where}`, until: today,
-    ...(a.mission ? { mission: a.mission } : {}), ...(a.named ? { named: true } : {}), circumstance: a.circumstance, where: a.where, ...(a.lawLevel !== undefined ? { level: a.lawLevel } : {}), fight: a.fight,
+    ...(a.mission ? { mission: a.mission } : {}), ...(a.jobFor ? { jobFor: a.jobFor } : {}), ...(a.named ? { named: true } : {}), circumstance: a.circumstance, where: a.where, ...(a.lawLevel !== undefined ? { level: a.lawLevel } : {}), fight: a.fight,
     // Named, somebody who knew us told of it, and that proves it whatever became of her crew (the user's, 17 December 2026).
     ...(a.survived || a.named ? {} : { noTestimony: true }), ...(a.named || a.look === undefined ? {} : { look: a.look }),
     ...(a.marque ? { marque: true, ...(a.marqueBy ? { marqueBy: a.marqueBy } : {}) } : {}) };
@@ -614,7 +623,7 @@ export function reportAttack(g: GameState, a: Attack): { g: GameState; lines: st
     law.advisory = raisedAdvisory(law, today, dieOf(r));
     what = `loud condemnation, and agents sent to the nearby worlds asking questions (the Advisory ${law.advisory.dm > was ? "goes up by one" : `stays at its top, DM+${was}`})`;
   }
-  else if (act <= 11) { raise(d3(r)); const m = dieOf(r) + dieOf(r); hunt(400, m); what = `a patrol corvette sent to hunt the pirates for ${m} months`; }
+  else if (act <= 11) { raise(d3(r)); const m = dieOf(r) + dieOf(r); hunt(400, m); what = `${heavierShips(law) ? "warships" : "a patrol corvette"} sent to hunt the pirates for ${m} months`; }
   else {
     const per = act <= 13 ? 100 : act <= 15 ? 200 : 500, tons = (dieOf(r) + dieOf(r)) * per, m = dieOf(r) + dieOf(r) + dieOf(r) + dieOf(r);
     raise(act >= 16 ? dieOf(r) : d3(r));
@@ -711,7 +720,7 @@ export function attackViolence(g: GameState, auth: Authority | string, key: stri
 export const unproven = (g: GameState, auth: Authority | string, key?: string) => !!onRecord(g, auth, key)?.noTestimony;
 
 /** One attack on an authority's record, by its id (or its words, for one from before ids). */
-const onRecord = (g: GameState, auth: Authority | string, key?: string) => (key ? attacksOf(lawNow(g, auth)).find((o) => isOffence(o, key)) : undefined);
+export const onRecord = (g: GameState, auth: Authority | string, key?: string) => (key ? attacksOf(lawNow(g, auth)).find((o) => isOffence(o, key)) : undefined);
 
 /** Where an attack was made and the Law Level it is tried by (the user's, 17 December 2026: it was the arresting world's). Undefined for an old record. */
 export function crimeScene(g: GameState, auth: Authority | string, key?: string): { where: string; level: number } | undefined {
@@ -800,7 +809,7 @@ export function treatyBetween(a: World, b: World): boolean {
  * no Warning on her, are wanted there by the request itself: at the world that made it, and at the power's own worlds
  * within its reach, one law needing no treaty (the user's, 16 December 2026). The world whose court asks for us, its Law
  * Level, and what for, as a Warning. Null if not. A power never gives up a ship for an attack its own letter of marque
- * covered (marque.ts).
+ * covered (marque.ts), nor for a job its own official gave us.
  */
 export function extraditionAt(g: GameState, w: World, u: Universe): { from: World; level: number; warning: NonNullable<Law["warning"]> } | null {
   const here = authorityOf(w, u).id;
@@ -815,13 +824,16 @@ export function extraditionAt(g: GameState, w: World, u: Universe): { from: Worl
     if (want.attacks ? !o : !l.warning) continue;
     const warning = o ? { until: want.until, why: o.why, violence: o.circumstance ?? l.warning?.violence ?? 0, ...(o.id ? { id: o.id } : {}), ...(o.marque ? { marque: true, ...(o.marqueBy ? { marqueBy: o.marqueBy } : {}) } : {}) } : l.warning!;
     if (warning.marque && here === (warning.marqueBy ?? g.ship.marque?.issuer)) continue;
+    // Nor for a job its own official gave us (the user's, 18 December 2026: the Consulate's port held us on Whenge's request
+    // for the Consulate's own Navy job).
+    if (o?.jobFor === here) continue;
     return { from, level: want.level, warning };
   }
   return null;
 }
 
 /** What the crew are arrested on at a world: the Warning or request, and the court that tries it. `asked`: on an extradition request. */
-export interface Charge { bench: { at: string; where: string; level: number; auth: Authority }; warning: NonNullable<Law["warning"]>; asked?: boolean }
+export interface Charge { bench: { at: string; where: string; level: number; auth: Authority; /** Our renown with the court's polity (honours.ts), off its total. */ renown?: number }; warning: NonNullable<Law["warning"]>; asked?: boolean }
 
 /** What the law at a world can arrest us for: its own Warning, or else an extradition request reaching it, tried by the court that asked. Null if we aren't wanted there. */
 export function chargeAt(g: GameState, w: World, u: Universe): Charge | null {

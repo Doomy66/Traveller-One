@@ -5,6 +5,7 @@
  * before it returns.
  */
 
+import { honoursDue, levelsNow } from "./honours";
 import { kmBetween } from "./distance";
 import { noticesLapsed } from "./law";
 import { waitTick } from "./waituntil";
@@ -20,7 +21,7 @@ import { payDay } from "./payroll";
 import { autoPayMortgage, repossessIfDue } from "./mortgage";
 import { hereOf, stopHere, systemNow } from "./whereabouts";
 import { springBase } from "./basedefence";
-import { escortHeld, escortJob, springAmbush } from "./escort";
+import { escortHeld, escortJob, springAmbush, navyEscortHome } from "./escort";
 import { parkedUpkeep } from "./fleet";
 import { marqueAnswer } from "./marque";
 import { lawArrives } from "./trade/contraband";
@@ -29,7 +30,7 @@ import { bunksFreed } from "./trade/passengers";
 import { payClaims, resolveEncounters } from "./encounters";
 import { OVERHEARD, rumourAt, withRumour, rumourHud, lostJobs, jobsHere, springTrap, lapseOffers } from "./patrons";
 import { stationHere } from "./bases";
-import { deliveriesHere, targetsArrived, springBait, springRival, overdueJobs, escortLost } from "./missionplay";
+import { deliveriesHere, targetsArrived, springBait, springRival, overdueJobs, escortLost, jobHonours } from "./missionplay";
 import { sosTick } from "./sos";
 import { placeFinds, struckGo, chaseStep, holdClear } from "./pursuit";
 import { thrustChanged } from "./course";
@@ -130,6 +131,15 @@ export function fallingDue(P: Play): void {
   // A letter of marque asked for (marque.ts): its answer, once the time has come.
   const answer = marqueAnswer(P.game);
   if (answer) { keep(P, answer); return; }
+  // A naval or scout contact's 10th, 20th or 30th job: the honours it brings (honours.ts), on load as well; a level lost.
+  const honoured = P.universe ? honoursDue(P.game, P.universe) ?? levelsNow(P.game, P.universe) : null;
+  if (honoured) { keep(P, honoured); return; }
+  // The Navy's escort, her trip done (escort.ts).
+  const home = navyEscortHome(P.game);
+  if (home) { keep(P, home); return; }
+  // The jobs out given the service's time, and the Scouts' intelligence (missionplay.ts jobHonours).
+  const jobs = P.universe ? jobHonours(P.game, P.universe) : null;
+  if (jobs) { keep(P, jobs); return; }
   const lapsed = noticesLapsed(P.game);
   if (lapsed) { keep(P, lapsed); return; }
   const kept = autoPayMaintenance(P.game);

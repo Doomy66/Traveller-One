@@ -57,12 +57,12 @@ export function kindTons(kind: ContactKind): number {
 }
 
 /** A kind of craft's tons, hold and tanks (t), and Cr new, by its design (encounters.ts: a derelict's). */
-export function kindStats(kind: ContactKind): { tons: number; hold: number; fuel: number; value: number } {
+export function kindStats(kind: ContactKind): { tons: number; hold: number; fuel: number; value: number; rooms: number; low: number } {
   const entry = designFor(kind);
   try {
     const s = shipOf(entry!.text, entry!.name);
-    return { tons: s.tons, hold: Math.floor(s.cargoCapacity), fuel: Math.floor(s.fuelCapacity), value: Math.round(s.cost * 1_000_000) };
-  } catch { return { tons: 200, hold: 60, fuel: 40, value: 40_000_000 }; }
+    return { tons: s.tons, hold: Math.floor(s.cargoCapacity), fuel: Math.floor(s.fuelCapacity), value: Math.round(s.cost * 1_000_000), rooms: s.staterooms, low: s.lowBerths };
+  } catch { return { tons: 200, hold: 60, fuel: 40, value: 40_000_000, rooms: 10, low: 0 }; }
 }
 
 /** A hold two-fifths to full of one to three goods from `goods` and common ones to fill it: a merchant's cargo, or a pirate's plunder. */
@@ -172,7 +172,8 @@ export function anyShot(s: CombatState, side: Side): ReturnType<PirateMind["atta
 const WARD: NonNullable<PirateMind["ward"]> = {
   manoeuvre(s) {
     const thrust = thrustNow(s, "player");
-    s.turns.player.intent = { move: s.fleeing ? "hold" : "open", keep: thrust >= 3 || (thrust === 2 && thrustNow(s, "pirate") > thrust) ? 1 : 0, aid: false };
+    // A Navy ship beside us of her own accord (Ward.ally) stands and fights; one in our charge runs.
+    s.turns.player.intent = { move: s.fleeing || s.ward?.ally ? "hold" : "open", keep: thrust >= 3 || (thrust === 2 && thrustNow(s, "pirate") > thrust) ? 1 : 0, aid: false };
   },
   attack: (s) => anyShot(s, "player"),
   actions(s) {

@@ -41,7 +41,8 @@ import type { GameState } from "./game";
 import { atStarport, dockedBase, type BaseKind, served, SERVICE } from "./bases";
 import type { Universe, World } from "./universe";
 import { dayOf, addDays, clockHours } from "./calendar";
-import { authorityOf, warningOf, type Authority, powerName, lawNow } from "./law";
+import { authorityOf, warningOf, type Authority, powerName, lawNow, honourTitle } from "./law";
+import { baseOpenTo, levelAt } from "./honours";
 import { starportOf } from "./starport";
 import { skillOf, type CrewMember } from "./crew";
 import { bestHand, canAct } from "./skills";
@@ -418,9 +419,10 @@ export { powerName };
 
 /**
  * Whether the ship may dock at a world's base, and on whose word (house rule, the user's): someone aboard who served
- * in that service (any navy's: the crew's records don't say whose), or a letter of marque from the world's power.
+ * in that service (any navy's: the crew's records don't say whose), or a letter of marque from the world's power. With
+ * the universe, our honours with the service in the polity open its bases too (honours.ts, the user's, 18 December 2026).
  */
-export function baseAccess(g: GameState, w: World, kind: BaseKind, crew: readonly CrewMember[]): { ok: true; by: string } | { ok: false; why: string } {
+export function baseAccess(g: GameState, w: World, kind: BaseKind, crew: readonly CrewMember[], u?: Universe): { ok: true; by: string } | { ok: false; why: string } {
   // A Navy job let down no longer closes a base to us: it counts against us on Naval Intelligence's table instead
   // (patrons.ts navalStanding; the user's, 16 December 2026).
   // The contract given here first, as its safe conduct goes by (missions.ts safeConductAt).
@@ -430,6 +432,7 @@ export function baseAccess(g: GameState, w: World, kind: BaseKind, crew: readonl
   const law = lawNow(g, auth);
   if ((law.warning || law.wanted) && !contract) return { ok: false, why: `Closed to us: ${auth.name} has ${law.warning ? "a Warning" : "an extradition request"} out on us` };
   if (contract) return { ok: true, by: `our contract with ${contract.who} (${contract.title})` };
+  if (u && baseOpenTo(g, u, w, kind)) return { ok: true, by: `our name as ${honourTitle(kind, levelAt(g, u, w, kind))} in ${auth.name}` };
   const vet = crew.find((c) => served(c, SERVICE[kind]));
   if (vet) return { ok: true, by: `${vet.name}, ex-${kind === "naval" ? (served(vet, ["marine"]) && !served(vet, ["navy"]) ? "Marines" : "Navy") : "Scouts"}` };
   const m = marqueNow(g);

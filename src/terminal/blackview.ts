@@ -85,9 +85,9 @@ export function blackHtml(d: Dealings): { top: string; bottom: string } {
     bottom: `${blackHead}<p class="note">None: nothing is banned here, so anything sells on the open market, stolen goods too.</p>${contrabandHtml(d, false)}${howBlack}` };
   const c = contactAt(g, here), sw = streetwise(S.crew), fixer = fixerAt(here, period);
   const sec = portSecurityOf(here);
-  const pct = (where: "hold" | "compartment" | "fuel") => `${Math.round(searchChance(g, here, sec.searchDM, where) * 100)}%`;
+  const pct = (where: "hold" | "compartment" | "fuel") => `${Math.round(searchChance(g, here, sec.searchDM, where, u) * 100)}%`;
   const risk = `<p>Law Level <b>${law}</b>. Banned here: the illegal goods (banned everywhere)${law >= 3 ? ", and Advanced Weapons (military weapons, banned from Law Level 3)" : ""}.
-    The starport keeps its own law, Law Level ${portLawOf(here)}, with ${esc(sec.name)}${sec.force ? `: its police check ${Math.round(checkChance(g, here) * 100)}% of ships on their first approach; a search finds contraband in the hold ${pct("hold")} of the time${comp.concealed ? `, in the concealed compartments ${pct("compartment")}` : ""}${comp.fuel ? `, in the fuel tank compartments ${pct("fuel")}` : ""}` : ": nobody checks or searches ships there"}.</p>`;
+    The starport keeps its own law, Law Level ${portLawOf(here)}, with ${esc(sec.name)}${sec.force ? `: its police check ${Math.round(checkChance(g, here, u) * 100)}% of ships on their first approach; a search finds contraband in the hold ${pct("hold")} of the time${comp.concealed ? `, in the concealed compartments ${pct("compartment")}` : ""}${comp.fuel ? `, in the fuel tank compartments ${pct("fuel")}` : ""}` : ": nobody checks or searches ships there"}.</p>`;
   let contact: string;
   if (atBase) contact = `<p>The corsair base deals openly in what is illegal everywhere: no supplier to find, no fixer, no police, no search. ${esc(ours.name)} deals for us.</p>`;
   else if (c && finding(g)) contact = `<p>${c.via === "fixer" ? "Meeting the fixer" : `${esc(c.who)} is asking around for a supplier`}. The bridge HUD can fast-forward.</p>`;

@@ -114,6 +114,13 @@ export interface Whereabouts {
   berth?: { at: string; until: string; port?: string; left?: true };
   /** Berthing the account couldn't cover, hers and any laid-up ship's, Cr: paid as soon as it can (market.ts chargeBerth). */
   berthOwed?: number;
+  // ---- Honours, the port's side (PORT builder, 18 December 2026) ----
+  /**
+   * Who honours us at the starport we are berthed at (honoured.ts honouredBy: "the Navy", "the Scouts"), and its
+   * system's hex: berthing, fuel and yard work there are free. Kept by market.ts berth(), read by honoured.ts honouredHere.
+   */
+  honouredAt?: { at: string; by: string };
+  // ---- end of the port's honours ----
   /** The last detailed sensor scan of each world scanned (scan.ts), by its seed: when, and whether it succeeded. `deep`: good enough to find a hidden base (Effect 4+, corsair.ts); absent on scans from before it was kept. */
   scans?: { seed: string; date: string; ok: boolean; deep?: boolean }[];
   /** Hidden corsair bases the ship's scans have found (corsair.ts): known for good. */
@@ -285,6 +292,32 @@ export interface Work {
   navyServed?: Record<string, number>;
   /** Missions' target ships already announced in the system (missionplay.ts targetsArrived): `${patron id}|${stop}`. */
   targetsSeen?: string[];
+  /** Admiral's favours held, by authority (honours.ts): spent only in that polity. */
+  favours?: Record<string, number>;
+  /** Kit a service fits free at a yard in its polity (honours.ts), until fitted. */
+  kitOwed?: { what: import("./honours").Kit; auth: string; from: string }[];
+  /** Medals to be pinned on a crew member of the captain's choice (honours.ts): +1 SOC. */
+  medalsOwed?: { auth: string; name: string; service: import("./honours").Service; level: number; from: string; date: string }[];
+  /** Scout training owed (honours.ts): a crew member of the captain's choice gains a level of a skill. */
+  trainingOwed?: { auth: string; name?: string; from: string }[];
+  /** Kit the services have given, owed or fitted (honours.ts): never given twice. */
+  kitGiven?: import("./honours").Kit[];
+  /** Our level with each service in each polity ("auth|service"), as last seen: a fall is logged (honours.ts levelsNow). */
+  levels?: Record<string, number>;
+  /** The day the Navy's yearly escort was last given, by authority (honours.ts escortDue). */
+  navyEscortUsed?: Record<string, string>;
+  // Honours, the missions' part:
+  /** Polities whose Scouts have told us their corsair bases (corsair.ts scoutIntel): told once. */
+  scoutIntel?: string[];
+  // ---- LAW builder's block (honours, 18 December 2026) ----
+  /**
+   * The standing order on Admiral's favours (favours.ts callOff): on unless false. A search, a police boarding or a
+   * Navy inspection about to happen in a polity where we hold a favour, with goods aboard it could find, is called off.
+   */
+  favourCalls?: false;
+  // ---- COMBAT builder's block (honours, 18 December 2026) ----
+  /** The Navy's escort with us for one trip (escort.ts NavyEscort, navyEscort). */
+  navyEscort?: import("./escort").NavyEscort;
 }
 
 /** Ships met, fights and wrecks. */

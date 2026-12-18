@@ -23,7 +23,7 @@ import type { LandingMark } from "./landing";
 import { writeGame } from "./store";
 import { baseSearched } from "./scan";
 import { booked } from "./books";
-import { escortArrives, withoutFault } from "./escort";
+import { escortArrives, rejoinHer, withoutFault } from "./escort";
 
 /**
  * Background work at the belt (`at`, `body`) held back by work at its field: a new field ends the old one's sites, so
@@ -294,8 +294,8 @@ function settle(g: GameState): GameState | null {
   const { tilt: _tilt, stuck: _stuck, ...rest } = ship;
   const ground = t.to.mode === "landed" ? { ...(w?.tilt ? { tilt: w.tilt } : {}), ...(w?.stuck ? { stuck: true } : {}),
     ...(w?.hurtDice ? { hurt: { dice: w.hurtDice, how: `in the landing (${w.text})` } } : {}) } : {};
-  let arrived: GameState = { ...moved, ship: { ...rest, ...ground, loc: t.to, cameIn: moved.date, condition, log, hold, ...(now?.court ? { court: now.court } : {}),
-    ...(t.lawDue ? { lawDue: t.lawDue } : {}) } };
+  let arrived: GameState = rejoinHer({ ...moved, ship: { ...rest, ...ground, loc: t.to, cameIn: moved.date, condition, log, hold, ...(now?.court ? { court: now.court } : {}),
+    ...(t.lawDue ? { lawDue: t.lawDue } : {}) } });
   // On the HUD, in place of the last action's: the landing's Pilot check, and the law's checks on arrival.
   arrived = withHud(arrived, [
     ...(t.check ? [alertIf(t.damage, checkLine)] : []),

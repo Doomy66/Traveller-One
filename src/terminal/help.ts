@@ -84,11 +84,16 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         no market, freight, passengers, bank, hiring, shipyard or berthing fee. A naval base fits navy-surplus weapons
         at three quarters of the yard's price (Engineering, Refits), and its hospital treats the crew as a class A
         port's does if someone aboard served in the Navy or the Marines. Asking round there (Comms, Contacts) has
-        DM+2 at a scout base, and at a naval base with ex-Navy aboard. Scout patrons offer survey contracts. Naval
+        DM+2 at a scout base, and at a naval base with ex-Navy aboard. The Scout Service rolls 2D on its own table, plus
+        your standing with the Scouts, and pays half as much again: an express dispatch to another scout base, a
+        surveyor or contact specialist carried, a planet to survey, a lost crew, cargo or ship to find, a suspected
+        corsair base to find, and at the top a lost scout ship to bring back whole with her crew. Its standing counts the
+        jobs done for the Scouts, the surveyor you know, the asking round, a hero, and anyone aboard who served in the
+        Scouts (+1, an officer +2); a Scout job let down loses that surveyor for good. Naval
         Intelligence rolls 2D on its own table, plus your standing with it, and pays half as much again. The more it
         trusts you, the bigger the job: a sealed dispatch, munitions, an agent or a defector, a quiet cargo (contraband
-        if found, and they will deny it), reconnaissance, a data packet, a lost crew, a foreign agent to seize, a courier
-        to destroy, a ship to hijack, a lost cargo or ship to salvage, pirates to stop, a renowned pirate to hunt or a transport to escort. Your
+        if found, and they will deny it), a data packet, a foreign agent to seize, a courier
+        to destroy, a ship to hijack, pirates to stop, a renowned pirate to hunt or a transport to escort. Your
         standing: +1 for 3 missions done for that Navy, +2 for 8; with an officer you know, +1 for 2 done for them, +2
         for 4, and +1 for calling on them (asking round instead, +1 at Effect 4+, +2 at 6+); +1 for an armed ship, +1
         more for a warship; +1 for anyone aboard who served in the Navy, the Marines or the Scouts, +2 for an officer;
@@ -145,7 +150,8 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         unrefined. A fuel processor, if the ship has one, refines what is in the tanks. With the tanks dry the power plant
         stops: no drive and no guns until there is fuel aboard, and Piloting can send an SOS.</li>
         <li><b>Maintenance</b> falls due every four weeks; skip it and things start to break. A yearly overhaul at a
-        class A or B shipyard keeps the ship in the yard for two weeks.</li>
+        class A or B shipyard keeps the ship in the yard for two weeks. Late, the first four weeks are free; each
+        four weeks after adds 1 to the Poor Maintenance roll. It doesn't mend faults: Shipyard repairs does.</li>
         <li><b>Faults</b> show here, each with who would repair it and their chances. The engineers use spare parts
         from the hold, or a starport's yard does the work for a price (class A to C everything, D the hull only). Buy
         spares here at a starport or a naval or scout base, or sell them back at half the price. Each lost hull point is a Routine (6+) Mechanic
@@ -284,7 +290,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
       <ul>
         <li><b>Where they come from:</b> a patron met asking round (Comms, Contacts) may offer more than a cargo to
         carry: a search and rescue, a ship to intercept, a ship to escort, or pirates to stop. A naval base's Naval Intelligence offers
-        anti-piracy work; a scout base's Scout Service searches for lost ships. Asking round at a corsair base's landing
+        anti-piracy work; a scout base's Scout Service surveys and searches for lost ships. Asking round at a corsair base's landing
         field turns up work for those outside the law: piracy, assassinations, smuggling, freight, data and passengers
         carried, and searches for lost ships, taken and reported there. A criminal job (smuggling, piracy, murder)
         carries a red skull and crossbones; hover it for what the crime means. A contact met at a base has its
@@ -353,20 +359,70 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         She stays well clear of any fight you start, and of the law's.
         If she is destroyed or taken, or you leave her behind, the job has failed. Afterwards mend her at Engineering
         with your own crew and spares, or have a shipyard do it at her owners' cost. She can't go on with her drive or
-        power plant out, nor jump with her jump drive out, and a destroyed jump drive needs a shipyard. Give her up from
+        power plant out, nor jump with her jump drive out, and a destroyed jump drive needs a shipyard. With her drive
+        out and no spares aboard, set off within her system to fetch them: she waits where you left her, and
+        Piloting's "Back to her" brings you to her again. Give her up from
         the mission's page (Comms, Contacts). You can have one ship in your charge at a time.</li>
         <li><b>Officials</b> (a police officer, a naval officer, an Imperial agent, Naval Intelligence) can offer a
-        pardon for any success: it wipes what that power has on record for the mission's own attacks, and only those.
+        pardon for any success on a job that means an attack: it wipes what that power has on record for the mission's own attacks, and only those.
+        An attack for the job in that same power's own space counts for no law at all, its escort beaten included, nor
+        is a surrender to that escort tried; that power's own ports also ignore another world's extradition request
+        for the job. The
+        target's route on the mission's page says whose law each stop is under, and where the pardon doesn't reach.
         Anything else you did stays, with the Warning or Advisory for it (Admin, Law). While their contract runs you have safe conduct where you
-        met them (and, with the ship a job hijacked in company, at the world named for handing her in), and their naval bases stay open to you. Fail a naval patron outright, or leave a naval mission with
+        met them (and, with the ship a job hijacked in company, at the world named for handing her in), even where you are exiled, and their naval bases stay open to you. Fail a naval patron outright, or leave a naval mission with
         nothing done by its due date, and that officer never offers you work again, and the Navy's other officers think
         less of you (see Naval and scout bases).</li>
         <li><b>Regulars:</b> a patron whose job was done on time becomes a regular: a mission that succeeded, or a
         dispatch, quiet cargo, reconnaissance, freight, passengers or data delivered in time. At their world, call on
-        them from Contacts (no check, 1D hours, once a month) for more of their kind of work or some news. Each
+        them from Contacts (no check, 1D hours, once a month, or again at once after a job done for them; a job declined waits for the month) for more of their kind of work or some news. Each
         mission done for them after the first adds DM+1 to their having work, up to +4. From 3 done they offer the
-        better paid of two jobs, and pay more: 1.25 times from 3 done, 1.5 from 5, twice from 10. A regular
+        better paid of two jobs (compared before an escort's double pay), and pay more: 1.25 times from 3 done, 1.5 from 5, twice from 10. A regular
         with nothing for you this month is greyed out, with the date to try again.</li>
+      </ul>`,
+  },
+  {
+    id: "honours", title: "Honours from the Navy and the Scouts", html: `
+      <p>A regular at a naval or scout base who has had 10, 20 and 30 jobs done for them raises you a level with
+        their service in the polity of their world: Friend of, Honoured by, then Hero to the Navy or the Scouts. The
+        Navy and the Scouts are counted apart, and each counts your best contact there. Contacts shows each regular's
+        jobs toward the next level, and the Law tab's Honours section shows where you stand in each polity. The books
+        have no table for this: it is a house rule.</p>
+      <ul>
+        <li><b>Renown:</b> +1 a level in your favour on that polity's police checks, searches, boardings, customs,
+          Navy inspections and court totals. The better of your Navy and Scout levels counts; they don't add.</li>
+        <li><b>Admiral's favours:</b> each contact gives one at each level, and they stack. A favour is spent only in
+          its own polity, to quash a court case (no sentence, the attack struck off the record), to wipe the polity's
+          notices (Warning, Advisory, extradition request, hunters; your PRI and pirate name stay), to lift the Navy's
+          bar for a job let down, or to free the ship from a port's hold with the fine waived. Under the standing order
+          on the Law tab (on by default) a favour also calls off a search, a police boarding or an inspection before it
+          starts, when something aboard is at risk.</li>
+        <li><b>10 jobs:</b> military sensors fitted free; the service's bases in the polity open to you; free fuel at
+          them; priority docking (traffic control never holds you off a port).</li>
+        <li><b>20 jobs:</b> a countermeasures suite fitted free (DM+4 on all jamming and electronic warfare, High Guard
+          p54); free berthing and fuel at the polity's starports, and free maintenance, overhaul, yard repairs and
+          replacement parts at their yards (life support and spare parts are still paid); a medal.</li>
+        <li><b>30 jobs:</b> a second medal, and hero in the news: DM+1 on passenger traffic, asking round, Naval
+          Intelligence's table and a regular's roll for work in the polity. From the Navy: military countermeasures
+          (DM+6, 15 t, if there is room), the friendly transponder (pirate hunters and naval traffic control never
+          inspect you there, and the nearest Navy patrol ship within Very Long range joins your fights with pirates
+          and raiders), and the Navy's escort once a year: ask at Comms at one of its bases, and a Patrol Corvette
+          jumps with you and stays until you dock or land at a port in the next system. From the Scouts: advanced
+          sensors (DM+2), their intelligence (every corsair base in the polity marked, and a target ship's next stop
+          there told on the mission), and Scout training: one of the crew gains a level of Astrogation, Pilot or
+          Electronics (sensors), to 4 at most.</li>
+        <li><b>Kit</b> is fitted free at a refit at any shipyard in the polity that owes it, whatever the yard's tech level, in the yard's usual time,
+          if the hold and the power plant allow it (Engineering, Refits). Kit already aboard isn't fitted twice; sensors
+          owed cover any grade up to the one owed.</li>
+        <li><b>Medals:</b> the polity's Navy Star or Scout Service Star at 20, its Starburst or Scout Starburst at 30. A
+          ceremony card on Comms asks who wears it: +1 SOC, to 15 at most (anyone at 15 may still wear it, for no
+          gain). Nobody wears the same medal twice. Medals worn are on the crew member's record.</li>
+        <li><b>Job time:</b> jobs from the service's bases in the polity have longer to run. The Navy's: +50%, +100%,
+          +150% at the three levels. The Scouts': +25% as standard, then double, triple, and at 30 no time limit at all.
+          A level reached while jobs are out stretches them too; a level lost never shortens one.</li>
+        <li><b>Losing a contact:</b> a job let down, or a murder or mass murder conviction in the polity (your top
+          naval or scout contact there), loses that contact for good. You fall to the level of your next best contact.
+          What you were given stays: favours, kit and medals. The privileges and renown above your new level go.</li>
       </ul>`,
   },
   {

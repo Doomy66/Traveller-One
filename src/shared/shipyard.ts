@@ -249,7 +249,8 @@ export function designText(l: Listing): string {
  */
 export function damageOff(g: GameState): number {
   const destroyed = (g.ship.faults ?? []).filter((f) => f.destroyed).reduce((t, f) => t + replacePrice(f), 0);
-  return yardRepairQuote(g).cost + destroyed;
+  // The yard's own price, not an honoured port's free repairs (upkeep.ts yardRate): the trade-in is the same anywhere.
+  return yardRepairQuote({ ...g, ship: { ...g.ship, honouredAt: undefined } }).cost + destroyed;
 }
 
 /**

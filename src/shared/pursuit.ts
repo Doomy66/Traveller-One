@@ -24,7 +24,7 @@ import { travelLabel } from "@planethex/gen/travel";
 import { times31 } from "./seeded";
 import { dayOf } from "./calendar";
 import { holdsShip, busyText, carried, courtFirst } from "./tasks";
-import { now } from "./gameclock";
+import { later, now } from "./gameclock";
 import { logDate, logged } from "./shiplog";
 import { setOff, flyOn, newCourse } from "./arrive";
 import { identified, classAndName } from "./sensing";
@@ -159,7 +159,7 @@ export function struckGo(g: GameState, u: Universe): GameState | null {
 }
 
 /** Ships that struck to us in this system, still on the sensors where the fight left them. */
-const struckWaiting = (g: GameState): Derelict[] => (g.ship.derelicts ?? []).filter((d) => d.at === g.at && d.beaten?.prizeOffer && d.place);
+export const struckWaiting = (g: GameState): Derelict[] => (g.ship.derelicts ?? []).filter((d) => d.at === g.at && d.beaten?.prizeOffer && d.place);
 
 /** Km from us (`at`, AU) to a ship that struck, where she lies; undefined if what she lies by isn't in the system. */
 function struckKm(d: Derelict, at: { x: number; y: number }, bodies: readonly Body[]): number | undefined {
@@ -237,7 +237,7 @@ export function chaseStep(g: GameState, crew: readonly CrewMember[], u: Universe
 }
 
 /** When a target lying still was last looked for in the traffic: once a game ten minutes is enough. */
-let lastLook = "";
+let lastLook = "", lastHour = NaN;
 
 /**
  * A target docked when we targeted her (pick 13c), or in orbit (playtest, 16 December 2026: a pirate targeted on her way
@@ -248,10 +248,15 @@ let lastLook = "";
 function setsOut(g: GameState, crew: readonly CrewMember[], u: Universe, tg: Target, hr: number): GameState | null {
   const look = `${tg.id}|${Math.floor(hr * 6)}`;
   if (look === lastLook) return null;
-  lastLook = look;
+  const since = lastLook.startsWith(`${tg.id}|`) ? lastHour : NaN;
+  lastLook = look; lastHour = hr;
   const { system, bodies } = systemNow(g, u);
-  const { target: _t, ...free } = g.ship;
-  const c = contactsIn(u, hereOf(u, g), bodies, { ...now(g), ship: free }).find((x) => x.id === tg.id);
+  const { target: _t, ...free } = g.ship, g0 = { ...now(g), ship: free };
+  const seen = (h: number) => contactsIn(u, hereOf(u, g), bodies, later(g0, h - hr)).find((x) => x.id === tg.id);
+  let c = seen(hr), at = hr;
+  // Not there now, looked at a day apart (a day's wait; playtest, 18 December 2026): an hour at a time since the last
+  // look, for when she set out.
+  for (let h = since + 1; !c && h < hr; h += 1) { const x = seen(h); if (x && "from" in x.place) { c = x; at = h; } }
   const known = knowHer(g, crew, u, tg), who = known ? `The ${tg.name}` : "The ship we're watching";
   if (!c) {
     const base = g.ship.trip?.escort ? stopHere(g, u) : g, { target: _g, chase: _c, ...ship } = base.ship;
@@ -259,7 +264,7 @@ function setsOut(g: GameState, crew: readonly CrewMember[], u: Universe, tg: Tar
   }
   if (!("from" in c.place) || (!tg.docked && c.place.to.mode !== "clear")) return null;
   const leaves = tg.docked ? "undocks from the highport" : "leaves orbit";
-  const moved = undockedTarget(g, tg, c, trackOf(c, system, bodies, hr, (x, h) => contactPosition(x, (l) => positionOf(l, system, bodies), h)));
+  const moved = undockedTarget(g, tg, c, trackOf(c, system, bodies, at, (x, h) => contactPosition(x, (l) => positionOf(l, system, bodies), h)));
   if (!g.ship.chase) return { ...moved, ship: { ...moved.ship, log: logged(moved, `${who} ${leaves}, ${c.mission}.`) } };
   const chased = chaseTarget(moved, u);
   if (typeof chased === "string") {

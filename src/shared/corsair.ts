@@ -13,6 +13,10 @@ import { parsecs, systemOfWorld, type Universe, type World } from "./universe";
 import type { Body } from "./bodies";
 import type { GameState } from "./game";
 import { mixedUnit } from "./seeded";
+import { authorityOf } from "./law";
+import { scoutIntelIn } from "./honours";
+import { logged } from "./shiplog";
+import { andList } from "./text";
 
 /**
  * Landed at a corsair base's landing field, stopped there. What it offers (the book: "enough to refuel and maintain
@@ -114,10 +118,17 @@ export function scanAdds(bodies: readonly Body[], had: readonly Scan[], mine: Sc
   };
 }
 
-/** Whether a rumour of a base in this world's system has been disproved: every world and moon scanned closely, none found (the user's, 6 December 2026). */
+/** Whether the Scouts' intelligence (scoutIntel) covers a world: every base in its polity is marked, so a rumour of one there is false. */
+export const scoutsCleared = (g: GameState, u: Universe, w: World): boolean => (g.ship.scoutIntel ?? []).includes(authorityOf(w, u).id);
+
+/**
+ * Whether a rumour of a base in this world's system has been disproved: every world and moon scanned closely, none found
+ * (the user's, 6 December 2026), or the Scouts' intelligence covers it (S1's playtest, 18 December 2026).
+ */
 export function baseRumourDisproved(g: GameState, u: Universe, at: string): boolean {
   const w = u.byHex.get(at);
   if (!w) return false;
+  if (scoutsCleared(g, u, w)) return true;
   const { system, names } = systemOfWorld(u, w, g.date, g.hour);
   const bodies = bodiesFor(system, names, w);
   return searchedAll(bodies, g.ship.scans ?? [], hiddenBaseBody(w, bodies));
@@ -136,3 +147,33 @@ export function hiddenBaseBody(w: World, bodies: readonly Body[]): Body | null {
  * field is on the Planet map (net units), once the surface worker has placed it, so Piloting can land there.
  */
 export interface FoundBase { at: string; body: string; seed: string; name: string; date: string; x?: number; y?: number }
+
+/** The body a world's hidden corsair base is on, its system worked out from the charts; null if none (or the charts fail). */
+function baseBodyOf(u: Universe, g: GameState, w: World): Body | null {
+  try {
+    const { system, names } = systemOfWorld(u, w, g.date, g.hour);
+    return hiddenBaseBody(w, bodiesFor(system, names, w));
+  } catch { return null; }
+}
+
+/**
+ * The Scouts' intelligence (honours.ts scoutIntelIn; the user's, 18 December 2026): a hero to the Scouts in a polity is
+ * told every corsair base in it, once, when it starts (ship.scoutIntel). Each is known from then on as one found by a
+ * scan is (its landing field placed when the Planet map shows it). Null if nothing is new.
+ */
+export function scoutIntel(g: GameState, u: Universe): GameState | null {
+  const told = g.ship.scoutIntel ?? [], polities = new Map<string, string>();
+  for (const r of g.ship.regulars ?? []) {
+    const w = r.station === "scout" ? u.byHex.get(r.at) : undefined, a = w ? authorityOf(w, u) : null;
+    if (a && !told.includes(a.id) && !polities.has(a.id) && scoutIntelIn(g, u, a.id)) polities.set(a.id, a.name);
+  }
+  if (!polities.size) return null;
+  const known = new Set((g.ship.corsairs ?? []).map((c) => c.at)), found: FoundBase[] = [], lines: string[] = [];
+  for (const [auth, name] of polities) {
+    const worlds = u.worlds.filter((w) => !known.has(w.at) && hasHiddenBase(w) && authorityOf(w, u).id === auth)
+      .flatMap((w) => { const b = baseBodyOf(u, g, w); return b?.seed ? [{ w, base: { at: w.at, body: b.key, seed: b.seed, name: b.name, date: g.date } }] : []; });
+    found.push(...worlds.map((x) => x.base));
+    lines.push(`The Scouts share their intelligence on ${name}: ${worlds.length ? `corsair bases in the ${andList(worlds.map((x) => x.w.name))} ${worlds.length > 1 ? "systems" : "system"}, marked on Astrogation's map` : "no corsair base there that we didn't know of"}.`);
+  }
+  return { ...g, ship: { ...g.ship, scoutIntel: [...told, ...polities.keys()], ...(found.length ? { corsairs: [...(g.ship.corsairs ?? []), ...found] } : {}), log: logged(g, ...lines) } };
+}

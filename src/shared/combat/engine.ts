@@ -42,7 +42,7 @@
  */
 import { signed, andList, cap, possessive, plural } from "../text";
 import { foeOf, outcomeWords, type FoeId } from "./foes";
-import { LOCATIONS, LOCATION_NAME, computerRuns, ewDM, powerDead, sensorsHit, type CombatShip, type Hand, type Location, type Mount, type WeaponGroup } from "./ships";
+import { LOCATIONS, LOCATION_NAME, computerRuns, counterDM, ewDM, powerDead, sensorsHit, type CombatShip, type Hand, type Location, type Mount, type WeaponGroup } from "./ships";
 import { BAND_NAME, type Band, BANDS } from "../distance";
 import { hurtPhys, physDown } from "../injury";
 import { chainDM } from "../skills";
@@ -234,6 +234,8 @@ export interface Ward {
   /** Her own range and the rest with each of theirs, by key. */
   meets: Record<string, Meet>;
   fate?: "destroyed" | "taken" | "clear" | "left";
+  /** A Navy ship fighting beside us of her own accord, not in our charge (escort.ts navyWard, fights.ts allyNear): she stands and fights. */
+  ally?: true;
 }
 
 /** An attack waiting on the player's reaction: what is coming and what they could do. */
@@ -254,6 +256,8 @@ export interface CombatState {
   nameDM?: number;
   /** A fight we started that a letter of marque covers (marque.ts coverOf): whose letter, and the enemy's. */
   marque?: { issuer: string; enemy: string };
+  /** The power whose official gave us the job she is the target of (combat/game.ts startAttack): in its own space it counts no law (fights.ts). */
+  orderedBy?: string;
   /** The side that caught the other unawares: the other can take no actions in the first round (Core p165). */
   surprise?: Side;
   /** Who the other ship is (foes.ts): pirates if not said. */
@@ -269,7 +273,9 @@ export interface CombatState {
   /** Where the other ship lies from ours (radians, east 0, north a quarter turn): a contact's bearing, for the plot. */
   bearing?: number;
   /** Whose law it was broken under, if a patrol makes an arrest: the world (hex, name), its Law Level and its authority (law.ts), and what we are wanted for there, if we are (law.ts chargeAt). */
-  law?: { at: string; where: string; level: number; auth?: import("../law").Authority; charge?: import("../law").Charge };
+  law?: { at: string; where: string; level: number; auth?: import("../law").Authority; charge?: import("../law").Charge;
+    /** Our renown in its polity (honours.ts renownAt): a DM in our favour on the law's search after the fight. */
+    renown?: number };
   /**
    * A dogfight (Core pp173-174): within Close or Adjacent, six-second rounds of opposed Pilot checks instead of
    * the three steps. Who won the last round, and by how much (carried into the next round's check).
@@ -442,7 +448,7 @@ const WHOSE = {
   locks: "between", overload: { hers: "overload" }, ew: { hers: "ew" }, fleeing: "hers", unchased: "between", docked: "between", boarding: "between", repairs: "repairs",
   dogfight: "between", tractor: "between", bearing: "hers", stale: "between", boardFight: "between", hush: "hers", spare: "fight", noQuarter: "fight", quarry: "hers", away: "between", hurtBy: "hers",
   foe: "kind", temper: "kind", lawful: "kind",
-  heldClock: "fight", training: "fight", nameDM: "fight", marque: "fight", surprise: "fight", illegal: "fight", by: "fight", contact: "fight", law: "fight",
+  heldClock: "fight", training: "fight", nameDM: "fight", marque: "fight", orderedBy: "fight", surprise: "fight", illegal: "fight", by: "fight", contact: "fight", law: "fight",
   cause: "fight", seed: "fight", rolls: "fight", round: "fight", step: "fight", order: "fight", wing: "fight", target: "fight", fallen: "fight",
   hijack: "fight", call: "fight", ourCall: "fight", calls: "fight", warned: "fight", knewUs: "fight", fired: "fight", first: "fight", acting: "fight", salvos: "fight", struck: "fight", pending: "fight", log: "fight", surrendered: "fight",
   jumpFuel: "fight", canJump: "fight", minutes: "fight", roundTimed: "fight", jumpbreaker: "fight",
@@ -917,6 +923,8 @@ export interface Start {
   /** A ship we escort, close beside us as it begins; and whether they were sent after her. */
   ward?: CombatShip;
   orders?: boolean;
+  /** The ward is a Navy ship fighting beside us, not one in our charge (Ward.ally). */
+  ally?: boolean;
 }
 
 /** A fight, at its hail: the pirates call on the ship to heave to. */
@@ -941,7 +949,7 @@ export function startCombat(st: Start): CombatState {
   }
   if (st.ward) {
     const meet = (): Meet => ({ range: st.range, bank: 0, moved: 0, locks: { player: false, pirate: false }, docked: false, boarding: null, unchased: 0 });
-    s.ward = { ship: st.ward, turn: freshTurn(), initiative: 0, rally: 0, overload: { thrust: 0, tries: 0 }, repairs: {}, salvos: [], meets: Object.fromEntries(enemyKeys(s).map((k) => [k, meet()])) };
+    s.ward = { ship: st.ward, turn: freshTurn(), initiative: 0, rally: 0, overload: { thrust: 0, tries: 0 }, repairs: {}, salvos: [], meets: Object.fromEntries(enemyKeys(s).map((k) => [k, meet()])), ...(st.ally ? { ally: true as const } : {}) };
     if (st.orders) s.orders = true;
   }
   if (st.by === "player") return s;
@@ -1962,7 +1970,7 @@ function strikeResolve(s: CombatState, v: Salvo, re: Reaction): void {
   if (runs(s, target).bsew && !v.jammed && bandIndex(s.range) <= bandIndex("long") && v.missiles > 0) {
     v.jammed = true;
     (s.ew ??= {})[tgt] = s.round;
-    const r = check(s, "the computer", "Broad Spectrum EW: jam missiles", [{ label: "sensor suite", dm: target.sensorDM }, sensorsHit(target), globeSensorDM(target), radDM(target)], 10);
+    const r = check(s, "the computer", "Broad Spectrum EW: jam missiles", [{ label: "sensor suite", dm: target.sensorDM }, sensorsHit(target), globeSensorDM(target), radDM(target), ...counterDM(target)], 10);
     const lost = Math.max(0, Math.min(v.missiles, r.effect!));
     v.missiles -= lost;
     say(s, tgt, lost ? `${tgt === "player" ? "Our" : "Their"} Broad Spectrum EW jams ${lost} of the missiles.` : `${tgt === "player" ? "Our" : "Their"} Broad Spectrum EW can't jam the missiles.`, r);
@@ -2296,7 +2304,7 @@ function sensorLock(s: CombatState, side: Side): void {
 function breakLock(s: CombatState, side: Side): void {
   s.turns[side].sensors = true;
   const me = s.ships[side].crew.sensors, them = s.ships[other(side)].crew.sensors;
-  const a = check(s, me.name, "Electronics (sensors): break their lock", [{ label: "Electronics + INT", dm: me.dm }, { label: "sensor suite", dm: s.ships[side].sensorDM }, sensorsHit(s.ships[side]), ewDM(s.ships[side], s.round)], 8);
+  const a = check(s, me.name, "Electronics (sensors): break their lock", [{ label: "Electronics + INT", dm: me.dm }, { label: "sensor suite", dm: s.ships[side].sensorDM }, sensorsHit(s.ships[side]), ewDM(s.ships[side], s.round), ...counterDM(s.ships[side])], 8);
   const b = check(s, them.name, "Electronics (sensors): hold the lock", [{ label: "Electronics + INT", dm: them.dm }, { label: "sensor suite", dm: s.ships[other(side)].sensorDM }, sensorsHit(s.ships[other(side)]), ewDM(s.ships[other(side)], s.round)], 8);
   const broke = a.total > b.total;
   if (broke) s.locks[other(side)] = false;
@@ -2314,7 +2322,7 @@ function jam(s: CombatState, side: Side, salvoId: string): void {
   const c = s.ships[side].crew.sensors;
   (s.ew ??= {})[side] = s.round;
   v.jammed = true;
-  const r = check(s, c.name, "Electronics (sensors): jam missiles", [{ label: "Electronics + INT", dm: c.dm }, { label: "sensor suite", dm: s.ships[side].sensorDM }, sensorsHit(s.ships[side]), globeSensorDM(s.ships[side]), radDM(s.ships[side]), ewDM(s.ships[side], s.round)], 10);
+  const r = check(s, c.name, "Electronics (sensors): jam missiles", [{ label: "Electronics + INT", dm: c.dm }, { label: "sensor suite", dm: s.ships[side].sensorDM }, sensorsHit(s.ships[side]), globeSensorDM(s.ships[side]), radDM(s.ships[side]), ewDM(s.ships[side], s.round), ...counterDM(s.ships[side])], 10);
   const lost = Math.max(0, Math.min(v.missiles, r.effect!));
   v.missiles -= lost;
   const whose = side === "player" ? `the ${possessive(salvoFrom(s, v))}` : "the";
@@ -2641,7 +2649,7 @@ function launchBoarders(s: CombatState, tube: boolean, gunners = false): void {
   lockBoarding(s);
   const who = partyText(sh, gunners), f = noteBoardFight(s);
   say(s, "player", `${who[0]!.toUpperCase()}${who.slice(1)}, led by ${f.lead}, ${p.n === 1 ? "goes" : "go"} across${tube ? " through the breaching tube" : ""}, ${f.ours} against her ${f.theirs}: the fight aboard her is settled in ${plural(s.boarding.rounds, "round")}.`, undefined, "dock");
-  if (p.gunners.length) say(s, "player", `${andList(p.gunners)} ${p.gunners.length === 1 ? "leaves" : "leave"} the guns: they fire at DM−2 until the boarders are back.`);
+  if (p.gunners.length) say(s, "player", `${andList(p.gunners)} ${p.gunners.length === 1 ? "leaves a gun, which fires" : "leave the guns, which fire"} at DM−2 until the boarders are back.`);
   // With no marines, everyone who can fight goes: their posts (all but the guns) pass to whoever stays.
   if (!p.marines && p.names.length) {
     sh.away = [...p.names];

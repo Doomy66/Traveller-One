@@ -28,6 +28,7 @@
 import { cr, possessive } from "./text";
 import { atBaseStation } from "./bases";
 import { SHIP, hullAir } from "./ship";
+import { starportOf } from "./starport";
 import { type Body, portOf } from "./bodies";
 import type { Location } from "./travel";
 import { type GameState } from "./game";
@@ -42,6 +43,7 @@ import { pilotCheck } from "./piloting";
 import { addTask, courtFirst } from "./tasks";
 import { logDate } from "./shiplog";
 import { booked } from "./books";
+import { honourText } from "./honoured";
 
 export const digit = (uwp: string, i: number) => ehexDigit(uwp[i]);
 
@@ -51,6 +53,12 @@ export const ftu = () => Math.max(1, Math.floor(SHIP.fuelCapacity / 25));
 export function withLack(sells: "refined" | "unrefined" | null, lacks: Lacks | undefined): "refined" | "unrefined" | null {
   return lacks === "fuel" ? null : lacks === "refined" && sells === "refined" ? "unrefined" : sells;
 }
+
+/**
+ * Whether this hull can reach a world's port fuel (the playtest: an unstreamlined ship stranded beside a downport it
+ * couldn't land at, offered no SOS): from a highport in orbit, or landing where its air lets it.
+ */
+export const portFuelReachable = (uwp: string, seed: string): boolean => hullAir(digit(uwp, 2)).can || starportOf(uwp, seed).highport;
 
 /** Whether a body can be wild-refuelled, and if so from water or ice; or why not. */
 export function wildWater(b: Body, system: StarSystem, portSells = true): { kind: "water" | "ice" } | { why: string } | null {
@@ -84,6 +92,8 @@ export interface FuelOption {
   blocked?: string;
   /** A skim: the layer of the gas giant's atmosphere it is made in (skimming.ts skimRun rolls it). */
   layer?: SkimLayer;
+  /** Given free, and by whom (honoured.ts freeFuelBy): "the Navy". */
+  free?: string;
 }
 
 const PRICE = { refined: 500, unrefined: 100 } as const;
@@ -116,18 +126,21 @@ function pending(g: GameState): number {
   return (g.ship.busy?.tasks ?? []).reduce((s, t) => s + (t.fuel ?? 0), 0);
 }
 
-/** What can be done about fuel here and now: nothing while a court waits to hear us. */
-export function fuelOptions(g: GameState, loc: Location, at: Body, main: Body | undefined, surcharge = 1): FuelOption[] {
+/**
+ * What can be done about fuel here and now: nothing while a court waits to hear us. `free`: who gives the port's fuel
+ * free (honoured.ts freeFuelBy; the user's, 18 December 2026), and then only its best grade is offered.
+ */
+export function fuelOptions(g: GameState, loc: Location, at: Body, main: Body | undefined, surcharge = 1, free?: string | null): FuelOption[] {
   const room = Math.max(0, Math.round((SHIP.fuelCapacity - g.ship.fuel - pending(g)) * 10) / 10);
   const out: FuelOption[] = [];
-  const sold = soldAt(loc, at, main);
+  const sold = soldAt(loc, at, main).slice(0, free ? 1 : undefined);
   if (sold.length && room > 0.5) {
     for (const kind of sold) {
-      const cost = Math.round(room * PRICE[kind] * surcharge);
+      const cost = free ? 0 : Math.round(room * PRICE[kind] * surcharge);
       const broke = cost > g.ship.credits ? { blocked: `Not enough credits: ${cr(g.ship.credits)}` } : {};
       out.push({
-        label: `Buy: ${Math.round(room)} t ${kind} · ${cr(cost)}`, task: "Refuelling", timeText: "1D hours", hours: () => spanD(1),
-        cost, fuel: room, unrefined: kind === "unrefined" ? room : 0, ...broke, port: { kind, at, main },
+        label: free ? `Take on ${Math.round(room)} t ${kind} · ${honourText(free)}` : `Buy: ${Math.round(room)} t ${kind} · ${cr(cost)}`, task: "Refuelling", timeText: "1D hours", hours: () => spanD(1),
+        cost, fuel: room, unrefined: kind === "unrefined" ? room : 0, ...broke, port: { kind, at, main }, ...(free ? { free } : {}),
       });
     }
   }
@@ -171,7 +184,7 @@ export function fuelOptions(g: GameState, loc: Location, at: Body, main: Body | 
 export function fuelAt(b: Body, system: StarSystem, mainLacks?: Lacks): ("Refined" | "Unrefined" | "Wild Refuelling" | "Gas Giant")[] {
   if (b.kind === "giant") return SHIP.fuelScoops ? ["Gas Giant"] : [];
   // The main world's starport short of fuel or of refined fuel (ports.ts, a feature).
-  const port = portOf(b), sells = port ? withLack(portFuel(port), b.main ? mainLacks : undefined) : null;
+  const port = portOf(b), sells = port && (!b.uwp || !b.seed || portFuelReachable(b.uwp, b.seed)) ? withLack(portFuel(port), b.main ? mainLacks : undefined) : null;
   const wild = wildWater(b, system, !(b.main && mainLacks === "fuel"));
   return [...(sells ? [sells === "refined" ? "Refined" as const : "Unrefined" as const] : []), ...(wild && "kind" in wild ? ["Wild Refuelling" as const] : [])];
 }
@@ -190,5 +203,6 @@ export function takeFuel(g: GameState, crew: readonly CrewMember[], o: FuelOptio
     return addTask(g1, { kind: "skim", label: o.task, hours: s.hours, fuel: s.fuel, unrefined: s.fuel, hud: true, ...(s.layer > 1 ? { layer: s.layer as 2 | 3 | 4 } : {}), log: `${logDate(g1)} ${s.text}`,
       ...(s.hull ? { condition: -s.hull / SHIP.hullPoints } : {}) });
   }
-  return addTask(g1, { kind: "refuel", label: o.task, hours: o.hours(), fuel: o.fuel, unrefined: o.unrefined });
+  return addTask(g1, { kind: "refuel", label: o.task, hours: o.hours(), fuel: o.fuel, unrefined: o.unrefined,
+    ...(o.free ? { log: `${logDate(g1)} Took on ${Math.round(o.fuel)} t of ${o.port?.kind ?? "refined"} fuel, ${honourText(o.free)}.` } : {}) });
 }

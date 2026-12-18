@@ -28,7 +28,7 @@ import { type Contact } from "./traffic";
 import { KIND } from "./kinds";
 import { type Band, type RangeBand, BAND_NAME, VERY_LONG_KM, rangeBand, kmText } from "./distance";
 import { contactShipOf } from "./combat/targets";
-import { ewDM, handWorking, sensorsHit, shipOfDesign, type CombatShip, type Hand } from "./combat/ships";
+import { counterDM, ewDM, handWorking, sensorsHit, shipOfDesign, type CombatShip, type Hand } from "./combat/ships";
 import type { CrewMember } from "./crew";
 import { parse } from "@shipdesign/io/save";
 import { skillCheck, type DM, totalDM } from "./skills";
@@ -242,10 +242,14 @@ export const beatsJam = (hers: number, ours: number): boolean => hers >= 8 && he
 /** A ship's hand at the radio: Electronics (comms), or her sensor operator's. */
 export const radioOf = (s: CombatShip): Hand => s.crew.comms ?? s.crew.sensors;
 
-/** Our DMs to jam them (our sensor operator their sensors; `by` our radio hand, their call for help): an electronic warfare check like any other in a fight (High Guard p74), in this round of it. */
+/**
+ * Our DMs to jam them (our sensor operator their sensors; `by` our radio hand, their call for help): an electronic
+ * warfare check like any other in a fight (High Guard p74), in this round of it. A countermeasures suite adds its DM+4
+ * (a military one's +6) to all jamming, whatever the sensor suite's (High Guard p54).
+ */
 export const jammingDMs = (ours: CombatShip, round = Infinity, by: Hand = ours.crew.sensors): DM[] =>
   // The hand's skill and characteristic apart (combat/ships.ts handWorking), as the other checks show them.
-  [...handWorking(by, `Electronics (${by === ours.crew.sensors ? "sensors" : "comms"})`), { label: "sensor suite", dm: ours.sensorDM }, sensorsHit(ours), ewDM(ours, round)].filter((d, i) => i < 3 || d.dm);
+  [...handWorking(by, `Electronics (${by === ours.crew.sensors ? "sensors" : "comms"})`), { label: "sensor suite", dm: ours.sensorDM }, sensorsHit(ours), ewDM(ours, round), ...counterDM(ours)].filter((d, i) => i < 3 || d.dm);
 
 /**
  * Whether anyone looking on as we ran dark works out who we are (the user's, 17 December 2026: switching the transponder

@@ -94,7 +94,15 @@ export interface CrewMember {
    * and a term to `careers`, so `age` is their age at the end of the last of them (or when they came aboard).
    */
   termsAboard?: number;
+  /**
+   * Medals the services pinned on them (honours.ts, the user's, 18 December 2026): the medal's name, the day and who
+   * gave it. Kept through every update of their record (keptFrom).
+   */
+  medals?: Medal[];
 }
+
+/** A medal worn: "the Imperial Navy Star", the day it was pinned on, and who gave it. */
+export interface Medal { name: string; date: string; from: string }
 
 /** Mustering-out benefits, as Char-Gen records them. */
 export interface Benefits {
@@ -450,6 +458,7 @@ function keptFrom(m: CrewMember, f: CrewMember): CrewMember {
     ...(m.posts ? { posts: m.posts } : {}), ...(m.seat ? { seat: m.seat } : {}), ...(m.away ? { away: m.away } : {}),
     ...(m.refusing ? { refusing: m.refusing } : {}), ...(m.dead ? { dead: m.dead } : {}), ...(m.wounds ? { wounds: m.wounds } : {}),
     ...(m.joined ? { joined: m.joined } : {}), ...(m.putBy ? { putBy: m.putBy } : {}), ...(m.termsAboard ? { termsAboard: m.termsAboard } : {}),
+    ...(m.medals?.length ? { medals: m.medals } : {}),
     benefits: m.benefits, lookKey: m.lookKey ?? `${m.name}|${m.upp}|${m.age}`,
     ...(m.post ? {} : { level: m.level, salary: m.salary }),
   };

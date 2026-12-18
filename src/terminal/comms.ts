@@ -25,6 +25,8 @@ import { wireBlack } from "./blackview";
 import { wireStolen } from "./stolenview";
 import { contactsHtml, marqueSide, contactsSide, wireContacts } from "./contactsview";
 import { fleetHtml, yardHtml, wireYard } from "./yardview";
+import { askNavyEscort, navyEscortAsk } from "../shared/escort";
+import { honourCardsHtml, wireHonourCards } from "./honourcards";
 
 export function comms(): () => void {
   const g = S.game!, u = S.universe!, here = hereOf(u, g), d = dealings(g, u, here);
@@ -48,7 +50,7 @@ export function comms(): () => void {
       <span class="m">refusing costs the ship's name with passengers; refunding wins a little of it back</span></p>
     ${complaintHolds(g) ? `<p class="m">The ship can't leave port until it's answered.</p>` : ""}</div>` : "";
   const b = body(`<nav class="subtabs">${panels.map((x) => `<button type="button" data-panel="${x.id}" class="${x.id === shown.id ? "on" : ""}">${x.label}</button>`).join("")}</nav>
-    ${complaintHtml}${shown.html}`);
+    ${complaintHtml}${honourCardsHtml(g, S.crew)}${shown.html}`);
   for (const wire of shown.wire) wire(b, d);
   for (const t of b.querySelectorAll<HTMLButtonElement>("button[data-mode-view]")) {
     t.addEventListener("click", () => { pickView(t.dataset.modeView as "local" | "route", routeKey); show("comms"); });
@@ -56,12 +58,16 @@ export function comms(): () => void {
   for (const t of b.querySelectorAll<HTMLButtonElement>("nav.subtabs button")) {
     t.addEventListener("click", () => { V.commsPanel = t.dataset.panel as CommsPanel; show("comms"); });
   }
+  // Medals and Scout training owed to the crew (honourcards.ts): a choice waiting, nothing held up by it.
+  wireHonourCards(b, () => show("comms"));
   for (const btn of b.querySelectorAll<HTMLButtonElement>("button[data-complaint]")) {
     btn.addEventListener("click", () => { writeGame(answerComplaint(S.game!, btn.dataset.complaint === "grant")); show("comms"); });
   }
   const side = V.commsPanel === "black" ? sidePanel("Contacts", contactsSide(d)) : sidePanel("Comms", `
     ${atStation("comms")}
     ${marqueSide(d)}
+    ${(() => { const n = navyEscortAsk(g, u); return n ? `<h3>The Navy</h3><p><button type="button" class="act" id="navy-escort" ${n.why ? `disabled title="${esc(n.why)}"` : ""}>Ask for the Navy's escort</button>
+      <span class="m">${esc(n.why ?? "Once a year: a Patrol Corvette sees us as far as a port in the next system we jump to, and fights pirates and raiders beside us.")}</span></p>` : ""; })()}
     <h3>Dealing</h3>
     <p>${esc(dealer.name)} deals for the ship (${signed(dealer.dm)} on the price roll${dealer.cut ? `, takes ${dealer.cut * 100}%` : ""}).</p>
     ${canTrade(here) ? `<p>Trade lanes: ${esc(laneHere.label)} <span class="m">${laneNote(laneHere)}</span></p>` : ""}
@@ -71,6 +77,8 @@ export function comms(): () => void {
     <h3>Hold</h3><dl><dt>Capacity</dt><dd>${SHIP.cargoCapacity} t</dd><dt>Loaded</dt><dd>${used} t</dd><dt>Credits</dt><dd>${cr(g.ship.credits)}</dd></dl>
     <h3>Log</h3>${g.ship.log?.length ? `<ol class="log">${g.ship.log.slice(0, 12).map((l) => logLine(l, esc)).join("")}</ol><p class="note">The full log is in Admin.</p>` : `<p class="note">Nothing yet.</p>`}`);
   for (const root of [b, side]) wireContacts(root, d);
+  // The Navy's escort (escort.ts), once a year where we are a hero to the Navy.
+  side.querySelector<HTMLButtonElement>("#navy-escort")?.addEventListener("click", () => { writeGame(askNavyEscort(S.game!, u)); show("comms"); });
   side.querySelector<HTMLInputElement>("#hire-broker")?.addEventListener("change", (e) => {
     writeGame(setLocalBroker(S.game!, here, (e.target as HTMLInputElement).checked, port));
   });

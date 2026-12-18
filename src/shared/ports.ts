@@ -27,6 +27,12 @@
  *   world's starport: ships dock at the highport.
  */
 import type { World } from "./universe";
+import type { GameState } from "./game";
+
+/** Whether a world has exiled us (law.ts): its port and its wilds are closed to us. */
+export function exiledFrom(g: GameState, w: { at: string }): boolean {
+  return (g.ship.exiled ?? []).includes(w.at);
+}
 import { starportOf } from "./starport";
 import { hashOf, dice } from "./seeded";
 

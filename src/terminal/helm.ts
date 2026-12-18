@@ -27,7 +27,7 @@ export function courseButton(to: Location, label: string, data: string): string 
   const on = (hours: number) => `<button type="button" class="small" ${data}>${label} · ${travelLabel(hours)}</button>`;
   if (trip && samePlace(trip.to, to, bodies)) return `<span class="m">Under way to it</span>`;
   if (!trip && samePlace(g.ship.loc, to, bodies)) return `<span class="m">Here</span>`;
-  const why = courseBlock(g, S.crew, to, here, bodies);
+  const why = courseBlock(g, S.crew, to, here, bodies, u);
   if (why) return off(why);
   return on(trip ? changeCourse(trip, to, system, bodies).hours : tripHours(g.ship.loc, to, system, bodies));
 }

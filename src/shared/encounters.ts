@@ -26,7 +26,7 @@ import { findContactId } from "./contactid";
 import { type ShipState } from "./shipstate";
 import { type GameState } from "./game";
 import { parsecs, type Universe, type World } from "./universe";
-import { dayOf } from "./calendar";
+import { addDays, dayOf } from "./calendar";
 import { spaceOf, KNOWN_KINDS, type ContactKind } from "./traffic";
 import { starportOf } from "./starport";
 import { SHIP } from "./ship";
@@ -186,11 +186,14 @@ export function resolveEncounters(stored: GameState, current: GameState, u: Univ
     return stored.ship.encounterHour === thisHour ? null : { state: { ...stored, ship: { ...stored.ship, encounterHour: thisHour } }, happened: false };
   }
   let s: GameState = stored;
-  const logAt = (g: GameState, line: string) => loggedOn(g, current.date, line);
+  // Dated the hour it happened, not the end of the stretch caught up (N1's playtest: lines dated days ahead).
+  let atHour = thisHour;
+  const logAt = (g: GameState, line: string) => loggedOn(g, addDays(current.date, Math.floor(atHour / 24) - today), line);
   const shadowed = (g: GameState): GameState => ({ ...g, ship: { ...g.ship, log: logAt(g, "A ship running without a transponder shadowed us for a while, then broke off.") } });
   // Hunters sent after us (law.ts), searching within 3 parsecs of where they were sent: their tons.
   const hunting = pirates ? huntersNear(s, w, (hex) => { const h = u.byHex.get(hex); return h ? parsecs(w, h) : 99; }) : 0;
   for (let hour = Math.max(last + 1, thisHour - 72); hour <= thisHour; hour++) {
+    atHour = hour;
     // House rule: an hour's chance of their finding us, 1% for each 100 tons of them (a 400-ton corvette: 4% an hour, about 62% a day).
     const hr = rng(stored.at, hour, "hunters");
     const found = hunting && hr() < hunting / 100 * 0.01 ? hour + hr() : Infinity;
@@ -242,7 +245,7 @@ export function resolveEncounters(stored: GameState, current: GameState, u: Univ
         // Named on the watch lists (law.ts): they come to arrest us, and a fight starts with their hail.
         if (pirates && warningOf(s, w)) return { state: pirates(s, at, "arrest"), happened: true, at };
         // Carrying contraband: they may board and search (contraband.ts); caught, the court's case waits on the captain.
-        const boarded = policeBoard(s, w, diceFrom(r), current.date);
+        const boarded = policeBoard(s, w, diceFrom(r), current.date, u);
         if (boarded) { s = boarded; if (boarded.ship.court) return { state: s, happened: true, at }; break; }
         // A fine for an ignored distress call, if the police have heard of it (within four weeks).
         const sos = s.ship.sosIgnored && today - dayOf(s.ship.sosIgnored) <= 28;
@@ -537,7 +540,7 @@ export function payClaims(g: GameState, u: Universe): GameState | null {
   const w = u.byHex.get(g.at);
   if (w && warningOf(g, w)) return null;
   const paid = due.reduce((t, c) => t + c.cr, 0), here = u.byHex.get(g.at)?.name ?? g.at;
-  const line = `Registered our salvage claim${due.length === 1 ? "" : "s"} with ${here} starport (${due.map((c) => c.what.toLowerCase()).join(", ")}): ${cr(paid)} paid.`;
+  const line = `Registered our salvage claim${due.length === 1 ? "" : "s"} with ${here} starport (${due.map((c) => c.what).join(", ")}): ${cr(paid)} paid.`;
   return withHud({ ...g, ship: { ...g.ship, credits: g.ship.credits + paid, books: booked(g.ship, "salvage", paid), claims: (g.ship.claims ?? []).filter((c) => c.at !== g.at), log: logged(g, line) } }, [line]);
 }
 

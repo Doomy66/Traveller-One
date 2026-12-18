@@ -637,6 +637,65 @@ Where ships are:
 
 Kept as they are: our own loot can be handed in for the reward (8b); the 5% salvage award (9a); repair costs (11a); passengers aboard while we rob a ship (13b); a carried pinnace counts for Stop the Pirates (15b); the outlaw's SOS tow (16b); freight to worlds nobody lives on (17: the book's DM−4 already applies at both ends).
 
+## Honours from the Navy and the Scouts (18 December 2026, the user's)
+
+A house rule: the books give only the Companion's hint (p118: medals, a priority docking slot, dinner with a navy
+captain). The rules are in src/shared/honours.ts, whose header is the design. A naval or scout regular
+(missionplay.ts Regular, station "naval" or "scout") with 10, 20 and 30 jobs (the user's, 18 December 2026; first 15, 25 and 35) done raises our level 1 to 3 with that
+service in the polity of their world; the two services are counted apart, by the best contact (levelIn), and renown
+is the better of the two (bestIn).
+
+- honoursDue runs each tick (tick.ts fallingDue), so a save already past a level is honoured on load. Regular.honoured
+  is the level given; each new level gives a favour (ship.favours, by authority), kit owed (ship.kitOwed, once for
+  the ship), a medal owed at 20 and 30 (ship.medalsOwed) and the Scouts' training at 30 (ship.trainingOwed).
+- Renown (renownAt) is a DM in our favour on contraband.ts's searches, arrivalLaw's police and explain rolls,
+  policeBoard, departureLaw, navalTrafficControl, traffic control's customs, the courts' totals (courtCase,
+  piracyCourt, and warningCourt via Charge.bench.renown), combat/inspect.ts and the patrol's search after a fight.
+- Favours (favours.ts; quash in contraband.ts, sharing closeCase with serve): quash, wipe notices, lift the Navy's bar,
+  free a held ship (market.ts favourFreesShip), and under the standing order (ship.favourCalls, on unless false) call
+  off a search, a boarding or an inspection when something aboard is at risk (callOff).
+- Privileges follow the contacts standing now, not what was given. honoured.ts keeps ship.honouredAt while berthed at
+  an honoured starport, so upkeep with no universe to hand (auto-pay) knows; upkeep.ts yardRate is the one point that
+  makes yard work free. Fuel: refuel.ts fuelOptions(..., free). The trade-in prices repairs at the yard's own rate.
+- Kit: refit.ts Fit.countermeasures (0, 4, 6) and RefitContext.free; owed kit is free at a yard in the owing polity,
+  sensors covering any grade up to the one owed, and leaves kitOwed when fitted. CombatShip.countermeasures (ship.ts
+  countermeasuresOf) adds DM+4 or +6 to breaking a lock, jamming missiles and Broad Spectrum EW (High Guard p54).
+- Medals: CrewMember.medals, kept through every rebuild (crew.ts keptFrom). medals.ts pinMedal and giveTraining change
+  the member's Char-Gen character and rebuild the record (UPP, DMs, sheet, history), rekeying their money; Comms shows
+  a card for each (terminal/honourcards.ts).
+- Job time: patrons.ts timed and stretchJobs, with Patron.span and noLimit; a job with no limit has no due date once
+  taken, and its cargo is dated a century off. missionplay.ts jobHonours runs each tick after honoursDue.
+- The Navy's escort (escort.ts NavyEscort, ship.navyEscort, navyEscortUsed): a ward marked ally, with us until we dock
+  or land at a port in the next system. The transponder (fights.ts): no inspectors in the polity; allyNear brings the
+  nearest Patrol Corvette or System Defence Boat within Very Long range into fights with pirates and raiders.
+- The Scouts' intelligence (corsair.ts scoutIntel, ship.scoutIntel): the polity's corsair bases known, once; and a
+  target ship's next stop in the polity (missionplay.ts scoutWord).
+- Calls on a regular (missionplay.ts callBlock, Regular.again; the user's, 18 December 2026): once in each 28-day
+  period, but again at once after a job done for them; a job declined, or one wanted instead, waits for the period.
+- Kit owed is fitted at any yard in the polity whatever its tech level (refit.ts quoteRefit, ctx.free), and not owed
+  at all if the ship carries it already (honours.ts carries).
+- The sixth playtests' decisions (the user's, 18 December 2026): an attack for a job in its own power's space counts
+  for no law (fights.ts ownJob); safe conduct gets us into a base past exile (course.ts); a lost crew pays by the head
+  (missionplay.ts tickPart, Goal.tons/got as heads); the Scouts' table widened so surveys stay common; a pardon only on
+  jobs that mean an attack (missions.ts finished); a lost ship may be brought in at a base of the job's kind and power
+  in her own system (Rescue.home), and can't jump with us while her jump drive is out (missionplay.ts lostShipHeld);
+  port fuel counts only where the hull can reach it (refuel.ts portFuelReachable), for the SOS and the planner.
+- The seventh playtests' decisions (the user's, 18 December 2026): a regular's better of two jobs is compared on pay
+  before an escort's doubling (missionplay.ts regularWork; guarded Navy jobs had come three times in four); a power's
+  own ports ignore another world's extradition request for its own job (law.ts extraditionAt, Offence.jobFor), and a
+  surrender to its own job's escort in its space is not tried (combat/game.ts, CombatState.orderedBy); an escort
+  with her drive out waits where she is while we fetch spares in her system (escort.ts leaveHer, rejoinHer,
+  Escort.waits). Left as they are: Scout rescue pay against surveys, search areas by any belt, and "Admiral's
+  favour" for both services. Fixed: a contact who dropped us stays dropped when another of their jobs is done
+  (Patron.dropped, markDropped); an overhaul's first four weeks late are free, as maintenance's are; a lost ship's
+  crew fits her staterooms, frozen only with low berths; worlds that exiled us give only gas giant fuel to the
+  planners (route.ts); a docked target is looked for hour by hour between two looks far apart (pursuit.ts setsOut);
+  a level lost is logged (honours.ts levelsNow, ShipState.levels).
+- The Scouts' table (patrons.ts SCOUT_ROWS, servicePatronAt, serviceStanding): 2D plus standing at a scout base, as
+  the Navy's; the Navy's surveys and rescues moved to it. A Scout job let down drops that contact (serviceLetDown).
+- Losing a contact: a let-down Navy or Scout job (patrons.ts serviceLetDown), or a murder or mass murder conviction (contraband.ts
+  serve, murderous; honours.ts loseTopContact). Favours, kit and medals stay.
+
 ## Skill checks (src/shared/skills.ts)
 
 Characteristics (2026-12-10, the user's picks 1a 2a): the book has the referee choose one for each check (Core p59). A check takes the best DM of its task's own characteristics (as the books give that task) and those the Core Rulebook's example checks use with the skill (Char-Gen's checkStats, CRB pp64-72: the most used, or all tied; skills.ts bookStats and checkStatsFor). A check made on a level alone (no characteristic, such as the Steward level that sets passenger numbers) stays without. The crew record's tooltips, Assess skills and the post columns show the member's best of the book's characteristics for the skill (crew.ts skillStatOf, postStatOf); POST_STAT is only a fallback where the book gives a post's skill none (Profession). This replaced a house-rule table of one characteristic a skill.

@@ -9,6 +9,7 @@ import { atBaseStation } from "../shared/bases";
 import { portOf, bodyByKey, type Body } from "../shared/bodies";
 import { bodyAt, shipPlace, tripPosition, progress, samePlace, changeCourse, tripHours, positionOf, clearFrom, clearSpot, clearOf, roundRing, type Location, isPort } from "../shared/travel";
 import { hullAir } from "../shared/ship";
+import { escortJob } from "../shared/escort";
 import { courseBlock, cannotLandOn } from "../shared/course";
 import { fuelLacks, navyWantedAt, wantedAt } from "../shared/trade/contraband";
 import { travelLabel } from "@planethex/gen/travel";
@@ -60,7 +61,7 @@ export function coursesFrom(c: Chart) {
     const toPort = isPort(to, bodies);
     // Where she is, or already bound: nothing to set.
     if (trip ? samePlace(trip.to, to, bodies) : samePlace(loc, to, bodies)) return "";
-    const why = courseBlock(g, S.crew, to, here, bodies);
+    const why = courseBlock(g, S.crew, to, here, bodies, u);
     if (why) return `<button type="button" class="act" disabled title="${esc(why)}">${label}</button>`;
     // Wanted at this starport or naval base (contraband.ts wantedAt, navyWantedAt): a warning icon, and why in the tooltip.
     const wanted = atBaseStation(to) ? (to.body === "naval" ? navyWantedAt(g, here) : null) : toPort ? wantedAt(g, u, here) : null;
@@ -116,7 +117,7 @@ export function coursesFrom(c: Chart) {
   const wildHere = (b: Body | null | undefined) => {
     if (!b || (loc.mode === "landed" && loc.site && loc.body === b.key)) return "";
     const ice = (wildWater(b, system, !(b.main && fuelLacks(g, here) === "fuel")) as { kind: string }).kind === "ice";
-    return go({ mode: "landed", body: b.key, site: ice ? "ice" : "shore" }, `Wild refuelling: land on ${esc(b.name)}${ice ? "'s ice" : ""}`);
+    return go({ mode: "landed", body: b.key, site: ice ? "ice" : "shore" }, `Wild refuelling: land on ${esc(b.name)}${ice ? "'s ice" : ""} (Average 8+: a bad landing can hurt the crew)`);
   };
   const canLand = (b: Body) => {
     if (!portOf(b)) return false;
@@ -128,7 +129,9 @@ export function coursesFrom(c: Chart) {
 
   /** Docking at the bases' stations (bases.ts), each its own button. */
   const baseDocks = () => bodies.filter((b) => b.kind === "naval" || b.kind === "scout").map((b) => go({ mode: "docked", body: b.key }, `Dock at ${esc(b.name)}`)).join("");
-  return { go, clearUnderWay, markHere, wildHtml, wildOk, wildHere, canLand, baseDocks };
+  /** Back to the ship in our charge, where she waits for us (escort.ts leaveHer). */
+  const backToHer = () => { const e = escortJob(g)?.mission.escort; return e?.waits ? go(e.waits, `Back to the ${esc(e.name)}`) : ""; };
+  return { go, clearUnderWay, markHere, wildHtml, wildOk, wildHere, canLand, baseDocks, backToHer };
 }
 
 /** Where a course button goes, read back from it (coursesFrom's posAttrs and placeAttrs). */

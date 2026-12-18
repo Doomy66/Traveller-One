@@ -4,7 +4,7 @@
 import { type GameState } from "./game";
 import type { CrewMember } from "./crew";
 import type { Universe, World } from "./universe";
-import { workHand, workTries, WORK_TARGET, rumourAt, navalPatronAt, corsairPatronAt, patronAt, workKey, rumourHud } from "./patrons";
+import { workHand, workTries, WORK_TARGET, rumourAt, navalPatronAt, servicePatronAt, corsairPatronAt, patronAt, workKey, rumourHud } from "./patrons";
 import { baseWorkDM, stationHere } from "./bases";
 import { check, describeCheck, spanD } from "./rules";
 import { handDMs } from "./skills";
@@ -12,6 +12,7 @@ import { moraleDM } from "./payroll";
 import { routeStopsOf } from "./route";
 import { addTask } from "./tasks";
 import { logDate } from "./shiplog";
+import { heroAt } from "./honours";
 
 /** The task's label. */
 const ASKING = "Asking round for work and rumours";
@@ -26,14 +27,17 @@ export function askRound(g0: GameState, crew: readonly CrewMember[], u: Universe
   // seed, and two patrons the same id, so taking one took the other's job (Rhea Strand's for Corin Dellacroix's).
   const seed = `${g0.ship.crewSeed}|${here.at}|${g0.date}|${g0.hour.toFixed(3)}|ask${tries ? `|${tries}` : ""}`;
   const bdm = baseWorkDM(g0, crew), station = stationHere(g0);
-  const c = check(`Asking round at ${here.name}${station ? ` ${station} base` : ""} (${hand.name})`, WORK_TARGET, [...handDMs(hand), { label: "tries here this month", dm: -tries }, { label: "crew unpaid", dm: moraleDM(g0) }, ...(bdm.dm ? [{ label: bdm.why, dm: bdm.dm }] : [])]);
+  // A hero in the news here (honours.ts heroAt; the user's, 18 December 2026): patrons seek the ship out, DM+1.
+  const hero = heroAt(g0, u, here) ? [{ label: "a hero in the news here", dm: 1 }] : [];
+  const c = check(`Asking round at ${here.name}${station ? ` ${station} base` : ""} (${hand.name})`, WORK_TARGET, [...handDMs(hand), { label: "tries here this month", dm: -tries }, { label: "crew unpaid", dm: moraleDM(g0) }, ...(bdm.dm ? [{ label: bdm.why, dm: bdm.dm }] : []), ...hero]);
   const r = c.success ? rumourAt(u, g0, here, seed) : null;
   // At a naval base, Naval Intelligence; at a scout base, a Scout Service survey; at a corsair base, work for those
   // outside the law; else the startown's patrons.
   // Half their jobs go somewhere on the route plotted, if there is one (patrons.ts onRoute).
   const route = c.success && c.effect >= 2 ? routeStopsOf(u, g0, picked) : [];
   const p0 = !(c.success && c.effect >= 2) ? null : station === "naval" ? navalPatronAt(u, g0, here, seed, crew, route, undefined, c.effect)
-    : station === "corsair" ? corsairPatronAt(u, g0, here, seed, route) : patronAt(u, g0, here, seed, station === "scout", route);
+    : station === "scout" ? servicePatronAt("scout", u, g0, here, seed, crew, route, undefined, c.effect)
+    : station === "corsair" ? corsairPatronAt(u, g0, here, seed, route) : patronAt(u, g0, here, seed, false, route);
   // Naval Intelligence's officer may have a job we're not up to (patrons.ts navalPatronAt): said, but no job.
   const p = typeof p0 === "string" ? null : p0;
   const key = workKey(g0, here);

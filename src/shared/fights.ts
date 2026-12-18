@@ -23,11 +23,17 @@ import { startPirates, startAttack, outgunning, closeCombat, firedOn, victimOf, 
 import { contrabandAboard } from "./trade/contraband";
 import { contactsIn, contactPosition, type Contact } from "./traffic";
 import { rangeBand, VERY_LONG_KM, bandAt, kmText } from "./distance";
-import { beatenOf, dropTarget } from "./pursuit";
+import { beatenOf, dropTarget, struckWaiting } from "./pursuit";
 import { coverOf } from "./marque";
 import { hullLost } from "./upkeep";
 import { carried, courtFirst } from "./tasks";
-import { roleOf, contactShipOf } from "./combat/targets";
+import { roleOf, contactShipOf, contactShip } from "./combat/targets";
+import { bestIn, friendlyTransponder, renownAt } from "./honours";
+import { callOff } from "./favours";
+import { inspectionRisk } from "./combat/inspect";
+import { allyAfter, navyEscort, wardShip } from "./escort";
+import { KIND } from "./kinds";
+import { hashByChar, mulberry32 } from "./seeded";
 import { HEAVY_TEMPER, KILL_TEMPER, type Temper } from "./combat/foes";
 import { callForHelp } from "./combat/distress";
 import { identified, recognised, sightDM, type Witness } from "./sensing";
@@ -45,9 +51,9 @@ import { loggedInOrder, loggedOn, logged, logDate } from "./shiplog";
 
 /** What every fight starts from, here and now: whether we can jump out and the fuel it takes, whose law it is, and what it wants us for. */
 function fightContext(g: GameState, u: Universe): { canJump: boolean; jumpFuel?: number; law?: PirateStart["law"] } {
-  const here = hereOf(u, g), charge = chargeAt(g, here, u), next = g.ship.plot ? u.byHex.get(g.ship.plot.to) : undefined;
+  const here = hereOf(u, g), charge = chargeAt(g, here, u), next = g.ship.plot ? u.byHex.get(g.ship.plot.to) : undefined, renown = renownAt(g, u, here);
   return { canJump: jumpReady(g, u), ...(next ? { jumpFuel: jumpFuel(parsecs(here, next)) } : {}),
-    ...(lawless(here) ? {} : { law: { at: here.at, where: here.name, level: here.profile.law, auth: authorityOf(here, u), ...(charge ? { charge } : {}) } }) };
+    ...(lawless(here) ? {} : { law: { at: here.at, where: here.name, level: here.profile.law, auth: authorityOf(here, u), ...(charge ? { charge: { ...charge, bench: { ...charge.bench, renown: bestIn(g, u, charge.bench.auth.id) } } } : {}), ...(renown ? { renown } : {}) } }) };
 }
 
 /** A contact with nobody aboard to tell of anything: a find adrift (not a prize whose crew struck to us), a mission's empty ship, or a crew we have silenced. */
@@ -59,9 +65,38 @@ function tellsNothing(g: GameState, id: string): boolean {
 
 /** Pirates attack: the fight starts (the clock held); it is fought at Sensors. */
 export function startFight(g: GameState, crew: readonly CrewMember[], u: Universe, extra: number, how: PirateStart = {}): GameState {
+  const here = hereOf(u, g), away = (hex: string) => { const h = u.byHex.get(hex); return h ? parsecs(here, h) : 99; };
+  // Inspectors never come for a ship with the Navy's friendly transponder in its polity (honours.ts, the user's, 18
+  // December 2026): they read it, and the hunt for a ship of our description there goes home.
+  if (how.foe === "inspectors" && friendlyTransponder(g, u, here)) {
+    const home = huntHome(g, here, away);
+    return { ...home, ship: { ...home.ship, log: logged(home, "Pirate hunters came to look us over, read our transponder (a hero to the Navy) and went home.") } };
+  }
+  // An Admiral's favour calls the inspection off before it starts, under the standing order, when something aboard is at
+  // risk (favours.ts callOff; the user's, 18 December 2026): the hunt goes home as for the transponder.
+  if (how.foe === "inspectors") {
+    const off = callOff(g, here, "the pirate hunters' inspection called off", inspectionRisk(lawNow(g, authorityOf(here, u)), g.ship.hold));
+    if (off) return huntHome(off, here, away);
+  }
   // What a patrol's search would find: the goods aboard that are contraband here.
-  const illegal = contrabandAboard(g, hereOf(u, g)).map((l) => l.d66);
-  return startPirates(g, crew, extra, { ...fightContext(g, u), illegal, danger: pirateDanger(u, hereOf(u, g)), ...how });
+  const illegal = contrabandAboard(g, here).map((l) => l.d66);
+  return startPirates(g, crew, extra, { ...fightContext(g, u), illegal, danger: pirateDanger(u, here), ...allyNear(g, crew, u, how), ...how });
+}
+
+/**
+ * The friendly transponder (honours.ts, the user's, 18 December 2026): pirates or raiders come for us in a polity where
+ * we are a hero to the Navy, and the nearest of the Navy's ships within Very Long range (a patrol corvette or a system
+ * defence boat, not the police nor a tanker, nor one berthed at a port) comes in on our side. Not when a ship is beside
+ * us already (one in our charge, or the Navy's escort).
+ */
+function allyNear(g: GameState, crew: readonly CrewMember[], u: Universe, how: PirateStart): Pick<PirateStart, "ally"> {
+  const foe = how.foe ?? "pirates", here = hereOf(u, g);
+  if ((foe !== "pirates" && foe !== "raiders") || how.these || wardShip(g) || navyEscort(g) || !friendlyTransponder(g, u, here)) return {};
+  const navy = (b: Bystander) => roleOf(b.c.kind) === "patrol" && b.c.kind !== "Police Cutter" && !KIND[b.c.kind].working && ("from" in b.c.place || (b.c.place.mode !== "docked" && b.c.place.mode !== "landed"));
+  const b = bystanders(g, crew, u).filter((x) => navy(x) && Math.hypot(x.dx, x.dy) <= VERY_LONG_KM).sort((x, y) => Math.hypot(x.dx, x.dy) - Math.hypot(y.dx, y.dy))[0];
+  if (!b) return {};
+  const ship = contactShip(b.c, mulberry32(hashByChar(b.id)), "her").ship;
+  return { ally: { ship, line: `The ${b.c.kind} ${b.c.name}, ${kmText(Math.hypot(b.dx, b.dy))} off, reads our transponder and comes in on our side.` } };
 }
 
 /** Why we can't pick a fight with a contact now, if we can't. */
@@ -114,7 +149,8 @@ export function noGunReaches(g: GameState, crew: readonly CrewMember[], km: numb
     const us = ourShip(g, crew);
     reachMemo = { key, yes: us.mounts.some((m) => canFire(us, m) && m.groups.some((w) => !w.sand && (w.missile || inRange(w, band)))) };
   }
-  return reachMemo.yes ? null : ourShip(g, crew).mounts.some((m) => canFire(ourShip(g, crew), m)) ? "None of our guns reaches her from here" : "None of our guns works";
+  const ours = ourShip(g, crew);
+  return reachMemo.yes ? null : !ours.mounts.length ? "We have no guns" : ours.mounts.some((m) => canFire(ours, m)) ? "None of our guns reaches her from here" : "None of our guns works";
 }
 
 let reachMemo: { key: string; yes: boolean } | null = null;
@@ -189,7 +225,9 @@ export const newlyDead = (before: readonly CrewMember[], after: readonly CrewMem
 function takenIn(g: GameState, u: Universe): GameState {
   const at = stopHere(g, u), { system, bodies } = systemNow(at, u), to: Location = { mode: "orbit", body: "main" };
   const { chase: _chase, ...ship } = at.ship;
-  return later({ ...at, ship: { ...ship, loc: to } }, tripHours(at.ship.loc, to, system, bodies));
+  // A ship that struck to us goes her way: we're under guard, not taking prizes (N1's playtest: one waited to be taken).
+  const struck = new Set(struckWaiting(at)), derelicts = (ship.derelicts ?? []).filter((d) => !struck.has(d));
+  return later({ ...at, ship: { ...ship, loc: to, ...(ship.derelicts ? { derelicts } : {}) } }, tripHours(at.ship.loc, to, system, bodies));
 }
 
 /** The fight stood down at Sensors: its outcome applied; jumped out, the jump made. Both are the caller's to save. */
@@ -233,9 +271,13 @@ export function standDown(g0: GameState, crew0: CrewMember[], u: Universe): { g:
   // The law come for us and fired on is an attack of ours too (the user's, 15 December 2026: shooting at the police is an
   // offence, whoever started it; and 17 December: at hunters where we are wanted, the same). combat/game.ts ofTheLaw.
   let reported: boolean | undefined, named = !after.ship.dark;
+  // A job's attack in its own power's space (the user's, 18 December 2026: a Navy job's target and her escort are often
+  // the power's own ships): that power counts it for no law at all, neither the attack nor its law ships beaten.
+  const job = c?.by === "player" ? jobOfContact(g0, c.contact ?? "") : undefined, official = job?.mission.official;
+  const ownJob = !!official && official === authorityOf(hereOf(u, after), u).id;
   const shotLaw = !!c && c.by !== "player" && firedOn(c);
   const lawfulHit = c ? theirShips(c).filter((x) => (c.by === "player" ? x.kind.lawful : shotLaw && ofTheLaw(c, x.kind))) : [];
-  if ((c?.by === "player" || shotLaw) && lawfulHit.length && c.outcome && c.outcome !== "jumped" && c.outcome !== "destroyed" && !nobodyAboard(after, c.contact ?? "")) {
+  if ((c?.by === "player" || shotLaw) && !ownJob && lawfulHit.length && c.outcome && c.outcome !== "jumped" && c.outcome !== "destroyed" && !nobodyAboard(after, c.contact ?? "")) {
     const here = hereOf(u, after);
     // One of them left to report it: not destroyed, nor (the last of them) scuttled, nor any that struck paid off or
     // threatened into silence (combat/game.ts hushCrew).
@@ -265,16 +307,16 @@ export function standDown(g0: GameState, crew0: CrewMember[], u: Universe): { g:
     const cover = shotLaw ? coverOf(after, u, here, {}) : null;
     const r = reportAttack(after, { auth, at: here.at, where: here.name, port: starportOf(here.uwp, here.seed).cls, victim: victimOf(c), fight: c.seed,
       survived: left.length > 0, reporters: victimOf(c, left.map((x) => x.key)), distress, witnesses: witnesses.length, ...(tower === null ? {} : { tower: true }), named, ...(tale ? { sighting: tale } : {}), look: looks.length ? Math.max(...looks) : -2, circumstance: fightCircumstance(c), ...(lawfulHit.some((x) => ofTheLaw(c, x.kind)) ? { onLaw: true } : {}), ...(c.marque ? { marque: true, marqueBy: c.marque.issuer } : shotLaw && cover ? { marque: true, marqueBy: cover.issuer } : {}), ...(lastAt ? { parsecs: parsecs(here, lastAt) } : {}),
-      lawLevel: here.profile.law, ...(mission ? { mission } : {}), ...(lawless(here) ? { lawless: true } : {}) });
+      lawLevel: here.profile.law, ...(mission ? { mission } : {}), ...(official ? { jobFor: official } : {}), ...(lawless(here) ? { lawless: true } : {}) });
     after = { ...r.g, ship: { ...r.g.ship, log: loggedOn(r.g, logDate(after), ...[...r.lines].reverse()) } };
     reported = r.known;
   }
   // The law's own ships beaten (law.ts countBeaten): held against us where it can name us. An attack of ours, if it was
   // reported and we were named; else (hunters, who had found us) with it on, or a Warning out with our name on it.
   const beaten = c && !c.training ? lawLost(c) : 0, sent = c?.law?.auth;
-  if (beaten && sent && (reported === undefined ? !after.ship.dark || !!lawNow(after, sent).warning : reported && named)) after = countBeaten(after, sent, beaten);
+  if (beaten && sent && !(ownJob && sent.id === official) && (reported === undefined ? !after.ship.dark || !!lawNow(after, sent).warning : reported && named)) after = countBeaten(after, sent, beaten);
   // The missions' goals the fight met (missionplay.ts): a target dealt with, pirates beaten in an area, captives taken.
-  if (c && !c.training) after = missionAfterFight(escortsLost(after, c), c, crew);
+  if (c && !c.training) after = allyAfter(missionAfterFight(escortsLost(after, c), c, crew), c);
   // Goods taken off her as she struck take the same time to bring across as any others (playtest, 17 December 2026: 108 t in no time).
   if (tonsOf(after.ship.hold) > tonsOf(g.ship.hold)) after = transferring(after);
   // An attack of ours in a corsair base's system brings its ships out (basedefence.ts): shots fired, or a ship that struck to us.

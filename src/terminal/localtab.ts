@@ -11,6 +11,7 @@ import { SHIP } from "../shared/ship";
 import { show, current } from "./shell";
 import { BAND_NAME, type Band, kmText, rangeBand } from "../shared/distance";
 import { ammoText, defencesText } from "../shared/combat/engine";
+import { mountText } from "../shared/combat/ships";
 import { warheadOf } from "../shared/combat/ordnance";
 import { lurkBlock, waitForShip, stopLurking } from "../shared/lurk";
 import { V } from "./view";
@@ -76,7 +77,7 @@ export function weaponsStatusHtml(g: GameState): string {
 function weaponsLine(g: GameState): string {
   const sh = ourShip(g, S.crew);
   if (!sh.mounts.length) return "Our weapons: none.";
-  return `Our weapons: ${sh.mounts.map((m) => `${m.label} (${m.groups.map((x) => x.label).join(", ")}), ${m.state === "ok" ? "ready" : m.state}`).join("; ")}. With no ship picked, the full list is here.`;
+  return `Our weapons: ${sh.mounts.map((m) => `${mountText(m)}, ${m.state === "ok" ? "ready" : m.state}`).join("; ")}. With no ship picked, the full list is here.`;
 }
 
 /** The actions on a picked ship (shipacts.ts), and the links in her reading. */

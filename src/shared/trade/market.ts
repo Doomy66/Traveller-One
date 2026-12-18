@@ -55,6 +55,9 @@ import { foeOf } from "../combat/foes";
 import { logDate, logged } from "../shiplog";
 import { booked, cantAfford } from "../books";
 import { cancelTasks } from "../fastforward";
+import { heroAt, favoursIn, spendFavour } from "../honours";
+import { authorityOf } from "../law";
+import { honouredBy, honouredHere, honourText } from "../honoured";
 
 // ---- Dice, seeded -------------------------------------------------------------
 
@@ -788,6 +791,8 @@ export function routesFrom(u: Universe, here: World, g: GameState, crew: readonl
   const fuel = fuelPlanFor(g);
   // The port's feature and this period's event (ports.ts); a corsair base has neither.
   const fx = portEffects(here, period, base ? `${here.at}/base` : here.at);
+  // A hero in the news here (honours.ts heroAt; the user's, 18 December 2026): passengers seek the ship out, DM+1.
+  const hero = heroAt(g, u, here) ? 1 : 0;
   const near = u.worlds.filter((w) => w !== here && canTrade(w) && parsecs(here, w) <= reach * FREIGHT_JUMPS).map((w) => w.at);
   const newMarket = base ? new Set<string>() : newMarketTo(here, period, near);
   return u.worlds
@@ -842,7 +847,7 @@ export function routesFrom(u: Universe, here: World, g: GameState, crew: readonl
       const pd = dice(here.at, w.at, period, "passengers");
       const pTraffic = findingEffect(crew, pd.roll(2)) + moraleDM(g) + Math.max(0, stewardSkill(crew))
         + (base ? passengerWorldDM(1, "X", here.zone) : passengerWorldDM(here.profile.population, here.profile.starport, here.zone))
-        + passengerWorldDM(w.profile.population, w.profile.starport, w.zone) - (pc - 1) + routeTrafficDM(btn) + fame(g) + fx.passengerDM;
+        + passengerWorldDM(w.profile.population, w.profile.starport, w.zone) - (pc - 1) + routeTrafficDM(btn) + fame(g) + hero + fx.passengerDM;
       // The ship's name with passengers counts with those who pay for service: high and middle.
       const rep = paxRepDM(g);
       const wanting = trafficFor(pTraffic, (n) => pd.roll(n), { high: rep, middle: rep });
@@ -1016,6 +1021,21 @@ export function payFine(g: GameState): GameState | string {
   return { ...freed, ship: { ...freed.ship, held: undefined, credits: freed.ship.credits - h.fine, books: booked(freed.ship, "law", -h.fine), log: logged(g, `Paid the port authority's fine, ${cr(h.fine)}, and the ship is free to go.`) } };
 }
 
+/** The polity a held ship is held in, while an Admiral's favour is held there to free her (honours.ts favoursIn); else null. */
+export function favourFor(g: GameState, u: Universe): string | null {
+  const w = g.ship.held && u.byHex.get(g.ship.held.at), auth = w ? authorityOf(w, u).id : null;
+  return auth && favoursIn(g, auth) > 0 ? auth : null;
+}
+
+/** An Admiral's favour called in (honours.ts; the user's, 18 December 2026): the port authority lets the ship go, the fine waived. */
+export function favourFreesShip(g: GameState, u: Universe): GameState | string {
+  const h = g.ship.held, auth = favourFor(g, u);
+  if (!h) return g;
+  if (!auth) return "No Admiral's favour is held in this polity.";
+  const freed = cancelTasks(g, (t) => t.kind === "held");
+  return spendFavour({ ...freed, ship: { ...freed.ship, held: undefined } }, auth, `the port authority at ${u.byHex.get(h.at)?.name ?? h.at} lets the ship go, the fine of ${cr(h.fine)} waived`);
+}
+
 /** Berthing at a starport, Cr per 1D, by class (CRB): E and X charge nothing. */
 const BERTHING: Readonly<Record<string, number>> = { A: 1_000, B: 500, C: 100, D: 10 };
 
@@ -1036,9 +1056,22 @@ export function chargeBerth(g: GameState, cost: number): { ship: Partial<GameSta
  * highport or landed at it, 1D times the class's rate, charged on arriving and
  * again each week the ship stays; leaving (a trip, orbit, a jump) ends the stay. With the account short it is owed, as
  * other bills are, and paid as soon as the account covers it, wherever the ship is (the user's, 17 December 2026: it put
- * the account in debt).
+ * the account in debt). At a starport of a polity whose Navy or Scouts honour us (honoured.ts), berthing is free.
  */
-export function berth(g: GameState, u: Universe): GameState | null {
+export function berth(g0: GameState, u: Universe): GameState | null {
+  const g = honouredNow(g0, u);
+  return stay(g, u) ?? (g === g0 ? null : g);
+}
+
+/** Who honours us at the starport the ship is at, kept on the ship (honoured.ts honouredHere): the same game if unchanged. */
+function honouredNow(g: GameState, u: Universe): GameState {
+  const here = atMarket(g) ? u.byHex.get(g.at) : undefined, by = here ? honouredBy(g, u, here) : null;
+  if (!here || by === honouredHere(g)) return g;
+  return { ...g, ship: { ...g.ship, honouredAt: by ? { at: g.at, by } : undefined } };
+}
+
+/** Berthing for the stay (berth). */
+function stay(g: GameState, u: Universe): GameState | null {
   // Held, and the hold has run its course: free to go.
   if (g.ship.held && !doing(g, "held")) return { ...g, ship: { ...g.ship, held: undefined } };
   const owing = g.ship.berthOwed;
@@ -1078,10 +1111,12 @@ export function berth(g: GameState, u: Universe): GameState | null {
   const again = b && b.at === g.at;
   // Every week that has run out is paid for, however long the stay ran on (a long task, a spell in prison).
   const weeks = again ? Math.floor((dayOf(g.date) - dayOf(b.until)) / 7) + 1 : 1;
-  const cost = berthRate(g.at, name, cls) * weeks;
+  const by = honouredHere(g), cost = by ? 0 : berthRate(g.at, name, cls) * weeks;
   const charged = chargeBerth(g, cost);
   const span = weeks === 1 ? "week" : `${weeks} weeks`;
-  let log = cost ? logged(g, `Berthing at ${name} (class ${cls}), ${again ? "another" : "a"} ${span}: ${cr(cost)}${charged.note}.`) : g.ship.log;
+  // Free berthing said once, on arriving (honoured.ts), not each week.
+  let log = cost ? logged(g, `Berthing at ${name} (class ${cls}), ${again ? "another" : "a"} ${span}: ${cr(cost)}${charged.note}.`)
+    : by && !again && berthRate(g.at, name, cls) ? logged(g, `Berthing at ${name} (class ${cls}): ${honourText(by)}.`) : g.ship.log;
   let next: GameState = { ...g, ship: { ...g.ship, berth: { at: g.at, port: name, until: again ? addDays(b.until, weeks * 7) : addDays(g.date, 7) }, ...charged.ship, log } };
   // A Black-listed ship arriving at a strict port (a Red Zone, or Law Level 9+): on 8+ the
   // authorities hold it for 1D days, unless the fine is paid (house rule).

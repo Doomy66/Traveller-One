@@ -9,6 +9,7 @@ import { atMarket, canTrade, portAt } from "./trade/market";
 import { atCorsairBase } from "./corsair";
 import { atBaseStation } from "./bases";
 import { periodOf } from "./calendar";
+import { freeFuelBy, honouredHere } from "./honoured";
 
 /** The services where the ship is. */
 export interface Services {
@@ -22,6 +23,9 @@ export interface Services {
   fixes: "full" | "hull" | null;
   /** Spare parts bought and sold: at a port, a corsair base, or docked at a naval or scout base (the user's, 17 December 2026). */
   spares: boolean;
+  /** Who gives the fuel here free, and the yard's work (honoured.ts), if anyone: "the Navy". */
+  freeFuel: string | null;
+  freeYard: string | null;
 }
 
 export function servicesHere(g: GameState, u: Universe, here: World): Services {
@@ -34,7 +38,8 @@ export function servicesHere(g: GameState, u: Universe, here: World): Services {
   // A port short of repairs (ports.ts): the hull only, or at class D none.
   const classFixes = atPort ? repairsAt(here.profile.starport) : null;
   const fixes = atBase ? "full" : fx?.lacks === "repairs" ? (classFixes === "full" ? "hull" : null) : classFixes;
-  return { atPort, atBase, fx, yard, fixes, spares: atPort || atBase || (!g.ship.trip && !g.ship.jump && atBaseStation(g.ship.loc)) };
+  return { atPort, atBase, fx, yard, fixes, spares: atPort || atBase || (!g.ship.trip && !g.ship.jump && atBaseStation(g.ship.loc)),
+    freeFuel: g.ship.trip || g.ship.jump || atBase ? null : freeFuelBy(g, u, here), freeYard: atBase ? null : honouredHere(g) };
 }
 
 /** A class A or B starport has a shipyard. */

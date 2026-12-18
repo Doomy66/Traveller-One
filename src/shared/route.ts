@@ -8,8 +8,8 @@ import { plottingNow } from "./tasks";
 import { parsecs, type Universe, type World } from "./universe";
 import { SHIP, hullAir } from "./ship";
 import type { GameState } from "./game";
-import { digit, withLack, portFuel } from "./refuel";
-import { portFeature } from "./ports";
+import { digit, withLack, portFuel, portFuelReachable } from "./refuel";
+import { exiledFrom, portFeature } from "./ports";
 
 /** What a course must allow for fuel: the tanks, what each parsec burns, and where the ship can fill up. */
 export interface FuelPlan {
@@ -31,12 +31,13 @@ export const jumpFuel = (pc: number, tons = SHIP.tons): number => Math.round(0.1
  * planned as if it sets out with full tanks; Astrogation warns when what is in
  * them won't cover the next jump.
  */
-export function fuelPlanFor(_g: GameState): FuelPlan {
+export function fuelPlanFor(g: GameState): FuelPlan {
   return {
     capacity: SHIP.fuelCapacity, start: SHIP.fuelCapacity, burn: (pc) => jumpFuel(pc),
     // Starport fuel (none at a port short of it: ports.ts), a gas giant to skim, or water to take on in the wilds of
     // the main world (refuel.ts; allowed beside a port that sells none).
-    canRefuel: (w) => { const sells = !!portFuelOf(w); return sells || (SHIP.fuelScoops && w.pbg.gasGiants > 0) || wildAtUwp(w.uwp, sells); },
+    // A world that has exiled us: only its gas giants (playtest, 18 December 2026: an escort's course ran through one).
+    canRefuel: (w) => { const sells = !!portFuelOf(w), open = !exiledFrom(g, w); return (open && sells && portFuelReachable(w.uwp, w.seed)) || (SHIP.fuelScoops && w.pbg.gasGiants > 0) || (open && wildAtUwp(w.uwp, sells)); },
   };
 }
 
@@ -207,7 +208,7 @@ export function routeStopsOf(u: Universe, g: GameState, picked: string | null): 
   const dest = plot ? plot.dest ?? plot.to : picked;
   const here = u.byHex.get(g.at), to = dest ? u.byHex.get(dest) : undefined;
   if (!here || !to || to === here) return [];
-  const jump = jumpRange(g), key = `${here.at}|${to.at}|${jump}|${SHIP.fuelCapacity}|${u.worlds.length}`;
+  const jump = jumpRange(g), key = `${here.at}|${to.at}|${jump}|${SHIP.fuelCapacity}|${u.worlds.length}|${(g.ship.exiled ?? []).join()}`;
   if (stopsMemo.key !== key) stopsMemo = { key, stops: (plotFuelledCourse(u, here, to, jump, fuelPlanFor(g)) ?? []).slice(1) };
   return stopsMemo.stops;
 }

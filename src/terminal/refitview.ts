@@ -3,7 +3,7 @@
  */
 import { cr, signed, esc, possessive, plural } from "../shared/text";
 import { courtFirst } from "../shared/tasks";
-import { fitOf, quoteRefit, MOUNT_KINDS, MOUNTS, TURRET_WEAPON_KINDS, TURRET_WEAPONS, BARBETTE_KINDS, BARBETTES, SENSOR_GRADES, SENSORS, computersFor, CAT_LABEL, moveMount, orderRefit, type Fit, type RefitContext } from "../shared/refit";
+import { fitOf, quoteRefit, freeKit, kitDue, kitBy, MOUNT_KINDS, MOUNTS, TURRET_WEAPON_KINDS, TURRET_WEAPONS, BARBETTE_KINDS, BARBETTES, SENSOR_GRADES, SENSORS, computersFor, CAT_LABEL, moveMount, orderRefit, type Fit, type RefitContext } from "../shared/refit";
 import { type GameState } from "../shared/game";
 import type { World } from "../shared/universe";
 import { berthsOf, aboard, inBrigs } from "../shared/trade/passengers";
@@ -17,7 +17,10 @@ import { surchargeAt } from "../shared/mortgage";
 import { dockedBase, SURPLUS_PRICE } from "../shared/bases";
 import { SHIP, readShipChoice, writeShipChoice } from "../shared/ship";
 import { parse as parseDesign, serialise as serialiseDesign } from "@shipdesign/io/save";
-import type { MountKind, TurretWeapon, BarbetteWeapon } from "@shipdesign/rules/index";
+import { FLAT_SYSTEMS, type MountKind, type TurretWeapon, type BarbetteWeapon } from "@shipdesign/rules/index";
+import type { Design } from "@shipdesign/engine/design";
+import { authorityOf } from "../shared/law";
+import { polityName } from "../shared/honoured";
 import { periodOf } from "../shared/calendar";
 import { writeGame } from "../shared/store";
 import { hasShipyard } from "../shared/services";
@@ -25,14 +28,15 @@ import { hasShipyard } from "../shared/services";
 /** The refit being planned, over the design it was planned on (dropped if the design changes). */
 let refitDraft: { base: string; fit: Fit } | null = null;
 
-/** What the refit checks against: the yard here (or this world's TL, to plan by), the hold, the berths, the account. */
-function refitContext(g: GameState, here: World): RefitContext {
+/** What the refit checks against: the yard here (or this world's TL, to plan by), the hold, the berths, the account, and the kit owed in this polity (fitted free). */
+function refitContext(g: GameState, here: World, design: Design): RefitContext {
   const be = berthsOf(g, S.crew);
   const comp = compartmentsOf(g);
   // The yard's prices here (ports.ts): dearer at a private port, or with piracy in the region.
   const yardK = atMarket(g) && !atCorsairBase(g) && S.universe ? portEffects(here, periodOf(g.date), portAt(S.universe, g, here)).yard : 1;
   return { tl: worldTL(here.uwp ?? ""), credits: g.ship.credits, surcharge: surchargeAt(g, here) * yardK, cargo: cargoTons(g), fuel: g.ship.fuel,
     ...(dockedBase(g) === "naval" ? { surplus: SURPLUS_PRICE } : {}),
+    ...(S.universe ? { free: freeKit(g, design, authorityOf(here, S.universe).id) } : {}),
     inConcealed: comp.inConcealed, inFuel: comp.inFuel, quirkConcealed: comp.concealed - SHIP.concealedTons,
     crewInRooms: be.crewInRooms, marines: S.crew.filter((m) => m.post === "marine").length, passengerRooms: be.passengerRooms, low: aboard(g).low, weaponFaults: (g.ship.faults ?? []).filter((f) => f.kind === "weapon").length, inBrig: inBrigs(g) };
 }
@@ -52,8 +56,10 @@ function refitBar(g: GameState, here: World): string | null {
 export function refitHtml(g: GameState, here: World): string {
   const choice = readShipChoice(), design = parseDesign(choice.design)!;
   if (!refitDraft || refitDraft.base !== choice.design) refitDraft = { base: choice.design, fit: fitOf(design) };
-  const f = refitDraft.fit, ctx = refitContext(g, here), q = quoteRefit(design, f, ctx), bar = refitBar(g, here);
+  const f = refitDraft.fit, ctx = refitContext(g, here, design), q = quoteRefit(design, f, ctx), bar = refitBar(g, here);
   const mcr = (n: number) => cr(n * 1_000_000);
+  // The services' kit owed here is fitted whatever the yard's tech level (refit.ts freeKit): no "not here" on it.
+  const tlHere = (id: string, tl: number) => (ctx.free?.has(id) ? undefined : tl);
   const opt = (v: string, label: string, on: boolean, tl?: number) => `<option value="${v}"${on ? " selected" : ""}>${esc(label)}${tl && tl > ctx.tl ? ` (TL${tl}: not here)` : ""}</option>`;
   const others = (design.weapons ?? []).filter((w) => w.kind !== "turret" && w.kind !== "barbette");
   const hp = q.after.hardpoints;
@@ -86,9 +92,14 @@ export function refitHtml(g: GameState, here: World): string {
     <p><button type="button" class="small" data-rf="add" ${hp.used >= hp.available ? `disabled title="Every hardpoint is in use"` : ""}>Add a turret</button>
       ${others.length ? `<span class="m">Also aboard, not refitted here: ${others.map((w) => esc(w.kind === "bay" ? `${w.size} bay` : w.kind === "pointDefence" ? "point defence" : w.kind === "blackGlobe" ? "black globe" : w.kind)).join(", ")}</span>` : ""}</p>
     </fieldset><fieldset class="group"><legend>Sensors and computer</legend>
-    <p>Sensors <select data-rf="sensors">${SENSOR_GRADES.map((s) => opt(s, `${SENSORS[s].label} · ${dm(SENSORS[s].dm)} · ${SENSORS[s].tons} t, ${SENSORS[s].power} power · ${mcr(SENSORS[s].cost)}`, f.sensors === s, SENSORS[s].tl)).join("")}</select></p>
+    <p>Sensors <select data-rf="sensors">${SENSOR_GRADES.map((s) => opt(s, `${SENSORS[s].label} · ${dm(SENSORS[s].dm)} · ${SENSORS[s].tons} t, ${SENSORS[s].power} power · ${mcr(SENSORS[s].cost)}`, f.sensors === s, tlHere(`sensors:${s}`, SENSORS[s].tl))).join("")}</select></p>
     ${design.computer ? `<p>Computer <select data-rf="proc">${computersFor(design).map((c) => opt(String(c.processing), `${c.label} · ${mcr(c.cost)}`, f.processing === c.processing, c.tl)).join("")}</select>
       <label class="m"><input type="checkbox" data-rf="fib"${f.fib ? " checked" : ""}> hardened (fib) against ion weapons, +50%</label></p>` : ""}
+    <p>Countermeasures <select data-rf="cm">${opt("0", "None", !f.countermeasures)}${([4, 6] as const).map((n) => { const id = n === 4 ? "countermeasuresSuite" : "militaryCountermeasuresSuite", r = FLAT_SYSTEMS[id];
+      return opt(String(n), `${r.label} · ${dm(n)} · ${r.tons} t, ${r.power} power · ${mcr(r.cost)}`, f.countermeasures === n, tlHere(id, r.tl ?? 0)); }).join("")}</select>
+      <span class="m">DM on all jamming and electronic warfare (High Guard p54)</span></p>
+    ${(() => { const owed = kitDue(g, design);
+      return owed.length ? `<p class="gain">Owed us: ${owed.map((k) => `${esc(k.what)}, fitted free by ${esc(kitBy(g, k))} at any shipyard in ${esc(polityName(k.auth, S.universe))}, whatever its tech level`).join("; ")}. The yard's time as usual; room and power as for any refit.</p>` : ""; })()}
     <p><label><input type="checkbox" data-rf="drones"${f.repairDrones ? " checked" : ""}> Repair drones</label> <span class="m">1% of the hull, MCr0.2 a ton, TL10 · Auto-Repair software needs them</span></p>
     </fieldset><fieldset class="group"><legend>Prospecting and boarding</legend>
     <p><label><input type="checkbox" data-rf="suite"${f.mineralSuite ? " checked" : ""}> Mineral detection suite</label> <span class="m">1 t, MCr5, TL12 · a Prospect scan shows tonnage and traces, DM+2 with a densitometer (Improved or Advanced sensors)</span></p>
@@ -174,6 +185,7 @@ export function wireRefit(b: HTMLElement, here: World): void {
     else if (k === "add") f.mounts.push({ kind: "turret", mount: "single", weapons: [], popUp: false });
     else if (k === "sensors") f.sensors = v as Fit["sensors"];
     else if (k === "proc") f.processing = Number(v);
+    else if (k === "cm") f.countermeasures = Number(v) as Fit["countermeasures"];
     else if (k === "fib") f.fib = (el as HTMLInputElement).checked;
     else if (k === "drones") f.repairDrones = (el as HTMLInputElement).checked;
     else if (k === "scoops") f.scoops = (el as HTMLInputElement).checked;
@@ -204,7 +216,7 @@ export function wireRefit(b: HTMLElement, here: World): void {
     }
     else if (k === "order") {
       const design = parseDesign(readShipChoice().design)!, g = S.game!;
-      const q = quoteRefit(design, f, refitContext(g, here));
+      const q = quoteRefit(design, f, refitContext(g, here, design));
       if (refitBar(g, here) || q.why.length || !q.jobs.length) return;
       if (!confirm(`Order the refit?
 

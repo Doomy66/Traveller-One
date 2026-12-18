@@ -237,7 +237,7 @@ export const LOSE_ORDERS: readonly Phys[][] = [
 ];
 
 /** The crew member as a Char-Gen character (its reader of our saves), without the notes about the import. */
-function travellerOf(m: CrewMember): Traveller {
+export function travellerOf(m: CrewMember): Traveller {
   const { wounds: _wounds, ...plain } = m;
   const save = {
     format: "travellerone-save",

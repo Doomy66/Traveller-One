@@ -12,13 +12,15 @@ import { baseWorkDM, stationHere } from "../shared/bases";
 import { astroTarget } from "./astrogation";
 import { routeStopsOf } from "../shared/route";
 import { V } from "./view";
-import { workHand, workTries, workDM, WORK_TARGET, navalStanding, patronsNow, cannotTake, CONTACT_DAYS, patronOf, takeJob, declineJob, navalPatronAt, corsairPatronAt, patronAt, rumourAt } from "../shared/patrons";
+import { workHand, workTries, workDM, WORK_TARGET, serviceStanding, patronsNow, cannotTake, CONTACT_DAYS, patronOf, takeJob, declineJob, navalPatronAt, servicePatronAt, corsairPatronAt, patronAt, rumourAt } from "../shared/patrons";
 import { berthsOf } from "../shared/trade/passengers";
 import { askRound } from "../shared/askround";
 import { chance as chance2D } from "../shared/skills";
 import { moraleDM } from "../shared/payroll";
 import { workHer } from "./contacts";
-import { regularsHere, callBlock, spentThisMonth, regularDM, regularPay, reportOutlook, reportMission, callOn, escortLost } from "../shared/missionplay";
+import { HONOUR_AT, honourOf, type Service } from "../shared/honours";
+import { honourTitle } from "../shared/law";
+import { regularsHere, callBlock, spentThisMonth, regularDM, regularPay, reportOutlook, reportMission, callOn, escortLost, heroCallDM } from "../shared/missionplay";
 import { baseMark, missionViews } from "./missionview";
 import { herKm } from "../shared/pursuit";
 import { show, switchTo, written } from "./shell";
@@ -46,26 +48,34 @@ function missionsOf(d: Dealings) {
 
 const box = (legend: string, html: string, note = "") => `<fieldset class="group"><legend>${legend}${note ? ` <span class="m">${note}</span>` : ""}</legend>${html}</fieldset>`;
 
+/** A naval or scout regular's jobs toward our next honour with the service (honours.ts): " 13 jobs; 15 for Friend of the Navy." */
+function honourText(r: { station?: string; done: number }): string {
+  if (r.station !== "naval" && r.station !== "scout") return "";
+  const level = honourOf(r.done), next = HONOUR_AT[level];
+  return next ? ` ${plural(r.done, "job")}; ${next} for ${honourTitle(r.station, level + 1)}.` : ` ${r.done} jobs: ${honourTitle(r.station, level)}.`;
+}
+
 /** Asking round the startown for work and rumours (patrons.ts): Carouse or Streetwise, Average (8+), 1D hours. */
 function askHtml(d: Dealings): string {
   const { station, trading, g, u, here } = d;
   if (!trading && !station) return `<p class="note">${canTrade(here) ? "Dock at the highport or land at the starport to ask round for work and rumours." : `${esc(here.name)} has no starport: nobody to ask.`}</p>`;
   const hand = workHand(S.crew), tries = workTries(g, here), asking = doing(g, "ask");
   const bdm = baseWorkDM(g, S.crew), unpaid = moraleDM(g), chanceNow = chance2D(workDM(g, here, S.crew) + bdm.dm + unpaid, WORK_TARGET);
+  // Our standing with the service here (patrons.ts serviceStanding): the DMs on its table, Effect and the one we know aside.
+  const standingText = (service: Service, lead: string, one: string) => {
+    const st = serviceStanding(service, u, g, here, S.crew), total = st.reduce((t, x) => t + x.dm, 0);
+    return `<p class="m">${lead}. Our standing with them: ${st.length ? `${st.map((x) => `${esc(x.label)} ${signed(x.dm)}`).join(", ")}; DM${signed(total)}` : "nothing yet, DM+0"} on 2D, more for a good Effect asking round or ${one} we know (Help).</p>`;
+  };
   // What the last ask here found (the log's line for it).
   const last = (g.ship.log ?? []).find((l) => l.includes(`Asking round at ${here.name}`));
   // Regulars here (missionplay.ts): called on directly, no check.
   const regs = regularsHere(g, here.at, stationHere(g) ?? "port");
-  const regsHtml = regs.length ? `<h3>Regulars</h3>${regs.map((r) => { const why = callBlock(g, r);
+  const regsHtml = regs.length ? `<h3>Regulars</h3>${regs.map((r) => { const why = callBlock(g, r, u), hero = heroCallDM(g, r, u);
     // Nothing more from them this month (called on already, or nothing to give): the whole entry greys out (the user's).
-    return `<p${spentThisMonth(g, r) ? ` class="spent"` : ""}><button type="button" class="small" data-callon="${esc(r.id)}" ${why ? `disabled title="${esc(why)}"` : ""}>Call on ${esc(r.who)}${baseMark(r.station)} · 1D hours</button>
-      <span class="m">${esc(r.title)}: ${plural(r.done, "mission")} done for them since ${r.since}. No check: work on 1D 4+${r.done > 1 ? ` (DM+${regularDM(r)} for the missions done)` : ""}${r.done >= 3 ? `, the better paid of two jobs, at ${regularPay(r.done)} times the pay` : ""}, else news on 1D 4+. Once a month.</span></p>`; }).join("")}` : "";
+    return `<p${spentThisMonth(g, r, u) ? ` class="spent"` : ""}><button type="button" class="small" data-callon="${esc(r.id)}" ${why ? `disabled title="${esc(why)}"` : ""}>Call on ${esc(r.who)}${baseMark(r.station)} · 1D hours</button>
+      <span class="m">${esc(r.title)}: ${plural(r.done, "mission")} done for them since ${r.since}. No check: work on 1D 4+${r.done > 1 ? ` (DM+${regularDM(r)} for the missions done)` : ""}${hero ? ` (DM+${hero}, a hero here)` : ""}${r.done >= 3 ? `, the better paid of two jobs, at ${regularPay(r.done)} times the pay` : ""}, else news on 1D 4+. Once a month, or again at once after a job done for them.${honourText(r)}</span></p>`; }).join("")}` : "";
   return `${last ? `<p class="m">Last time: ${esc(last.replace(/^\S+ /, ""))}</p>` : ""}
-    ${station === "naval" ? (() => {
-      // Our standing with this Navy (patrons.ts navalStanding): the DMs on its table, Effect and an officer aside.
-      const st = navalStanding(u, g, here, S.crew), total = st.reduce((t, x) => t + x.dm, 0);
-      return `<p class="m">Naval Intelligence gives bigger jobs to ships it trusts. Our standing with them: ${st.length ? `${st.map((x) => `${esc(x.label)} ${signed(x.dm)}`).join(", ")}; DM${signed(total)}` : "nothing yet, DM+0"} on 2D, more for a good Effect asking round or an officer we know (Help).</p>`;
-    })() : station === "scout" ? `<p class="m">The news comes in through a scout base, and the Scout Service has survey contracts.</p>` : ""}
+    ${station === "naval" ? standingText("naval", "Naval Intelligence gives bigger jobs to ships it trusts", "an officer") : station === "scout" ? standingText("scout", "The news comes in through a scout base, and the Scout Service gives bigger jobs to ships it trusts", "a surveyor") : ""}
     <p><button type="button" class="act" id="ask-round" ${asking ? `disabled title="Already asking round"` : ""}>Ask round for work and rumours · 1D hours</button>
       <span class="m">${esc(hand.name)}, ${esc(hand.skill)} ${signed(hand.dm)}${tries ? `, −${tries} for the tries here this month` : ""}${bdm.dm ? `, +${bdm.dm} ${esc(bdm.why)}` : ""}${unpaid ? `, −${-unpaid} for the crew unpaid` : ""}: ${Math.round(chanceNow * 100)}% to hear something worth knowing; a good result (Effect 2+) turns up a patron with a job too.</span></p>
     ${regsHtml}`;
@@ -154,8 +164,9 @@ Report it anyway?`)) return;
       if (!reg) return;
       const route = routeStopsOf(u, g0, astroTarget);
       redo(callOn(g0, reg, (seed) => reg.station === "naval" ? navalPatronAt(u, g0, here, seed, S.crew, route, { who: reg.who, done: reg.done })
+        : reg.station === "scout" ? servicePatronAt("scout", u, g0, here, seed, S.crew, route, { who: reg.who, done: reg.done })
         : reg.station === "corsair" ? corsairPatronAt(u, g0, here, seed, route, { who: reg.who, title: reg.title }) : patronAt(u, g0, here, seed, reg.station === "scout", route, { roll: reg.roll, who: reg.who, title: reg.title }),
-        (seed) => rumourAt(u, g0, here, seed)));
+        (seed) => rumourAt(u, g0, here, seed), u));
     } else if (set.astro) { V.astroFocus = set.astro; switchTo("astrogation"); }
     else if (set.pilot !== undefined) switchTo("piloting");
     else if (set.mpick !== undefined && (el.tagName !== "BUTTON" || set.mpick === "")) { V.missionPick = set.mpick || null; show("comms"); }

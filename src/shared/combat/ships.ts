@@ -24,7 +24,7 @@ import { STEALTH_TYPES } from "@shipdesign/rules/hull";
 import type { Design } from "@shipdesign/engine/design";
 import { BARBETTES, BAY_SIZES, BAY_WEAPONS, POINT_DEFENCE, SPINAL_WEAPONS, TURRET_WEAPONS, type TurretWeapon } from "@shipdesign/rules/weapons";
 import { ordnanceKey } from "./ordnance";
-import { DESIGNS } from "../ship";
+import { DESIGNS, countermeasuresOf } from "../ship";
 import { pirateName, powerShipName } from "../shipnames";
 import { DUTY_POSTS, ENGINEERS, PILOTS, sensorPost, type CrewMember } from "../crew";
 import { rolesOf } from "../looks";
@@ -79,6 +79,9 @@ export interface Battery { label: string; dice: number; gauss: boolean; rounds?:
 export interface Stores { sand: number; missiles: number; ord?: Record<string, number> }
 
 /** A turret, fixed mount or barbette: one gunner, one type firing a round. */
+/** A mount and the weapons in it, for the screens: "Double turret 1 (pulse laser, sandcaster)". */
+export const mountText = (m: Pick<Mount, "label" | "groups">): string => `${m.label} (${m.groups.map((x) => x.label).join(", ")})`;
+
 export interface Mount {
   id: string;
   label: string;
@@ -197,6 +200,8 @@ export interface CombatShip {
   jump?: number;
   /** DM the sensor suite gives its checks (Core p181: Basic −4, Civilian −2, Military 0, Improved +1, Advanced +2). */
   sensorDM: number;
+  /** A countermeasures suite's DM on all her jamming and electronic warfare (High Guard p54): +4, or +6 military. */
+  countermeasures?: number;
   mounts: Mount[];
   crew: Crew;
   /** Tons of cargo it can carry off (pirates), or carries. */
@@ -436,6 +441,7 @@ export function shipOfDesign(design: Design, name: string, armEmpty: boolean): O
     ...(design.hull.stealth ? { stealthDM: STEALTH_TYPES[design.hull.stealth].dm } : {}),
     ...((design.systems ?? []).some((x) => "flat" in x && x.flat === "breachingTube") ? { breachingTube: true } : {}),
     ...((design.systems ?? []).some((x) => "flat" in x && x.flat === "armoury") ? { armoury: true } : {}),
+    ...(countermeasuresOf(design) ? { countermeasures: countermeasuresOf(design) } : {}),
     ...(design.weapons?.some((w) => w.kind === "blackGlobe") ? { globe: globeOf(design, s) } : {}),
     hold: s.cargoTons, crits: {}, fuelLost: 0, cargoLost: 0, hurt: 0,
     processing: s.software.processing,
@@ -477,6 +483,8 @@ export function computerRuns(sh: CombatShip, round: number): NonNullable<CombatS
 }
 
 /** Electronic Warfare software (High Guard p74): its level as a DM to every electronic warfare check made from the ship. */
+/** Her countermeasures' DM on jamming and electronic warfare, if she has a suite. */
+export const counterDM = (sh: CombatShip): { label: string; dm: number }[] => (sh.countermeasures ? [{ label: sh.countermeasures >= 6 ? "military countermeasures" : "countermeasures", dm: sh.countermeasures }] : []);
 export const ewDM = (sh: CombatShip, round: number): { label: string; dm: number } => { const ew = computerRuns(sh, round).ew ?? 0; return { label: `Electronic Warfare/${ew}`, dm: ew }; };
 
 /** Sensors hit (Core p170): DM-2 to every check that uses them. */

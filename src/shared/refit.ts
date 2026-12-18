@@ -31,7 +31,9 @@ import { cr, plural } from "./text";
 import { type GameState } from "./game";
 import { sheet, type Sheet } from "@shipdesign/engine/sheet";
 import { yardDays } from "./upkeep";
-import { holdAndTanks } from "./ship";
+import { holdAndTanks, countermeasuresOf } from "./ship";
+import { KIT_PART, carries, sensorRank as rank, type Kit } from "./honours";
+import { SERVICE_BY } from "./honoured";
 import { shipOfDesign } from "./combat/ships";
 import type { Design, WeaponChoice, SystemChoice } from "@shipdesign/engine/design";
 import {
@@ -87,6 +89,8 @@ export interface Fit {
   breachingTube: boolean;
   /** Brigs (High Guard p52): six prisoners each; captives taken for a mission go there first (missionplay.ts). */
   brigs: number;
+  /** A countermeasures suite (High Guard p54): its DM on jamming and electronic warfare, 4, a military suite's 6, or none. */
+  countermeasures: 0 | 4 | 6;
 }
 
 const turretOrBarbette = (w: WeaponChoice) => w.kind === "turret" || w.kind === "barbette";
@@ -123,13 +127,16 @@ export function fitOf(d: Design): Fit {
     armoury: flatCount(sys, "armoury"),
     breachingTube: sys.some((x) => "flat" in x && x.flat === "breachingTube"),
     brigs: flatCount(sys, "brig"),
+    countermeasures: countermeasuresOf(d),
   };
 }
 
 /** How many of a flat system the design carries. */
 const flatCount = (sys: readonly SystemChoice[], id: string) => sys.reduce((t, x) => t + ("flat" in x && x.flat === id ? x.quantity ?? 1 : 0), 0);
 /** The flat systems a refit writes itself (the rest of the design's systems stay as they are). */
-const REFIT_FLATS = new Set(["medicalBay", "mineralDetectionSuite", "miningDrones", "armoury", "breachingTube", "brig"]);
+const REFIT_FLATS = new Set(["medicalBay", "mineralDetectionSuite", "miningDrones", "armoury", "breachingTube", "brig", "countermeasuresSuite", "militaryCountermeasuresSuite"]);
+/** The countermeasures suite for each DM (Fit.countermeasures). */
+const SUITE = { 4: "countermeasuresSuite", 6: "militaryCountermeasuresSuite" } as const;
 
 /** A fitting as the design writes it. */
 const choiceOf = (m: Fitting): WeaponChoice => m.kind === "turret"
@@ -190,6 +197,7 @@ export function withFit(d: Design, f: Fit): Design {
   if (f.armoury > 0) systems.push({ flat: "armoury", ...(f.armoury > 1 ? { quantity: f.armoury } : {}) });
   if (f.breachingTube) systems.push(kept("breachingTube"));
   if (f.brigs > 0) systems.push({ flat: "brig", ...(f.brigs > 1 ? { quantity: f.brigs } : {}) });
+  if (f.countermeasures) systems.push(kept(SUITE[f.countermeasures]));
   if (f.barracksTons > 0) systems.push({ perTon: "barracks", tons: f.barracksTons });
   if (f.concealedTons > 0) systems.push({ perTon: "concealedCompartment", tons: f.concealedTons });
   if (f.fuelCompartmentTons > 0) systems.push({ perTon: "fuelTankCompartment", tons: f.fuelCompartmentTons });
@@ -265,6 +273,7 @@ function partsOf(d: Design): Part[] {
   flat("boarding", "armoury", f.armoury, "armoury", "t");
   flat("boarding", "breachingTube", f.breachingTube ? 1 : 0);
   flat("berths", "brig", f.brigs);
+  if (f.countermeasures) flat("sensors", SUITE[f.countermeasures], 1);
   if (f.concealedTons > 0) add({ cat: "hidden", id: "concealed", label: "concealed compartment", cost: PER_TON_SYSTEMS.concealedCompartment.costPerTon, tl: 0, unit: "t" }, f.concealedTons);
   if (f.fuelCompartmentTons > 0) add({ cat: "hidden", id: "fuelCompartment", label: "fuel tank compartment", cost: PER_TON_SYSTEMS.fuelTankCompartment.costPerTon, tl: 0, unit: "t" }, f.fuelCompartmentTons);
   return [...out.values()];
@@ -283,6 +292,8 @@ export interface RefitContext {
   surcharge: number;
   /** At a naval base (bases.ts): navy-surplus weapons at this share of the price, and nothing else fitted. */
   surplus?: number;
+  /** Parts (partsOf ids) the yard fits free for the kit the services owe us here (freeKit), and who gives each. */
+  free?: ReadonlyMap<string, string>;
   /** Tons in the hold now (cargo, spares, luggage, basic passengers bedded there). */
   cargo: number;
   fuel: number;
@@ -329,16 +340,18 @@ const running = (s: Sheet) => s.powerRequirements.filter((p) => !p.whenJumping).
 /** A refit's bill, time and checks: from a design to the same design with another fit. */
 export function quoteRefit(d: Design, f: Fit, ctx: RefitContext): Quote {
   const was = partsOf(d), next0 = withFit(d, f), now = partsOf(next0);
-  const jobs = new Map<Cat, { fit: string[]; out: string[]; fitCr: number; outCr: number }>();
-  const job = (c: Cat) => { let j = jobs.get(c); if (!j) jobs.set(c, (j = { fit: [], out: [], fitCr: 0, outCr: 0 })); return j; };
+  // fitCr is charged; timeCr, with the kit fitted free, sets the yard's days.
+  const jobs = new Map<Cat, { fit: string[]; out: string[]; fitCr: number; timeCr: number; outCr: number }>();
+  const job = (c: Cat) => { let j = jobs.get(c); if (!j) jobs.set(c, (j = { fit: [], out: [], fitCr: 0, timeCr: 0, outCr: 0 })); return j; };
   let tl = d.tl;
   const why: string[] = [];
   for (const p of now) {
     const n = p.n - (was.find((x) => x.id === p.id)?.n ?? 0);
     if (n <= 0) continue;
-    const j = job(p.cat);
-    j.fit.push(partText(p, n)); j.fitCr += p.cost * n; tl = Math.max(tl, p.tl);
-    if (p.tl > ctx.tl) why.push(`${p.label} is TL${p.tl}; this yard is TL${ctx.tl}.`);
+    const j = job(p.cat), by = ctx.free?.get(p.id);
+    j.fit.push(by ? `${partText(p, n)}, free from ${by}` : partText(p, n)); j.timeCr += p.cost * n; j.fitCr += by ? 0 : p.cost * n; tl = Math.max(tl, p.tl);
+    // The services' kit is theirs, fitted whatever the yard's own tech level (the user's, 18 December 2026).
+    if (p.tl > ctx.tl && !by) why.push(`${p.label} is TL${p.tl}; this yard is TL${ctx.tl}.`);
   }
   for (const p of was) {
     const n = p.n - (now.find((x) => x.id === p.id)?.n ?? 0);
@@ -354,7 +367,7 @@ export function quoteRefit(d: Design, f: Fit, ctx: RefitContext): Quote {
     const j = jobs.get(c)!;
     // Removing and installing: 1.1 times the new; only removing: a tenth of the old.
     const mcr = j.fit.length ? j.fitCr * 1.1 : j.outCr * 0.1;
-    days += yardDays(mcr, ctx.tl);
+    days += yardDays(j.fit.length ? j.timeCr * 1.1 : mcr, ctx.tl);
     return { cat: c, fit: j.fit, out: j.out, cost: Math.round(mcr * 1_000_000 * ctx.surcharge * (ctx.surplus && c === "weapons" ? ctx.surplus : 1)) };
   });
   if (ctx.surplus && list.some((j) => j.cat !== "weapons")) why.push("A naval base fits navy-surplus weapons, turrets and barbettes only: the rest needs a shipyard.");
@@ -394,6 +407,32 @@ export const SENSOR_GRADES = Object.keys(SENSORS) as SensorGrade[];
 export const computersFor = (d: Design) => COMPUTERS.filter((c) => c.core === (d.computer?.core === true));
 export { MOUNTS, TURRET_WEAPONS, BARBETTES, SENSORS };
 
+// ---- Kit the services owe us (honours.ts; the user's, 18 December 2026) ----
+
+
+/** The kit owed (ShipState.kitOwed) a design doesn't carry yet: what is aboard already isn't fitted twice. */
+export const kitDue = (g: GameState, d: Design): NonNullable<GameState["ship"]["kitOwed"]> => (g.ship.kitOwed ?? []).filter((k) => !carries(fitOf(d), k.what));
+
+/** Who gives a kit owed: the contact's service, else the service that gives that kit. */
+export function kitBy(g: GameState, k: { what: Kit; from: string }): string {
+  const st = (g.ship.regulars ?? []).find((r) => r.who === k.from)?.station;
+  return SERVICE_BY[st === "naval" || st === "scout" ? st : k.what === "advanced sensors" ? "scout" : "naval"];
+}
+
+/**
+ * The parts (partsOf ids) a yard in a polity fits free for the kit owed there, and who gives each: a sensor grade
+ * owed covers any grade above the ship's up to it (never down); a suite owed, that suite. Book time, no charge.
+ */
+export function freeKit(g: GameState, d: Design, auth: string): Map<string, string> {
+  const out = new Map<string, string>(), now = rank(fitOf(d).sensors);
+  for (const k of kitDue(g, d).filter((x) => x.auth === auth)) {
+    const p = KIT_PART[k.what], by = kitBy(g, k);
+    if ("cm" in p) out.set(SUITE[p.cm], by);
+    else for (const s of SENSOR_GRADES.filter((x) => rank(x) > now && rank(x) <= rank(p.grade))) out.set(`sensors:${s}`, by);
+  }
+  return out;
+}
+
 /** The task while the yard works: the ship stays put until it is done (the bridge HUD can fast-forward it). */
 const REFITTING = "Refitting at the shipyard";
 
@@ -413,7 +452,9 @@ export function orderRefit(g: GameState, q: Quote, shipCostMCr: number, where: s
   const fuel = Math.min(g.ship.fuel, q.tanks[1]), unrefined = Math.min(g.ship.unrefined ?? 0, fuel);
   const what = q.jobs.map((j) => `${CAT_LABEL[j.cat].toLowerCase()} (${[j.fit.length ? `fitted ${j.fit.join(", ")}` : "", j.out.length ? `took out ${j.out.join(", ")}` : ""].filter(Boolean).join("; ")})`).join(", ");
   const line = `${q.days ? "Ordered a refit" : "Refitted"} at ${where}: ${what}. ${q.cost ? `${cr(q.cost)}` : "No charge"}, ${q.days ? `${plural(q.days, "day")} in the yard` : "no time in the yard"}.`;
-  const next: GameState = { ...g, ship: { ...g.ship, price, refitValue, fuel, ...(g.ship.unrefined !== undefined ? { unrefined } : {}),
+  // Kit owed now aboard is given (honours.ts): off the list, wherever it was owed.
+  const kitOwed = kitDue(g, q.design), given = kitOwed.length !== (g.ship.kitOwed ?? []).length;
+  const next: GameState = { ...g, ship: { ...g.ship, price, refitValue, fuel, ...(g.ship.unrefined !== undefined ? { unrefined } : {}), ...(given ? { kitOwed } : {}),
     credits: g.ship.credits - q.cost, books: booked(g.ship, "refits", -q.cost), log: logged(g, line) } };
   return q.days ? addYardTask(next, { kind: "refit", label: REFITTING, hours: q.days * 24, log: `${logDate(g)} The refit at ${where} is done.` }) : next;
 }

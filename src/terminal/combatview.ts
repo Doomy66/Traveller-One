@@ -14,7 +14,7 @@
 import { esc, signed, cr, plural } from "../shared/text";
 import { canHush, canSpare, hushCost } from "../shared/combat/game";
 import { STEP_NAME, outcomeText, MOVE_COST, thrustNow, wardThrust, ammoText, defencesText, enemiesOf, boardingView, weGaveIn, type Action, type CombatState, type LogLine, type Pair, type Side } from "../shared/combat/engine";
-import { LOCATION_NAME, type Location } from "../shared/combat/ships";
+import { LOCATION_NAME, mountText, type Location } from "../shared/combat/ships";
 import { BAND_NAME, BAND_KM, BANDS } from "../shared/distance";
 import { drawRings, plotRadius } from "./rangeplot";
 
@@ -244,7 +244,7 @@ export function mountCombat(onAct: (id: string) => void, onClose: () => void, tr
   const shipPanel = (s: CombatState, who: Side) => {
     const sh = s.ships[who], ours = who === "player";
     const crits = (Object.entries(sh.crits) as [Location, number][]).filter(([, v]) => v > 0);
-    const list = sh.mounts.map((m) => `${esc(m.label)}${m.state !== "ok" ? ` <span class="loss">${m.state}</span>` : ""}${ammoText(m) ? ` <span class="m">${esc(ammoText(m))}</span>` : ""}`).join("<br>");
+    const list = sh.mounts.map((m) => `${esc(mountText(m))}${m.state !== "ok" ? ` <span class="loss">${m.state}</span>` : ""}${ammoText(m) ? ` <span class="m">${esc(ammoText(m))}</span>` : ""}`).join("<br>");
     // More than one mount: folded to a count, opened with a click (and kept open or shut as the panel is redrawn).
     // A damaged mount still fires (at DM-1): only disabled and destroyed ones are out of action.
     const out = sh.mounts.filter((m) => m.state === "disabled" || m.state === "destroyed").length;
@@ -306,14 +306,14 @@ export function mountCombat(onAct: (id: string) => void, onClose: () => void, tr
       ${gone.map((f) => `<dt><s>${esc(f.ship.name)}</s></dt><dd><span class="m">${esc(f.ship.type)} · ${how[f.outcome] ?? f.outcome}</span></dd>`).join("")}</dl></div>`;
   };
 
-  /** The ship in our charge (escort.ts): how she does, and who is after her. */
+  /** The ship in our charge (escort.ts), or a Navy ship fighting beside us (Ward.ally): how she does, and who is after her. */
   const wardPanel = (s: CombatState) => {
     const w = s.ward;
     if (!w) return "";
     const foes = enemiesOf(s), focus = s.focus ?? "e0", crits = (Object.entries(w.ship.crits) as [Location, number][]).filter(([, v]) => v > 0);
     const after = foes.filter((p) => p.quarry === "ward").map((p) => `${esc(p.ship.name)}, ${esc(BAND_NAME[w.meets[p.key]?.range ?? p.range])}${w.meets[p.key]?.docked ? `, <span class="loss">docked with her</span>` : ""}`);
     const fate = { destroyed: "Destroyed", taken: "Taken by them", clear: "Clear of them all", left: "Left behind with them" };
-    return `<div class="cship ward"><p class="world"><b>${esc(w.ship.name)}</b> <span class="m">in our charge · ${esc(w.ship.type)}, ${w.ship.tons} t</span></p><dl>
+    return `<div class="cship ward"><p class="world"><b>${esc(w.ship.name)}</b> <span class="m">${w.ally ? "on our side" : "in our charge"} · ${esc(w.ship.type)}, ${w.ship.tons} t</span></p><dl>
       ${w.fate ? `<dt>Now</dt><dd class="${w.fate === "clear" ? "gain" : "loss"}">${fate[w.fate]}</dd>` : `<dt>Hull</dt><dd>${w.ship.hull} of ${w.ship.hullMax}</dd><dt>Thrust</dt><dd>${wardThrust(s)}</dd>
         <dt>Range</dt><dd>${esc(BAND_NAME[w.meets[focus]?.range ?? s.range])}</dd>
         <dt>After her</dt><dd>${after.length ? after.join("<br>") : "nobody"}</dd>

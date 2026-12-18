@@ -6,12 +6,14 @@ import { running } from "../shared/missionplay";
 import { type GameState } from "../shared/game";
 import { parsecs, type Universe, type World } from "../shared/universe";
 import { dayOf } from "../shared/calendar";
-import { marqueHere, marqueHand, standingDM, powerName, MARQUE_FEE, marqueNow, powers, cargoBase, prizeCourtHere, prizeAward, PRIZE_SHARE, OUTLAW_SHARE, condemnPrize, type Prize, jobOver, letPrizeGo } from "../shared/marque";
+import { marqueHere, marqueHand, standingDM, STANDING_DM, STANDING_MAX, powerName, MARQUE_FEE, marqueNow, powers, cargoBase, prizeCourtHere, prizeAward, PRIZE_SHARE, OUTLAW_SHARE, condemnPrize, type Prize, jobOver, letPrizeGo } from "../shared/marque";
 import { S } from "./session";
-import { authorityOf, nameDM, nameText, lawIds, lawNow, piracySeverity, violenceOf, circumstanceOf, beatenFalls, heavierShips, letGo, PRI_TOP, quarterText } from "../shared/law";
+import { authorityOf, nameDM, nameText, lawIds, lawNow, piracySeverity, violenceOf, circumstanceOf, beatenFalls, heavierShips, letGo, PRI_TOP, quarterText, honourTitle } from "../shared/law";
+import { honourOf, levelIn, favoursIn, freeFuelAtBase, baseOpenTo, priorityDocking, freeBerthing, freeYard, heroAt, friendlyTransponder, scoutIntelIn, jobTime, escortDue, type Service } from "../shared/honours";
+import { favourCallsOn, setFavourCalls, noticesIn, wipeNotices, navyBarIn, liftNavyBar } from "../shared/favours";
 import { chance as chance2D } from "../shared/skills";
 import { atMarket, canTrade, saleValue } from "../shared/trade/market";
-import { atCorsairBase, baseRumourDisproved } from "../shared/corsair";
+import { atCorsairBase, baseRumourDisproved, scoutsCleared } from "../shared/corsair";
 import { baseDoctoring, doctorAtBase } from "../shared/trade/contraband";
 import { doing } from "../shared/tasks";
 import { written } from "./shell";
@@ -23,7 +25,7 @@ export function marqueAsk(g: GameState, u: Universe, here: World): string {
   const standing = standingDM(h.missions), dm = hand.dm + standing;
   return `<h3>Letters of marque</h3>
     <p><button type="button" class="act" id="mq-apply" ${h.why ? `disabled title="${esc(h.why)}"` : ""}>Ask ${esc(possessive(h.name))} Navy for a letter against ${esc(h.against.map(powerName).join(" and "))}</button>
-      <span class="m">${cr(MARQUE_FEE)} paid on asking, granted or not; the answer in 1D days, and the ship needn't wait for it. ${esc(hand.who?.name ?? "Nobody")}, ${hand.skill} ${signed(hand.dm)}; standing with the Navy ${signed(standing)} (${plural(h.missions, "naval mission")} done for it, +1 each up to five): ${Math.round(chance2D(dm, 8) * 100)}% to be granted</span></p>
+      <span class="m">${cr(MARQUE_FEE)} paid on asking, granted or not; the answer in 1D days, and the ship needn't wait for it. ${esc(hand.who?.name ?? "Nobody")}, ${hand.skill} ${signed(hand.dm)}; standing with the Navy ${signed(standing)} (${signed(STANDING_DM)}, +1 a naval mission done for it up to ${STANDING_MAX}: ${plural(h.missions, "mission")} done): ${Math.round(chance2D(dm, 8) * 100)}% to be granted</span></p>
     ${h.why ? `<p class="note">${esc(h.why)}.</p>` : ""}`;
 }
 
@@ -63,6 +65,56 @@ function prizesSection(g: GameState, u: Universe, here: World): string {
   return `<h3>Prizes in company</h3>${lost}
     ${prizes.length ? `<table class="trade"><tr><th>Prize</th><th class="num">Award</th><th></th></tr>${prizeRows}</table>` : `<p class="note">${lost ? "No prizes" : "None"}. A merchant that strikes to an attack a letter covers can be taken whole (Sensors, after the fight): two of the crew sail her as the prize crew. So can one robbed with no letter, to be sold at a corsair base.</p>`}
     <details class="why how"><summary>How this works</summary><p class="note">House rules after the Drinaxian Companion: a prize court of the power whose letter she was taken under (a class A or B starport) condemns her, paying ${Math.round(PRIZE_SHARE * 100)}% of her value new for her damage, and ${Math.round(PRIZE_SHARE * 100)}% of what her cargo fetches there, in 1D days (at a naval or scout base, the lower of two 1D rolls). One taken with no letter sells only at a corsair base, for ${Math.round(OUTLAW_SHARE * 100)}% of the same. Caught by the enemy, a letter is DM−2 on the sentence (not in the Imperium's courts).</p></details>`;
+}
+
+/** How much longer a service's jobs have to run: "half as long again", "twice as long", "no time limit". */
+const timeText = (t: number): string => (t === Infinity ? "no time limit" : t === 1.25 ? "a quarter as long again" : t === 1.5 ? "half as long again" : t === 2 ? "twice as long" : t === 2.5 ? "two and a half times as long" : t === 3 ? "three times as long" : `${t} times as long`);
+
+/**
+ * Our honours with the services (honours.ts; the user's, 18 December 2026), polity by polity: our Navy and Scout levels,
+ * renown, the Admiral's favours held and what they can do here, and the privileges now ours. With the standing order on
+ * favours (favours.ts callOff). Admin's Law tab.
+ */
+function honoursSection(g: GameState, u: Universe): string {
+  const regs = (g.ship.regulars ?? []).filter((r) => r.station === "naval" || r.station === "scout");
+  // A world of each polity we have a contact in, for the privileges (honours.ts works them out at a world).
+  const worldOf = new Map<string, World>();
+  for (const r of regs) { const w = u.byHex.get(r.at); if (w && honourOf(r.done)) worldOf.set(authorityOf(w, u).id, w); }
+  const ids = [...new Set([...worldOf.keys(), ...Object.keys(g.ship.favours ?? {})])];
+  if (!ids.length) return "";
+  const svc = (s: Service) => (s === "naval" ? "Navy" : "Scout");
+  const blocks = ids.map((id) => {
+    const w = worldOf.get(id), name = w ? authorityOf(w, u).name : lawNow(g, id).name ?? powerName(id), n = favoursIn(g, id);
+    const lv = { naval: levelIn(g, u, id, "naval"), scout: levelIn(g, u, id, "scout") }, best = Math.max(lv.naval, lv.scout);
+    const rows: string[] = [], row = (k: string, v: string) => rows.push(`<dt>${k}</dt><dd>${v}</dd>`);
+    for (const s of ["naval", "scout"] as const) if (lv[s]) row(svc(s), `<span class="gain">${honourTitle(s, lv[s])}</span> <span class="m">level ${lv[s]}</span>`);
+    if (best) row("Renown", `+${best} <span class="m">in our favour on ${esc(possessive(name))} police, customs and court rolls</span>`);
+    const notices = noticesIn(g, id), bar = navyBarIn(g, u, id), dn = esc(name);
+    const spend = [notices.length ? `<button type="button" class="small" data-favourwipe="${esc(id)}" data-name="${dn}" ${n ? "" : `disabled title="No favour held here"`}>Have ${esc(andList(notices))} wiped</button>` : "",
+      bar.length ? `<button type="button" class="small" data-favourbar="${esc(id)}" data-count="${bar.length}" data-name="${dn}" ${n ? "" : `disabled title="No favour held here"`}>Have the Navy forget the ${bar.length === 1 ? "job" : `${bar.length} jobs`} let down</button>` : ""].filter(Boolean);
+    row("Favours", `${n ? `<b>${plural(n, "Admiral's favour")}</b> held` : "none held"} <span class="m">spent only in ${dn}, one each: a case quashed at its court, a search, a boarding or a Navy inspection called off</span>${spend.length ? `<br>${spend.join(" ")}` : ""}`);
+    if (w) {
+      const has: string[] = [];
+      const add = (on: boolean, text: string) => { if (on) has.push(text); };
+      add(baseOpenTo(g, u, w, "naval"), "its naval bases open to us");
+      add(baseOpenTo(g, u, w, "scout"), "its scout bases open to us");
+      add(freeFuelAtBase(g, u, w, "naval") && freeFuelAtBase(g, u, w, "scout"), "free fuel at its naval and scout bases");
+      add(freeFuelAtBase(g, u, w, "naval") !== freeFuelAtBase(g, u, w, "scout"), `free fuel at its ${freeFuelAtBase(g, u, w, "naval") ? "naval" : "scout"} bases`);
+      add(priorityDocking(g, u, w), "priority docking: traffic control never holds us off a port");
+      add(freeBerthing(g, u, w), "free berthing and fuel at its starports");
+      add(freeYard(g, u, w), "free maintenance, overhaul and yard repairs at its starports");
+      add(heroAt(g, u, w), "a hero in its news: +1 on passenger traffic and patrons");
+      add(friendlyTransponder(g, u, w), `the Navy's friendly transponder: no Navy inspections, and a Navy ship near a fight joins on our side; its escort once a year (${escortDue(g, id) ? "due" : `last given ${g.ship.navyEscortUsed?.[id] ?? ""}`})`);
+      add(scoutIntelIn(g, u, id), "the Scouts' intelligence: corsair bases in its space marked, and a target ship's next stop told");
+      for (const s of ["naval", "scout"] as const) add(lv[s] > 0, `${svc(s)} jobs from its bases have ${timeText(jobTime(g, u, id, s))}`);
+      if (has.length) row("Privileges", has.map(esc).join("<br>"));
+    }
+    return `<h4>${esc(name.replace(/^the /, "The "))}</h4><dl>${rows.join("")}</dl>`;
+  }).join("");
+  const on = favourCallsOn(g);
+  return `<h3>Honours</h3>${blocks}
+    <p>Standing order: <b>${on ? "call in a favour" : "keep our favours"}</b> when a search, a police boarding or a Navy inspection is about to start where we hold one, with goods aboard it would find.
+      <button type="button" class="small" id="law-favourcalls">${on ? "Keep them instead" : "Call them in"}</button></p>`;
 }
 
 /**
@@ -113,7 +165,7 @@ export function lawSection(g: GameState, u: Universe, here: World): string {
   const bases = [
     ...found.map((f) => ({ at: f.at, text: `on ${esc(f.name)}`, note: `found ${f.date}` })),
     ...rumoured.map((r) => searched(r.about)
-      ? { at: r.about, text: "searched: none found", note: `a rumour heard at ${esc(r.where)}, ${r.heard}: every world and moon scanned, and no base` }
+      ? { at: r.about, text: "searched: none found", note: `a rumour heard at ${esc(r.where)}, ${r.heard}: ${(() => { const w = u.byHex.get(r.about); return w && scoutsCleared(g, u, w) ? "the Scouts' intelligence marks no base there" : "every world and moon scanned, and no base"; })()}` }
       : { at: r.about, text: "somewhere in the system", note: `a rumour heard at ${esc(r.where)}, ${r.heard}: unconfirmed` }),
   ].map((x) => { const w = u.byHex.get(x.at); return { ...x, w, pc: w ? parsecs(here, w) : 99 }; }).sort((a, b) => a.pc - b.pc);
   const basesHtml = bases.length
@@ -133,6 +185,7 @@ export function lawSection(g: GameState, u: Universe, here: World): string {
   const prizesHtml = prizesSection(g, u, here), first = (g.ship.prizes ?? []).length > 0;
   return `${first ? prizesHtml.replace("<h3>", '<h3 class="top">') : ""}<h3${first ? "" : ' class="top"'}>Pirate rating</h3>${nameHtml}
     <h3>The powers</h3>${powersHtml || `<p class="note">No power has anything on us.</p>`}
+    ${honoursSection(g, u)}
     ${ports.length ? `<h3>At ports</h3><ul>${ports.join("")}</ul>` : ""}
     ${marqueSection(g).replace('<h3 class="top">', "<h3>")}${first ? "" : prizesHtml}
     <h3>Corsair bases</h3>${basesHtml}${forger}
@@ -142,9 +195,14 @@ export function lawSection(g: GameState, u: Universe, here: World): string {
 /** The Law tab's buttons: the prize court, the corsair base's forger. */
 export function wireLaw(b: HTMLElement, u: Universe, here: World): void {
   b.addEventListener("click", (e) => {
-    const el = (e.target as HTMLElement).closest<HTMLElement>("[data-prizecourt], [data-prizego], #law-basedoctor");
+    const el = (e.target as HTMLElement).closest<HTMLElement>("[data-prizecourt], [data-prizego], #law-basedoctor, [data-favourwipe], [data-favourbar], #law-favourcalls");
     if (!el || (el as HTMLButtonElement).disabled) return;
-    if (el.id === "law-basedoctor") written(doctorAtBase(S.game!, here));
+    // Admiral's favours (favours.ts): spent on asking.
+    const name = el.dataset.name ?? "";
+    if (el.id === "law-favourcalls") written(setFavourCalls(S.game!, !favourCallsOn(S.game!)));
+    else if (el.dataset.favourwipe) { if (confirm(`Call in an Admiral's favour to have our record with ${name} wiped?`)) written(wipeNotices(S.game!, el.dataset.favourwipe, name)); }
+    else if (el.dataset.favourbar) { if (confirm(`Call in an Admiral's favour to have ${possessive(name)} Navy forget the ${el.dataset.count === "1" ? "job" : "jobs"} we let down?`)) written(liftNavyBar(S.game!, u, el.dataset.favourbar, name)); }
+    else if (el.id === "law-basedoctor") written(doctorAtBase(S.game!, here));
     else if (el.dataset.prizego) written(letPrizeGo(S.game!, S.crew, el.dataset.prizego));
     else if (el.dataset.prizecourt) handInPrize(u, here, el.dataset.prizecourt);
   });

@@ -12,7 +12,9 @@ import { show, showMessage, switchTo, current, did, written } from "./shell";
 import { hereOf } from "../shared/whereabouts";
 import { sosHud, strandedWhy, sosTerms, plantHoursLeft, sendSos } from "../shared/sos";
 import { restartTrip } from "../shared/course";
-import { sentenceText, serve } from "../shared/trade/contraband";
+import { sentenceText, serve, quash } from "../shared/trade/contraband";
+import { courtAuth } from "../shared/favours";
+import { favoursIn } from "../shared/honours";
 import { payFine } from "../shared/trade/market";
 import { mortgageState } from "../shared/mortgage";
 import { hoursText, d6 } from "../shared/rules";
@@ -80,13 +82,13 @@ export function eventsHtml(c: Chart, q: Courses): string {
     <p>${ct.id.endsWith("|piracy") ? `${esc(ct.how)}, for ${esc(ct.what)}. Piracy: ${esc(ct.roll)}.` : `${esc(ct.how)} and found ${esc(ct.what)}, now seized. Smuggling: ${esc(ct.roll)}.`}</p>
     <p>${ct.options.length > 1 ? "The court lets us choose:" : "The sentence:"}</p>
     ${ct.options.map((s, i) => `<button type="button" class="${s.k === "fine" || s.k === "dismissed" || s.k === "exile" || s.k === "prison" ? "act" : "small danger"}" data-icon="⚖️" data-serve="${i}" ${trip ? "disabled title=\"Heard once the ship has stopped\"" : ""}>${esc(sentenceText(s, ct.where))}</button>`).join(" ")}
-    ${ct.options.some((s) => s.k === "fine" && s.cr > g.ship.credits) ? `<p class="note">A fine the account can't cover leaves it overdrawn.</p>` : ""}</div>` : "";
+    ${ct.options.some((s) => s.k === "fine" && s.cr > g.ship.credits) ? `<p class="note">A fine the account can't cover leaves it overdrawn.</p>` : ""}${quashHtml(g, u, !!trip)}</div>` : "";
   // A search and rescue's area here (missionplay.ts): go there, and search it as Lie in wait is offered at Sensors.
   const searchHtml = running(g).filter((p) => p.mission.rescue?.at === g.at && !p.mission.rescue.found).map((p) => {
     const r = p.mission.rescue!, c = areaCentre(r, bodies, areaRel(u, here, r));
     const inArea = !trip && inSearchArea(r, c, shipAt), why = sweepBlock(g, p, inArea);
     const anchor = bodies.find((b) => b.key === (r.mode === "clear" ? main?.key : r.body)) ?? main;
-    const goThere = c && anchor && !inArea && !g.ship.combat ? go({ mode: "space", body: anchor.key, x: c.x, y: c.y, rel: { x: c.x - anchor.x, y: c.y - anchor.y } }, "Go to the search area") : "";
+    const goThere = c && anchor && !inArea && !g.ship.combat ? go({ mode: "space", body: anchor.key, x: c.x, y: c.y, rel: { x: c.x - anchor.x, y: c.y - anchor.y } }, `Go to the search area for the ${esc(r.ship.name)}`) : "";
     const left = uncovered(r).length;
     return `<h3 class="mission-head">Search: the ${esc(r.ship.name)}</h3>
       <p class="m">${possessive(esc(p.who))} mission. Lost ${esc(r.where)}: ${left} of ${r.patches} patches still to search, shaded on the map.</p>
@@ -95,6 +97,14 @@ export function eventsHtml(c: Chart, q: Courses): string {
       <p class="note">${why ? `${esc(why)}. ` : ""}One sweep is Analysing Sensor Data: Average (8+) Electronics (sensors), INT, with the sensors' DM. Success covers a patch, Effect 4+ two.</p>`;
   }).join("");
   return courtHtml + eventHtml + searchHtml;
+}
+
+/** An Admiral's favour held in the court's polity (favours.ts, honours.ts): the button that has the case quashed. */
+function quashHtml(g: GameState, u: Chart["u"], underWay: boolean): string {
+  const ct = g.ship.court, auth = ct ? courtAuth(ct, u) : null, n = auth ? favoursIn(g, auth) : 0;
+  if (!ct || !n) return "";
+  return `<p><button type="button" class="act" id="ev-quash" ${underWay ? `disabled title="Heard once the ship has stopped"` : ""}>Call in an Admiral's favour (${n} held)</button>
+    <span class="m">the case quashed: no sentence${ct.id.endsWith("|piracy") ? ", and the attack it tried struck off the record" : ""}</span></p>`;
 }
 
 /** Their buttons, and the SOS's. */
@@ -152,6 +162,12 @@ export function wireEvents(side: HTMLElement, c: Chart): void {
       writeGame(next, crewBack(S, before.filter((p) => !(next.ship.prizes ?? []).includes(p)).flatMap((p) => p.crew)));
     });
   }
+  // The case quashed by an Admiral's favour (trade/contraband.ts quash): a power taking back its own ships, their prize crews come back aboard.
+  side.querySelector<HTMLButtonElement>("#ev-quash")?.addEventListener("click", () => {
+    if (!confirm("Call in an Admiral's favour to have the case quashed?")) return;
+    const before = S.game!.ship.prizes ?? [];
+    did(quash(S.game!, u), (next) => writeGame(next, crewBack(S, before.filter((p) => !(next.ship.prizes ?? []).includes(p)).flatMap((p) => p.crew))));
+  });
   side.querySelector<HTMLButtonElement>("#payfine")?.addEventListener("click", () => {
     written(payFine(S.game!));
   });

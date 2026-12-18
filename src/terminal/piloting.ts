@@ -6,7 +6,8 @@ import { inCompany } from "../shared/escort";
 import { signed, esc, cr, possessive } from "../shared/text";
 import { S } from "./session";
 import { V } from "./view";
-import { content, switchTo } from "./shell";
+import { content, switchTo, written } from "./shell";
+import { favourFor, favourFreesShip } from "../shared/trade/market";
 import { clockHours, periodOf } from "../shared/calendar";
 import { spot } from "../shared/whereabouts";
 import { starportOf } from "../shared/starport";
@@ -79,14 +80,14 @@ function portInfo(c: Chart): string {
       <dt>Watch lists</dt><dd>${(() => { const w = watchText(g, here); return w ? `<span class="loss">${esc(w)}</span>` : "not on them"; })()}${watchElsewhere(g, here).map((e) => `<br><span class="m">${esc(e.name.replace(/^the /, "The "))}: ${esc(e.text)}</span>`).join("")}</dd>
       ${g.ship.pirateName ? `<dt>Our name</dt><dd>${(() => { const dm = nameDM(g); return dm ? `<span class="${dm < 0 ? "gain" : "loss"}">${esc(nameText(g))}</span> <span class="m">DM${signed(dm)} on the authorities' response to an attack; merchants we call on to heave to are ${dm < 0 ? "readier" : "less ready"} to</span>` : `${esc(nameText(g))} <span class="m">as pirates: how our known attacks went decides it</span>`; })()}</dd>` : ""}
       <dt>Law Level</dt><dd>${here.profile.law}${exiledFrom(g, here) ? ` <span class="loss">we are exiled from ${esc(here.name)}</span>` : ""}</dd>
-      ${"ABCDE".includes(here.uwp.charAt(0)) ? `<dt>Port law</dt><dd>Law Level ${portLawOf(here)}, ${esc(portSecurityOf(here).name)}${checkChance(g, here) > 0 ? ` <span class="m">police check ${Math.round(checkChance(g, here) * 100)}% of ships on their first approach</span>` : ""}</dd>` : ""}
+      ${"ABCDE".includes(here.uwp.charAt(0)) ? `<dt>Port law</dt><dd>Law Level ${portLawOf(here)}, ${esc(portSecurityOf(here).name)}${checkChance(g, here, u) > 0 ? ` <span class="m">police check ${Math.round(checkChance(g, here, u) * 100)}% of ships on their first approach</span>` : ""}</dd>` : ""}
     </dl>`;
 }
 
 /** What can be done from where the ship is now. */
 function actionsHere(c: Chart, q: Courses): string {
   const { u, main, highport, g, loc, at, round, trip, clearPlace, fuel, here, system, bodies } = c;
-  const { go, clearUnderWay, markHere, wildOk, wildHere, canLand, baseDocks } = q;
+  const { go, clearUnderWay, markHere, wildOk, wildHere, canLand, baseDocks, backToHer } = q;
   // Holding at a prospecting site (prospect.ts): survey it, mine it.
   const atSite = trip ? null : siteHere(g);
   const siteHtml = atSite ? `<p class="note">At ${esc(atSite.site.name)}, ${esc(atSite.scan.belt)}: prospecting and mining are on Sensors' Belt tab.</p>` : "";
@@ -102,6 +103,7 @@ function actionsHere(c: Chart, q: Courses): string {
     <p class="note">The bridge HUD can fast-forward to arrival. To change course, pick somewhere else: the ship kills its speed first, so the times include that.</p>
     ${trip.km >= LOCAL_KM && trip.from.mode !== "space" ? go(trip.from, `Turn back: ${esc(destination(trip.from, bodies))}`) : ""}
     ${clearUnderWay()}
+    ${backToHer()}
     ${highport ? go({ mode: "docked", body: "highport" }, `Dock at ${esc(highport.name)}`) : ""}
     ${main && canLand(main) ? go({ mode: "landed", body: main.key }, `Land at ${esc(main.name)} starport`) : ""}
     ${baseDocks()}` : [
@@ -109,6 +111,7 @@ function actionsHere(c: Chart, q: Courses): string {
       <button type="button" class="act" id="digfree" ${doing(g, "dig") ? "disabled" : ""}>${onWater(g) ? "Pump her out" : "Dig her free"} · ${DIG_DAYS_DICE}D days</button>` : "",
     loc.mode === "landed" && !g.ship.stuck ? go({ mode: "orbit", body: at.key }, `Lift off to orbit${g.ship.tilt ? ` (tilted: DM-${g.ship.tilt} to the Pilot check)` : ""}`) : "",
     loc.mode === "docked" ? go({ mode: "orbit", body: round.key }, `Undock to orbit round ${esc(round.name)}`) : "",
+    backToHer(),
     !clearHere(loc, system, bodies) ? go(clearPlace, "Travel clear of the jump shadows") : "",
     // The main starport, wherever the ship is in the system: its highport, and its downport (a belt's is on one of its rocks).
     highport ? go({ mode: "docked", body: "highport" }, `Dock at ${esc(highport.name)}`) : "",
@@ -123,7 +126,8 @@ function actionsHere(c: Chart, q: Courses): string {
     // A prize whose job is over: nobody waits for her (playtest, 18 December 2026: it was only on Admin's Law tab).
     ...(g.ship.prizes ?? []).filter((p) => jobOver(g, p)).map((p) => `<button type="button" class="act" data-prizego="${esc(p.id)}" title="Her prize crew come back aboard, and she goes her way">Let the ${esc(p.type)} ${esc(p.name)} go: the job she was taken for is over</button>`),
     g.ship.held ? `<p class="loss">Held by the port authority: the ship is on its black list.</p>
-      <button type="button" class="act" id="payfine" ${g.ship.credits >= g.ship.held.fine ? "" : "disabled title=\"Not enough credits\""}>Pay the fine · ${cr(g.ship.held.fine)}</button>` : "",
+      <button type="button" class="act" id="payfine" ${g.ship.credits >= g.ship.held.fine ? "" : "disabled title=\"Not enough credits\""}>Pay the fine · ${cr(g.ship.held.fine)}</button>${favourFor(g, u) ? `
+      <button type="button" class="act" id="favourfine" title="The hold ends and the fine is waived (one of our Admiral's favours in this polity)">Call in an Admiral's favour</button>` : ""}` : "",
     g.ship.busy ? `<p class="note">Busy: ${esc(busyText(g))}. ${holdsShip(g) ? "The ship cannot leave until it is done; the bridge HUD can fast-forward." : "The plot is finished on the way if the ship sets off."}</p>` : "",
     fuelButtons(fuel),
   ].join(""));
@@ -211,6 +215,8 @@ export function piloting(): () => void {
     wireSystemFinder(side);
     wireEvents(side, c);
     // Dig a stuck ship free (landing.ts, house rule): 2D days of digging and shoring, a task the HUD can fast-forward.
+    // A held ship freed by an Admiral's favour (market.ts favourFreesShip): the hold ends, the fine waived.
+    side.querySelector<HTMLButtonElement>("#favourfine")?.addEventListener("click", () => written(favourFreesShip(S.game!, c.u)));
     side.querySelector<HTMLButtonElement>("#digfree")?.addEventListener("click", () => {
       writeGame(digFree(S.game!));
     });

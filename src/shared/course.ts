@@ -10,7 +10,8 @@ import { LOCAL_KM, LANDING_HOURS, DOCKING_HOURS, bodyAt, changeCourse, startTrip
 import { type World, type Universe } from "./universe";
 import { type Body } from "./bodies";
 import { SHIP, hullAirDMs, hullAir } from "./ship";
-import { exiledFrom, departureLaw, navalTrafficControl } from "./trade/contraband";
+import { exiledFrom, departureLaw, navalTrafficControl, contrabandAboard } from "./trade/contraband";
+import { callOff } from "./favours";
 import { systemNow, systemAtStart } from "./whereabouts";
 import { pilotCheck, WILD_LANDING, LANDING, UNHURRIED, DOCKING } from "./piloting";
 import { wildLanding, onWater } from "./landing";
@@ -27,7 +28,8 @@ import { baseAccess } from "./marque";
 import { trafficControl } from "./traffic";
 import { nobodyAboard } from "./missionplay";
 import { baseHostile } from "./basedefence";
-import { escortHeld } from "./escort";
+import { leaveHer } from "./escort";
+import { safeConductAt } from "./missions";
 
 /** A passenger's complaint holds the ship in port until the captain answers it at Comms (the user's, 14 December 2026). */
 const COMPLAINT_HOLDS = "A passenger's complaint waits at Comms: refund or refuse it before leaving port";
@@ -43,7 +45,7 @@ export const cantFly = (g: GameState, crew: readonly CrewMember[]): string | nul
  * Sensors' buttons (greyed, the reason in the tooltip) and for courseTo itself (the user's pick 5a, 15 December 2026:
  * setCourse held only some of them, the rest only greyed buttons, and the buttons' two copies had drifted apart).
  */
-export function courseBlock(g: GameState, crew: readonly CrewMember[], to: Location, here: World, bodies: readonly Body[]): string | null {
+export function courseBlock(g: GameState, crew: readonly CrewMember[], to: Location, here: World, bodies: readonly Body[], u?: Universe): string | null {
   const trip = g.ship.trip;
   if (g.ship.jump) return "In Jump Space";
   if (g.ship.combat) return "In a fight: the ship manoeuvres at Sensors";
@@ -60,16 +62,15 @@ export function courseBlock(g: GameState, crew: readonly CrewMember[], to: Locat
   if (still) return `${still}: ${unpowered(g) === "fuel" ? "she needs fuel first" : "repair it at Engineering first"}`;
   // Berthed, the port's power runs her; away from it there would be nothing for the plant.
   if (tanksDry(g)) return "The tanks are dry: take on fuel first (Engineering)";
-  const hers = escortHeld(g, false);
-  if (hers) return hers;
   if (complaintHolds(g)) return COMPLAINT_HOLDS;
   const fly = cantFly(g, crew);
   if (fly) return fly;
   // A base's station (bases.ts): restricted, open to those who served or hold the power's letter of marque.
-  if (atBaseStation(to)) { const a = baseAccess(g, here, to.body, crew); if (!a.ok) return a.why; }
+  if (atBaseStation(to)) { const a = baseAccess(g, here, to.body, crew, u); if (!a.ok) return a.why; }
   if (to.spot?.base && baseHostile(g, here.at)) return "The corsair base won't have us: its ships are out after us";
   const toPort = isPort(to, bodies);
-  if (toPort && exiledFrom(g, here)) return `Exiled from ${here.name}: its traffic control turns the ship away`;
+  // Safe conduct to a base of the job's own (missions.ts safeConductAt) still lets us in there (the user's, 18 December 2026).
+  if (toPort && exiledFrom(g, here) && !(atBaseStation(to) && safeConductAt(g, here.at, to.body))) return `Exiled from ${here.name}: its traffic control turns the ship away`;
   if (toPort && g.ship.dark) return "Running dark: traffic control won't clear a ship with its transponder off (switch it on at Sensors)";
   return null;
 }
@@ -87,7 +88,9 @@ export function courseTo(g0: GameState, crew: readonly CrewMember[], u: Universe
   const tNow = gNow.ship.trip;
   // The buttons' own rules (courseBlock), checked again here: a button drawn before a court case or a task began is
   // still on the screen until it redraws.
-  { const why = courseBlock(gNow, crew, to, here, bodies); if (why) return `${why}.`; }
+  { const why = courseBlock(gNow, crew, to, here, bodies, u); if (why) return `${why}.`; }
+  // The ship in our charge, her drive out: she waits here while we fetch spares in her system (escort.ts).
+  gNow = leaveHer(gNow);
   // Leaving port with an informer behind: the port police search the ship first (contraband.ts).
   if (!tNow && atStarport(loc)) {
     const searched = departureLaw(gNow, u);
@@ -97,17 +100,19 @@ export function courseTo(g0: GameState, crew: readonly CrewMember[], u: Universe
   let trip = tNow ? changeCourse(tNow, to, system, bodies) : startTrip(loc, to, system, bodies);
   // Docking at a base's station: cleared in on the word of whoever gives the ship access (bases.ts).
   if (atBaseStation(to)) {
-    const a = baseAccess(gNow, here, to.body, crew);
+    const a = baseAccess(gNow, here, to.body, crew, u);
     if (!a.ok) return `${bodyAt(to, bodies).name}: ${a.why}.`;
     // A naval base's own traffic control may have the Navy inspect her (contraband.ts navalTrafficControl); the Navy's
-    // law is rolled once she is in (lawArrives), as a starport's is.
-    const name = bodyAt(to, bodies).name, ntc = to.body === "naval" ? navalTrafficControl(gNow, u, name) : null;
+    // law is rolled once she is in (lawArrives), as a starport's is. An Admiral's favour may call it off (inspectionOff).
+    const name = bodyAt(to, bodies).name, ntc = to.body === "naval" ? inspectionOff(gNow, navalTrafficControl(gNow, u, name), "the Navy's inspection", here) : null;
+    if (ntc?.g) gNow = ntc.g;
     trip = { ...trip, tcLog: (ntc?.log ?? `${name} cleared us in to dock.`).replace(/ to dock/, ` to dock, on the word of ${a.by}`),
       ...(ntc?.customs ? { customs: true } : {}), ...(ntc ? { lawDue: name } : {}) };
   }
   // Docking or landing at a starport: traffic control answers now, and a hold for a berth lengthens the trip.
   else if (isPort(to, bodies)) {
-    const tc = trafficControl(gNow, u);
+    const tc = inspectionOff(gNow, trafficControl(gNow, u), "the customs inspection", here);
+    if (tc?.g) gNow = tc.g;
     if (tc) {
       const extra = tc.hold * 3_600_000;
       trip = { ...trip, tcLog: tc.log, hours: trip.hours + tc.hold, realMs: trip.realMs + extra,
@@ -152,14 +157,26 @@ export function courseTo(g0: GameState, crew: readonly CrewMember[], u: Universe
     trip = { ...trip, check: [trip.liftoff ? trip.check : "", c.text].filter(Boolean).join(" "), docking: true, ...(c.ok ? {} : longer(trip, 0.5)) };
   }
   const next = tNow ? newCourse(gNow, trip) : setOff(gNow, trip);
-  // Another course gives up on any ship we had targeted: the chase and the target both end.
-  const { chase: _ended, target: dropped, ...ship } = next.ship;
+  // Another course gives up on any ship we had targeted: the chase and the target both end. Not leaving a berth, the
+  // start of going after her (N1's playtest: undocking gave up on the target).
+  const berth = !tNow && (loc.mode === "docked" || loc.mode === "landed");
+  const { chase: _ended, target: aimed, ...rest } = next.ship, dropped = berth ? undefined : aimed, ship = berth && aimed ? { ...rest, target: aimed } : rest;
   // Nothing to give up on, where she was a wreck, or there's nobody aboard her (playtest, 16 December 2026: stripped, and "Gave up on" her).
   const over = !!dropped && (findOf(dropped.id) !== null || !!nobodyAboard(gNow, dropped.id));
   return { aim: positionOf(to, system, bodies), g: { ...next, ship: { ...ship, ...(dropped && !over && !(ship.prizes ?? []).some((p) => dropped.name.endsWith(p.name)) ? { log: logged(next, `Gave up on the ${dropped.name}.`) } : {}) } } };
 }
 
 /**
+/**
+ * Traffic control sending customs or the Navy aboard to inspect her (`what`), with goods aboard a search would find: an
+ * Admiral's favour held in the polity calls it off under the standing order (favours.ts callOff), and the game comes
+ * back with the favour spent. Otherwise as it was.
+ */
+function inspectionOff<T extends { log: string; customs: boolean }>(g: GameState, tc: T | null, what: string, w: World): (T & { g?: GameState }) | null {
+  const off = tc?.customs ? callOff(g, w, `${what} called off as we came in`, contrabandAboard(g, w).length > 0) : null;
+  return tc && off ? { ...tc, customs: false, log: `${tc.log} An Admiral's favour called it off.`, g: off } : tc;
+}
+
 /** The Atmosphere code of a body in the system she is in (0 if it has none, or isn't found). */
 function atmOf(g: GameState, u: Universe, key: string | undefined): number {
   const b = key ? systemNow(g, u).bodies.find((x) => x.key === key) : undefined;

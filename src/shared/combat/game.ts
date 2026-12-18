@@ -20,7 +20,7 @@ import { handFor, type CrewMember } from "../crew";
 import { hullLost, type Fault, type FaultKind } from "../upkeep";
 import { GOODS } from "../trade/tables";
 import { act, actions, run, startCombat, outcomeText, boardFightText, playerOpens, cantMove, firepower, theirShips, thrustNow, sheIsBeaten, sheIsDown, weGaveIn, type CombatState, type ShipKind, roundMinutes } from "./engine";
-import { wardShip, standsOff } from "../escort";
+import { wardShip, standsOff, navyWard } from "../escort";
 import { foeOf, HEAVY_TEMPER, inDanger, companyOf, PACK_SHIPS, type FoeId, type PirateDanger } from "./foes";
 import { contactShip, mindOf, contactShipOf } from "./targets";
 import { callForHelp, callOurselves } from "./distress";
@@ -83,6 +83,8 @@ export interface PirateStart {
   wary?: boolean;
   /** Sent after the ship in our charge: it's her they go for. */
   orders?: boolean;
+  /** A Navy ship near the fight that joins us (fights.ts allyNear: the friendly transponder), and the line that says so. */
+  ally?: { ship: CombatShip; line: string };
 }
 
 /** What a group comes to, for sizing it against us. */
@@ -120,9 +122,12 @@ export function startPirates(g: GameState, crew: readonly CrewMember[], extra = 
   const taken = new Set((g.ship.raiders ?? []).map((x) => x.name));
   const back = isPirates ? returning(g.ship.raiders, g.at, dayOf(logDate(g)), pr) : null;
   const backDesign = back ? DESIGNS.find((d) => d.name === back.type) : undefined;
-  // The ship in our charge (escort.ts): in the fight with us, and they size up the pair of us.
-  const ward = isPirates || foe.id === "raiders" ? wardShip(g) : undefined;
-  const ours = strengthOfAll(ward ? [player, ward] : [player]);
+  // The ship in our charge (escort.ts): in the fight with us, and they size up the pair of us. With none, the Navy's
+  // escort or a Navy ship nearby fights beside us (honours.ts, the user's, 18 December 2026): one ship beside us at most.
+  const fights = isPirates || foe.id === "raiders", charge = fights ? wardShip(g) : undefined, navy = fights && !charge ? navyWard(g) : undefined;
+  const ally = navy ?? (fights && !charge ? how.ally : undefined), ward = charge ?? ally?.ship;
+  // They size up the ships flying with us; a Navy ship nearby only comes in once the fight has begun.
+  const flying = charge ?? navy?.ship, ours = strengthOfAll(flying ? [player, flying] : [player]);
   // One of them and those with her (foes.ts group), who are held to a share of our own strength.
   const come = (danger: PirateDanger, force: boolean) => {
     const rolled = pirateShip(rnd, inDanger(foe, danger));
@@ -147,12 +152,12 @@ export function startPirates(g: GameState, crew: readonly CrewMember[], extra = 
   const heldClock = g.ship.pausedAt === undefined;
   // Always named, pirates when none is given (foeOf): an anti-piracy job counts only fights marked as pirates (the
   // user's, 15 December 2026, adventure run 2 Q10: hails, distress-call traps and ambushes went uncounted).
-  const combat: CombatState = callOurselves({ ...startCombat({ player, pirate, seed, range, canJump, ...(how.surprise ? { surprise: "pirate" as const } : {}), foe: foe.id, ...(how.hail !== undefined ? { hail: how.hail } : {}), ...(wing.length ? { wing } : {}), ...(ward ? { ward, ...(how.orders ? { orders: true } : {}) } : {}) }), ...(how.illegal?.length ? { illegal: how.illegal } : {}), heldClock, ...(how.cause ? { cause: how.cause } : {}),
+  const combat: CombatState = callOurselves({ ...startCombat({ player, pirate, seed, range, canJump, ...(how.surprise ? { surprise: "pirate" as const } : {}), foe: foe.id, ...(how.hail !== undefined ? { hail: how.hail } : {}), ...(wing.length ? { wing } : {}), ...(ward ? { ward, ...(how.orders ? { orders: true } : {}), ...(ally ? { ally: true } : {}) } : {}) }), ...(how.illegal?.length ? { illegal: how.illegal } : {}), heldClock, ...(how.cause ? { cause: how.cause } : {}),
     ...(how.jumpFuel !== undefined ? { jumpFuel: { need: how.jumpFuel, aboard: g.ship.fuel } } : {}), ...(how.law ? { law: how.law } : {}),
     ...(how.temper ? { temper: how.temper } : {}), ...(foe.take.inspect && how.law?.auth && noQuarter(lawNow(g, how.law.auth)) ? { noQuarter: true as const } : {}) });
   const there = stopFastForward(g, false, how.atH), held = setPaused(there, true);
   const others = wing.length ? `, with ${wing.length === 1 ? `the ${shipCalled(wing[0]!)}` : `${wing.length} more (${wing.map((w) => w.type).join(", ")})`},` : "";
-  return { ...held, ship: { ...held.ship, combat, log: logged(there, ...(combat.ourCall ? [combat.ourCall.text] : []), ...(ward ? [] : standsOff(g)), `${(how.cause ?? foe.label).replace(/^./, (x) => x.toUpperCase())}: the ${shipCalled(pirate)}${others} ${how.hail === "" ? "came at us" : "hailed us"} at ${BAND_NAME[range]} range${how.hail === "" ? ", without a word" : ""}. Red alert.${back && pirate.name === back.name ? ` ${metBefore(back, g.at)}` : ""}`) } };
+  return { ...held, ship: { ...held.ship, combat, log: logged(there, ...(combat.ourCall ? [combat.ourCall.text] : []), ...(ally ? [ally.line] : []), ...(ward ? [] : standsOff(g)), `${(how.cause ?? foe.label).replace(/^./, (x) => x.toUpperCase())}: the ${shipCalled(pirate)}${others} ${how.hail === "" ? "came at us" : "hailed us"} at ${BAND_NAME[range]} range${how.hail === "" ? ", without a word" : ""}. Red alert.${back && pirate.name === back.name ? ` ${metBefore(back, g.at)}` : ""}`) } };
 }
 
 /** Combat training (Sensors): who they are, how it starts, at what range, their ships and their crews. */
@@ -280,7 +285,7 @@ export function startAttack(g: GameState, crew: readonly CrewMember[], contact: 
   const theirs = !!opts.theyOpen;
   const begun: CombatState = { ...startCombat({ player, pirate: target.ship, seed, range, canJump, foe: target.foe, ...(theirs ? (opts.hail ? { hail: opts.hail } : {}) : { by: "player" as const }), ...(wing.length ? { wing } : {}) }),
     heldClock: g.ship.pausedAt === undefined, contact: contact.id, lawful: theirs ? false : target.lawful, ...(opts.hijack ? { hijack: true } : {}), ...(was?.knew ? { knewUs: true } : {}),
-    ...(opts.marque && target.lawful ? { marque: opts.marque } : {}),
+    ...(opts.marque && target.lawful ? { marque: opts.marque } : {}), ...(opts.orderedBy ? { orderedBy: opts.orderedBy } : {}),
     ...(nameYieldDM(g) ? { nameDM: nameYieldDM(g) } : {}),
     cause: theirs ? `The ${target.ship.type} ${target.ship.name} opened fire on us` : `${how === "fire" ? "We opened fire on" : "We called on"} the ${target.ship.type} ${target.ship.name}`,
     ...(opts.law ? { law: opts.law } : {}), ...(opts.bearing !== undefined ? { bearing: opts.bearing } : {}), ...(opts.jumpFuel !== undefined ? { jumpFuel: { need: opts.jumpFuel, aboard: g.ship.fuel } } : {}) };
@@ -436,7 +441,9 @@ export const cashAboard = (aboard: number) => CASH_FLOAT + CASH_A_HEAD * Math.ma
  */
 export function victimOf(c: CombatState, keys?: readonly string[]): string {
   const ships = theirShips(c), lawful = ships.filter((x) => x.kind.lawful);
-  return (lawful.length ? lawful : ships.filter((x) => x.key === (c.focus ?? "e0"))).filter((x) => !keys || keys.includes(x.key)).map((x) => `${x.ship.type} ${x.ship.name}`).join(" and the ");
+  return (lawful.length ? lawful : ships.filter((x) => x.key === (c.focus ?? "e0"))).filter((x) => !keys || keys.includes(x.key))
+    // An escort is named for the ship she guards: "the Patrol Corvette escorting the Dliazhdia" (N2's playtest, 18 December 2026).
+    .map((x) => (/'s? escort$/.test(x.ship.name) ? `${x.ship.type} escorting the ${x.ship.name.replace(/'s? escort$/, "")}` : `${x.ship.type} ${x.ship.name}`)).join(" and the ");
 }
 
 /** Apply a finished fight to the ship: damage, faults, losses, and what the pirates took. Returns the new state and the log lines. */
@@ -481,15 +488,19 @@ export function applyOutcome(g: GameState, c: CombatState): GameState {
   // Whoever comes aboard searches for goods in hidden compartments as a port's search does (trade/contraband.ts): one
   // 2D roll for the ship, 8+, DM-4 in a concealed compartment, DM-6 in a fuel tank one (the user's, 7 December 2026).
   // What's in the hold they find. Rolled from the fight's seed, so reloading doesn't roll it again.
-  const look = diceFrom(mulberry32(c.seed ^ 0x6b1d33c5)).roll(2);
+  // The law's search, a patrol's in its own space: our renown in that polity is a DM in our favour (honours.ts, the
+  // user's, 18 December 2026). A rival power's patrol in another's space owes it nothing.
+  const lawsOwn = (take.search || take.arrest) && (!foe.space || foe.space === c.law?.auth?.id);
+  const look = diceFrom(mulberry32(c.seed ^ 0x6b1d33c5)).roll(2), renown = lawsOwn ? c.law?.renown ?? 0 : 0;
   const hiddenIn = (l: Lot) => (l.kind === "goods" && l.hidden) || null;
-  const seen = (l: Lot) => { const h = hiddenIn(l); return !h || look + STOWED_DM[h] >= SEARCH.target; };
+  const seen = (l: Lot) => { const h = hiddenIn(l); return !h || look - renown + STOWED_DM[h] >= SEARCH.target; };
+  const rolled = `2D ${look}${renown ? `, our renown DM−${renown}` : ""}`;
   const searched = (lots: readonly Lot[]) => {
     const hid = lots.filter((l) => hiddenIn(l));
     if (!hid.length) return "";
     const found = hid.filter(seen).length;
-    return found === hid.length ? `They found the hidden compartments (2D ${look}).` : found ? `They found some of what was in the hidden compartments, not all (2D ${look}).`
-      : `They missed what was stowed in the hidden compartments (2D ${look}).`;
+    return found === hid.length ? `They found the hidden compartments (${rolled}).` : found ? `They found some of what was in the hidden compartments, not all (${rolled}).`
+      : `They missed what was stowed in the hidden compartments (${rolled}).`;
   };
   if (weGaveIn(o)) {
     if (take.search) {
@@ -525,9 +536,11 @@ export function applyOutcome(g: GameState, c: CombatState): GameState {
     // Arrested in a fight we started, or one in which we fired on the law come for us (the user's, 15 December 2026:
     // shooting at the police is an offence, whoever started it): for that. Otherwise for what we are wanted for here (law.ts
     // chargeAt), or what an inspection turns up (combat/inspect.ts).
-    const ours = c.by === "player" || (fired && ofTheLaw(c, { foe: c.foe })), auth = c.law.auth ?? { id: "Im", name: powerName("Im") };
+    const auth = c.law.auth ?? { id: "Im", name: powerName("Im") };
+    // A job's own power, in its own space, counts no law for it (fights.ts ownJob): the court tries only what we're wanted for.
+    const ours = c.orderedBy !== auth.id && (c.by === "player" || (fired && ofTheLaw(c, { foe: c.foe })));
     const how = foe.id === "patrol" ? "Arrested by the system patrol" : "Arrested by pirate hunters", law = lawNow(g, auth), here = { ...c.law, auth };
-    const look = take.inspect && !ours ? inspection(law, c, ship.hold.filter((l) => l.kind === "goods" && l.stolen && seen(l))) : null;
+    const look = take.inspect && !ours ? inspection(law, c, ship.hold.filter((l) => l.kind === "goods" && l.stolen && seen(l)), c.law.renown ?? 0) : null;
     const charge = look ? (look.found ? { bench: here, warning: look.found } : null) : c.law.charge ?? (law.warning ? { bench: here, warning: law.warning } : null);
     // Found out by hunters who take no prisoners (law.ts noQuarter): they cast off and open fire (fights.ts standDown).
     const doomed = foundOut(c) && noQuarter(law) && !!look?.found;

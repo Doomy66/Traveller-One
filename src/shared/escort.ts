@@ -16,7 +16,10 @@ import { contactShip, kindValue } from "./combat/targets";
 import type { CombatShip } from "./combat/ships";
 import { sheIsBeaten, theirShips, weGaveIn, type CombatState } from "./combat/engine";
 import { clockHours } from "./calendar";
-import { hasNavalBase } from "./bases";
+import { atBaseStation, atStarport, hasNavalBase } from "./bases";
+import { escortDue, friendlyTransponder } from "./honours";
+import { authorityOf } from "./law";
+import { logged } from "./shiplog";
 import type { GameState } from "./game";
 import { now } from "./gameclock";
 import type { ContactKind } from "./kinds";
@@ -44,6 +47,11 @@ export interface Escort {
   hull?: number;
   /** Attackers waiting in this system: when they come (game hours from the epoch), and whose. */
   waiting?: { due: number; raiders?: true };
+  /**
+   * Left waiting where her drive failed while we fetch spares in her system (the user's, 18 December 2026: with none
+   * aboard, giving her up was the only way on): there. She rejoins us when we come back to it.
+   */
+  waits?: import("./travel").Location;
   /** How we lost her. */
   lost?: "destroyed" | "taken" | "left" | "given up" | "too far";
 }
@@ -87,19 +95,42 @@ export function escortMission(u: Universe, g: GameState, here: World, d: Dice, n
 
 // ---- With us ----------------------------------------------------------------------------
 
-/** The ship in our charge, between fights: who she is and where, for Sensors and Piloting. Null with none. */
+/** The ship in our charge and the Navy's escort, between fights: who they are and where, for Sensors and Piloting. Null with neither. */
 export function inCompany(g: GameState): string | null {
-  const e = escortJob(g)?.mission.escort;
-  return e ? `In our charge: the ${e.name}, ${e.kind}, ${e.tons} t. ${g.ship.loc.mode === "docked" || g.ship.loc.mode === "landed" ? "She is in port with us." : "She keeps station beside us."}${e.faults?.length ? " She has damage to mend (Engineering)." : ""}` : null;
+  const e = escortJob(g)?.mission.escort, n = navyEscort(g);
+  const ours = e ? `In our charge: the ${e.name}, ${e.kind}, ${e.tons} t. ${e.waits ? "She waits where we left her (Piloting: back to her)." : g.ship.loc.mode === "docked" || g.ship.loc.mode === "landed" ? "She is in port with us." : "She keeps station beside us."}${e.faults?.length ? " She has damage to mend (Engineering)." : ""}` : "";
+  const navy = n ? `The Navy's escort: the ${n.kind} ${n.name} keeps station beside us ${n.to ? "until we dock or land at a port here" : "as far as a port in the next system we jump to"}.` : "";
+  return [ours, navy].filter(Boolean).join(" ") || null;
 }
 
 /** Why she can't go on with us (`jump`: out of the system; none once she is at the world she is for), or null. */
 export function escortHeld(g: GameState, jump: boolean): string | null {
   const p = escortJob(g), e = p?.mission.escort, f = e?.faults ?? [];
+  if (e?.waits) return jump ? `The ${e.name} waits where we left her: go back to her first (Piloting)` : null;
   const out = f.find((x) => x.kind === "mdrive" || x.kind === "power") ?? (jump && p && g.at !== p.mission.to ? f.find((x) => x.kind === "jdrive") : undefined);
   if (!e || !out) return null;
   const part = out.kind === "mdrive" ? "manoeuvre drive is out" : out.kind === "power" ? "power plant is out" : out.destroyed ? "jump drive is destroyed" : "jump drive is out";
-  return `${possessive(`The ${e.name}`)} ${part}: ${out.destroyed ? "only a shipyard can mend it (Engineering, at a starport with one), or give her up (Comms, Contacts)" : "repair it first (Engineering), or give her up (Comms, Contacts)"}`;
+  return `${possessive(`The ${e.name}`)} ${part}: ${out.destroyed ? "only a shipyard can mend it (Engineering, at a starport with one), or give her up (Comms, Contacts)" : "repair it first (Engineering), fetch spares from a port here while she waits, or give her up (Comms, Contacts)"}`;
+}
+
+/** Why we can't work on her: she waits where we left her. Null: she is with us. */
+export const herAway = (g: GameState): string | null => (escortJob(g)?.mission.escort.waits ? "She waits where we left her: go back to her first (Piloting)" : null);
+
+/** Setting off without her, her drive out (escortHeld): she waits there for us. */
+export function leaveHer(g: GameState): GameState {
+  const p = escortJob(g);
+  if (!p || !escortHeld(g, false)) return g;
+  const left = withEscort(g, p.id, { ...p.mission.escort, waits: g.ship.loc });
+  return { ...left, ship: { ...left.ship, log: logged(left, `The ${p.mission.escort.name} waits here for us while we fetch what she needs.`) } };
+}
+
+/** Come back to where she waits: she is with us again. */
+export function rejoinHer(g: GameState): GameState {
+  const p = escortJob(g), w = p?.mission.escort.waits, l = g.ship.loc;
+  const at = (a?: { x: number; y: number }, b?: { x: number; y: number }) => Math.abs((a?.x ?? 0) - (b?.x ?? 0)) < 1e-9 && Math.abs((a?.y ?? 0) - (b?.y ?? 0)) < 1e-9;
+  if (!p || !w || w.mode !== l.mode || w.body !== l.body || (w.site ?? "") !== (l.site ?? "") || !at(w.rel, l.rel) || !at(w as { x: number; y: number }, l as { x: number; y: number })) return g;
+  const { waits: _w, ...e } = p.mission.escort, back = withEscort(g, p.id, e);
+  return { ...back, ship: { ...back.ship, log: logged(back, `Back with the ${e.name}.`) } };
 }
 
 /** Her as she'd fight now: her damage with her. Undefined: nobody in our charge. */
@@ -156,14 +187,14 @@ export function withoutFault(p: Patron, fault?: string): Patron {
   return { ...p, mission: { ...p.mission, escort: { ...e, faults, ...(hull !== undefined && faults.some((f) => f.kind === "hull") ? { hull } : {}) } } };
 }
 
-/** In a fight she is no part of (one we started, or with the law), she keeps clear of it (the user's, 17 December 2026): the log's word of it, or none. */
-export const standsOff = (g: GameState): string[] => { const e = escortJob(g)?.mission.escort; return e ? [`The ${e.name} stands off at a safe distance.`] : []; };
+/** In a fight she is no part of (one we started, or with the law), she keeps clear of it (the user's, 17 December 2026), as the Navy's escort does: the log's word of it, or none. */
+export const standsOff = (g: GameState): string[] => [escortJob(g)?.mission.escort, navyEscort(g)].flatMap((e) => (e ? [`The ${e.name} stands off at a safe distance.`] : []));
 
 // ---- The ambushes -------------------------------------------------------------------------
 
-/** Come out of Jump Space with her: whether anyone is waiting here. */
-export function escortArrives(g: GameState): GameState {
-  const p = escortJob(g);
+/** Come out of Jump Space with her: whether anyone is waiting here. The Navy's escort sees us in here, or turns back. */
+export function escortArrives(g0: GameState): GameState {
+  const g = navyArrives(g0), p = escortJob(g);
   if (!p) return g;
   const d = dice(p.id, g.at, g.date, "waiting"), due = clockHours(g) + d.d6() / 3, here = d.roll(2) >= WAITING;
   const { waiting: _w, ...e } = p.mission.escort;
@@ -172,7 +203,7 @@ export function escortArrives(g: GameState): GameState {
 
 /** Those waiting for her, come now; null if nobody is, or not yet. */
 export function springAmbush(g: GameState): { g: GameState; cause: string; seed: number; raiders: boolean; atH: number } | null {
-  const p = escortJob(g), w = p?.mission.escort.waiting;
+  const p = escortJob(g), w = p?.mission.escort.waits ? undefined : p?.mission.escort.waiting;
   if (!p || !w || clockHours(now(g)) < w.due) return null;
   const { waiting: _w, ...e } = p.mission.escort;
   return { g: withEscort(g, p.id, e), cause: `${w.raiders ? "Raiders" : "Pirates"}, waiting for the ${e.name}`, seed: hashByChar(`${p.id}|${w.due}`) % 100_000, raiders: !!w.raiders, atH: w.due };
@@ -181,3 +212,96 @@ export function springAmbush(g: GameState): { g: GameState; cause: string; seed:
 /** The game with her as she is now. */
 export const withEscort = (g: GameState, id: string, escort: Escort): GameState => ({ ...g, ship: { ...g.ship,
   patrons: (g.ship.patrons ?? []).map((p) => (p.id === id ? { ...p, mission: { ...p.mission, escort } } : p)) } });
+
+// ---- The Navy's escort, and the Navy's ships that join us ------------------------------------
+
+/**
+ * The Navy's escort (honours.ts, the user's, 18 December 2026): once a year in a polity where we are a hero to the Navy,
+ * asked for at one of its naval bases, a Patrol Corvette sees us through one trip. She jumps with us, and stays until we
+ * dock or land at a port in the next system; if we jump on from there first, she turns back. She fights pirates and
+ * raiders beside us as a ship in our charge does, stands off from a fight with the law, and is gone if she is destroyed,
+ * taken or left behind in a fight.
+ */
+export interface NavyEscort {
+  name: string;
+  kind: ContactKind;
+  auth: string;
+  /** The system she joined us in, and the one she sees us in to (set as we come out of Jump Space there). */
+  from: string;
+  to?: string;
+  /** Her hull (0 to 1) after a fight. */
+  hull?: number;
+}
+
+/** Docked or landed at a port (not in the wilds), or checked in at a starport this visit. */
+const inPort = (g: GameState): boolean => (!g.ship.trip && (atStarport(g.ship.loc) || atBaseStation(g.ship.loc))) || g.ship.lawSeen === g.at;
+
+/** The Navy's escort, while she is with us; null once her trip is done. */
+export function navyEscort(g: GameState): NavyEscort | null {
+  const e = g.ship.navyEscort;
+  return e && (e.to ? g.at === e.to && !inPort(g) : g.at === e.from) ? e : null;
+}
+
+/** Docked at a naval base in a polity whose Navy gives us its escort: its authority, and why it can't be had now (null: it can). Null if not offered here. */
+export function navyEscortAsk(g: GameState, u: Universe): { auth: string; why: string | null } | null {
+  const w = u.byHex.get(g.at);
+  if (!w || g.ship.trip || !atBaseStation(g.ship.loc) || g.ship.loc.body !== "naval" || !friendlyTransponder(g, u, w)) return null;
+  const auth = authorityOf(w, u).id, last = g.ship.navyEscortUsed?.[auth];
+  return { auth, why: navyEscort(g) ? "Her escort is with us already" : escortJob(g) ? "Not while a ship is in our charge"
+    : escortDue(g, auth) ? null : `Once a year: last given ${last}` };
+}
+
+/** The Navy's escort, asked for and given (navyEscortAsk): a Patrol Corvette, and the year's escort used. */
+export function askNavyEscort(g: GameState, u: Universe): GameState {
+  const a = navyEscortAsk(g, u);
+  if (!a || a.why) return g;
+  const name = shipName(dice(g.at, g.date, "navy escort").random), kind: ContactKind = "Patrol Corvette";
+  return { ...g, ship: { ...g.ship, navyEscort: { name, kind, auth: a.auth, from: g.at }, navyEscortUsed: { ...g.ship.navyEscortUsed, [a.auth]: g.date },
+    log: logged(g, `The Navy gives us its escort: the ${kind} ${name} will see us as far as a port in the next system we jump to.`) } };
+}
+
+/** Seen in to a port (or a base station) where she was to take us: the Navy's escort turns back for home. Null if she isn't done. */
+export function navyEscortHome(g: GameState): GameState | null {
+  const e = g.ship.navyEscort;
+  if (!e?.to || g.at !== e.to || !inPort(g)) return null;
+  const { navyEscort: _gone, ...ship } = g.ship;
+  return { ...g, ship: { ...ship, log: logged(g, `The ${e.name} has seen us in, and turns back for home.`) } };
+}
+
+/** Out of Jump Space: the Navy's escort comes out with us and sees us in to a port here; jumped on from where she saw us to, she has turned back. */
+function navyArrives(g: GameState): GameState {
+  const e = g.ship.navyEscort;
+  if (!e) return g;
+  if (e.to) { const { navyEscort: _gone, ...ship } = g.ship; return { ...g, ship }; }
+  return { ...g, ship: { ...g.ship, navyEscort: { ...e, to: g.at }, log: logged(g, `The ${e.name} came out of Jump Space with us: she sees us in as far as a port here, and turns back if we jump on.`) } };
+}
+
+/** The Navy's escort in a fight with pirates or raiders, and the line that says so. Undefined: she isn't with us. */
+export function navyWard(g: GameState): { ship: CombatShip; line: string } | undefined {
+  const e = navyEscort(g);
+  if (!e) return undefined;
+  const ship = built(e);
+  if (e.hull !== undefined) ship.hull = Math.max(1, Math.round(ship.hullMax * e.hull));
+  return { ship, line: `The ${e.name}, the Navy's escort, comes about to fight beside us.` };
+}
+
+/** What became of a Navy ship that fought beside us (combat/engine.ts Ward.ally), for the log. */
+const ALLY_LOST: Readonly<Record<NonNullable<Escort["lost"]>, string>> = {
+  destroyed: "was destroyed fighting beside us", taken: "was taken", left: "was left behind", "given up": "broke off", "too far": "was left behind",
+};
+
+/**
+ * After a fight a Navy ship fought beside us in: lost (destroyed, taken, left behind, or breaking off once we gave in),
+ * and the Navy's escort is over; else the escort stays with us, her hull as the fight left it, and a ship that joined
+ * us goes back to her patrol.
+ */
+export function allyAfter(g: GameState, c: CombatState): GameState {
+  const w = c.ward;
+  if (!w?.ally || c.outcome === "destroyed") return g;
+  const e = g.ship.navyEscort?.name === w.ship.name ? g.ship.navyEscort : undefined;
+  const lost = lostInFight(c), gaveIn = lost === "taken" && w.fate !== "taken" ? "given up" : lost;
+  const line = gaveIn ? `The ${w.ship.name} ${ALLY_LOST[gaveIn]}.${e ? " The Navy's escort is over." : ""}` : e ? `The ${w.ship.name} came through it, and keeps station beside us.` : `The ${w.ship.name} goes back to her patrol.`;
+  const { navyEscort: _e, ...rest } = g.ship;
+  const ship = !e ? g.ship : gaveIn ? rest : { ...g.ship, navyEscort: { ...e, hull: Math.max(0, w.ship.hull / w.ship.hullMax) } };
+  return { ...g, ship: { ...ship, log: logged(g, line) } };
+}

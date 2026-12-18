@@ -26,7 +26,7 @@ import { hoursToStop, travelLabel } from "@planethex/gen/travel";
 import { cantFly } from "../shared/course";
 import { jumpDriveWorks, jumpPowerShort } from "../shared/upkeep";
 import { moraleDM } from "../shared/payroll";
-import { missionWorlds } from "../shared/missionplay";
+import { missionWorlds, lostShipHeld } from "../shared/missionplay";
 import { atStation } from "./atstation";
 import { V } from "./view";
 import { mountStarMap } from "./starmap";
@@ -215,8 +215,8 @@ export function astrogation(): () => void {
                 : jumpPowerShort(S.game!)
                   ? `<button type="button" class="act" data-icon="✨" disabled>Not enough power</button>
                      <p class="note">${esc(jumpPowerShort(S.game!)!)}. Repair the power plant at Engineering.</p>`
-                : escortHeld(S.game!, true)
-                  ? `<button type="button" class="act" data-icon="✨" disabled>She can't jump with us</button><p class="note">${esc(escortHeld(S.game!, true)!)}.</p>`
+                : escortHeld(S.game!, true) ?? lostShipHeld(S.game!)
+                  ? `<button type="button" class="act" data-icon="✨" disabled>She can't jump with us</button><p class="note">${esc((escortHeld(S.game!, true) ?? lostShipHeld(S.game!))!)}.</p>`
                   // Docked or landed: no jump from a berth or the ground (the books are silent; a house rule). Inside a
                   // jump shadow in space: a last resort (Companion p149, DM-4 within 100 diameters, DM-8 within 10), kept
                   // out of the way behind a closed line, the way out being to travel clear first.

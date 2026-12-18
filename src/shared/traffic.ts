@@ -52,6 +52,8 @@ import { targetAt, stillAbout, areaRel, onSensors, herWreck } from "./missions";
 import { rng, dice } from "./seeded";
 import { clockHours, dayOf } from "./calendar";
 import { spanD, hoursText } from "./rules";
+import { priorityDocking, renownAt } from "./honours";
+import { authorityOf } from "./law";
 
 // ---- Dice -------------------------------------------------------------------
 
@@ -532,7 +534,8 @@ function missionShips(u: Universe, g: GameState, w: World, bodies: readonly Body
           const run = hoursIn < inEnd ? runIn : runOut, from = hoursIn < inEnd ? s.arrive : s.arrive + outStart;
           place.phase = -from / run; place.t0 = from;
         }
-        out.push({ id: missionShipId(p.id, "target"), name: t.name, kind: t.kind, tons: t.tons, mission, thrust, transponder: t.kind !== "Unknown", ...(t.kind === "Unknown" ? { danger: t.heavy ? 2 as const : 0 as const } : {}), place: lifted(place), tl: w.profile.tech, job: p.id });
+        // Her escort, as the patron told it (N2's playtest: not on Sensors before the fight); a trap's other ship stays hidden.
+        out.push({ id: missionShipId(p.id, "target"), name: t.name, kind: t.kind, tons: t.tons, mission: `${mission}${t.claimed && t.guard ? `, escorted by a ${t.guard}` : ""}`, thrust, transponder: t.kind !== "Unknown", ...(t.kind === "Unknown" ? { danger: t.heavy ? 2 as const : 0 as const } : {}), place: lifted(place), tl: w.profile.tech, job: p.id });
       }
     }
     // Anti-piracy's pirates.
@@ -723,6 +726,8 @@ export { clearOf };
  * but inspected by customs on arrival (1D+1 hours, a task). Seeded by the
  * port and the moment of asking. A port with no security force (Traveller
  * Companion 2024 p141, bases.ts portSecurityOf) sends no customs aboard.
+ * Honours with the polity (honours.ts, the user's, 18 December 2026): our renown in our favour on the roll, and
+ * priority docking never holds us off the port.
  */
 export function trafficControl(g: GameState, u: Universe): { log: string; hold: number; customs: boolean } | null {
   const here = u.byHex.get(g.at);
@@ -730,8 +735,9 @@ export function trafficControl(g: GameState, u: Universe): { log: string; hold: 
   const t = trafficOf(u, here);
   const d = dice(g.at, g.date, g.hour.toFixed(3), "traffic control");
   // A naval base's DM+1 is rolled at the base's own station, not here (bases.ts, contraband.ts navalTrafficControl).
-  const tc = d.roll(2) + (t.arrivals >= 50 ? 2 : t.arrivals >= 20 ? 1 : 0) + ((g.ship.quirks ?? []).includes("blacklisted") ? 2 : 0);
+  const tc = d.roll(2) + (t.arrivals >= 50 ? 2 : t.arrivals >= 20 ? 1 : 0) + ((g.ship.quirks ?? []).includes("blacklisted") ? 2 : 0) - renownAt(g, u, here);
   if (tc <= 8) return { log: `${here.name} traffic control cleared us straight in.`, hold: 0, customs: false };
+  if (tc <= 10 && priorityDocking(g, u, here)) return { log: `${here.name} traffic control cleared us straight in, ahead of the ships waiting for a berth: priority docking, for our honours with ${authorityOf(here, u).name}.`, hold: 0, customs: false };
   if (tc <= 10) {
     // 1D half-hours, as a span (rules.ts spanD).
     const hold = spanD(1, d.random) / 2, words = hoursText(hold);

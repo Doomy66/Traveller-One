@@ -1,7 +1,7 @@
 /**
  * Admin's side panel for the crew: one's record, their ageing, and every skill aboard.
  */
-import { cr, signed, esc, errText, possessive, plural } from "../shared/text";
+import { cr, signed, esc, errText, possessive, plural, cap } from "../shared/text";
 import type { GameState } from "../shared/game";
 import { termsDue, ageNow, defaultPlan, ageingRolls, ownAnagathics, ANAGATHICS_CR, termEnds, termsOf, aimOptions, TERM_DAYS, termPension, SKILL_CHOICES, skillLevel, CAREER_CHOICES, tablesFor, LOSE_ORDERS, DOSES_A_TERM, DOSE_CR, aimedPlan, type TermPlan, type AnagathicsPay } from "../shared/ageing";
 import { shareCount, shipEquity, statScore, postStat, standardRoles, rolesText, skillChips, skillStatOf, aboardText, type CrewMember } from "../shared/crew";
@@ -98,6 +98,7 @@ export function showMember(side: HTMLElement, m: CrewMember, role = m.post): voi
     </div>
     <h3>Skills${role ? ` <span class="m">for ${esc((() => { try { return standardRoles().find((r) => r.id === role)?.name ?? role; } catch { return role; } })())}</span>` : ""}</h3>${skillsHtml(m, role)}
     <h3>Careers</h3><p>${esc(m.careers)}</p>
+    ${m.medals?.length ? `<h3>Medals</h3><ul class="medals">${m.medals.map((x) => `<li>${esc(cap(x.name))} <span class="m">pinned on ${esc(x.date)} by ${esc(x.from)}</span></li>`).join("")}</ul>` : ""}
     <h3>Mustering-out benefits</h3><p>${esc(benefitText(m))}</p>
     ${holdingText(S.game!, m) ? `<p class="m">Pooled into the ship: ${holdingText(S.game!, m)}.</p>` : ""}
     ${fullRecord(m)}
