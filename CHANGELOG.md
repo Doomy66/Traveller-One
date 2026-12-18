@@ -1,5 +1,75 @@
 # Changelog
 
+## 2.1.0, 2026-12-18
+
+**The big changes, in brief**
+
+- **Honours**: serve one Navy or Scout contact well and the service honours you.
+- **The Scouts**: a job table of their own.
+- **Regulars**: call again at once after a job done for them.
+- **Escorts and the law**: a job's own power no longer holds its attacks against you.
+- **Ion cannon** work as the book says.
+- **Many faults** found by year-long test games fixed.
+
+Games saved in earlier versions still load.
+
+### Honours
+
+- **Levels**: 10, 20 and 30 jobs done for one naval or scout contact raise you a
+  level with that service in their polity: a friend of, honoured by, then a hero
+  to the Navy or the Scouts.
+- **What each level brings**: renown on that polity's police, customs and court
+  rolls; an Admiral's favour to spend there (a case quashed, a search or
+  boarding called off, a notice wiped); free fuel, then free berthing, yard
+  work and overhauls; longer time on the service's jobs, then none at all.
+- **Kit**: military sensors, a countermeasures suite, then military
+  countermeasures (the Navy) or advanced sensors (the Scouts), fitted free at
+  any of the polity's yards whatever its tech level, unless the ship has it.
+- **Medals** at levels 2 and 3, +1 SOC for the one who wears them; the Scouts
+  also train one of the crew and share where the corsair bases are; the Navy
+  sends an escort once a year.
+- **Lose the contact and you lose the level**: the log says so. Favours and
+  kit already given stay.
+
+### The Scouts
+
+- **Their own table** at a scout base: a courier run, a surveyor carried,
+  surveys, a lost crew, cargo or ship, a suspected corsair base to find, and a
+  lost scout brought home with her crew. The Navy's surveys and rescues moved
+  here.
+- **A Scout job let down** ends that contact, as the Navy's does.
+- **A lost crew is paid by the head.**
+
+### Missions and the law
+
+- **Call again at once** on a regular after a job done for them; turning a
+  job down, or wanting a different one, waits the month.
+- **A regular's better of two jobs** is weighed before an escort's double pay,
+  so guarded Navy jobs are no longer the usual offer.
+- **A job's own power**: an attack for it in that power's space counts for no
+  law, a surrender to the target's escort there isn't tried, and its ports
+  ignore other worlds' extradition requests for it.
+- **Safe conduct** gets you into a job's base even where you are exiled.
+- **An escort with her drive out** waits where she is while you fetch spares
+  in her system; Piloting takes you back to her.
+- **Ion cannon** (High Guard): a drained ship halves her basic systems, a
+  called shot drains the system aimed at first, and the drain lasts until her
+  next actions.
+
+### Fixes
+
+- A contact who dropped you no longer comes back when another of their jobs is
+  done.
+- An overhaul's first four weeks late are free, as maintenance's are.
+- A lost scout carries a crew that fits her, and none frozen.
+- Course planning no longer counts fuel at worlds that exiled you, nor port
+  fuel a hull can't land for.
+- A docked target is no longer lost while you wait a day at a time.
+- Jobs done for a Navy officer who dropped you still count with that Navy.
+- Clearer wording on the overhaul, medals, pardons, customs searches, refits
+  and the Law page; the log notes a job turned down; wild refuelling warns of
+  the landing.
+
 ## 2.0.0, 2026-12-17
 
 **The big changes, in brief**
