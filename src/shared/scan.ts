@@ -84,7 +84,8 @@ export function scanBody(g: GameState, crew: readonly CrewMember[], here: World,
   const queued = (g.ship.busy?.tasks ?? []).filter((k) => k.scan?.ok).map((k) => ({ seed: k.scan!.seed, ok: true, deep: !!k.scan!.deep }));
   const rumoured = !known && !found && (g.ship.rumours ?? []).some((r) => r.kind === "base" && r.about === here.at);
   const sc = scanAdds(bodies, [...(g.ship.scans ?? []), ...queued], { seed, ok: s.ok, deep: s.ok && s.effect >= BASE_EFFECT }, hb, rumoured), left = sc.total - sc.done;
-  const all = (sc.finished ? ` ${allScannedLine(here.name)}`
+  // Nothing is left to look for once the base is found (the corners run, 18 December 2026: "2 left" in the line that found it).
+  const all = found ? "" : (sc.finished ? ` ${allScannedLine(here.name)}`
     : !sc.total ? "" : sc.scanned > sc.done ? ` ${sc.scanned} of ${sc.total} bodies in the ${here.name} system scanned, ${sc.done} closely enough to rule out a hidden base.`
     : left ? ` ${sc.done} of ${sc.total} bodies in the ${here.name} system scanned, ${left} left.` : ` All ${sc.total} bodies in the ${here.name} system scanned.`)
     + (sc.ruledOut ? " No sign of the rumoured corsair base: the rumour was false." : "");

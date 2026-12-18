@@ -368,17 +368,30 @@ function buyerTons(port: string, good: Good, buyer: number): number {
   return dice(port, "buyer", good.d66, buyer).roll(good.tons.dice) * good.tons.times;
 }
 
-/** The buyer a good would go to next at a port, what is left of their wants, and their offer. */
-export function buyerAt(g: GameState, u: Universe, w: World, good: Good, dealer: Dealer, port = w.at): Buyer {
-  const s = glutNow(g, port, good.d66), glut = Math.floor(s.glut + 1e-9);
-  return { index: s.n, glut, tons: Math.round((buyerTons(port, good, s.n) - s.taken) * 10) / 10,
+/**
+ * Buyers for stolen goods on the open market of a world of Law Level 0 (a house rule, the user's, 18 December 2026:
+ * Choleosti, population 1, took Cr20 million): as many as its Population digit until the market there has recovered
+ * (glutNow), each wanting a sixth of the good's Tons figure for each, the whole of it from Population 6.
+ */
+export const stolenBuyers = (w: World): { buyers: number; share: number } => ({ buyers: w.profile.population, share: Math.min(1, w.profile.population / 6) });
+
+/** What the next buyer at a port still wants of a good, in tons (`stolen`: only the few who ask no questions, stolenBuyers). */
+function wantsLeft(g: GameState, w: World, good: Good, port: string, stolen: boolean): number {
+  const s = glutNow(g, port, good.d66), few = stolen ? stolenBuyers(w) : { buyers: Infinity, share: 1 };
+  return s.n < few.buyers ? buyerTons(port, good, s.n) * few.share - s.taken : 0;
+}
+
+/** The buyer a good would go to next at a port, what is left of their wants, and their offer. `stolen`: for stolen goods sold openly (stolenBuyers). */
+export function buyerAt(g: GameState, u: Universe, w: World, good: Good, dealer: Dealer, port = w.at, stolen = false): Buyer {
+  const s = glutNow(g, port, good.d66), glut = Math.floor(s.glut + 1e-9), wants = wantsLeft(g, w, good, port, stolen);
+  return { index: s.n, glut, tons: Math.max(0, Math.round(wants * 10) / 10),
     pct: salePct(u, w, periodOf(g.date), good, dealer, port, tipDM(g, w, good.d66, "sell"), s.n, glut) };
 }
 
-/** The gluts after selling `tons` of a good to the current buyer at a port: a buyer filled adds one; spent ones go. */
-function glutted(g: GameState, port: string, good: Good, tons: number): Record<string, Glut> {
+/** The gluts after selling `tons` of a good to the current buyer at a port, who wanted `wants`: a buyer filled adds one; spent ones go. */
+function glutted(g: GameState, port: string, good: Good, tons: number, wants: number): Record<string, Glut> {
   const s = glutNow(g, port, good.d66), taken = s.taken + tons;
-  const filled = taken >= buyerTons(port, good, s.n) - 1e-9;
+  const filled = tons >= wants - 1e-9;
   const out: Record<string, Glut> = {};
   for (const k of Object.keys(g.ship.gluts ?? {})) {
     const [p, d] = [k.slice(0, k.lastIndexOf("|")), Number(k.slice(k.lastIndexOf("|") + 1))];
@@ -598,7 +611,7 @@ export function saleValue(g: GameState, u: Universe, w: World, crew: readonly Cr
   if (lot.kind !== "goods") return { perTon: 0, total: 0, pct: 0, spoiled: 0, tons: 0, left: 0, buyer: 0, wants: 0, glut: 0 };
   const good = GOODS.find((x) => x.d66 === lot.d66)!;
   const port = portAt(u, g, w), dealer = dealerAt(g, w, crew, port);
-  const b = buyerAt(g, u, w, good, dealer, port);
+  const b = buyerAt(g, u, w, good, dealer, port, !!lot.stolen && !atCorsairBase(g));
   // What has spoiled in a tainted bay is worth nothing.
   const spoiled = spoiledPct(g, lot);
   const perTon = Math.round(good.base * b.pct / 100 * (1 - spoiled / 100));
@@ -625,12 +638,18 @@ export interface SaleValue {
   glut: number;
 }
 
-/** Whether a world's open market buys stolen goods as they are: one with no law to speak of. */
-export const buysStolen = (w: World): boolean => w.profile.law === 0;
+/** Whether a world's open market buys stolen goods as they are: one with no law to speak of, and somebody living there. */
+export const buysStolen = (w: World): boolean => w.profile.law === 0 && w.profile.population > 0;
 
-/** Why stolen goods can't be sold here as they are (stolen.ts), or null: only a corsair base, or a world of Law Level 0, buys them. */
-export const stolenBlock = (g: GameState, w: World, lot: Lot): string | null => (lot.kind === "goods" && lot.stolen && !buysStolen(w) && !atCorsairBase(g)
-  ? "Stolen: only a corsair base or a Law Level 0 world buys it as it is. A black market will clean it, or it can be handed in at a starport." : null);
+/**
+ * Why stolen goods can't be sold here as they are (stolen.ts), or null: only a corsair base, or a world of Law Level 0
+ * with people on it, buys them, and a small one only so much (stolenBuyers) at its starport (`port`, market.ts portAt).
+ */
+export function stolenBlock(g: GameState, w: World, lot: Lot, port = w.at): string | null {
+  if (lot.kind !== "goods" || !lot.stolen || atCorsairBase(g)) return null;
+  if (!buysStolen(w)) return "Stolen: only a corsair base, or a world of Law Level 0 with people on it, buys it as it is. A black market will clean it, or it can be handed in at a starport.";
+  return wantsLeft(g, w, GOODS.find((x) => x.d66 === lot.d66)!, port, true) < 0.05 ? `Stolen: the few buyers at ${w.name} who ask no questions have had all the ${lot.name} they want for now. A black market will clean it, or it can be handed in at a starport.` : null;
+}
 
 /** Why a lot stowed in a fuel tank compartment can't be reached, or null. */
 export const shutAway = (g: GameState, lot: Lot & { kind: "goods" }): string | null =>
@@ -641,7 +660,7 @@ function noSaleOf(g: GameState, u: Universe, w: World, lot: Lot & { kind: "goods
   const held = inspectionBlock(g);
   if (held) return `${held}.`;
   if (banOf(GOODS.find((x) => x.d66 === lot.d66)!, w.profile.law) !== null) return `${lot.name} can't be sold openly at ${w.name}: only on the black market.`;
-  return stolenBlock(g, w, lot) ?? resaleBlock(g, w, lot, portAt(u, g, w)) ?? shutAway(g, lot);
+  return stolenBlock(g, w, lot, portAt(u, g, w)) ?? resaleBlock(g, w, lot, portAt(u, g, w)) ?? shutAway(g, lot);
 }
 
 /** One buyer's deal (buyerAt): what they want of the lot, the rest left aboard, the market glutted the more. */
@@ -652,7 +671,7 @@ function dealOnce(g: GameState, u: Universe, w: World, crew: readonly CrewMember
   const gain = v.total - lot.paid * v.tons;
   const hold = v.left > 0 ? g.ship.hold.map((l, i) => (i === index ? { ...l, tons: v.left } : l)) : g.ship.hold.filter((_, i) => i !== index);
   const line = `Sold ${v.tons} t of ${lot.name} at ${w.name} for ${cr(v.total)} (${v.pct}%${v.spoiled ? `, ${v.spoiled}% spoiled in the tainted bay` : ""}; ${gain >= 0 ? "profit" : "loss"} ${cr(Math.abs(gain))})${v.left > 0 ? `: this buyer would take no more, ${v.left} t left aboard` : ""}.`;
-  return { ...g, ship: { ...g.ship, credits: g.ship.credits + v.total, books: booked(g.ship, "sales", v.total, lot.name), hold, gluts: glutted(g, portAt(u, g, w), good, v.tons), tradedAt: tradedHere(g, w), log: logged(g, line) } };
+  return { ...g, ship: { ...g.ship, credits: g.ship.credits + v.total, books: booked(g.ship, "sales", v.total, lot.name), hold, gluts: glutted(g, portAt(u, g, w), good, v.tons, v.wants), tradedAt: tradedHere(g, w), log: logged(g, line) } };
 }
 
 /** Sell to the next buyer here (buyerAt) as much of a lot of goods as they want. */
@@ -670,6 +689,8 @@ function dealAll(g: GameState, u: Universe, w: World, crew: readonly CrewMember[
   let buyers = 0, lastPct = 0;
   for (let left = Infinity; left > 0 && buyers < 1000; buyers++) {
     const v = saleValue(g, u, w, crew, g.ship.hold[index]!);
+    // No buyer left who wants any (stolen goods on a small world: stolenBuyers).
+    if (!v.tons) break;
     left = v.left; lastPct = v.pct;
     g = dealOnce(g, u, w, crew, index);
   }

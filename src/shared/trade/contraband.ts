@@ -353,7 +353,7 @@ export function sellBlack(g: GameState, w: World, crew: readonly CrewMember[], i
   if (held) return `${held}.`;
   if (!dealing(g, w)) return "Find the black market first.";
   if (!isContraband(lot, w)) return `${lot.name} is legal at ${w.name}: sell it on the open market.`;
-  const why = stolenBlock(g, w, lot) ?? resaleBlock(g, w, lot, port) ?? shutAway(g, lot);
+  const why = stolenBlock(g, w, lot, port) ?? resaleBlock(g, w, lot, port) ?? shutAway(g, lot);
   if (why) return why;
   const v = blackSaleValue(g, w, crew, lot, port);
   const gain = v.total - lot.paid * lot.tons;
@@ -488,19 +488,21 @@ export function piracyCourt(g: GameState, law: { at: string; where: string; leve
  * court. Or for an attack hunters had us for (combat/inspect.ts). The attack, on the record of the court's authority, sets the crime (law.ts attackViolence) and whether it is proven
  * (unproven); its letter of marque, if it covered the attack, counts where the courts honour letters. Caught with what was
  * taken in an attack on that record, or with the ship herself, that is the one tried, and they prove it (playtest, 17 December
- * 2026: let off as "not proven" with the goods in the hold).
+ * 2026: let off as "not proven" with the goods in the hold). Only goods they found prove it (`found`, an inspection's; else
+ * what is in the open hold), none hidden that they missed (playtest, 18 December 2026). A prize in company is there to be seen.
  */
-export function warningCourt(g: GameState, charge: Omit<Charge, "warning"> & { warning: Pick<Offence, "id" | "why" | "marque"> }, how: string): Court {
+export function warningCourt(g: GameState, charge: Omit<Charge, "warning"> & { warning: Pick<Offence, "id" | "why" | "marque"> }, how: string,
+  found: readonly Lot[] = g.ship.hold.filter((l) => stowedOf(l) === "hold")): Court {
   const { bench, warning: warned, asked } = charge, auth = bench.auth;
-  const caught = attacksOf(storedLaw(g, auth.id) ?? { pri: 0 }).filter((o) => caughtWith(g, o) && (!asked || o.where === bench.where));
+  const caught = attacksOf(storedLaw(g, auth.id) ?? { pri: 0 }).filter((o) => caughtWith(g, o, found) && (!asked || o.where === bench.where));
   const tried = caught.find((o) => isOffence(o, warned.id ?? warned.why)) ?? caught.at(-1), o = tried ?? warned, key = o.id ?? o.why;
   return { ...piracyCourt(g, { ...bench, crime: crimeScene(g, auth, key) }, `piracy: ${o.why}`, attackViolence(g, auth, key), tried ? `${how}, with what was taken from her` : how,
     !!tried || !unproven(g, auth, key), !!o.marque && honoursLetters(auth.id)), tried: key };
 }
 
-/** Whether something taken in an attack is still with us: goods from it in the hold, hidden or not, or the ship herself in company. */
-const caughtWith = (g: GameState, o: Offence): boolean => o.fight !== undefined
-  && (g.ship.hold.some((l) => l.kind === "goods" && !!l.stolen && l.raid === o.fight) || (g.ship.prizes ?? []).some((p) => p.raid === o.fight));
+/** Whether something taken in an attack was found with us: goods from it among those found, or the ship herself in company. */
+const caughtWith = (g: GameState, o: Offence, found: readonly Lot[]): boolean => o.fight !== undefined
+  && (found.some((l) => l.kind === "goods" && !!l.stolen && l.raid === o.fight) || (g.ship.prizes ?? []).some((p) => p.raid === o.fight));
 
 /** Caught: the contraband seized, and the case waiting on the captain. */
 function arrest(g: GameState, c: { court: Court; seize: string[] }, line: string, date = logDate(g)): GameState {
@@ -588,8 +590,13 @@ export function arrivalLaw(g: GameState, u: Universe, crew: readonly CrewMember[
   const d = dice(g.at, g.date, g.hour.toFixed(3), naval ? "naval law" : "law");
   const log: string[] = [];
   // Safe conduct (missionplay.ts, house rule): an official patron's contract met here, no arrest, no check, no search.
+  // Said only where it spared us something (playtest, 18 December 2026: docking at a naval base on the contract's word, it
+  // was told twice with nothing against us).
   const sc = safeConductAt(g, w.at, naval ? "naval" : "port");
-  if (sc) return { log: [naval ? `The Navy at ${naval} let us in under safe conduct: our contract with ${sc.who} (${sc.title}).` : `${possessive(w.name)} port police let us in under safe conduct: our contract with ${sc.who} (${sc.title}).`] };
+  if (sc) {
+    const ch = chargeAt(g, w, u), spared = [ch && !(naval && ch.asked) ? "the watch list" : "", contrabandAboard(g, w).length ? "what's in the hold" : ""].filter(Boolean).join(" and ");
+    return spared ? { log: [`${naval ? `The Navy at ${naval}` : `${possessive(w.name)} port police`} let us in under safe conduct, our contract with ${sc.who} (${sc.title}): never mind ${spared}.`] } : undefined;
+  }
   // An arrangement with this port's police: no arrest on the watch lists, no check, no search.
   if (!naval && arrangedAt(g, w)) {
     const why = [warningOf(g, w) ? "the Warning on the watch lists" : "", contrabandAboard(g, w).length ? "what's in the hold" : ""].filter(Boolean).join(" and ");
@@ -638,7 +645,8 @@ export interface SearchBy { seed: string; customs: boolean; naval?: string }
 function searchFinds(g: GameState, w: World, by: SearchBy): { after?: string[]; court?: Court; seize?: string[] } {
   const d = dice(w.at, by.seed, "search"), who = by.customs ? (by.naval ? "The Navy" : "Customs") : "The police";
   const r = search(g, w, by.naval ? 0 : portSecurityOf(w).searchDM + tighter(g, w), d);
-  if (!r.found) return contrabandAboard(g, w).length || !by.customs ? { after: [`${who} searched the ship and ${r.text}.`] } : {};
+  // The Navy's inspection said so too (playtest, 18 December 2026: cleared in "for an inspection by the Navy", then nothing).
+  if (!r.found) return contrabandAboard(g, w).length || !by.customs || by.naval ? { after: [`${who} searched the ship and ${r.text}.`] } : {};
   const c = courtCase(g, w, by.naval ? `The Navy searched the ship on docking at ${by.naval}` : `${who} searched the ship on arrival at ${w.name}`, d, r.lots);
   return { after: [`${who} searched the ship and found ${c.court.what}: seized, and the case goes before ${possessive(w.name)} court.${missedText(g, w, r.lots)}`], court: c.court, seize: c.seize };
 }

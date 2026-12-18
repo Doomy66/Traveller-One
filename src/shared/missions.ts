@@ -148,6 +148,8 @@ export interface Stop { at: string; name: string; arrive: number; leave: number 
 
 /** The share of a lost ship's value paid for bringing her in, and of what comes back unasked as her owners' salvage award (house rule, 4 and 17 December 2026). */
 export const SALVAGE_SHARE = 0.05;
+/** That share of a worth (Cr), to the nearest Cr100: the award as promised and as paid. */
+export const salvageOf = (worth: number): number => round100(worth * SALVAGE_SHARE);
 
 export type TargetGoal = "cargo" | "cargo+destroy" | "ship" | "destroy" | "pirate" | "data" | "person";
 
@@ -419,7 +421,7 @@ function rescueMission(u: Universe, g: GameState, here: World, d: Dice, want: Wa
   const goals: Goal[] = [{ id: "found", text: `her position found and reported at ${backText(here, who)}`, pay: round100(d.roll(2) * 5_000), part: true }];
   if (want === "crew") goals.push({ id: "crew", text: `her crew brought back to ${backText(here, who)}`, pay: round100(d.roll(3) * 10_000) });
   if (want === "cargo") goals.push({ id: "cargo", text: `her cargo (${tonsOf(cargo)} t) brought back to ${backText(here, who)}`, pay: round100(worth / 4), tons: tonsOf(cargo) });
-  if (want === "vessel") goals.push({ id: "vessel", text: `the ${name} brought in to ${backText(here, who)}`, pay: round100(value * SALVAGE_SHARE) });
+  if (want === "vessel") goals.push({ id: "vessel", text: `the ${name} brought in to ${backText(here, who)}`, pay: salvageOf(value) });
   // There and back by the fuelled course, and two weeks to search.
   const jumps = jumpsFrom(u, here, reachOf(g), 2, fuelPlanFor(g)).get(w) ?? 2;
   const days = jobDays(21, jumps, 14, true);
@@ -435,7 +437,10 @@ export const stillAbout = (m: { goals?: Goal[]; target?: TargetShip }): boolean 
 
 // ---- A target ship ---------------------------------------------------------------------
 
-/** Her route: where she starts (here or nearby), then two more stops, a day and a half in each and a week in jump. */
+/**
+ * Her route: where she starts (here or nearby), then two more stops, a day and a half and 1D days in each, and a week in
+ * jump. The 1D days are the user's (18 December 2026): a ship leaving the same day as she did never caught her up.
+ */
 function routeOf(u: Universe, g: GameState, here: World, d: Dice): Stop[] | null {
   const starts = within(u, g, here, 1, canTrade);
   if (!starts.length) return null;
@@ -445,7 +450,7 @@ function routeOf(u: Universe, g: GameState, here: World, d: Dice): Stop[] | null
   const route: Stop[] = [];
   let at = start;
   for (let i = 0; i < 3; i++) {
-    const stay = 30 + d.d6() * 3;
+    const stay = 30 + d.d6() * 3 + d.d6() * 24;
     route.push({ at: at.at, name: at.name, arrive, leave: arrive + stay });
     const next = u.worlds.filter((w) => w !== at && parsecs(at, w) <= 2 && canTrade(w) && !route.some((s) => s.at === w.at));
     if (!next.length) break;
@@ -500,7 +505,7 @@ function targetMission(u: Universe, g: GameState, here: World, d: Dice, goal: Ta
   if (goal === "person") goals.push({ id: "person", text: `${person} taken off her and brought to ${dest}`, pay: round100(d.roll(3) * 10_000) });
   if (escort > 0 || claimed > 0) for (const x of goals) x.pay *= 2;
   const first = route[0]!, exact = target.exact;
-  const whenText = exact ? `in the ${first.name} system from ${hourText(g, first.arrive)}, and jumping out at ${hourText(g, first.leave)}` : `due in the ${first.name} system about ${whenOf(g, first.arrive).date}, for a day or two`;
+  const whenText = exact ? `in the ${first.name} system from ${hourText(g, first.arrive)}, and jumping out at ${hourText(g, first.leave)}` : `due in the ${first.name} system about ${whenOf(g, first.arrive).date}, for a few days`;
   const spyWord = SPY.has(who.roll) ? "espionage" as const : (COUNTER.has(who.roll) || who.station === "naval") && (goal === "data" || goal === "person" || goal === "destroy") ? "counter" as const : undefined;
   const why = goal === "pirate" ? `The pirate ${name} has been preying on shipping here; she runs dark, and keeps company.${target.heavy ? " She flies a warship: go well armed." : ""}`
     : hit ? `${person} travels aboard the ${kind} ${name}, and is not to arrive: destroy her.`
@@ -526,10 +531,11 @@ function targetMission(u: Universe, g: GameState, here: World, d: Dice, goal: Ta
 /**
  * Anti-piracy: an area round a hidden corsair base within 4 parsecs (the user's design). One we've found already may
  * be the one: what we know is ours, not the navy's, so they may still ask, and its goal is met as soon as the job is
- * taken, with no scan again (missionplay.ts deliveredNow; the user's, 6 December 2026).
+ * taken, with no scan again (missionplay.ts deliveredNow; the user's, 6 December 2026). One already sold to a job is
+ * theirs, not ours (baseSold).
  */
 function antiMission(u: Universe, g: GameState, here: World, d: Dice, who: Offerer): NewMission | null {
-  const bases = u.worlds.filter((w) => parsecs(here, w) <= 4 && hasHiddenBase(w));
+  const bases = u.worlds.filter((w) => parsecs(here, w) <= 4 && hasHiddenBase(w) && !baseSold(g, w.at));
   if (!bases.length) return null;
   const base = pickOf(d, bases);
   // The area: two or three systems near the base, the base's own now and then (so it can't be told by its absence).
@@ -551,12 +557,20 @@ function antiMission(u: Universe, g: GameState, here: World, d: Dice, who: Offer
   return { kind: "anti", text: "Stop the pirates", to: here.at, toName: here.name, days: 56, pay: 0, goals, brief, anti };
 }
 
+/**
+ * A corsair base already paid for by a Stop the pirates job: what we found is known now, and not ours to sell again (the
+ * corners run, 18 December 2026: a regular paid Cr300,000 a time for one base). `but`: the job asking.
+ */
+export const baseSold = (g: GameState, base: string, but?: string): boolean => (g.ship.patrons ?? []).some((p) =>
+  p.id !== but && !!p.done && p.mission.anti?.base === base && !!p.mission.goals?.some((x) => x.id === "base" && x.done));
+
 /** The patron's own authority, if they are official. */
 export const officialOf = (roll: number, here: World, station?: string) => (OFFICIAL.has(roll) || station ? authorityOf(here).id : undefined);
 
 // ---- The law: contracts and safe conduct ------------------------------------------------
 
-type HasPatrons = { ship: { patrons?: readonly { at: string; station?: string; taken?: string; done?: string; who: string; title: string; mission: { official?: string } }[] } };
+type HasPatrons = { ship: { patrons?: readonly { id: string; at: string; station?: string; taken?: string; done?: string; who: string; title: string; mission: { official?: string; to: string } }[];
+  prizes?: readonly { mission?: string }[] } };
 
 /** A running contract from an official of this authority (taken, not yet reported). */
 export function contractWith(g: HasPatrons, auth: string) {
@@ -565,8 +579,11 @@ export function contractWith(g: HasPatrons, auth: string) {
 
 /**
  * Safe conduct (house rule, the user's): while the ship holds an official patron's contract, she is not inspected or
- * arrested at the place the patron was met (their base, or the starport), whatever is outstanding against her.
+ * arrested at the place the patron was met (their base, or the starport), whatever is outstanding against her. With
+ * the ship the job hijacked in company, at the world it names for handing her in too (the user's, 18 December 2026:
+ * arrested there on the Warning the hijack itself had caused).
  */
 export function safeConductAt(g: HasPatrons, at: string, place: "port" | "naval" | "scout") {
-  return (g.ship.patrons ?? []).find((p) => p.taken && !p.done && !!p.mission.official && p.at === at && (p.station ?? "port") === place);
+  return (g.ship.patrons ?? []).find((p) => p.taken && !p.done && !!p.mission.official
+    && ((p.at === at && (p.station ?? "port") === place) || (p.mission.to === at && (g.ship.prizes ?? []).some((x) => x.mission === p.id))));
 }

@@ -31,7 +31,7 @@ import { OVERHEARD, rumourAt, withRumour, rumourHud, lostJobs, jobsHere, springT
 import { stationHere } from "./bases";
 import { deliveriesHere, targetsArrived, springBait, springRival, overdueJobs, escortLost } from "./missionplay";
 import { sosTick } from "./sos";
-import { placeFinds, struckGo, chaseStep } from "./pursuit";
+import { placeFinds, struckGo, chaseStep, holdClear } from "./pursuit";
 import { thrustChanged } from "./course";
 import { startFight, lawFleet, huntersCome } from "./fights";
 import { progress, tripPosition, shipPlace, positionOf } from "./travel";
@@ -227,6 +227,9 @@ let encounterWrite = false;
 export function outThere(P: Play, on: Screens): void {
   // Nothing more happens to a ship whose story has ended (playtest: destroyed, and a second hunter still hailed).
   if (!P.game || !P.universe || P.game.ship.pausedAt !== undefined || storyOver(P.game)) return;
+  // Our place clear of the jump shadows, fixed once we are there, so it doesn't move as the bodies do (pursuit.ts holdClear).
+  const held = holdClear(P.game, P.universe!);
+  if (held) { keep(P, held); }
   // A find just met (encounters.ts Derelict): on the sensors where we were.
   const placed = placeFinds(P.game, P.universe!);
   if (placed) {

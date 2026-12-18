@@ -3,7 +3,7 @@
  * at the world she is for. Lost on the way, destroyed or taken, we have failed; her damage doesn't touch the pay; late,
  * it pays nothing.
  *
- * - The Navy has its supply ships and transports to see through (patrons.ts NAVAL_ROWS), at half as much again; a patron
+ * - The Navy has its supply ships and transports to see through (patrons.ts NAVAL_ROWS), at three times as much (NAVY_PAY); a patron
  *   at a starport, now and then, a trader, a yacht or a liner (the Random Mission table's 63, protect a target).
  * - 4D x Cr10,000 a jump. One ship in our charge at a time.
  * - She jumps with us, so our jumps are no longer than hers (route.ts jumpRange).
@@ -26,6 +26,7 @@ import { fuelPlanFor, jobDays, jumpsFrom } from "./route";
 import { dice, hashByChar, mulberry32, pickOf, type Dice } from "./seeded";
 import { SHIP } from "./ship";
 import { shipName } from "./shipnames";
+import { possessive } from "./text";
 import { tradesWithUs } from "./trade/market";
 import type { Universe, World } from "./universe";
 
@@ -49,6 +50,11 @@ export interface Escort {
 
 /** 4D x this a jump. */
 const A_JUMP = 10_000;
+/**
+ * The Navy's escorts pay this many times as much: nearer a hijack's pay, for the risk (the user's, 18 December 2026: at
+ * half as much again they paid Cr510,000 to Cr630,000, against Cr750,000 to Cr2.7 million for a hijack).
+ */
+const NAVY_PAY = 3;
 const NAVY_SHIPS: readonly ContactKind[] = ["Subsidised Merchant", "Cargo Hauler", "Cargo Hauler"];
 const PATRONS_SHIPS: readonly ContactKind[] = ["Free Trader", "Far Trader", "Subsidised Merchant", "Yacht", "Passenger Liner"];
 /** On 2D, this or more: somebody is waiting for her. */
@@ -61,7 +67,7 @@ export const escortJob = (g: GameState): (Patron & { mission: { escort: Escort }
 /** Her as she is built: the same ship each time, from her name (combat/targets.ts). Her crew are hers in the log, where "their" is the other side's. */
 const built = (e: Pick<Escort, "name" | "kind">): CombatShip => contactShip(e, mulberry32(hashByChar(`${e.name}|${e.kind}|escort`)), "her").ship;
 
-/** An escort from here, or null: no jump drive of our own, or nowhere to send her. `navy`: Naval Intelligence's, and half as much again. */
+/** An escort from here, or null: no jump drive of our own, or nowhere to send her. `navy`: Naval Intelligence's, at NAVY_PAY times as much. */
 export function escortMission(u: Universe, g: GameState, here: World, d: Dice, navy = false): Mission | null {
   if (SHIP.jump < 1) return null;
   const kind = pickOf(d, navy ? NAVY_SHIPS : PATRONS_SHIPS), name = shipName(d.random), ship = built({ name, kind });
@@ -73,7 +79,7 @@ export function escortMission(u: Universe, g: GameState, here: World, d: Dice, n
     if (!at.length) continue;
     const to = pickOf(d, bases.length ? bases : at);
     return { kind: "escort", text: navy ? "Escort a transport" : "Escort a ship", to: to.at, toName: to.name, days: jobDays(21, jumps, 4),
-      pay: Math.round(d.roll(4) * A_JUMP * jumps * (navy ? 1.5 : 1)),
+      pay: Math.round(d.roll(4) * A_JUMP * jumps * (navy ? NAVY_PAY : 1)),
       escort: { name, kind, tons: ship.tons, jump: range, crew: ship.crew.aboard, value: kindValue(kind) } };
   }
   return null;
@@ -87,13 +93,13 @@ export function inCompany(g: GameState): string | null {
   return e ? `In our charge: the ${e.name}, ${e.kind}, ${e.tons} t. ${g.ship.loc.mode === "docked" || g.ship.loc.mode === "landed" ? "She is in port with us." : "She keeps station beside us."}${e.faults?.length ? " She has damage to mend (Engineering)." : ""}` : null;
 }
 
-/** Why she can't go on with us (`jump`: out of the system), or null. */
+/** Why she can't go on with us (`jump`: out of the system; none once she is at the world she is for), or null. */
 export function escortHeld(g: GameState, jump: boolean): string | null {
-  const e = escortJob(g)?.mission.escort, f = e?.faults ?? [];
-  const out = f.find((x) => x.kind === "mdrive" || x.kind === "power") ?? (jump ? f.find((x) => x.kind === "jdrive") : undefined);
+  const p = escortJob(g), e = p?.mission.escort, f = e?.faults ?? [];
+  const out = f.find((x) => x.kind === "mdrive" || x.kind === "power") ?? (jump && p && g.at !== p.mission.to ? f.find((x) => x.kind === "jdrive") : undefined);
   if (!e || !out) return null;
   const part = out.kind === "mdrive" ? "manoeuvre drive is out" : out.kind === "power" ? "power plant is out" : out.destroyed ? "jump drive is destroyed" : "jump drive is out";
-  return `The ${e.name}'s ${part}: ${out.destroyed ? "only a shipyard can mend it. With none here, give her up (Comms, Contacts)" : "repair it first (Engineering), or give her up (Comms, Contacts)"}`;
+  return `${possessive(`The ${e.name}`)} ${part}: ${out.destroyed ? "only a shipyard can mend it (Engineering, at a starport with one), or give her up (Comms, Contacts)" : "repair it first (Engineering), or give her up (Comms, Contacts)"}`;
 }
 
 /** Her as she'd fight now: her damage with her. Undefined: nobody in our charge. */

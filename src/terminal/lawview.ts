@@ -74,7 +74,7 @@ export function lawSection(g: GameState, u: Universe, here: World): string {
   const today = dayOf(g.date), live = (d: string) => dayOf(d) >= today;
   const dm = nameDM(g);
   const nameHtml = g.ship.pirateName
-    ? `<p>Our name: <b class="${dm < 0 ? "gain" : dm > 0 ? "loss" : ""}">${esc(nameText(g))}</b> <span class="m">DM${signed(dm)} on a power's response to an attack of ours; it fades a point every 90 days</span></p>`
+    ? `<p>Our name: <b class="${dm < 0 ? "gain" : dm > 0 ? "loss" : ""}">${esc(nameText(g))}</b> <span class="m">DM${signed(dm)} on a power's response to an attack of ours; each step holds 90 days once reached, then it fades a point every 90 days</span></p>`
     : `<p>We have made no name as pirates.</p>`;
   // Each power's record, as it stands today (law.ts lawNow): only those with something on it.
   const powersHtml = lawIds(g).map((id) => {
@@ -82,9 +82,9 @@ export function lawSection(g: GameState, u: Universe, here: World): string {
     const row = (k: string, v: string) => rows.push(`<dt>${k}</dt><dd>${v}</dd>`);
     if (l.warning) row("Warning", `<span class="loss">until ${l.warning.until}, for ${esc(l.warning.why)}</span> <span class="m">${esc(piracySeverity(violenceOf(circumstanceOf(g, id, l.warning.id ?? l.warning.why) ?? l.warning.violence)).name)}${l.warning.marque ? "; under a letter of marque" : ""}. Its ports, naval bases and patrols arrest us</span>`);
     if (l.advisory) row("Advisory", `DM+${l.advisory.dm} to their customs searches, until ${l.advisory.until}`);
-    if (l.wanted) row("Extradition", `${possessive(esc(l.wanted.where))} request, to the worlds within ${l.wanted.parsecs} parsecs, until ${l.wanted.until}${l.wanted.bounty ? `; a ${cr(l.wanted.bounty)} bounty` : ""}${l.wanted.agents ? `; ${plural(l.wanted.agents, "agent")}${l.wanted.taskForce ? " (a task force)" : ""}` : ""}${l.warning ? "" : ` <span class="m">it's out for the crew, not this ship: this power's own ports in reach arrest us for it too</span>`}`);
+    if (l.wanted) row("Extradition", `${possessive(esc(l.wanted.where))} request, to the worlds within ${l.wanted.parsecs} parsecs that have an extradition treaty with it, until ${l.wanted.until}${l.wanted.bounty ? `; a ${cr(l.wanted.bounty)} bounty` : ""}${l.wanted.agents ? `; ${plural(l.wanted.agents, "agent")}${l.wanted.taskForce ? " (a task force)" : ""}` : ""}${l.warning ? "" : ` <span class="m">it's out for the crew, not this ship: this power's own ports in reach arrest us for it too</span>`}`);
     if (l.hunters?.length) row("Hunters", l.hunters.map((h) => `${h.tons.toLocaleString()} t searching from ${esc(h.where)}, until ${h.until}`).join("<br>") + (letGo(l) ? ` <span class="m">they have inspected us and let us go: they leave us be until another attack</span>` : ""));
-    row("PRI", `${l.pri} <span class="m">the Piracy Response Indicator, added to their response to each attack; it drops by 1 every 2D weeks without one, and goes no higher than ${PRI_TOP}</span>${quarterText(l) ? `<br><span class="loss">${quarterText(l)}</span>` : ""}`);
+    row("PRI", `${l.pri} <span class="m">the Piracy Response Indicator, added to their response to each attack; one attack can add up to 6; it drops by 1 every 2D weeks without one, and goes no higher than ${PRI_TOP}</span>${quarterText(l) ? `<br><span class="loss">${quarterText(l)}</span>` : ""}`);
     if (l.beaten) {
       const b = l.beaten, heavier = heavierShips(l);
       const falls = beatenFalls(g, id);

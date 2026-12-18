@@ -5,7 +5,7 @@
 import { findContactId, findOf, missionShipId, missionShipOf } from "./contactid";
 import { kmText, VERY_LONG_KM, kmBetween } from "./distance";
 import { spanD } from "./rules";
-import { type Path, type Trip, pathTrip, pathState, escortState, nearestBody, positionOf, LOCAL_KM, shipAt } from "./travel";
+import { type Path, type Trip, pathTrip, pathState, escortState, nearestBody, positionOf, LOCAL_KM, shipAt, clearKept } from "./travel";
 import { spot, stopHere, systemNow, hereOf, ourState, contactNow } from "./whereabouts";
 import { type Target, type Chase, closeHours, CLOSE_KM, undockedTarget, trackOf, intercept, nervousHail } from "./chase";
 import { type Vec, trackEnd, trackState } from "./track";
@@ -14,11 +14,11 @@ import { type GameState } from "./game";
 import type { Universe } from "./universe";
 import { BESIDE_KM, TOO_FAR, rivalOf, rescuePlea, rivalWords, nobodyAboard } from "./missionplay";
 import { type Contact, isGone, jumpedOut, contactsIn, contactPosition } from "./traffic";
-import type { PendingEvent } from "./encounters";
+import type { PendingEvent, Derelict } from "./encounters";
 import { AU_KM } from "@planethex/gen/jump";
 import type { CrewMember } from "./crew";
 import type { StarSystem } from "@planethex/gen/system";
-import type { Body } from "./bodies";
+import { type Body, bodyByKey, centreOf } from "./bodies";
 import type { Patron } from "./patrons";
 import { travelLabel } from "@planethex/gen/travel";
 import { times31 } from "./seeded";
@@ -27,7 +27,7 @@ import { holdsShip, busyText, carried, courtFirst } from "./tasks";
 import { now } from "./gameclock";
 import { logDate, logged } from "./shiplog";
 import { setOff, flyOn, newCourse } from "./arrive";
-import { identified } from "./sensing";
+import { identified, classAndName } from "./sensing";
 
 /** A part of the intercept, as a trip: from `t0` hours into it, `hours` long. */
 function interceptPart(path: Path, t0: number, hours: number): Trip {
@@ -81,6 +81,13 @@ export function beatenOf(g: GameState, c: Contact): PendingEvent | undefined {
   return c.derelict ? (g.ship.derelicts ?? []).find((x) => x.id === c.derelict)?.beaten : undefined;
 }
 
+/** Our place clear of the jump shadows fixed, the first moment we are there (travel.ts clearKept). Null: nothing to fix. */
+export function holdClear(g: GameState, u: Universe): GameState | null {
+  if (g.ship.trip || g.ship.jump || g.ship.loc.mode !== "clear" || g.ship.loc.rel) return null;
+  const { system, bodies } = systemNow(g, u), loc = clearKept(g.ship.loc, system, bodies);
+  return loc === g.ship.loc ? null : { ...g, ship: { ...g.ship, loc } };
+}
+
 /** Finds met while under way, or a wreck left after a rescue (encounters.ts): put on the sensors near where we are now. */
 export function placeFinds(g0: GameState, u: Universe): GameState | null {
   const open = (g0.ship.derelicts ?? []).filter((d) => !d.place && d.at === g0.at);
@@ -90,13 +97,14 @@ export function placeFinds(g0: GameState, u: Universe): GameState | null {
   // Any course: one under way when the pirates came for us flew on without her and left her behind (the user's
   // playtest, 14 December 2026: "alongside" her, and 43M km off).
   const aiming = open.some((d) => d.aim) && !!g0.ship.trip;
-  const g = aiming ? stopHere(g0, u) : g0;
+  const g = aiming ? stopHere(g0, u) : holdClear(g0, u) ?? g0;
   const { system, bodies } = systemNow(g, u), t = g.ship.trip;
   const at = shipAt(g, system, bodies);
   // Stopped in space: kept from the same body as the ship, so the two stay together as the bodies orbit.
   // Clear of the jump shadows, or in orbit, we keep pace with our own body too (playtest, 17 December 2026: 2.9 million km behind us).
-  const own = !t ? bodies.find((b) => b.key === g.ship.loc.body) : undefined;
-  const near = own ?? nearestBody(at.x, at.y, bodies).body;
+  // ("main" is the main world's own key: found by name it was never there, and the nearest body was taken instead.)
+  const own = !t ? bodyByKey(bodies, g.ship.loc.body) : undefined;
+  const near = own ? centreOf(own) : nearestBody(at.x, at.y, bodies).body;
   const derelicts = (g.ship.derelicts ?? []).map((d) => {
     if (d.place || d.at !== g.at) return d;
     // A few thousand km off, at a bearing of her own: Medium range, to be closed on.
@@ -107,6 +115,7 @@ export function placeFinds(g0: GameState, u: Universe): GameState | null {
   // One the fight left us beside (combat/game.ts): targeted where she lies, adrift (traffic.ts has her so on the sensors).
   const aimed = open.find((d) => d.aim), placed = aimed && derelicts.find((d) => d.id === aimed.id)?.place;
   const target: Target | undefined = aimed && placed ? { id: findContactId(aimed.id), at: g.at, name: aimed.name, kind: aimed.kind, tons: aimed.tons, transponder: false,
+    derelict: aimed.id, ...(aimed.design ? { design: aimed.design } : {}),
     mission: aimed.beaten?.prizeOffer ? "struck to us" : "a wreck, adrift",
     track: { frame: placed.frame, legs: [{ t0: 0, t1: Infinity, p0: placed.p, v0: [0, 0], a: [0, 0] }], end: { kind: "stay", at: Infinity } } } : undefined;
   if (!target) return { ...g, ship: { ...g.ship, derelicts } };
@@ -124,14 +133,14 @@ export function placeFinds(g0: GameState, u: Universe): GameState | null {
  * robbed twice). Null: nothing has changed.
  */
 export function struckGo(g: GameState, u: Universe): GameState | null {
-  const waiting = (g.ship.derelicts ?? []).filter((d) => d.at === g.at && d.beaten?.prizeOffer && d.place);
+  const waiting = struckWaiting(g);
   if (!waiting.length || g.ship.jump || g.ship.combat || g.ship.event) return null;
   const { system, bodies, hr } = systemNow(g, u), at = shipAt(g, system, bodies), gone: string[] = [], lines: string[] = [];
   let changed = false;
   const derelicts = (g.ship.derelicts ?? []).flatMap((d) => {
-    const b = waiting.includes(d) ? bodies.find((x) => x.key === d.place!.frame) : undefined;
-    if (!b) return [d];
-    if (Math.hypot((at.x - b.x) * AU_KM - d.place!.p[0], (at.y - b.y) * AU_KM - d.place!.p[1]) <= VERY_LONG_KM) {
+    const km = waiting.includes(d) ? struckKm(d, at, bodies) : undefined;
+    if (km === undefined) return [d];
+    if (km <= VERY_LONG_KM) {
       if (d.leaves === undefined) return [d];
       changed = true;
       const { leaves: _l, ...still } = d;
@@ -147,6 +156,23 @@ export function struckGo(g: GameState, u: Universe): GameState | null {
   if (!changed) return null;
   const s = g.ship.target && gone.includes(g.ship.target.id) ? dropTarget(g, u) : g;
   return { ...s, ship: { ...s.ship, derelicts, ...(lines.length ? { log: logged(s, ...lines) } : {}) } };
+}
+
+/** Ships that struck to us in this system, still on the sensors where the fight left them. */
+const struckWaiting = (g: GameState): Derelict[] => (g.ship.derelicts ?? []).filter((d) => d.at === g.at && d.beaten?.prizeOffer && d.place);
+
+/** Km from us (`at`, AU) to a ship that struck, where she lies; undefined if what she lies by isn't in the system. */
+function struckKm(d: Derelict, at: { x: number; y: number }, bodies: readonly Body[]): number | undefined {
+  const b = bodies.find((x) => x.key === d.place!.frame);
+  return b ? Math.hypot((at.x - b.x) * AU_KM - d.place!.p[0], (at.y - b.y) * AU_KM - d.place!.p[1]) : undefined;
+}
+
+/** Ships that struck to us within Very Long range of us (as struckGo has it): near enough to read our transponder. */
+export function struckNear(g: GameState, u: Universe): Derelict[] {
+  const waiting = struckWaiting(g);
+  if (!waiting.length || g.ship.jump) return [];
+  const { system, bodies } = systemNow(g, u), at = shipAt(g, system, bodies);
+  return waiting.filter((d) => (struckKm(d, at, bodies) ?? Infinity) <= VERY_LONG_KM);
 }
 
 /** Whether we know who our target is, from where we are (her course over, from where it ended). */
@@ -248,6 +274,7 @@ function setsOut(g: GameState, crew: readonly CrewMember[], u: Universe, tg: Tar
 function targetShip(g: GameState, c: Contact, system: StarSystem, bodies: Body[], hr: number): GameState {
   const track = trackOf(c, system, bodies, hr, (x, h) => contactPosition(x, (l) => positionOf(l, system, bodies), h));
   const tg: Target = { id: c.id, at: g.at, name: c.name, kind: c.kind, tons: c.tons, transponder: c.transponder, mission: c.mission, track, ...(c.fleet ? { fleet: c.fleet } : {}), ...(c.danger !== undefined ? { danger: c.danger } : {}),
+    ...(c.derelict ? { derelict: c.derelict } : {}), ...(c.design ? { design: c.design } : {}),
     ...(!("from" in c.place) && c.place.mode === "docked" && !c.track ? { docked: true } : {}) };
   return { ...g, ship: { ...g.ship, target: tg } };
 }
@@ -340,7 +367,8 @@ export function targetHer(g: GameState, crew: readonly CrewMember[], u: Universe
   if (!c) return "That ship is no longer in the traffic";
   const { system, bodies, hr } = systemNow(g, u);
   const next = targetShip(g, c, system, bodies, hr);
-  const who = knowHer(next, crew, u, next.ship.target!) ? `the ${c.kind} ${c.name}` : "an unidentified ship";
+  // Her class as the sensors give it: a ship running dark is no "Unknown" once known.
+  const who = knowHer(next, crew, u, next.ship.target!) ? `the ${classAndName(next.ship.target!)}` : "an unidentified ship";
   return { ...next, ship: { ...next.ship, log: logged(next, `Targeted ${who}: her course is plotted, and she's in our list until she docks, lands or jumps.`) } };
 }
 

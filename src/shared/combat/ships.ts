@@ -112,7 +112,16 @@ export interface Hand {
   dm: number;
   /** Their bare skill level (for evasive action, which takes the pilot's Pilot skill: Core p171). */
   skill: number;
+  /** The characteristic their DM is from (skills.ts handOf), for a check's working. */
+  stat?: string;
 }
+
+/** A hand's DMs for a check's working, split as the ship's other checks are: the skill, then the characteristic and the rest. */
+export const handWorking = (h: Hand, skill: string): { label: string; dm: number }[] =>
+  [{ label: skill, dm: h.skill }, { label: h.stat ?? "characteristic", dm: h.dm - h.skill }];
+
+/** A ship as the log names her: "Corsair Crooked Claw", or a carried craft's own name, which says what she is already ("Crooked Claw's pinnace"). */
+export const shipCalled = (sh: { type: string; name: string }): string => (/'s? [a-z]/.test(sh.name) ? sh.name : `${sh.type} ${sh.name}`);
 
 export interface Crew {
   pilot: Hand;
@@ -210,6 +219,8 @@ export interface CombatShip {
   ionUntil?: number;
   /** Each ion hit's drain and the round it lasts to: each wears off on its own (High Guard p30). */
   ions?: { drain: number; until: number }[];
+  /** Where her crew put the Power a drain leaves: the guns first while she fights, the drive first while she runs (decided as the hit lands). */
+  ionKeep?: "guns" | "drive";
   /** Ion hits taken, and how many of them a merchant has decided whether to yield over (targets.ts). */
   ionHits?: number;
   ionAsked?: number;
@@ -439,14 +450,18 @@ export function shipOfDesign(design: Design, name: string, armEmpty: boolean): O
 const LOADED = [["fireControl", "fireControl"], ["evade", "evade"], ["afc", "advancedFireControl"], ["launch", "launchSolution"], ["ew", "electronicWarfare"],
   ["bsew", "broadSpectrumEw"], ["battle", "battleSystem"], ["autoRepair", "autoRepair"]] as const;
 
+/** No power for the drive, the guns, the sensors, the computer or a jump: the plant wrecked (Severity 4 or more, Core p170), or nothing in the tanks to run it. */
+export const powerDead = (sh: CombatShip): boolean => !!sh.dry || (sh.crits.power ?? 0) >= 4;
+
 /**
  * What a ship's computer runs in a round of a fight (Core p170, Bridge hits): all of her software; none of it while the
- * computer reboots (Severity 2, this round and the next) or once it is destroyed (5); from Severity 3, what half its
- * bandwidth has room for, in the order it loads, each at the best level that fits.
+ * computer reboots (Severity 2, this round and the next), once it is destroyed (5), or with no power to run it (the
+ * pirate run: Evade went on working with the plant wrecked); from Severity 3, what half its bandwidth has room for, in
+ * the order it loads, each at the best level that fits.
  */
 export function computerRuns(sh: CombatShip, round: number): NonNullable<CombatShip["soft"]> & { fireControl: number; evade: number } {
   const sev = sh.crits.bridge ?? 0, all = { fireControl: sh.fireControl ?? 0, evade: sh.evade ?? 0, ...sh.soft };
-  if (sev >= 5 || (sh.reboot ?? -1) >= round) return { fireControl: 0, evade: 0 };
+  if (sev >= 5 || (sh.reboot ?? -1) >= round || powerDead(sh)) return { fireControl: 0, evade: 0 };
   if (sev < 3 || sh.processing === undefined) return all;
   let room = Math.floor(sh.processing / 2);
   const out: Record<string, number | boolean> = { fireControl: 0, evade: 0 };
@@ -504,7 +519,7 @@ function globeOf(design: Design, s: ReturnType<typeof sheet>): NonNullable<Comba
 function handOf(m: CrewMember | undefined, skill: string, spec: string | undefined, stats: (keyof CrewMember["dm"])[]): Hand {
   if (!m) return { name: "nobody", dm: -3, skill: -3 };
   const h = handAt(m, { skill, stats, ...(spec !== undefined ? { spec } : {}) });
-  return { name: h.name, dm: h.dm, skill: h.level };
+  return { name: h.name, dm: h.dm, skill: h.level, ...(h.stat ? { stat: h.stat } : {}) };
 }
 
 /** The best aboard for a skill (nobody, at -3, if nobody does better than that). */

@@ -128,7 +128,7 @@ export function refitHtml(g: GameState, here: World): string {
       </table>
       ${q.why.map((w) => `<p class="loss">${esc(w)}</p>`).join("")}${q.notes.map((w) => `<p class="m">${esc(w)}</p>`).join("")}
       ${bar ? `<p class="note">${esc(bar)}</p>` : ""}
-      <p><button type="button" class="act" data-rf="order" ${bar || q.why.length ? "disabled" : ""}>Order the refit · ${cr(q.cost)}</button>
+      <p><button type="button" class="act" data-rf="order" ${bar || q.why.length ? `disabled title="${esc(bar || q.why.join(" "))}"` : ""}>Order the refit · ${cr(q.cost)}</button>
         <button type="button" class="small" data-rf="reset">Clear the changes</button></p>
       <p class="note">The mortgage stays on what the ship was bought for; what the refit adds to her worth counts when she is traded in. New posts (another gunner) show as vacant in Admin.</p>`
       : `<p class="note">Change something above to see what it costs. ${bar ? esc(bar) : ""}</p>`}</fieldset>`;

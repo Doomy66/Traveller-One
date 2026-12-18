@@ -50,7 +50,7 @@ import { seatsFor } from "./looks";
 import { GOODS } from "./trade/tables";
 import { rng, diceFrom } from "./seeded";
 import { withHud } from "./hudlines";
-import { paidWhenDone } from "./tasks";
+import { paidWhenDone, courtFirst } from "./tasks";
 import { now } from "./gameclock";
 import { logged } from "./shiplog";
 import { booked } from "./books";
@@ -279,23 +279,37 @@ export function voidMarque(g: GameState, why: string): GameState {
 }
 
 /**
- * Two crew for a prize: not at a bridge console, the least skilled at the posts first; null if too few would be left to
- * fly ours. Only those who can work count: not the dead, anyone out cold, or anyone refusing duty (the user's, 16 December 2026).
+ * Two crew for a prize: not at a console the ship needs, the least skilled at the posts first, and never the last of us
+ * who can fly her; null if too few would be left to fly ours. Only those who can work count: not the dead, anyone out
+ * cold, or anyone refusing duty (the user's, 16 December 2026).
  */
 export function prizeCrewFrom(crew: readonly CrewMember[]): CrewMember[] | null {
   const aboard = crew.filter(canAct);
   if (aboard.length - PRIZE_CREW < 2) return null;
-  const seated = new Set(Object.values(seatsFor(aboard)).map((k) => aboard[k!]));
-  // Those the ship can best spare: not at a console, holding no post it can't do without, the least skilled (the sensors with them: the user's, 17 December 2026).
+  const seat = new Map(Object.entries(seatsFor(aboard)).map(([s, k]) => [aboard[k!]!, s]));
+  // Those the ship can best spare: not at a console she needs to fly, jump and see (playtest, 18 December 2026: four
+  // aboard, all at consoles, and it sent the only pilot and the sensors hand), holding no post it can't do without, the
+  // least skilled (the sensors with them: the user's, 17 December 2026).
+  const needed = new Set(["piloting", "astrogation", "engineering", "sensors"]);
   const vital = new Set(["sensor-operator", "captain", "pilot", "astrogator", "engineer", "medic", "pilot-astrogator", "astrogator-engineer", "captain-pilot"]);
   const posts = (m: CrewMember) => [m.post, ...(m.posts ?? [])];
-  const worth = (m: CrewMember) => (seated.has(m) ? 100 : 0) + (posts(m).some((p) => vital.has(p)) ? 20 : 0)
+  const worth = (m: CrewMember) => (needed.has(seat.get(m) ?? "") ? 100 : seat.has(m) ? 10 : 0) + (posts(m).some((p) => vital.has(p)) ? 20 : 0)
     + Math.max(0, skillOf(m, "Pilot")) + Math.max(0, skillOf(m, "Engineer")) + Math.max(0, skillOf(m, "Gunner")) + Math.max(0, skillOf(m, "Electronics"));
-  return [...aboard].sort((a, b) => worth(a) - worth(b)).slice(0, PRIZE_CREW);
+  // Who can fly her: Pilot 0 or better, else whoever is at the helm. The last of them stays.
+  const pilots = aboard.filter((m) => skillOf(m, "Pilot", "spacecraft") >= 0), flyers = pilots.length ? pilots : aboard.filter((m) => seat.get(m) === "piloting");
+  const party: CrewMember[] = [];
+  for (const m of [...aboard].sort((a, b) => worth(a) - worth(b))) {
+    if (party.length === PRIZE_CREW) break;
+    if (!flyers.includes(m) || flyers.some((f) => f !== m && !party.includes(f))) party.push(m);
+  }
+  return party.length === PRIZE_CREW ? party : null;
 }
 
 /** Why a prize can't be taken now, or null. */
-export function prizeBar(_g: GameState, crew: readonly CrewMember[], offer?: PrizeOffer): string | null {
+export function prizeBar(g: GameState, crew: readonly CrewMember[], offer?: PrizeOffer): string | null {
+  // Held for a court, nobody goes anywhere (playtest, 18 December 2026: two of the crew sailed off in a prize).
+  const court = courtFirst(g);
+  if (court) return court;
   if (offer?.stranded) return "She can't move under her own power, so she can't be sailed anywhere";
   if (offer?.noJump) return `She can't jump (no jump drive, or hers destroyed), so she can't be sailed ${offer.outlaw ? "to a corsair base" : "to a prize court"}`;
   if (!prizeCrewFrom(crew)) return "Too few crew fit and willing to spare a prize crew of two";
@@ -314,7 +328,7 @@ export function takePrize(g: GameState, crew: readonly CrewMember[]): { g: GameS
   const nextCrew = crew.map((m) => (party.includes(m) ? { ...m, away: o.name } : m));
   // Paid now, not by the court (the user's): her safe, as plunder, and a pirate crew's bounty.
   const forBounty = (o.pirates ?? 0) - (o.held ?? 0), bounty = forBounty > 0 ? forBounty * pirateBounty(ev.id) : 0;
-  const paid = [o.purse ? `${cr(o.purse)} from her safe` : "", bounty ? `${o.held ? `the other ${forBounty} of her crew` : `her ${forBounty} crew`} handed over for the bounty, ${cr(bounty)}` : ""].filter(Boolean).join("; ");
+  const paid = [o.purse ? `${cr(o.purse)} from her safe` : "", bounty ? `${o.held ? `the other ${forBounty === 1 ? "one" : forBounty} of her crew` : `her crew of ${forBounty}`} handed over for the bounty, ${cr(bounty)}` : ""].filter(Boolean).join("; ");
   const books = booked({ ...g.ship, books: booked(g.ship, "plunder", o.purse) }, "bounties", bounty);
   const line = o.mission ? `Took the ${o.type} ${o.name}: ${party.map((m) => m.name).join(" and ")} go aboard her as the prize crew. She keeps company with us until she is handed in where the patron said.`
     : o.pirates ? `Took the ${o.type} ${o.name} as a prize: ${party.map((m) => m.name).join(" and ")} go aboard her as the prize crew. She keeps company with us until she is handed in at a starport for her share.`

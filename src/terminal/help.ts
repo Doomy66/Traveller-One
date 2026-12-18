@@ -130,7 +130,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
       <ol>
         <li>Pick where to arrive under "Arrive at": the main world, a moon or a gas giant. "Fuel there" says what that
         body has, and where else in the system there is fuel.</li>
-        <li><b>Plot the jump.</b> The astrogator makes an Astrogation check, up to an hour. A good plot helps the
+        <li><b>Plot the jump.</b> The astrogator makes an Astrogation check, 1D × 10 minutes (about half an hour). A good plot helps the
         jump.</li>
         <li><b>Jump</b>, with fuel enough, once clear of the jump shadows (inside one, as a last resort, DM−4, or DM−8 within 10 diameters). The engineer makes a check. Fail, and the
         ship may arrive days late, far from the target, or misjump. Unrefined fuel makes it harder.</li>
@@ -209,7 +209,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         <li><b>Stolen goods</b> are what we loot from a ship, a pirate's too, unless a letter of marque covers it,
         and a job's cargo still aboard when its time has run out. They
         have their own place in the hold, under a pirate flag. Carrying them is no crime and searches don't look for
-        them, but the open market won't buy them. A corsair base or a world of Law Level 0 pays full price for them. Any black market contact
+        them, but the open market won't buy them. A corsair base or a world of Law Level 0 pays full price for them, though a small world has few buyers who ask no questions, each wanting less, and a world nobody lives on has none. Any black market contact
         cleans them for 10% of their market value, and then they sell like any others. Or hand them in at a starport,
         or a naval or scout base, for 5%. If we're arrested for piracy, goods stolen in that power's space are taken.</li>
       </ul>`,
@@ -296,7 +296,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         <li><b>Goals:</b> each mission has goals, ticked off as they are met, each with its own pay. Report back to the
         patron where you met them (the starport or their base): you are paid for the goals met by the due date, even
         if the report comes after it (a ship handed in on the day, say, a jump from the patron). Anything delivered
-        when you report counts on the day you report. A goal met after the due date pays nothing; with nothing met in
+        when you report counts on the day you report; a job's goods lost on the way are paid by the ton that came through. A goal met after the due date pays nothing; with nothing met in
         time, the job is late and pays nothing. A search and rescue pays its best level met; anti-piracy pays half as
         much again when every goal is met. Report before every goal is met and you are asked first: it ends the job.
         Some patrons mean to betray you.</li>
@@ -332,7 +332,8 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         taken, she has broken up and goes from the sensors. Her crew live 2D+7
         days from when she was lost.</li>
         <li><b>A target ship</b> runs a route of her own, given in the briefing: be in the system when she is, find her
-        on Piloting or Sensors, and attack, board or destroy her as the job asks. Her escort may be bigger than the
+        on Piloting or Sensors, and attack, board or destroy her as the job asks. She stays a day and a half and 1D days
+        at each stop; with too short a stay to run in, make port and run out again, she waits at the jump limit. Her escort may be bigger than the
         patron said. A cargo, data or a person taken from her is handed over where the patron said, on docking there.
         If she strikes to us, or is crippled or stormed, but is wanted destroyed, Destroy her on the fight's outcome finishes her where she lies (taking her as a prize counts too); for
         the law that is the same as destroying her in the fight. Left struck and not destroyed, she sails on and can be
@@ -341,10 +342,11 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         nearby. Beat the pirate ships the job asks for, take captives if wanted (from a pirate crippled or stormed at once, and from
         one that struck to us as you take her or loot her, at Sensors; there's no bounty for those), and find the base: follow a pirate
         home (target her on Piloting and her destination shows) or make a captive talk. Once you have found it, its
-        ships come out after you, and so they do if you attack anyone in its system. Until you jump out it won't have
+        ships come out after you, and so they do if you attack anyone in its system. A base already paid for by one
+        job isn't paid for again, or offered again. Until you jump out it won't have
         you at its landing field. Anyone else can dock and trade there.</li>
         <li><b>Escorts:</b> a ship keeps you company to the world she is for: a trader, a yacht or a liner for a patron
-        at a starport, a transport for the Navy at half as much again. You are paid about Cr140,000 for each jump when
+        at a starport, a transport for the Navy at three times the rate. You are paid about Cr140,000 for each jump when
         she comes in with you, damaged or not, if it's on time. She jumps with you, so your jumps can be no longer than
         hers. Attackers are often waiting for her at a system on the way, or at the last one. She flies herself in the
         fight and shoots back; they go for her, or for you if you are the bigger threat, and a pack splits between you.
@@ -356,7 +358,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         <li><b>Officials</b> (a police officer, a naval officer, an Imperial agent, Naval Intelligence) can offer a
         pardon for any success: it wipes what that power has on record for the mission's own attacks, and only those.
         Anything else you did stays, with the Warning or Advisory for it (Admin, Law). While their contract runs you have safe conduct where you
-        met them, and their naval bases stay open to you. Fail a naval patron outright, or leave a naval mission with
+        met them (and, with the ship a job hijacked in company, at the world named for handing her in), and their naval bases stay open to you. Fail a naval patron outright, or leave a naval mission with
         nothing done by its due date, and that officer never offers you work again, and the Navy's other officers think
         less of you (see Naval and scout bases).</li>
         <li><b>Regulars:</b> a patron whose job was done on time becomes a regular: a mission that succeeded, or a
@@ -518,13 +520,16 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         and can wreck her: then it goes on in the dark until it's settled, and the boarders come back. The fight aboard is
         rolled on the book's table as it begins, and each round says how it is going and where; a strip of her
         compartments (or ours, when we're boarded) shows how far it has got, and wounds come as the rounds go. Pull the
-        boarders back brings them home and casts off, giving the fight up. An ion cannon does no harm to her hull: each
-        hit drains her Power until the end of the next round (D3 rounds on Effect 6+), her guns going dark first, then her
-        drive. Hits that land together add up, so more ion cannons stop bigger ships. Dead in space from the drain alone,
+        boarders back brings them home and casts off, giving the fight up. If their ship is destroyed or leaves the
+        fight while her boarders are aboard us, they give themselves up. An ion cannon does no harm to her hull: each
+        hit drains her Power until she has taken her next actions (D3 rounds on Effect 6+). Her crew halve the power to
+        life support and the like, and put what is left into the guns while she fights, the drive while she runs; a
+        shot aimed at her drive or her weapons drains that first. Hits that land together add up, so more ion cannons stop bigger ships. Dead in space from the drain alone,
         a merchant decides whether to yield (8+, DM+2) and anyone else whether to surrender (10+), once for each ion hit;
         alongside her, boarding takes only Pilot 6+. When it ends, stand down to see what
-        came of it. A ship destroyed leaves a wreck to salvage; one that strikes, or is crippled and her crew surrender, is a prize: the bounty
-        on each of her crew and the cash in her safe at once, and two of our crew sail her to any starport, naval base or scout base (not a
+        came of it. Boarding a job's ship that struck to us, you choose there: loot her (her cargo and safe, as stolen
+        goods), or take only what the job wants. A hijack takes her whole. A ship destroyed leaves a wreck to salvage; one that strikes, or is crippled and her crew surrender, is a prize: the bounty
+        on each of her crew and the cash in her safe at once, and two of our crew (never our last pilot) sail her to any starport, naval base or scout base (not a
         corsair base), where she is condemned for 5% of her value new and of her cargo's, so taking her pays better. She stays on
         the sensors where the fight ended: pick her at Sensors and, alongside her, salvage her, take her or let her go. She
         waits while you are within 50,000 km; go further and she leaves within hours, or is helped away in a few days. A ship
@@ -561,12 +566,17 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         <li><b>An Advisory</b> comes of one made running dark, when nobody worked out who she was: they have only a
         description. It makes the police
         checks on approach and the searches harder. Hunters with only an Advisory may inspect us: they roll Electronics
-        (sensors), 8+ with DM+2 to −2 for how good the description is, and look for goods stolen in that attack. If either
-        fits, they arrest us; if not, they let us go. Whoever fires first is in the wrong. A ship built for piracy (a corsair, or one with a breaching tube,
+        (sensors), 8+ with DM+2 to −2 for how good the description is, and more than our sensor operator's jamming roll,
+        and look for goods stolen in that attack. If either fits, they arrest us (at PRI 14 they take no prisoners: they
+        cast off and open fire at Close); if not, they let us go. Only goods they find prove the case; anything hidden
+        that they miss doesn't. Whoever fires first is in the wrong. A ship built for piracy (a corsair, or one with a breaching tube,
         a grappling arm, barbettes or bays) is on one everywhere.</li>
         <li><b>Running dark</b>, witnesses have to work out who we are. The ship attacked rolls as the fight begins, and
-        the best placed of the ships within 50,000 km as it ends: Electronics (sensors), 8+ and more than our sensor
-        operator's jamming roll. Being close helps them. Our stealth, sensor suite and operator count against them.</li>
+        the best placed of the ships within 50,000 km as it ends (not pirates, and not ships berthed at a port; a
+        highport's traffic control watches as one more): Electronics (sensors), 8+ and more than our sensor
+        operator's jamming roll. Being close helps them. Our stealth, sensor suite and operator count against them.
+        Switching the transponder back on within 50,000 km of a ship we robbed running dark tells her who we are: the
+        attack goes on the Warning, unless her crew were paid or frightened into silence.</li>
         <li><b>Her call for help</b> goes out once, when we order her to heave to or open fire: Electronics (comms), 8+
         and more than our jamming, made by the best aboard at Electronics (comms). The fight's log shows both rolls. Once the call is out, destroying her or paying off
         her crew won't keep the attack quiet.</li>
@@ -576,7 +586,8 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         <li><b>The response</b> to each known attack can bring bounties, agents, and warships sent to hunt the ship.
         The power's Piracy Response Indicator (PRI) makes each response worse, and fades with time. It stops at 14, and
         while it is there that power's hunters have given up on taking us alive: once sure who we are they open fire,
-        with no hail and no surrender. Ports still arrest us. The Law tab warns when it is close. Beat its ships, and
+        with no hail and no surrender. Ports still arrest us. One attack can add up to 6 to it, so the log warns from
+        PRI 8 that the next could take it to 14, and the Law tab says how close it is. Beat its ships, and
         it sends heavier ones: one beaten, escorts and a mercenary cruiser; three, frigates and battle cruisers; five, a
         light cruiser. The count falls by 1 every 2D months without another of its ships beaten; Admin's Law tab
         says when.</li>
@@ -585,7 +596,8 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         to a ship with no Warning on her.</li>
         <li><b>Our name as pirates</b> comes of how we treat our victims. A gentlemanly name softens the response and
         makes merchants likelier to heave to; a violent one does the opposite. An attack worse than our name moves it
-        most of the way there; a better one moves it back only a little.</li>
+        most of the way there; a better one moves it back only a little. Each step holds 90 days once reached, then it
+        fades a point every 90 days; the log says when it changes.</li>
       </ul>
       <p><b>Clearing the record.</b></p>
       <ul>

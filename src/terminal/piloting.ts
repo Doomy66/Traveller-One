@@ -23,8 +23,8 @@ import { portFeature, portEvent } from "../shared/ports";
 import { beltPilotHtml } from "./prospectview";
 import { siteLoc } from "./helm";
 import { beltScanOf, fieldLoc, fieldOf, siteHere } from "../shared/prospect";
-import { authorityOf, watchText, watchElsewhere, nameDM, nameText, portLawOf } from "../shared/law";
-import { prizeCourtHere, prizeAward } from "../shared/marque";
+import { authorityText, watchText, watchElsewhere, nameDM, nameText, portLawOf } from "../shared/law";
+import { prizeCourtHere, prizeAward, jobOver } from "../shared/marque";
 import { chaseHtml, missionShipHtml, hailHtml, wireMissionShip, wireChase } from "./contacts";
 import { prizeVerb, prizeCargoValue } from "./lawview";
 import { contactsIn, contactPosition } from "../shared/traffic";
@@ -75,7 +75,7 @@ function portInfo(c: Chart): string {
       ${(() => { const f = portFeature(here), e = portEvent(here, periodOf(g.date));
         return `${f ? `<dt>Feature</dt><dd>${esc(f.name)} <span class="m">${esc(f.text)}</span></dd>` : ""}${e ? `<dt>This month</dt><dd>${esc(e.name)} <span class="m">${esc(e.text)}</span></dd>` : ""}`; })()}
       ${here.bases ? `<dt>Bases</dt><dd>${esc(here.bases)}</dd>` : ""}
-      <dt>Authority</dt><dd>${esc(authorityOf(here, u).name.replace(/^the /, "The "))}</dd>
+      <dt>Authority</dt><dd>${esc(authorityText(here, u))}</dd>
       <dt>Watch lists</dt><dd>${(() => { const w = watchText(g, here); return w ? `<span class="loss">${esc(w)}</span>` : "not on them"; })()}${watchElsewhere(g, here).map((e) => `<br><span class="m">${esc(e.name.replace(/^the /, "The "))}: ${esc(e.text)}</span>`).join("")}</dd>
       ${g.ship.pirateName ? `<dt>Our name</dt><dd>${(() => { const dm = nameDM(g); return dm ? `<span class="${dm < 0 ? "gain" : "loss"}">${esc(nameText(g))}</span> <span class="m">DM${signed(dm)} on the authorities' response to an attack; merchants we call on to heave to are ${dm < 0 ? "readier" : "less ready"} to</span>` : `${esc(nameText(g))} <span class="m">as pirates: how our known attacks went decides it</span>`; })()}</dd>` : ""}
       <dt>Law Level</dt><dd>${here.profile.law}${exiledFrom(g, here) ? ` <span class="loss">we are exiled from ${esc(here.name)}</span>` : ""}</dd>
@@ -120,6 +120,8 @@ function actionsHere(c: Chart, q: Courses): string {
     markHere(),
     // A prize that can be handed in here (the user's, 15 December 2026: missed at the foot of the Law tab).
     ...(g.ship.prizes ?? []).filter((p) => !prizeCourtHere(g, here, p)).map((p) => `<button type="button" class="act" data-icon="⚖️" data-prizecourt="${esc(p.id)}">${prizeVerb(p)} the ${esc(p.type)} ${esc(p.name)} · 1D days · ${cr(prizeAward(p, prizeCargoValue(g, u, here)).total)}</button>`),
+    // A prize whose job is over: nobody waits for her (playtest, 18 December 2026: it was only on Admin's Law tab).
+    ...(g.ship.prizes ?? []).filter((p) => jobOver(g, p)).map((p) => `<button type="button" class="act" data-prizego="${esc(p.id)}" title="Her prize crew come back aboard, and she goes her way">Let the ${esc(p.type)} ${esc(p.name)} go: the job she was taken for is over</button>`),
     g.ship.held ? `<p class="loss">Held by the port authority: the ship is on its black list.</p>
       <button type="button" class="act" id="payfine" ${g.ship.credits >= g.ship.held.fine ? "" : "disabled title=\"Not enough credits\""}>Pay the fine · ${cr(g.ship.held.fine)}</button>` : "",
     g.ship.busy ? `<p class="note">Busy: ${esc(busyText(g))}. ${holdsShip(g) ? "The ship cannot leave until it is done; the bridge HUD can fast-forward." : "The plot is finished on the way if the ship sets off."}</p>` : "",

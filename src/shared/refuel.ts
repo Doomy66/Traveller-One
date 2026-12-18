@@ -5,7 +5,7 @@
  * - At a starport (docked at the highport, or landed): refined fuel at
  *   Cr500 a ton at class A and B, and unrefined at Cr100 there and at C and D
  *   (and at the lesser spaceports F and G); none at E, H or X. Refuelling
- *   takes 1D hours (a span: anything up to six).
+ *   takes 1D hours (a span: half an hour to six and a half, rules.ts spanD).
  * - At a gas giant, with fuel scoops: skimmed for nothing, unrefined, in a
  *   layer of its atmosphere (skimming.ts: Companion pp163-164).
  * - A fuel processor refines 20 tons a day for each ton of processor. It
@@ -126,7 +126,7 @@ export function fuelOptions(g: GameState, loc: Location, at: Body, main: Body | 
       const cost = Math.round(room * PRICE[kind] * surcharge);
       const broke = cost > g.ship.credits ? { blocked: `Not enough credits: ${cr(g.ship.credits)}` } : {};
       out.push({
-        label: `Buy: ${Math.round(room)} t ${kind} · ${cr(cost)}`, task: "Refuelling", timeText: "up to 6 hours", hours: () => spanD(1),
+        label: `Buy: ${Math.round(room)} t ${kind} · ${cr(cost)}`, task: "Refuelling", timeText: "1D hours", hours: () => spanD(1),
         cost, fuel: room, unrefined: kind === "unrefined" ? room : 0, ...broke, port: { kind, at, main },
       });
     }

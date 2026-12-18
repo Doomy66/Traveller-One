@@ -89,7 +89,7 @@ export function holdHtml(d: Dealings): string {
       const good = GOODS.find((x) => x.d66 === l.d66)!;
       const banned = isContraband(l, here);
       // Bought here: not for sale back here for a month (market.ts resaleBlock).
-      const stolen = !l.mission && stolenBlock(g, here, l), again = stolen || resaleBlock(g, here, l, port);
+      const stolen = !l.mission && stolenBlock(g, here, l, port), again = stolen || resaleBlock(g, here, l, port);
       // A patron's secret cargo (patrons.ts) is theirs: carried, hidden if need be, never sold.
       const v = trading && !banned && !again && !l.mission ? saleValue(g, u, here, S.crew, l) : null;
       const gain = v ? v.total - l.paid * v.tons : 0;

@@ -3,7 +3,8 @@
  * with house rules where it leaves things to the Referee.
  *
  * - An attack on a lawful ship becomes known if she survives to report it, gets a distress call off (her
- *   Comms against our jamming), or other ships see it (traffic within Very Long range). Known, it is ours if our
+ *   Comms against our jamming), or other ships see it (traffic within Very Long range, not pirates and not berthed;
+ *   a highport's traffic control as one onlooker: fights.ts). Known, it is ours if our
  *   transponder was on (named); or somebody worked out who we were (sensing.ts, combat/distress.ts); else only our ship's description goes out.
  * - Named: a Warning on the watch lists (D3+3 months): arrest on arriving at a starport unless an Average (8+)
  *   Deception or Diplomat check at DM-6 talks the crew past it, and patrols that meet the ship try to arrest it.
@@ -23,7 +24,8 @@
  * - The ship's name as a pirate (the Drinaxian Companion pp69-70, house rules on how it is earned): every attack that
  *   becomes known moves it towards that attack's Circumstance DM, 0.7 of the way for one worse than the name and 0.2 for
  *   one better (the user's, 17 December 2026: a massacre was forgotten for the next polite robbery), and it drifts
- *   back towards nothing by a point every 90 days; it takes two known attacks to make one. One name for every authority: word of a ship travels. It is the
+ *   back towards nothing by a point every 90 days, each step of it held 90 days once reached, and the log says when it
+ *   changes (the user's, 18 December 2026); it takes two known attacks to make one. One name for every authority: word of a ship travels. It is the
  *   Circumstance table's DM on the response to each attack: −1 to −4 as "good guys" (from −1 down), +2 for a
  *   reputation for violence (from +2), +4 for an extremely bad one (from +3.5). Merchants called on to heave to
  *   weigh it too (house rule): a lenient name makes yielding the safer course, DM+1 or +2; a violent one makes
@@ -41,7 +43,7 @@
  *   ships on the port's Law Level, not the world's, and a port without a security force arrests and searches nobody.
  */
 import { tonsOf } from "./trade/cargo";
-import { logDate, logged } from "./shiplog";
+import { logDate, logged, loggedOn } from "./shiplog";
 import { cap, signed, andList, possessive, cr, plural } from "./text";
 import { type GameState } from "./game";
 import { parsecs as parsecsApart, type Universe, type World } from "./universe";
@@ -73,31 +75,52 @@ export function authorityOf(w: World, u?: Universe): Authority {
 /** In no power's space, with nobody living there: there is no law to break, nor anyone to keep it (the user's, 17 December 2026). */
 export const lawless = (w: World): boolean => !w.profile.population && authorityOf(w).id.startsWith("@");
 
+/** Whose law holds at a world, for its page: "none" where nobody lives and no power claims it (lawless). */
+export const authorityText = (w: World, u?: Universe): string =>
+  (lawless(w) ? "none: nobody lives here, and no power claims it" : authorityOf(w, u).name.replace(/^the /, "The "));
+
 /** The most the PRI comes to, and where an authority's hunters stop taking prisoners (the user's, 17 December 2026). */
 export const PRI_TOP = 14;
-/** Near enough to it that one more attack may do it, and so worth a warning. */
-const PRI_NEAR = 10;
+/** Near enough to it that one more attack may do it, and so worth a warning: an Action roll of 16+ adds 1D (the user's, 18 December 2026). */
+const PRI_NEAR = PRI_TOP - 6;
 /** Whether an authority's hunters shoot on sight, and take no surrender. */
 export const noQuarter = (l: Pick<Law, "pri">): boolean => l.pri >= PRI_TOP;
 /** What a PRI near the top, or at it, means for us: for the log and the Law page. "" below that. */
 export const quarterText = (l: Pick<Law, "pri">): string => noQuarter(l)
   ? `Its hunters have given up on taking us alive: once they know us they open fire without a word, and they take no surrender until the PRI is under ${PRI_TOP}. Its ports would still only arrest us.`
-  : l.pri >= PRI_NEAR ? `At PRI ${PRI_TOP} its hunters stop taking prisoners, and open fire on sight.` : "";
+  : l.pri >= PRI_NEAR ? `One more attack could take its PRI to ${PRI_TOP}, where its hunters stop taking prisoners and open fire on sight.` : "";
 
-/** The ship's name as a pirate now, after drifting back towards nothing a point every 90 days. */
+/** Days a step of the name holds once reached, and days the name takes to fade a point after (the user's, 18 December 2026). */
+const NAME_DAYS = 90;
+/** Where the name's DM steps (nameDM), by its size: below nothing at 4, 3, 2 and 1; above it at 3.5 and 2. */
+const NAME_STEPS = { below: [4, 3, 2, 1], above: [3.5, 2] };
+
+/**
+ * The ship's name as a pirate now: each step held NAME_DAYS once reached, then drifting back towards nothing a point
+ * every NAME_DAYS until the next step down, held as long again (the user's, 18 December 2026: "decent robbers" at −1.08
+ * lasted seven days).
+ */
 export function nameNow(g: GameState): number {
   const n = g.ship.pirateName;
   if (!n) return 0;
-  const drift = Math.max(0, dayOf(g.date) - dayOf(n.date)) / 90;
-  return Math.sign(n.value) * Math.max(0, Math.abs(n.value) - drift);
+  const steps = n.value < 0 ? NAME_STEPS.below : NAME_STEPS.above;
+  let size = Math.abs(n.value), days = Math.max(0, dayOf(g.date) - dayOf(n.date));
+  while (size > 0 && days > NAME_DAYS) {
+    days -= NAME_DAYS;
+    // Down to the foot of this step; just past it, the next step down is reached.
+    const foot = steps.find((s) => s <= size) ?? 0, takes = (size - foot) * NAME_DAYS;
+    if (days < takes) return Math.sign(n.value) * (size - days / NAME_DAYS);
+    days -= takes;
+    size = Math.max(0, foot - 1e-9);
+  }
+  return Math.sign(n.value) * size;
 }
 
-/** The Circumstance table's DM for it (p70): −1 to −4 as "good guys", +2 for violence, +4 extremely bad. */
-export function nameDM(g: GameState): number {
-  if ((g.ship.pirateName?.count ?? 0) < 2) return 0;
-  const v = nameNow(g);
-  return v <= -1 ? -Math.min(4, Math.floor(-v)) : v >= 3.5 ? 4 : v >= 2 ? 2 : 0;
-}
+/** The Circumstance table's DM for a name's value (p70): −1 to −4 as "good guys", +2 for violence, +4 extremely bad. Two known attacks make a name. */
+const dmOfName = (v: number, count = 0): number => (count < 2 ? 0 : v <= -1 ? -Math.min(4, Math.floor(-v)) : v >= 3.5 ? 4 : v >= 2 ? 2 : 0);
+
+/** The Circumstance table's DM for the ship's name now. */
+export const nameDM = (g: GameState): number => dmOfName(nameNow(g), g.ship.pirateName?.count);
 
 /** Words for it. */
 export function nameText(g: GameState): string {
@@ -105,6 +128,13 @@ export function nameText(g: GameState): string {
   // One name to a DM (the user's pick 24.2b, 15 December 2026: "gentlemen of fortune" was DM-2 and DM-3).
   return dm <= -4 ? "hero-outlaws" : dm === -3 ? "honest freebooters" : dm === -2 ? "gentlemen of fortune" : dm === -1 ? "decent robbers" : dm >= 4 ? "butchers" : dm >= 2 ? "violent" : "no name to speak of";
 }
+
+/** The log's line for the name as it is now, after an attack (`gets about`) or with time (`fades`). */
+const nameNews = (g: GameState, how: "gets about" | "fades"): string =>
+  `Word of the ship ${how}: ${nameDM(g) ? `her name now is as ${nameText(g)}` : "she has no name to speak of now"} (DM${signed(nameDM(g))} on the authorities' response to an attack).`;
+
+/** The name as last told in the log (nameNews): stored, or for a name from before that was kept, as it was made. */
+const nameTold = (n: NonNullable<GameState["ship"]["pirateName"]>): number => n.told ?? dmOfName(n.value, n.count);
 
 /** The DM a merchant called on to heave to takes from it (house rule): a lenient name +1 or +2, a violent one −2. */
 export function nameYieldDM(g: GameState): number {
@@ -307,22 +337,39 @@ export function lawNow(g: GameState, auth: Authority | string): Law {
 
 /** Warnings, Advisories and extradition requests whose time has run out: said in the log, and taken off the record. Null if none has. */
 export function noticesLapsed(g: GameState): GameState | null {
-  const today = dayOf(g.date), lines: string[] = [];
+  const today = dayOf(g.date), lines: { date: string; text: string }[] = [];
   let laws = g.ship.laws;
   let crew = g.ship.pri;
   for (const id of lawIds(g)) {
     const l = stored(g, id)!;
     const over = (x: { until: string } | undefined) => !!x && dayOf(x.until) < today;
-    const gone = [over(l.warning) ? "the Warning" : "", over(l.advisory) ? "the Advisory" : "", over(l.wanted) ? `${possessive(l.wanted!.where)} extradition request` : ""].filter(Boolean);
+    const gone = [over(l.warning) ? { what: "the Warning", until: l.warning!.until } : null, over(l.advisory) ? { what: "the Advisory", until: l.advisory!.until } : null,
+      over(l.wanted) ? { what: `${possessive(l.wanted!.where)} extradition request`, until: l.wanted!.until } : null].filter((x) => !!x);
     if (!gone.length) continue;
     const next = { ...l };
     if (over(l.warning)) delete next.warning;
     if (over(l.advisory)) delete next.advisory;
     if (over(l.wanted)) delete next.wanted;
     ({ laws, pri: crew } = withLaw({ ...g, ship: { ...g.ship, laws, pri: crew } }, id, next).ship);
-    lines.push(`${cap(andList(gone))} from ${l.name ?? "the authorities"} ${gone.length === 1 ? "has" : "have"} run out.`);
+    // Each on the day after its last, not the day we noticed (playtest, 18 December 2026: ones that ran out in Jump Space
+    // were logged on the day we came out).
+    for (const until of new Set(gone.map((x) => x.until))) {
+      const these = gone.filter((x) => x.until === until).map((x) => x.what);
+      lines.push({ date: addDays(until, 1), text: `${cap(andList(these))} from ${l.name ?? "the authorities"} ${these.length === 1 ? "has" : "have"} run out.` });
+    }
   }
-  return lines.length ? { ...g, ship: { ...g.ship, laws, pri: crew, log: logged(g, ...lines) } } : null;
+  // The ship's name, faded a step (nameNow): said once (the user's, 18 December 2026), on the day it did.
+  const n = g.ship.pirateName, dm = nameDM(g), faded = !!n && dm !== nameTold(n);
+  if (faded) {
+    let back = 0;
+    while (dayOf(addDays(g.date, -back - 1)) > dayOf(n.date) && nameDM({ ...g, date: addDays(g.date, -back - 1) }) === dm) back++;
+    lines.push({ date: addDays(g.date, -back), text: nameNews(g, "fades") });
+  }
+  if (!lines.length) return null;
+  const pirateName = n && faded ? { ...n, told: dm } : n;
+  // Oldest first, so the newest is on top.
+  const log = lines.sort((a, b) => dayOf(a.date) - dayOf(b.date)).reduce((log, x) => loggedOn({ ...g, ship: { ...g.ship, log } }, x.date, x.text), g.ship.log);
+  return { ...g, ship: { ...g.ship, laws, pri: crew, ...(pirateName ? { pirateName } : {}), log } };
 }
 
 /** The attacks an authority has against us: the ship's record, and those an extradition request was raised for, which go with the crew. */
@@ -477,6 +524,8 @@ export interface Attack {
   fight: number;
   distress: boolean;
   witnesses: number;
+  /** The highport's traffic control saw it (the user's, 18 December 2026: it watches as one onlooker; ships berthed there don't). */
+  tower?: boolean;
   /** The ship is named, not just described: our transponder was on, or, running dark, somebody worked out who we were. */
   named: boolean;
   /** Running dark: who had the best look at us, and what she made of it (sensing.ts recognised). */
@@ -507,31 +556,22 @@ export function reportAttack(g: GameState, a: Attack): { g: GameState; lines: st
   const { cleared: _c, ...law }: Law = lawNow(g, a.auth), lines: string[] = [], their = possessive(a.auth.name), who = cap(their);
   const r = rng(a.at, today, g.hour.toFixed(3), a.victim, "law");
   if (a.lawless) return { g, known: false, lines: [`Nobody lives at ${a.where}, and no power claims it: there is no law to report the attack on the ${a.victim} to.`] };
-  const known = a.survived || a.distress || a.witnesses > 0;
+  const known = a.survived || a.distress || a.witnesses > 0 || !!a.tower;
   if (!known) {
     lines.push(`Nobody saw the attack on the ${a.victim}, and no distress call got out: no report reached ${their} authorities.`);
     return { g, lines, known };
   }
-  const how = [a.survived ? `the ${a.reporters || a.victim} reported it` : "", a.distress ? "her distress call got out" : "", a.witnesses ? `${plural(a.witnesses, "other ship")} saw it` : ""].filter(Boolean).join(", ");
+  const how = [a.survived ? `the ${a.reporters || a.victim} reported it` : "", a.distress ? "her distress call got out" : "", a.witnesses ? `${plural(a.witnesses, "other ship")} saw it` : "", a.tower ? "the highport's traffic control saw it" : ""].filter(Boolean).join(", ");
   // On the record until its notice lapses, with the mission it was part of (a pardon covers only those).
-  const record = (until: string) => { law.offences = [...(law.offences ?? []), { id: attackId(today, a.victim, a.where, a.fight), why: `the attack on the ${a.victim} at ${a.where}`, until,
+  const offence: Offence = { id: attackId(today, a.victim, a.where, a.fight), why: `the attack on the ${a.victim} at ${a.where}`, until: today,
     ...(a.mission ? { mission: a.mission } : {}), ...(a.named ? { named: true } : {}), circumstance: a.circumstance, where: a.where, ...(a.lawLevel !== undefined ? { level: a.lawLevel } : {}), fight: a.fight,
     // Named, somebody who knew us told of it, and that proves it whatever became of her crew (the user's, 17 December 2026).
     ...(a.survived || a.named ? {} : { noTestimony: true }), ...(a.named || a.look === undefined ? {} : { look: a.look }),
-    ...(a.marque ? { marque: true, ...(a.marqueBy ? { marqueBy: a.marqueBy } : {}) } : {}) }]; };
+    ...(a.marque ? { marque: true, ...(a.marqueBy ? { marqueBy: a.marqueBy } : {}) } : {}) };
+  const record = (until: string) => { law.offences = [...(law.offences ?? []), { ...offence, until }]; };
   // The watch lists (pp76-77).
-  if (a.named) {
-    const months = d3(r) + 3, until = addDays(today, months * PERIOD_DAYS);
-    // Each named attack runs as long as the Warning it joins (the lists keep one date for it).
-    record(later(law.warning?.until, until));
-    law.warning = warningFrom(law.offences!, today, law.warning)!;
-    const till = runsText(law.warning.until, until, months);
-    lines.push(`The attack is known (${how}), and ${a.sighting ?? "our transponder named us"}: a Warning on ${their} watch lists, ${till}. Its ports will try to arrest us; its patrols will try to stop us.`);
-    // The world's own government answers it too (Companion p144): its reach past this authority's space.
-    const wr = worldResponse(g, a, law);
-    if (wr.wanted) law.wanted = mergedWanted(law.wanted, wr.wanted, today);
-    if (wr.line) lines.push(wr.line);
-  } else {
+  if (a.named) lines.push(...onWarning(g, law, a, offence, today, r, `The attack is known (${how}), and ${a.sighting ?? "our transponder named us"}`));
+  else {
     const months = dieOf(r), until = addDays(today, months * PERIOD_DAYS);
     law.advisory = raisedAdvisory(law, today, months);
     const dm = law.advisory.dm;
@@ -545,22 +585,18 @@ export function reportAttack(g: GameState, a: Attack): { g: GameState; lines: st
     law.pri -= drop;
     lines.push(`Far from our last attack: ${their} authorities think the trouble has moved on (PRI −${drop}).`);
   }
-  // The attack, known, moves the ship's name.
-  // Only a ship they can name: one that ran dark is a description, no more (the second outlaw run).
-  const before = nameText(g);
-  if (a.named) {
-    const was = nameNow(g), value = Math.max(-4, Math.min(8, was + (a.circumstance - was) * (a.circumstance > was ? 0.7 : 0.2)));
-    g = { ...g, ship: { ...g.ship, pirateName: { value, date: today, count: (g.ship.pirateName?.count ?? 0) + 1 } } };
-  }
-  if (nameText(g) !== before) lines.push(`Word of the ship gets about: ${nameText(g) === "no name to speak of" ? "she has no name to speak of now" : `her name now is as ${nameText(g)}`} (DM${signed(nameDM(g))} on the authorities' response to an attack).`);
+  // The attack, known, moves the ship's name, if they can name us.
+  if (a.named) g = nameMoved(g, a.circumstance, today, lines);
   // The response (pp69-70), with the name as this attack leaves it (the user's pick 24.1b, 15 December 2026: the roll
   // used the name from before, so it didn't match the DM the log had just given).
   const name = nameDM(g);
   const onLaw = a.onLaw ? 2 : 0, dice = dieOf(r) + dieOf(r), total = dice + portDM(a.port) + a.circumstance + onLaw + name + law.pri;
+  // The Response table's roll, its parts given whatever it comes to (playtest, 18 December 2026).
+  const response = `2D ${dice} + port ${portDM(a.port)} + circumstances ${a.circumstance}${onLaw ? ` + the law's own ship ${onLaw}` : ""}${name ? ` + our name ${name}` : ""} + PRI ${law.pri} = ${total}; 12+ provokes one`;
   law.lastAttack = { at: a.at, date: today };
   law.since = today;
   if (total < 12) {
-    lines.push(`No hunters sent and ${law.advisory || law.warning ? "nothing more" : "no Advisory"} posted: ${their} authorities go no further (2D ${dice} + port ${portDM(a.port)} + circumstances ${a.circumstance}${onLaw ? ` + the law's own ship ${onLaw}` : ""}${name ? ` + our name ${name}` : ""} + PRI ${law.pri} = ${total}; 12+ provokes one).`);
+    lines.push(`No hunters sent and ${law.advisory || law.warning ? "nothing more" : "no Advisory"} posted: ${their} authorities go no further (${response}).`);
     return { g: withLaw(g, a.auth, law), lines, known };
   }
   const priWas = law.pri, act = dieOf(r) + dieOf(r) + priWas;
@@ -586,10 +622,59 @@ export function reportAttack(g: GameState, a: Attack): { g: GameState; lines: st
     what = `${tons.toLocaleString()} tons of warships assigned to hunt the pirates for ${m} months`;
   }
   // The roll that decided it is the Action table's; the Response table's only says there is one (playtest, 17 December 2026).
-  lines.push(`${who} response (2D ${act - priWas} + PRI ${priWas} = ${act} on the Action table; ${total} on the Response table, 12+ provokes one): ${what}. Its PRI is now ${law.pri}.`);
+  lines.push(`${who} response (2D ${act - priWas} + PRI ${priWas} = ${act} on the Action table; on the Response table ${response}): ${what}. Its PRI is now ${law.pri}.`);
   const quarter = quarterText(law);
   if (quarter && !wasHunted) lines.push(quarter);
   return { g: withLaw(g, a.auth, law), lines, known };
+}
+
+/**
+ * A named attack on the Warning (pp76-77): on the record as long as the Warning it joins, D3+3 months from today, and the
+ * world's own government's answer (Companion p144), its reach past this authority's space. `said`: how it is known and who
+ * named us. Lines for the log; `law` is changed.
+ */
+function onWarning(g: GameState, law: Law, a: Attack, offence: Offence, today: string, r: ReturnType<typeof rng>, said: string): string[] {
+  const months = d3(r) + 3, until = addDays(today, months * PERIOD_DAYS);
+  // Each named attack runs as long as the Warning it joins (the lists keep one date for it).
+  law.offences = [...(law.offences ?? []), { ...offence, named: true, until: later(law.warning?.until, until) }];
+  law.warning = warningFrom(law.offences, today, law.warning)!;
+  const lines = [`${said}: a Warning on ${possessive(a.auth.name)} watch lists, ${runsText(law.warning.until, until, months)}. Its ports will try to arrest us; its patrols will try to stop us.`];
+  const wr = worldResponse(g, a, law);
+  if (wr.wanted) law.wanted = mergedWanted(law.wanted, wr.wanted, today);
+  if (wr.line) lines.push(wr.line);
+  return lines;
+}
+
+/**
+ * A named attack, known, moves the ship's name towards its Circumstance DM: 0.7 of the way for one worse than the name, 0.2
+ * for one better. Only a ship they can name: one that ran dark is a description, no more (the second outlaw run). The log's
+ * line, if the name changes, goes on `lines`.
+ */
+function nameMoved(g: GameState, circumstance: number, today: string, lines: string[]): GameState {
+  const before = nameText(g), was = nameNow(g), value = Math.max(-4, Math.min(8, was + (circumstance - was) * (circumstance > was ? 0.7 : 0.2)));
+  const count = (g.ship.pirateName?.count ?? 0) + 1;
+  const after: GameState = { ...g, ship: { ...g.ship, pirateName: { value, date: today, count, told: dmOfName(value, count) } } };
+  if (nameText(after) !== before) lines.push(nameNews(after, "gets about"));
+  return after;
+}
+
+/**
+ * Our transponder switched on near a ship we robbed running dark (playtest, 18 December 2026: it named nobody, a few
+ * hundred metres off): she reads our name off it, and the attack on her goes on the Warning as if we had been named then,
+ * with the world's government's answer and our name moved; the Advisory it raised runs its course. Nothing if no record
+ * has it, or it was named already. The response roll was made when it became known, and isn't made again.
+ */
+export function nameAttack(g: GameState, u: Universe, fight: number, victim: string): { g: GameState; lines: string[] } {
+  const id = lawIds(g).find((k) => lawNow(g, k).offences?.some((o) => o.fight === fight && !o.named)), w = u.byHex.get(g.at);
+  if (!id || !w) return { g, lines: [] };
+  const { cleared: _c, ...law }: Law = lawNow(g, id), o = law.offences!.find((x) => x.fight === fight && !x.named)!, today = logDate(g);
+  const { noTestimony: _n, look: _l, ...offence } = o;
+  law.offences = law.offences!.filter((x) => x !== o);
+  const auth = { id, name: law.name ?? powerName(id) };
+  const a: Attack = { auth, at: w.at, where: o.where ?? w.name, port: "", victim, fight, survived: true, distress: false, witnesses: 0, named: true,
+    circumstance: o.circumstance ?? 0, ...(o.level !== undefined ? { lawLevel: o.level } : {}) };
+  const lines = onWarning(g, law, a, offence, today, rng(w.at, today, g.hour.toFixed(3), victim, "named"), `The ${victim} read our transponder as it came back on, and knows us now for the attack on her`);
+  return { g: nameMoved(withLaw(g, auth, law), a.circumstance, today, lines), lines };
 }
 
 /**
@@ -796,6 +881,7 @@ function watchOf(l: Law): string[] {
 
 /** The watch lists of the authority at a world, said briefly, or null if the ship is on none of theirs. */
 export function watchText(g: GameState, w: World): string | null {
+  if (lawless(w)) return null;
   const parts = watchOf(lawNow(g, authorityOf(w)));
   if (SHIP.piratical) parts.push(`a standing Advisory, DM+1: the ship is ${SHIP.piratical}`);
   return parts.length ? parts.join(" · ") : null;

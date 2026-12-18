@@ -169,7 +169,7 @@ export function prizeNote(o: PrizeOffer, party: readonly CrewMember[]): string {
   const bounty = (o.pirates ?? 0) - (o.held ?? 0) - (S.game ? captivesIn(S.game, o) : 0);
   const share = o.outlaw ? OUTLAW_SHARE : PRIZE_SHARE, near = o.outlaw && S.game && S.universe ? nearestBase(S.game, S.universe) : null;
   const where = !o.outlaw ? "" : near ? `<p class="m">The nearest corsair base we know of is at ${esc(near.w.name)}, ${plural(near.pc, "parsec")} away.</p>` : `<p class="loss">We know of no corsair base to sell her at: a rumour or a Detailed Scan finds one.</p>`;
-  return `${where}<p class="m">Prize crew: ${esc(party.map((m) => m.name).join(" and "))}. She's worth about ${cr(prizeWorth(o.value, o.condition, share))} to a ${o.outlaw ? "corsair base" : "prize court"}, and her cargo (${tons} t) about ${cr(base * share)} (${Math.round(share * 100)}% of its ${cr(base)} at base prices)${o.purse ? `; her safe's ${cr(o.purse)} is ours now` : ""}${o.pirates ? `; ${bounty ? `${bounty} of her crew go for the bounty now, and ` : ""}she can go to any starport` : ""}.</p>`;
+  return `${where}<p class="m">Prize crew: ${esc(party.map((m) => m.name).join(" and "))}. She's worth about ${cr(prizeWorth(o.value, o.condition, share))} to a ${o.outlaw ? "corsair base" : "prize court"}, and her cargo (${tons} t) about ${cr(base * share)} (${Math.round(share * 100)}% of its ${cr(base)} at base prices)${o.purse ? `; her safe's ${cr(o.purse)} is ours now` : ""}${o.pirates ? `; ${bounty ? `${bounty === 1 ? "one of her crew goes" : `${bounty} of her crew go`} for the bounty now, and ` : ""}she can go to any starport` : ""}.</p>`;
 }
 
 /** Things that can be done with a ship, under a heading: the buttons, and what to know before pressing one. */

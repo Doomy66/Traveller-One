@@ -42,7 +42,7 @@
  */
 import { signed, andList, cap, possessive, plural } from "../text";
 import { foeOf, outcomeWords, type FoeId } from "./foes";
-import { LOCATIONS, LOCATION_NAME, computerRuns, ewDM, sensorsHit, type CombatShip, type Hand, type Location, type Mount, type WeaponGroup } from "./ships";
+import { LOCATIONS, LOCATION_NAME, computerRuns, ewDM, powerDead, sensorsHit, type CombatShip, type Hand, type Location, type Mount, type WeaponGroup } from "./ships";
 import { BAND_NAME, type Band, BANDS } from "../distance";
 import { hurtPhys, physDown } from "../injury";
 import { chainDM } from "../skills";
@@ -325,7 +325,8 @@ export interface CombatState {
    * The boarding fight with her as it last stood (the user's, 13 December 2026: say who led it and how many fought on each side):
    * whose boarding it was, who led ours (across, or holding our ship), and how many each side had.
    */
-  boardFight?: { by: Side; lead: string; ours: number; theirs: number; /** Her crew in all, those who can't fight too. */ aboard?: number };
+  boardFight?: { by: Side; lead: string; ours: number; theirs: number; /** Her crew in all, those who can't fight too. */ aboard?: number;
+    /** Her boarders aboard us who gave themselves up when their ship went out of the fight (dropFocused): our prisoners. */ gaveUp?: number };
   /** Repairs under way: a side's location, and its cumulative DM (Core p172). */
   repairs: Record<string, number>;
   /** Thrust from overloading the drive: this round's, the next round's (gained in this round's Actions step), and the repeat penalty. */
@@ -354,6 +355,13 @@ export interface CombatState {
   warned?: number;
   /** A ship that yielded to us, her crew paid off or threatened into silence (combat/game.ts hushCrew): whether it worked, and what it cost. */
   hush?: { how: "pay" | "threat"; ok: boolean; cost: number };
+  /**
+   * A mission's ship that struck to us, and the player chose at the stand-down to take only what the job wants, leaving
+   * her cargo and safe (game.ts spareHer; the user's, 18 December 2026).
+   */
+  spare?: true;
+  /** Hunters with only a description, sent by a power that takes no prisoners (law.ts noQuarter): a ship that fits is fired on, not arrested (game.ts foundOut). */
+  noQuarter?: true;
   /** The call for help of the ship we attacked (distress.ts): whether it got out, whether she knew who we were, what she made of us running dark, and the rolls in words, for the ship's log. */
   call?: { out: boolean; named: boolean; sighting?: string; lines: string[] };
   /** Our own call for help when they came for us (distress.ts callOurselves): whether it got out, and what was said of it. */
@@ -432,7 +440,7 @@ const WHOSE = {
   focus: "key",
   ships: { hers: "ship" }, range: "between", bank: "between", moved: "between", initiative: { hers: "initiative" }, rally: { hers: "rally" }, turns: { hers: "turn" },
   locks: "between", overload: { hers: "overload" }, ew: { hers: "ew" }, fleeing: "hers", unchased: "between", docked: "between", boarding: "between", repairs: "repairs",
-  dogfight: "between", tractor: "between", bearing: "hers", stale: "between", boardFight: "between", hush: "hers", quarry: "hers", away: "between", hurtBy: "hers",
+  dogfight: "between", tractor: "between", bearing: "hers", stale: "between", boardFight: "between", hush: "hers", spare: "fight", noQuarter: "fight", quarry: "hers", away: "between", hurtBy: "hers",
   foe: "kind", temper: "kind", lawful: "kind",
   heldClock: "fight", training: "fight", nameDM: "fight", marque: "fight", surprise: "fight", illegal: "fight", by: "fight", contact: "fight", law: "fight",
   cause: "fight", seed: "fight", rolls: "fight", round: "fight", step: "fight", order: "fight", wing: "fight", target: "fight", fallen: "fight",
@@ -523,6 +531,9 @@ export const wardIn = (s: CombatState): boolean => !!s.ward && !s.ward.fate;
 export const elsewhere = (s: CombatState): Meet | undefined => (wardIn(s) ? s.ward!.meets[s.focus ?? "e0"] : undefined);
 /** What giving in costs besides: the ship we escort. */
 const herToo = (s: CombatState): string => (wardIn(s) ? `. The ${s.ward!.ship.name} is given up to them too` : "");
+
+/** What heaving to them means, for the buttons: inspectors who take no prisoners fire on a ship that fits instead of arresting her crew. */
+const complyText = (s: CombatState): string => { const f = foeOf(s.foe); return (s.noQuarter && f.complyNoQuarter) || f.comply; };
 
 /** How long a round is, minutes: six seconds in a dogfight. */
 export const roundMinutes = (s: CombatState): number => (s.dogfight?.on ? 0.1 : 6);
@@ -665,6 +676,31 @@ function applyPair(s: CombatState, p: Pair): void {
   }
 }
 
+/**
+ * The fight as one of theirs waiting in the wing has it, to ask something of her (pirates.ts: whether she can clamp on).
+ * A copy, with her in focus: the fight itself is left as it is, and nothing is to be done to the copy.
+ */
+export function asSeenBy(s: CombatState, p: Pair): CombatState {
+  const v = { ...s }, fight = v as unknown as Record<string, unknown>;
+  for (const [k, whose] of FIELDS) if (typeof whose === "object" && fight[k]) fight[k] = { ...(fight[k] as object) };
+  applyPair(v, p);
+  return v;
+}
+
+/**
+ * Her boarders aboard us as their own ship goes out of the fight (destroyed, crippled, struck or gone): with nothing to go
+ * back to, they give themselves up, as those aboard the ship in our charge do (house rule: the book is silent; the Navy
+ * run: nine boarders vanished with their ship). Noted on the fight aboard, for the log and any job wanting captives.
+ */
+function boardersGiveUp(s: CombatState): void {
+  const b = s.boarding;
+  if (!b || b.by === "player" || b.rounds <= 0) return;
+  const n = s.ships.pirate.crew.fighters, f = s.boardFight ?? noteBoardFight(s);
+  s.boardFight = { ...f, gaveUp: n };
+  s.boarding = null; s.docked = false;
+  if (n > 0) say(s, "player", `With their own ship out of it, ${n === 1 ? "the boarder aboard us gives" : `the ${n} boarders aboard us give`} up: our prisoners.`, undefined, "dock");
+}
+
 /** Whether a ship of theirs (by key) is still in the fight. */
 export const inFight = (s: CombatState, key: string) => key === (s.focus ?? "e0") || (s.wing ?? []).some((p) => p.key === key);
 
@@ -683,6 +719,7 @@ export function focusOn(s: CombatState, key: string): void {
 
 /** The ship in focus is out of the fight (its outcome in s.outcome): kept among the fallen, and the next put in focus. False if she was the last. */
 function dropFocused(s: CombatState): boolean {
+  if (s.outcome) boardersGiveUp(s);
   if (!s.wing?.length || !s.outcome) return false;
   const gone = s.focus ?? "e0";
   (s.fallen ??= []).push({ key: gone, ship: s.ships.pirate, outcome: s.outcome, kind: kindNow(s), range: s.range, docked: s.docked, ...(s.boardFight ? { boardFight: s.boardFight } : {}) });
@@ -726,9 +763,6 @@ const anyFleeing = (s: CombatState) => s.fleeing || (s.wing ?? []).some((p) => p
 
 // ---- The ships' state ---------------------------------------------------------
 
-/** No power for the drive, the guns, the sensors or a jump: the plant wrecked (Severity 4 or more, Core p170), or nothing in the tanks to run it. */
-const powerDead = (sh: CombatShip): boolean => !!sh.dry || (sh.crits.power ?? 0) >= 4;
-
 /** The Thrust a ship's drive can still give: one less for each Severity past the first, none from 5 (Core p170). */
 const thrustLeft = (sh: CombatShip): number => { const m = sh.crits.mdrive ?? 0; return m >= 5 ? 0 : Math.max(0, sh.thrust - Math.max(0, Math.min(3, m - 1))); };
 
@@ -740,13 +774,19 @@ export const cantMove = (sh: CombatShip): boolean => thrustLeft(sh) === 0 || (sh
 
 /**
  * Power left for the drive and the weapons while an ion drain holds (High Guard p30): the plant's output (less for
- * a damaged plant) less the drain and the basic systems. The crew keep the drive going before the weapons (house
- * rule: the book leaves the choice to them). Null when nothing is drained: power isn't counted otherwise.
+ * a damaged plant) less the drain and the basic systems, which the crew halve in the emergency (High Guard p17). The
+ * book leaves to the crew where the rest goes: a ship fighting keeps her guns first, one running her drive (`ionKeep`;
+ * the user's, 18 December 2026). Null when nothing is drained: power isn't counted otherwise.
  */
 function ionPower(sh: CombatShip): { drive: number; weapons: number } | null {
   if (!sh.power || !sh.ionDrain) return null;
   const p = sh.crits.power ?? 0, out = sh.power.available * (p >= 4 ? 0 : p === 3 ? 0.5 : p === 2 ? 0.8 : p === 1 ? 0.9 : 1);
-  const left = Math.max(0, out - sh.ionDrain - sh.power.basic);
+  const left = Math.max(0, out - sh.ionDrain - sh.power.basic / 2);
+  if (sh.ionKeep === "guns") {
+    // The guns take what they need first, and the drive what they leave.
+    const guns = sh.power.rest > 0 ? Math.max(0, Math.min(1, left / sh.power.rest)) : 1, over = guns >= 1 ? left - sh.power.rest : 0;
+    return { drive: sh.power.perThrust > 0 ? Math.min(sh.thrust, Math.floor(over / sh.power.perThrust)) : 99, weapons: guns };
+  }
   const drive = sh.power.perThrust > 0 ? Math.floor(left / sh.power.perThrust) : 99;
   // The weapons get what the drive leaves, mount by mount: a share of them stays powered. Only once the drive has its
   // full Thrust: short of it, the guns get nothing (before, the part of a point of Thrust the drive couldn't use went
@@ -756,11 +796,18 @@ function ionPower(sh: CombatShip): { drive: number; weapons: number } | null {
 }
 
 /**
- * An ion hit's drain on a ship, lasting to the end of round `until`. Each hit's drain is kept apart and wears off on its
+ * An ion hit's drain on side `tgt`'s ship, for `rounds` of her turns. Each hit's drain is kept apart and wears off on its
  * own (High Guard p30: until she has taken her next actions); before, they were added up and cleared only when the
  * last ended, so a ship hit every round stayed dark for good (the user's, 9 December 2026).
  */
-function drainIon(sh: CombatShip, drain: number, until: number): void {
+function drainIon(s: CombatState, tgt: Side, drain: number, rounds: number, called: Location | null = null): void {
+  // Until she has finished her next actions (High Guard p30): this round's, if her turn in it is still to come, else the
+  // next round's. Her crew put what Power is left into the guns while she fights, the drive while she runs; a shot
+  // aimed at her drive or her weapons drains that first (the user's, 18 December 2026).
+  const sh = s.ships[tgt], acted = s.order.indexOf(tgt !== "player" ? s.focus ?? "" : s.forWard ? WARD_KEY : "player") < s.acting;
+  const until = s.round + rounds - (acted ? 0 : 1);
+  const running = tgt === "player" ? s.turns.player.intent.move === "open" : s.fleeing || s.turns.pirate.intent.move === "open";
+  sh.ionKeep = called === "mdrive" ? "guns" : called === "weapon" ? "drive" : running ? "drive" : "guns";
   const ions = [...(sh.ions ?? (sh.ionDrain ? [{ drain: sh.ionDrain, until: sh.ionUntil ?? 0 }] : [])), { drain, until }];
   sh.ions = ions;
   sh.ionDrain = ions.reduce((t, d) => t + d.drain, 0);
@@ -988,7 +1035,7 @@ export function actions(s: CombatState): Action[] {
     return out;
   }
   if (s.step === "hail") {
-    out.push({ id: "hail:comply", label: "Give in: heave to", detail: foeOf(s.foe).comply + herToo(s), group: "step", ...noSurrender(s) });
+    out.push({ id: "hail:comply", label: "Give in: heave to", detail: complyText(s) + herToo(s), group: "step", ...noSurrender(s) });
     out.push({ id: "hail:run", label: "Run", detail: "Open the range and try to lose them", group: "step" });
     out.push({ id: "hail:fight", label: "Fight", detail: "Stand and fight", group: "step" });
     return out;
@@ -1056,8 +1103,8 @@ export function actions(s: CombatState): Action[] {
         const reach = inRange(grp, s.range), why = cantFire(s, "player", m, grp);
         out.push({ id: `fire:${m.id}:${k}`, label: `${m.label}: fire ${grp.count > 1 ? `${grp.count} ` : ""}${grp.label}${grp.count > 1 ? "s" : ""}`, detail: `${g ? `${g.name}, Gunner ${signed(g.dm)}` : `${g0.name}, automated (a point of it)`}; ${grp.dice}D damage${grp.multiple > 1 ? ` ×${grp.multiple}` : ""}${m.shots !== undefined ? `; ${m.shots} rounds left` : ""}`, group: "step", ...(why ? { disabled: why } : reach ? {} : { disabled: `Out of range (${BAND_NAME[grp.range!]} at most)` }) });
         if (reach && !why && !m.spinal && !m.bay && bandIndex(s.range) <= bandIndex("short")) {
-          out.push({ id: `called:${m.id}:${k}:mdrive`, label: `${m.label}: aim at their drive`, detail: "Called shot, DM−2: a critical hit lands on the manoeuvre drive", group: "step" });
-          out.push({ id: `called:${m.id}:${k}:weapon`, label: `${m.label}: aim at their weapons`, detail: "Called shot, DM−2: a critical hit lands on a weapon", group: "step" });
+          out.push({ id: `called:${m.id}:${k}:mdrive`, label: `${m.label}: aim at their drive`, detail: grp.ion ? "Called shot, DM−2: the drain takes her drive's Power first" : "Called shot, DM−2: a critical hit lands on the manoeuvre drive", group: "step" });
+          out.push({ id: `called:${m.id}:${k}:weapon`, label: `${m.label}: aim at their weapons`, detail: grp.ion ? "Called shot, DM−2: the drain takes her weapons' Power first" : "Called shot, DM−2: a critical hit lands on a weapon", group: "step" });
         }
       }
     }
@@ -1126,7 +1173,7 @@ export function actions(s: CombatState): Action[] {
   if (anyFleeing(s) && !(s.by === "player" && allStill(s, "merchant"))) out.push({ id: "letgo", label: s.wing?.length ? "Let those running go" : "Let them go",
     detail: s.by === "player" ? "Stop the chase: they get away" : "They're breaking off: no pursuit, and the fight ends here", group: "always" });
   if (s.by === "player" && allStill(s, "merchant")) out.push({ id: "calloff", label: "Break off the attack", detail: `Let the ${s.ships.pirate.name} go`, group: "always" });
-  else if (!s.surrendered) out.push({ id: "surrender", label: "Surrender", detail: theirShips(s).some((x) => x.key === captorKey(s) && foeOf(x.kind.foe).take.arrest) ? `Cut the drive. ${foeOf(s.foe).comply}` : `Heave to: they board and take what they want${herToo(s)}`, group: "always", ...noSurrender(s) });
+  else if (!s.surrendered) out.push({ id: "surrender", label: "Surrender", detail: theirShips(s).some((x) => x.key === captorKey(s) && foeOf(x.kind.foe).take.arrest) ? `Cut the drive. ${complyText(s)}` : `Heave to: they board and take what they want${herToo(s)}`, group: "always", ...noSurrender(s) });
   return out;
 }
 
@@ -1562,7 +1609,7 @@ function sideTick(s: CombatState, side: Side, length: number): void {
     if (sh0.ionDrain) {
       const all = sh0.ions ?? [{ drain: sh0.ionDrain, until: sh0.ionUntil ?? 0 }], live = all.filter((d) => d.until > s.round);
       if (!live.length) {
-        delete sh0.ionDrain; delete sh0.ionUntil; delete sh0.ions;
+        delete sh0.ionDrain; delete sh0.ionUntil; delete sh0.ions; delete sh0.ionKeep;
         say(s, side, `${side === "player" ? "Our" : "Their"} power comes back as the ion surge clears.`);
       } else if (live.length < all.length) {
         sh0.ions = live;
@@ -1729,10 +1776,10 @@ function resolvePending(s: CombatState, re: Reaction, p0?: Pending): void {
   if (absorbed(s, tgt, (sum(dice) + extra + r.effect!) * g.multiple, `${side === "player" ? "our" : "their"} ${g.label.toLowerCase()}`)) return;
   if (g.ion) {
     // Ion (High Guard p30): armour ignored, the damage taken off the target's Power until she has finished her next
-    // actions (the end of next round, here), or for D3 rounds on an Effect of 6+.
+    // actions (drainIon), or for D3 rounds on an Effect of 6+.
     const drain = (sum(dice) + extra + r.effect!) * g.multiple;
     const rounds = r.effect! >= 6 ? Math.ceil(d6(s) / 2) : 1;
-    drainIon(target, drain, s.round + rounds);
+    drainIon(s, tgt, drain, rounds, p.called ?? null);
     const left = ionPower(target);
     const dark = left ? target.mounts.length - Math.round(left.weapons * target.mounts.length) : 0;
     say(s, side, `${side === "player" ? "Our" : "Their"} ion cannon hits: ${drain} Power drained${target.power ? ` of ${Math.round(target.power.available)}` : ""}${rounds > 1 ? `, for ${rounds} rounds` : ""}.${left ? ` ${tgt === "player" ? "Our" : "Their"} ${left.drive <= 0 ? "drive goes dead" : left.drive < target.thrust ? `drive drops to Thrust ${left.drive}` : "drive holds"}${dark >= target.mounts.length ? " and the guns go dark" : dark ? `, and ${dark} of ${target.mounts.length} mounts lose power` : ""}.` : ""}`, r, "hit", { what: "fire", beam: true, struck: true });
@@ -1978,7 +2025,7 @@ function strikeResolve(s: CombatState, v: Salvo, re: Reaction): void {
   if (w.ion) {
     const drain = sum(roll(s, w.ion.dice)) * w.ion.times * r.effect!, rounds = r.effect! >= 6 ? Math.ceil(d6(s) / 2) : 1;
     if (absorbed(s, tgt, drain, "the ion warheads")) return;
-    drainIon(target, drain, s.round + rounds);
+    drainIon(s, tgt, drain, rounds);
     say(s, v.from, `The ion warheads burst: ${drain} Power drained, for ${plural(rounds, "round")}.`, r, "hit", { what: "fire", struck: true });
     return;
   }
@@ -2464,7 +2511,7 @@ export function board(s: CombatState): void {
   s.boarding = { since: s.round, rounds: sum(roll(s, 2)), dm: 0, ...(tube ? { tube: true } : {}) };
   lockBoarding(s);
   const f = noteBoardFight(s);
-  say(s, "pirate", `Boarders cutting in${tube ? " through a breaching tube" : ""}, ${f.theirs} of them against our ${f.ours}, ${f.lead} leading our defence: the fight aboard is settled in ${plural(s.boarding.rounds, "round")}.`);
+  say(s, "pirate", `Boarders cutting in${tube ? " through a breaching tube" : ""}, ${f.theirs} of them against our ${f.ours} (${ALL_HANDS}), ${f.lead} leading our defence: the fight aboard is settled in ${plural(s.boarding.rounds, "round")}.`);
 }
 
 /**
@@ -2741,10 +2788,17 @@ function noteBoardFight(s: CombatState): NonNullable<CombatState["boardFight"]> 
 /** Those who fought of all her crew, where some couldn't (playtest: "3 of ours against 7 of hers", then a bounty on "her 11 crew"). */
 const hersOf = (f: NonNullable<CombatState["boardFight"]>) => (f.aboard && f.aboard > f.theirs ? `, the fighters among her ${f.aboard} crew` : "");
 
+/**
+ * Who defends against boarders: every hand fit to fight, the gunners too (Core p175 counts the crew; the Navy run read
+ * "9 of them against our 34" as the guns left unmanned).
+ */
+const ALL_HANDS = "every hand fit to fight, the gunners too";
+
 /** The boarding fight in a few words for the ship's log (boardFight), or "" if there was none. */
 export function boardFightText(f: CombatState["boardFight"]): string {
   if (!f) return "";
-  return f.by === "player" ? `Led by ${f.lead}, ${f.ours} of ours against ${f.theirs} of hers${hersOf(f)}.` : `Their boarders ${f.theirs} against our ${f.ours}, ${f.lead} leading our defence.`;
+  return f.by === "player" ? `Led by ${f.lead}, ${f.ours} of ours against ${f.theirs} of hers${hersOf(f)}.`
+    : `Their boarders ${f.theirs} against our ${f.ours} (${ALL_HANDS}), ${f.lead} leading our defence.${f.gaveUp ? ` With their ship out of it, ${f.gaveUp === 1 ? "the one aboard us" : `the ${f.gaveUp} aboard us`} gave up.` : ""}`;
 }
 
 /** Ours who would be in a boarding fight, still standing: the marines going across (or the fighters), or the defenders. */

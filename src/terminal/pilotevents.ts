@@ -16,7 +16,7 @@ import { sentenceText, serve } from "../shared/trade/contraband";
 import { payFine } from "../shared/trade/market";
 import { mortgageState } from "../shared/mortgage";
 import { hoursText, d6 } from "../shared/rules";
-import { prizeBar, prizeCrewFrom } from "../shared/marque";
+import { prizeBar, prizeCrewFrom, letPrizeGo } from "../shared/marque";
 import { holdNote, prizeNote } from "./contacts";
 import { handInPrize } from "./lawview";
 import { answerDistress, ignoreEvent, leaveFind } from "../shared/encounters";
@@ -157,6 +157,9 @@ export function wireEvents(side: HTMLElement, c: Chart): void {
   });
   for (const b of side.querySelectorAll<HTMLButtonElement>("button[data-prizecourt]")) b.addEventListener("click", () => {
     handInPrize(u, here, b.dataset.prizecourt!);
+  });
+  for (const b of side.querySelectorAll<HTMLButtonElement>("button[data-prizego]")) b.addEventListener("click", () => {
+    written(letPrizeGo(S.game!, S.crew, b.dataset.prizego!));
   });
 }
 

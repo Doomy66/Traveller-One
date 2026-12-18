@@ -40,7 +40,7 @@ export function jumpTargets(u: Universe, w: World, date: string): Body[] {
     .filter((b) => b.kind === "world" || b.kind === "giant" || b.kind === "moon" || (b.kind === "belt" && b.main));
 }
 
-/** The astrogator plots the jump: Easy (4+) Astrogation, EDU, -1 per parsec. 1D x 10 minutes, as a span: up to an hour. */
+/** The astrogator plots the jump: Easy (4+) Astrogation, EDU, -1 per parsec. 1D x 10 minutes, as a span: 5 to 65 minutes. */
 export function plotJump(parsecsToGo: number, crew: readonly CrewMember[], crewDM = 0): { ok: boolean; effect: number; text: string; minutes: number; who: string } {
   // The best of the astrogators (skill and EDU), or whoever can best stand in.
   const a = handAt(crew, ["astrogator", "pilot-astrogator", "astrogator-engineer"], "Astrogation", undefined, "EDU");
@@ -242,7 +242,7 @@ export function plotTo(g0: GameState, crew: readonly CrewMember[], u: Universe, 
   const p = plotJump(parsecs(here, next), crew, moraleDM(g0));
   const plot = { to: next.at, dest, target: aim, ok: p.ok, check: p.text, effect: p.effect };
   const a = aimNameOf(u, next, aim, g.date), where = `${next.name}${a ? `, ${a}` : ""}`;
-  // On the way somewhere it is done on the way; otherwise it takes up to an hour (1D x 10 minutes), in real time.
+  // On the way somewhere it is done on the way; otherwise it takes 1D x 10 minutes (5 to 65), in real time.
   return g.ship.trip ? { ...g, ship: { ...g.ship, plot } }
     : addTask(g, { kind: "plot", label: `Plotting the jump to ${where}`, hours: p.minutes / 60, plot, onTheWay: true, log: `${logDate(g)} ${p.who} plotted the jump to ${where}: ${p.ok ? "a good plot" : "the plot is bad"}.` });
 }

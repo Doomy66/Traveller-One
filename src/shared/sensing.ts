@@ -28,7 +28,7 @@ import { type Contact } from "./traffic";
 import { KIND } from "./kinds";
 import { type Band, type RangeBand, BAND_NAME, VERY_LONG_KM, rangeBand, kmText } from "./distance";
 import { contactShipOf } from "./combat/targets";
-import { ewDM, sensorsHit, shipOfDesign, type CombatShip, type Hand } from "./combat/ships";
+import { ewDM, handWorking, sensorsHit, shipOfDesign, type CombatShip, type Hand } from "./combat/ships";
 import type { CrewMember } from "./crew";
 import { parse } from "@shipdesign/io/save";
 import { skillCheck, type DM, totalDM } from "./skills";
@@ -38,8 +38,13 @@ import { DESIGNS, SHIP } from "./ship";
 import { rng, diceFrom } from "./seeded";
 import { addTask, carried } from "./tasks";
 import { atSensors, quickened } from "./scan";
-import { logDate, logged } from "./shiplog";
+import { logDate, loggedInOrder } from "./shiplog";
 import { signed } from "./text";
+import { missionShipOf, findContactId } from "./contactid";
+import { nameAttack } from "./law";
+import type { Universe } from "./universe";
+import type { Derelict } from "./encounters";
+import { cargoInHer } from "./missions";
 
 export type Detail = "None" | "Minimal" | "Limited" | "Full";
 type SensorKind = "visual" | "thermal" | "em" | "active" | "passive" | "nas" | "densitometer";
@@ -92,6 +97,16 @@ function shipBehind(c: Seen): CombatShip {
   return sh;
 }
 
+/**
+ * The ship behind a contact, with what is in her: a lost ship a search found (missions.ts Rescue) has her own people
+ * and cargo, as the job has them, not those of a ship rolled for her (the corners run, 18 December 2026: 5 aboard and
+ * 42 t, where the job said 6 and 40 t, and still 42 t once we had taken it off).
+ */
+function shipWithin(c: Seen, g: GameState): CombatShip {
+  const sh = shipBehind(c), m = missionShipOf(c.id), r = m?.part === "lost" ? (g.ship.patrons ?? []).find((p) => p.id === m.job)?.mission.rescue : undefined;
+  return r ? { ...sh, cargo: cargoInHer(r) ? r.ship.cargo : [], crew: { ...sh.crew, aboard: r.found?.dead ? 0 : Math.max(0, r.ship.crew - (r.crewOff ?? 0)) } } : sh;
+}
+
 /** The DMs to make a ship out: the operator's, our suite's, and High Guard's for her (p76: her Thrust, her power plant, our TL over hers, her stealth). */
 function sightDMs(c: Seen, g: GameState, crew: readonly CrewMember[], stats: ("INT" | "EDU")[]): { who: string; dms: DM[] } {
   const us = atSensors(g, crew, stats, `${SHIP.sensors} sensors`);
@@ -130,7 +145,7 @@ export interface Picture { level: Detail; by: string; lines: { label: string; te
 export function pictureOf(c: Seen, km: number, g: GameState, crew: readonly CrewMember[]): Picture {
   const { level, by, inside } = look(c, km, g, crew), lines: Picture["lines"] = [];
   if (level === "None") return { level, by, lines };
-  const sh = shipBehind(c), guns = gunsOf(sh), band = rangeBand(km), kinds = ourKinds(g);
+  const sh = shipWithin(c, g), guns = gunsOf(sh), band = rangeBand(km), kinds = ourKinds(g);
   if (level === "Minimal") {
     lines.push({ label: "Size", text: sizeOf(c.tons) });
     lines.push({ label: "Drive", text: c.thrust ? "lit" : "cold" });
@@ -138,7 +153,7 @@ export function pictureOf(c: Seen, km: number, g: GameState, crew: readonly Crew
     lines.push({ label: "Tonnage", text: level === "Full" ? `${c.tons.toLocaleString()} t` : `about ${(Math.round(c.tons / 100) * 100 || c.tons).toLocaleString()} t` });
     lines.push({ label: "Drive", text: c.thrust ? `lit, ${c.thrust} G` : "cold" });
     // A ship running dark is listed as Unknown: seen in Full, her design shows.
-    if (level === "Full") lines.push({ label: "Class", text: classOf(c, sh) }, { label: "Weapons", text: guns || "none" });
+    if (level === "Full") lines.push({ label: "Class", text: classOf(c, sh) }, { label: "Weapons", text: gunsOf(sh, true) || "none" });
     else lines.push({ label: "Weapons", text: guns ? "powered weapons aboard" : "no powered weapons seen" });
   }
   // A wreck or a find has her own account of what is left in her (encounters.ts), not the ship's she was.
@@ -161,7 +176,12 @@ export function pictureOf(c: Seen, km: number, g: GameState, crew: readonly Crew
 
 /** Her class: a wreck's or a prize's is the ship she was; one listed as Unknown, the ship behind her. */
 export const classOf = (c: Seen, sh = shipBehind(c)) => (c.derelict && c.design ? c.design : c.kind === "Unknown" ? sh.type : c.kind);
-const gunsOf = (sh: CombatShip) => sh.mounts.map((m) => ({ m, guns: m.groups.filter((x) => !x.sand && !x.repulsor) })).filter((x) => x.guns.length)
+/** Whether her name says her class already ("Derelict Free Trader", "Crooked Claw's pinnace"): not to be said twice. */
+export const classInName = (c: Seen): boolean => c.name.toLowerCase().endsWith(classOf(c).toLowerCase());
+/** Her class and name, as the log calls a ship it knows: "the Free Trader Fair Wind", but "the Derelict Free Trader". */
+export const classAndName = (c: Seen): string => (classInName(c) ? c.name : `${classOf(c)} ${c.name}`);
+/** Her weapons by mount; with `sand`, her sandcasters too, seen in full (the corners run, 18 December 2026: a raider wants to know). */
+const gunsOf = (sh: CombatShip, sand = false) => sh.mounts.map((m) => ({ m, guns: m.groups.filter((x) => (sand || !x.sand) && !x.repulsor) })).filter((x) => x.guns.length)
   .map(({ m, guns }) => `${m.label}: ${guns.map((x) => x.label).join(", ")}`).join("; ");
 const cargoText = (sh: CombatShip) => `${tonsOf(sh.cargo ?? []).toLocaleString()} t in a hold of ${sh.hold.toLocaleString()} t`;
 const peopleText = (sh: CombatShip) => `${sh.crew.aboard} ${sh.crew.aboard === 1 ? "person" : "people"}${/Liner/.test(sh.type) ? ", besides her passengers" : ""}`;
@@ -172,7 +192,7 @@ export function shipScanBlock(g: GameState, c: Seen, km: number): string | null 
   if (g.ship.combat) return "Not in a fight";
   const held = carried(g);
   if (held) return held;
-  if (c.derelict) return "She's adrift, and we know what she is";
+  if (c.derelict) return (g.ship.derelicts ?? []).some((d) => d.id === c.derelict && d.beaten?.prizeOffer) ? "She has struck to us, and we know what she is" : "She's adrift, and we know what she is";
   if ((g.ship.busy?.tasks ?? []).some((k) => k.shipScan?.id === c.id)) return "We're scanning her now";
   if ((g.ship.scanned ?? []).some((x) => x.id === c.id && x.inside)) return "The sensors have shown all they can of her";
   return km > VERY_LONG_KM ? `Beyond sensor range: within ${kmText(VERY_LONG_KM)} of her` : null;
@@ -187,8 +207,8 @@ export function scanShip(g: GameState, crew: readonly CrewMember[], c: Seen, km:
   const why = shipScanBlock(g, c, km);
   if (why) return why;
   const { who, dms } = sightDMs(c, g, crew, ["INT", "EDU"]), known = identified(c, km, g, crew), her = known ? `the ${c.name}` : "an unidentified ship";
-  const x = check(`Detailed scan of ${her} (${who})`, 6, dms), inside = x.effect >= INSIDE_EFFECT, sh = shipBehind(c);
-  const found = [`${classOf(c, sh)}, ${c.tons.toLocaleString()} t`, gunsOf(sh) || "no weapons", ...(inside ? [`cargo ${cargoText(sh)}`, `${peopleText(sh)} aboard`] : [])].join("; ");
+  const x = check(`Detailed scan of ${her} (${who})`, 6, dms), inside = x.effect >= INSIDE_EFFECT, sh = shipWithin(c, g);
+  const found = [`${classOf(c, sh)}, ${c.tons.toLocaleString()} t`, gunsOf(sh, true) || "no weapons", ...(inside ? [`cargo ${cargoText(sh)}`, `${peopleText(sh)} aboard`] : [])].join("; ");
   return quickened(addTask(g, { kind: "scan", label: `Scanning ${her}`, hours: (spanD(1) * 10) / 60, onTheWay: true, hud: true,
     ...(x.success ? { shipScan: { id: c.id, inside } } : {}), log: `${logDate(g)} ${describeCheck(x)}: ${x.success ? `${known ? "" : `she's the ${c.name}. `}${found}` : "nothing more to be made of her"}.` }));
 }
@@ -223,7 +243,9 @@ export const beatsJam = (hers: number, ours: number): boolean => hers >= 8 && he
 export const radioOf = (s: CombatShip): Hand => s.crew.comms ?? s.crew.sensors;
 
 /** Our DMs to jam them (our sensor operator their sensors; `by` our radio hand, their call for help): an electronic warfare check like any other in a fight (High Guard p74), in this round of it. */
-export const jammingDMs = (ours: CombatShip, round = Infinity, by: Hand = ours.crew.sensors): DM[] => [{ label: "Electronics", dm: by.dm }, { label: "sensor suite", dm: ours.sensorDM }, sensorsHit(ours), ewDM(ours, round)].filter((d, i) => i < 2 || d.dm);
+export const jammingDMs = (ours: CombatShip, round = Infinity, by: Hand = ours.crew.sensors): DM[] =>
+  // The hand's skill and characteristic apart (combat/ships.ts handWorking), as the other checks show them.
+  [...handWorking(by, `Electronics (${by === ours.crew.sensors ? "sensors" : "comms"})`), { label: "sensor suite", dm: ours.sensorDM }, sensorsHit(ours), ewDM(ours, round)].filter((d, i) => i < 3 || d.dm);
 
 /**
  * Whether anyone looking on as we ran dark works out who we are (the user's, 17 December 2026: switching the transponder
@@ -238,8 +260,18 @@ export function recognised(ours: CombatShip, saw: readonly Witness[], random: ()
   return { named, text: `the ${best.w.name}, looking on, ${named ? "worked out who we were" : "couldn't tell who we were"} (2D ${a} DM${signed(best.dm)} = ${hers}; she needed 8+ and over our jamming, 2D ${b} DM${signed(jam)} = ${b + jam})` };
 }
 
-/** The transponder switched off, to run dark, or back on. */
-export function switchTransponder(g: GameState): GameState {
-  const dark = !g.ship.dark;
-  return { ...g, ship: { ...g.ship, dark, log: logged(g, dark ? "Transponder off: running dark." : "Transponder back on.") } };
+/**
+ * The transponder switched off, to run dark, or back on. Back on, the ships that struck to us near enough to read it
+ * (`near`: pursuit.ts struckNear) know who robbed them, unless their crews were paid or frightened into silence: each
+ * attack goes on the Warning (law.ts nameAttack; playtest, 18 December 2026: it named nobody).
+ */
+export function switchTransponder(g: GameState, u?: Universe, near: readonly Derelict[] = []): GameState {
+  const dark = !g.ship.dark, lines: string[] = [];
+  let next: GameState = { ...g, ship: { ...g.ship, dark } };
+  if (!dark && u) for (const d of near) {
+    if (d.fight === undefined || g.ship.hushed?.includes(findContactId(d.id))) continue;
+    const r = nameAttack(next, u, d.fight, d.name);
+    next = r.g; lines.push(...r.lines);
+  }
+  return { ...next, ship: { ...next.ship, log: loggedInOrder(next, dark ? "Transponder off: running dark." : "Transponder back on.", ...lines) } };
 }

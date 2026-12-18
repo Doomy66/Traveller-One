@@ -48,7 +48,7 @@ import type { CrewMember } from "./crew";
 import type { Regular } from "./missionplay";
 import { newMission, navalMission, corsairMission, officialOf, targetAt, type NavalJob, type Goal, type Rescue, type TargetShip, type AntiPiracy, type Offerer, type NewMission } from "./missions";
 import { escortHeld, escortJob, escortMission, type Escort } from "./escort";
-import type { Lot } from "./trade/cargo";
+import { type Lot, tonsOf } from "./trade/cargo";
 import { loggedInOrder } from "./shiplog";
 import { laidUp } from "./laidup";
 import { booked } from "./books";
@@ -808,18 +808,23 @@ export function jobsHere(g: GameState, here: World, where: Where = "port", inspe
   if (!due.length) return null;
   let credits = g.ship.credits;
   const lines: string[] = [];
-  const ids = new Set(due.map((p) => p.id));
+  const ids = new Set(due.map((p) => p.id)), shortPaid = new Map<string, number>();
   let regulars = g.ship.regulars;
   for (const p of due) {
     const late = dayOf(p.due!) < today;
     // A delivery come in late is taken all the same, its fee cut by 1D+4 tenths, as late freight's is (Core p241; the
     // user's pick 19c, 15 December 2026: it was taken for nothing). Other jobs late pay nothing.
     const cut = late && lateDelivery(p) ? lateCut(p) : null;
-    if (!late) credits += p.mission.pay;
-    else if (cut) credits += cut.pay;
-    lines.push(cut ? `${p.who} takes the ${p.mission.text.toLowerCase()} delivery, late (due ${p.due}): ${cut.pay ? `${cr(cut.pay)} paid, the fee cut by ${cut.tenths} tenths` : "the fee cut to nothing (1D+4 tenths off, and the die came up 6)"}.`
+    // Cargo lost on the way (shot away in a fight): paid for what is handed over, by the ton, as freight is (the corners
+    // run, 18 December 2026: 14 t of 16 paid in full).
+    const want = p.mission.tons ?? 0, got = want ? Math.min(want, tonsOf(g.ship.hold.filter((l) => lotMission(l) === p.id))) : 0;
+    const share = want ? got / want : 1, short = share < 1 ? ` for the ${got} t of ${want} that came through` : "";
+    const pay = Math.round((cut ? cut.pay : p.mission.pay) * share);
+    if (!late || cut) credits += pay;
+    if (cut || short) shortPaid.set(p.id, pay);
+    lines.push(cut ? `${p.who} takes the ${p.mission.text.toLowerCase()} delivery, late (due ${p.due}): ${pay ? `${cr(pay)} paid${short}, the fee cut by ${cut.tenths} tenths` : "the fee cut to nothing (1D+4 tenths off, and the die came up 6)"}.`
       : late ? `${p.who} won't pay for the ${p.mission.text.toLowerCase()} job: it came in after ${p.due}.`
-      : `${p.mission.text} for ${p.who} done at ${here.name}: ${cr(p.mission.pay)} paid.`);
+      : `${p.mission.text} for ${p.who} done at ${here.name}: ${cr(pay)} paid${short}.`);
     // Done on time, a regular, as after a mission (missionplay.ts reportMission): these jobs never made one, so six
     // Naval Intelligence officers at one base, all paid, were forgotten a month later (the user's, 6 December 2026).
     if (!late && !p.mission.trap) {
@@ -830,7 +835,7 @@ export function jobsHere(g: GameState, here: World, where: Where = "port", inspe
   }
   const hold = g.ship.hold.filter((l) => !(lotMission(l) !== undefined && ids.has(lotMission(l)!)));
   const passengers = (g.ship.passengers ?? []).filter((x) => !(x.mission && ids.has(x.mission)));
-  const patrons = (g.ship.patrons ?? []).map((p) => (ids.has(p.id) ? { ...p, done: dayOf(p.due!) < today ? "late" as const : "paid" as const, ...(dayOf(p.due!) < today && lateDelivery(p) ? { paid: lateCut(p).pay } : {}), until: addDays(g.date, CONTACT_DAYS) } : p));
+  const patrons = (g.ship.patrons ?? []).map((p) => (ids.has(p.id) ? { ...p, done: dayOf(p.due!) < today ? "late" as const : "paid" as const, ...(shortPaid.has(p.id) ? { paid: shortPaid.get(p.id)! } : {}), until: addDays(g.date, CONTACT_DAYS) } : p));
   // Naval Intelligence let down by a late job: remembered on its table (navyLetDown).
   let navyFails = g.ship.navyFails;
   for (const p of due) if (p.navy && !p.lateBarred && dayOf(p.due!) < today) {

@@ -18,7 +18,8 @@ import { jobOfContact, type WarnHow } from "../shared/missionplay";
 import { wireMissionShip, wireDerelict, wireChase, hailContact, scanContact, warnRival, attackContact, byRange, contactName } from "./contacts";
 import { shipActsHtml, shipNotesHtml } from "./shipacts";
 import { sensorOperator, trafficOf } from "../shared/traffic";
-import { classOf, pictureOf, switchTransponder } from "../shared/sensing";
+import { classOf, classInName, pictureOf, switchTransponder } from "../shared/sensing";
+import { struckNear } from "../shared/pursuit";
 import { skillOf } from "../shared/skills";
 import { atStation } from "./atstation";
 import { coverText, coverOf } from "../shared/marque";
@@ -142,7 +143,7 @@ function contactHtml(d: Desk, pick: Sighting): string {
   const { c, km, known, dx, dy } = pick, band = rangeBand(km), dark = c.kind === "Unknown" && !c.derelict;
   const bearing = Math.round(((90 - (Math.atan2(dy, dx) * 180) / Math.PI) + 360) % 360);
   return `<div class="cblock"><h3>Contact</h3>
-    <p class="world"><b>${known ? esc(c.name) : "Unidentified"}</b>${known && !dark ? ` <span class="m">${esc(classOf(c))}</span>` : ""}</p>
+    <p class="world"><b>${known ? esc(c.name) : "Unidentified"}</b>${known && !dark && !classInName(c) ? ` <span class="m">${esc(classOf(c))}</span>` : ""}</p>
     <dl><dt>Range</dt><dd><span data-live="d-range">${band}, ${kmText(km)}</span>${band === "Very Long" || band === "Distant" ? ` <span class="m">beyond the turrets' working range</span>` : ""}</dd><dt>Bearing</dt><dd><span data-live="d-bearing">${String(bearing).padStart(3, "0")}°</span></dd>
       <dt>Transponder</dt><dd>${c.transponder ? "on" : "off"}</dd>
       ${(() => {
@@ -207,7 +208,7 @@ export function showLocal(d: Desk, id: string | null, lowerOnly: boolean): void 
   side.querySelector<HTMLButtonElement>("#lurk-stop")?.addEventListener("click", () => { writeGame(stopLurking(S.game!)); d.showSide(); });
   side.querySelector<HTMLButtonElement>("#fight-ok")?.addEventListener("click", () => { dropResult(); d.showSide(); });
   side.querySelector<HTMLButtonElement>("#transponder")?.addEventListener("click", () => {
-    writeGame(switchTransponder(S.game!));
+    writeGame(switchTransponder(S.game!, S.universe ?? undefined, S.universe ? struckNear(S.game!, S.universe) : []));
     d.showSide();
   });
   for (const li of side.querySelectorAll<HTMLElement>("li[data-contact]")) li.addEventListener("click", () => { d.pick(li.dataset.contact!); });

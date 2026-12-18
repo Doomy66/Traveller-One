@@ -62,7 +62,8 @@ export interface Vessel {
    */
   paidShares?: Record<string, number>;
   /** The ship's name as a pirate (law.ts): where her known attacks put it, -4 (hero-outlaws) to +8, as of a date. */
-  pirateName?: { value: number; date: string; /** Known attacks that made it: a name takes two at least. */ count?: number };
+  pirateName?: { value: number; date: string; /** Known attacks that made it: a name takes two at least. */ count?: number;
+    /** Its DM as the log last told it (law.ts nameNews): a step faded is told once. */ told?: number };
   /** What each authority's law has on this ship (law.ts), by its key: the watch lists, offences and hunters. */
   laws?: Record<string, import("./law").ShipLaw>;
   /** Worlds the ship has bought or sold goods at: a Famous trader deals better where it is known. */

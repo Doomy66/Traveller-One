@@ -196,7 +196,7 @@ export function astrogation(): () => void {
                  <p class="note">${esc(plotting.label)} is under way; this stops it and plots the jump here instead.</p>`
             : !plotted || !plotted.ok
               ? `<button type="button" class="act" id="plot">${plotted ? "Plot again" : "Plot the jump"}</button>
-                 <details class="why"><summary>Why?</summary><p class="note">Easy (4+) Astrogation, EDU, ${next.pc} parsec${next.pc > 1 ? "s" : ""}: DM −${Math.max(1, next.pc)}. Takes up to an hour (1D × 10 minutes). Its Effect carries into the jump's check (a task chain).</p></details>`
+                 <details class="why"><summary>Why?</summary><p class="note">Easy (4+) Astrogation, EDU, ${next.pc} parsec${next.pc > 1 ? "s" : ""}: DM −${Math.max(1, next.pc)}. Takes 1D × 10 minutes, about half an hour. Its Effect carries into the jump's check (a task chain).</p></details>`
               : cantFly(S.game!, S.crew)
                 ? `<button type="button" class="act" data-icon="✨" disabled>Can't jump</button><p class="note">${esc(cantFly(S.game!, S.crew)!)}.</p>`
               : S.game!.ship.combat

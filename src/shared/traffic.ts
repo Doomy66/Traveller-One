@@ -209,7 +209,14 @@ export function contactsIn(u: Universe, w: World, bodies: readonly Body[], g: Ga
     const b = bodyByKey(held.wb, key) ?? held.wb.find((x) => x.main) ?? held.wb[0]!, c = clearOf(held.ws, held.wb, b);
     return { x: c.x - b.x, y: c.y - b.y };
   };
-  const kept = <L extends { body: string; mode: string }>(l: L, at: number): L => (l.mode === "clear" ? { ...l, rel: limitOf(l.body, at) } : l);
+  // Each ship there 2,000 to 20,000 km further out along the way out, and to one side, by her own dice (`who`): all at
+  // the one point, a ship came out of jump a metre from us (the corners run, 18 December 2026).
+  const kept = <L extends { body: string; mode: string }>(l: L, at: number, who: string): L => {
+    if (l.mode !== "clear") return l;
+    const c = limitOf(l.body, at), n = Math.hypot(c.x, c.y), d = rng(who, "at the limit"), out = (2_000 + d() * 18_000) / AU_KM, side = (d() - 0.5) * out;
+    const ux = n ? c.x / n : 1, uy = n ? c.y / n : 0;
+    return { ...l, rel: { x: c.x + ux * out - uy * side, y: c.y + uy * out + ux * side } };
+  };
   // A ship placed round a body is that far above it, not from its centre: above the surface in orbit or skimming (a
   // gas giant is tens of thousands of km across). Docked, she is at the highport itself, her few km off it as given
   // (positionOf puts "docked" at the station); she used to be spread round its whole orbit, far from the station.
@@ -327,7 +334,7 @@ export function contactsIn(u: Universe, w: World, bodies: readonly Body[], g: Ga
     // A ship we fought is gone (the dice still rolled for her, so the others stay as they were).
     const id = `${w.at}|${i}|${stay}`;
     if (isGone(g, id)) continue;
-    place = "from" in place ? { ...place, from: kept(place.from, start), to: kept(place.to, start) } : kept(place, start);
+    place = "from" in place ? { ...place, from: kept(place.from, start, id), to: kept(place.to, start, id) } : kept(place, start, id);
     // A run made once in her stay, which always ends where it was going: an arrival comes in as her stay begins (or,
     // a run longer than her stay, already on her way, arriving as it ends); a departure reaches the jump limit as her
     // stay ends, when she jumps. Only ships waiting somewhere go without getting anywhere.
@@ -359,7 +366,7 @@ export function contactsIn(u: Universe, w: World, bodies: readonly Body[], g: Ga
     names.add(name);
     // Her jump limit where it was as she arrived, for her whole visit.
     const began = hours - f.hoursIn;
-    const place = "from" in f.place ? { ...f.place, from: kept(f.place.from, began), to: kept(f.place.to, began) } : kept(f.place, began);
+    const place = "from" in f.place ? { ...f.place, from: kept(f.place.from, began, f.id), to: kept(f.place.to, began, f.id) } : kept(f.place, began, f.id);
     // Her run timed from her schedule: phase unwrapped so the run is played once, from where she is now.
     if ("from" in place && place.once && f.runFrom !== undefined) {
       const a = limitOf(main.key, began), km = outKm(a), run = runHours(km, f.thrust, place.to.mode === "clear");
@@ -453,7 +460,7 @@ const trueSize = (cs: Contact[], here: 0 | 1): Contact[] => cs.map((c) => { if (
  */
 function baseShips(u: Universe, g: GameState, w: World, bodies: readonly Body[], hours: number, main: Body,
   limitOf: (key: string, at: number) => { x: number; y: number },
-  kept: <L extends { body: string; mode: string }>(l: L, at: number) => L, lifted: (p: Contact["place"]) => Contact["place"]): Contact[] {
+  kept: <L extends { body: string; mode: string }>(l: L, at: number, who: string) => L, lifted: (p: Contact["place"]) => Contact["place"]): Contact[] {
   const known = new Set((g.ship.corsairs ?? []).map((c) => c.at));
   for (const p of g.ship.patrons ?? []) if (p.taken && !p.done && p.mission.anti) known.add(p.mission.anti.base);
   const limitKm = (at: number) => outKm(limitOf(main.key, at));
@@ -468,7 +475,7 @@ function baseShips(u: Universe, g: GameState, w: World, bodies: readonly Body[],
     const r = rng("corsair", base.at, w.at, stay), phase = r();
     // Mostly nobody: a ship about a third of the time in the base's own system, a tenth in one near it.
     if (phase >= (home ? 0.3 : 0.1)) continue;
-    const name = pirateName(r, w.allegiance), limit = kept({ body: main.key, mode: "clear" as Location["mode"] }, start);
+    const name = pirateName(r, w.allegiance), limit = kept({ body: main.key, mode: "clear" as Location["mode"] }, start, `${base.at}|${stay}`);
     let place: Contact["place"], mission: string, thrust = 1;
     if (ship) {
       // The base may be on a body far from the main world: the way there as well (the second naval run: AUs in hours).
@@ -495,7 +502,7 @@ function baseShips(u: Universe, g: GameState, w: World, bodies: readonly Body[],
  */
 function missionShips(u: Universe, g: GameState, w: World, bodies: readonly Body[], hours: number, main: Body, high: boolean,
   limitOf: (key: string, at: number) => { x: number; y: number },
-  kept: <L extends { body: string; mode: string }>(l: L, at: number) => L, lifted: (p: Contact["place"]) => Contact["place"]): Contact[] {
+  kept: <L extends { body: string; mode: string }>(l: L, at: number, who: string) => L, lifted: (p: Contact["place"]) => Contact["place"]): Contact[] {
   const out: Contact[] = [];
   const limitKm = (at: number) => outKm(limitOf(main.key, at));
   const still = (frame: string, p: [number, number]): Track => ({ frame, legs: [{ t0: 0, t1: Infinity, p0: p, v0: [0, 0], a: [0, 0] }], end: { kind: "stay", at: Infinity } });
@@ -511,15 +518,18 @@ function missionShips(u: Universe, g: GameState, w: World, bodies: readonly Body
         const spec = KINDS[t.kind], prev = t.route[at!.stop - 1]?.name ?? "deep space", next = t.route[at!.stop + 1]?.name ?? "deep space";
         const hoursIn = hours - s.arrive, stay = s.leave - s.arrive;
         const runIn = runHours(limitKm(s.arrive), spec.thrust, false), runOut = runHours(limitKm(s.arrive), spec.thrust, true) * 1.05;
-        const outStart = stay - runOut, inEnd = Math.max(0, Math.min(runIn, outStart - 4));
+        const outStart = stay - runOut, inEnd = runIn;
         // A ship running dark is given no berth: she keeps to orbit.
         const berthed = high && t.kind !== "Unknown", berth = { body: main.key, mode: (berthed ? "docked" : "orbit") as Location["mode"] };
         let place: Contact["place"], mission: string, thrust = 0;
-        if (hoursIn < inEnd) { place = { from: kept({ body: main.key, mode: "clear" as Location["mode"] }, s.arrive), to: berth, along: 0, period: 30, phase: 0, once: true }; mission = `inbound from ${prev}`; thrust = spec.thrust; }
-        else if (hoursIn >= outStart) { place = { from: berth, to: kept({ body: main.key, mode: "clear" as Location["mode"] }, s.arrive), along: 0, period: 30, phase: 0, once: true }; mission = `outbound for ${next}`; thrust = spec.thrust; }
+        // No time to run in, make port and run out again before she jumps: she keeps to the jump limit for her stay (the
+        // naval run, 18 December 2026: she was berthed the minute she arrived, to be caught only on her way out).
+        if (runIn + runOut + 4 > stay) { place = { ...kept({ body: main.key, mode: "clear" as Location["mode"] }, s.arrive, p.id), km: 2_000, bearing: 1 }; mission = `at the jump limit, bound for ${next}`; }
+        else if (hoursIn < inEnd) { place = { from: kept({ body: main.key, mode: "clear" as Location["mode"] }, s.arrive, p.id), to: berth, along: 0, period: 30, phase: 0, once: true }; mission = `inbound from ${prev}`; thrust = spec.thrust; }
+        else if (hoursIn >= outStart) { place = { from: berth, to: kept({ body: main.key, mode: "clear" as Location["mode"] }, s.arrive, p.id), along: 0, period: 30, phase: 0, once: true }; mission = `outbound for ${next}`; thrust = spec.thrust; }
         else { place = { body: main.key, mode: berth.mode, km: berthed ? 40 : 2_000, bearing: 1 }; mission = berthed ? `docked at the highport, bound for ${next}` : `in orbit, bound for ${next}`; }
         if ("from" in place) {
-          const run = hoursIn < inEnd ? runIn : runOut, from = hoursIn < inEnd ? s.arrive + (inEnd - runIn) : s.arrive + outStart;
+          const run = hoursIn < inEnd ? runIn : runOut, from = hoursIn < inEnd ? s.arrive : s.arrive + outStart;
           place.phase = -from / run; place.t0 = from;
         }
         out.push({ id: missionShipId(p.id, "target"), name: t.name, kind: t.kind, tons: t.tons, mission, thrust, transponder: t.kind !== "Unknown", ...(t.kind === "Unknown" ? { danger: t.heavy ? 2 as const : 0 as const } : {}), place: lifted(place), tl: w.profile.tech, job: p.id });
@@ -537,7 +547,7 @@ function missionShips(u: Universe, g: GameState, w: World, bodies: readonly Body
         if (!home && phase < 0.35) continue;
         const name = pirateName(r, w.allegiance);
         let place: Contact["place"], mission: string, thrust = 1;
-        const limit = kept({ body: main.key, mode: "clear" as Location["mode"] }, start);
+        const limit = kept({ body: main.key, mode: "clear" as Location["mode"] }, start, `${p.id}|${k}|${stay}`);
         if (ship) {
           // In the base's system: between the jump limit and the body the base is on.
           ({ place, mission, thrust } = ship(phase < 0.5, limit, limitKm(start) + kmBetween(main, baseBody)));

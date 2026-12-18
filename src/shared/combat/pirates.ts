@@ -16,9 +16,11 @@
  * - They lock their sensors on first, and repair what is hit.
  * - They break off, and run for good, when their hull is below two-thirds, their
  *   drive or every weapon is out, or they are clearly outgunned and already hurt.
- * - The law (a patrol, pirate hunters: foes.ts take.arrest) finishes the job: while we can still run and she can't clamp
- *   on, she goes on shooting at our drive, one aimed shot a round, and boards once we are dead in space. She doesn't
- *   leave for being unable to take us, as pirates do (the user's, 16 December 2026).
+ * - The law (a patrol, pirate hunters: foes.ts take.arrest) finishes the job: while we can still run and none of them
+ *   can clamp on, she goes on shooting at our drive, one aimed shot a round, and boards once we are dead in space. She
+ *   doesn't leave for being unable to take us, as pirates do (the user's, 16 December 2026). Once one of them can clamp
+ *   on, the rest hold fire as she does: a pinnace with nobody to board kept shooting while her Corsairs held theirs, and
+ *   wrecked the ship they wanted alive (the pirate run, 18 December 2026).
  * - Hunters come to destroy us (foes.ts KILL_TEMPER) shoot to kill with all they have, at any range, and never board.
  * - In a group, each ship fights on her own as above. Fighters and small craft (no boarders aboard) never dock:
  *   they shoot. Once half of a group is destroyed or disabled, the rest break off.
@@ -32,7 +34,7 @@ import { foeOf } from "./foes";
 import { LOCATIONS, type Location, type CombatShip, type Mount } from "./ships";
 import {
   firepower, breakOff, dock, heavyReaction, pointDefence, thrustNow, canFire, inRange, bandIndex, sensorReach, cantFire, check, say, lockOn, breakOurs, fixIt, jamIt, board, warheadIn,
-  elsewhere, enemyKeys, fightersAtHome, ourFire, theirShips, sheIsDown, WARD_KEY,
+  elsewhere, enemyKeys, fightersAtHome, ourFire, theirShips, sheIsDown, asSeenBy, WARD_KEY,
   type CombatState, type Pending, type PirateMind, type Reaction, type Side,
 } from "./engine";
 
@@ -75,6 +77,10 @@ const hasBoarders = (s: CombatState): boolean => {
 
 /** Whether she can clamp on to us as we are: boarders aboard, and more Thrust than ours (High Guard p125). */
 const canClamp = (s: CombatState): boolean => hasBoarders(s) && thrustNow(s, "pirate") > thrustNow(s, "player");
+
+/** Whether she or another of the law's ships with her, not running, can clamp on to us as we are. */
+const lawCanClamp = (s: CombatState): boolean =>
+  [s, ...(s.wing ?? []).filter((p) => !p.fleeing).map((p) => asSeenBy(s, p))].some((v) => lawmen(v) && canClamp(v));
 
 /**
  * Pirates called on three times and refused: a warning shot (the user's, 16 December 2026: ten calls running, and never a
@@ -201,8 +207,8 @@ function holdFire(s: CombatState): boolean | "away" {
   // another hit), so they stop early: from 70% at range, and from 40% even up close, where they board instead.
   const tp = (s.temper ?? foeOf(s.foe).temper);
   const hurt = tp.holdAt > 0 && them.hull <= them.hullMax * tp.holdAt, driveOut = thrustNow(s, "player") === 0;
-  // The law can't board us while we can still run from her: she shoots at the drive until we can't.
-  if (lawmen(s) && !driveOut && !canClamp(s)) return false;
+  // The law can't board us while we can still run from all of them: she shoots at the drive until we can't.
+  if (lawmen(s) && !driveOut && !lawCanClamp(s)) return false;
   const gunsOut = !them.mounts.some((m) => canFire(them, m) && m.groups.some((g) => !g.sand));
   return (hurt && !close) || (close && driveOut && gunsOut)
     || (tp.stopAt > 0 && them.hull <= them.hullMax * tp.stopAt && s.ships.pirate.hull >= s.ships.pirate.hullMax * (tp.soundAt ?? 0));

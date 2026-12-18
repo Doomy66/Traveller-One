@@ -58,6 +58,8 @@ export interface Foe {
   /** Their hail, and what heaving to means. */
   hail: string;
   comply: string;
+  /** What heaving to means where their power takes no prisoners (law.ts noQuarter), if it differs (inspectors: a fit is fired on). */
+  complyNoQuarter?: string;
   /** The log's line for heaving to, where "let them take what they wanted" doesn't fit. */
   complied?: string;
   ships: readonly { name: string; weight: number }[];
@@ -141,6 +143,8 @@ const INSPECTORS: Foe = {
   ...HUNTERS, id: "inspectors",
   hail: "We're hunting a pirate, and you fit the description. Heave to and stand by to be inspected.",
   comply: "They come aboard, hold the ship up to the description on the Advisory and look for what was stolen: if either fits they arrest the crew, and if not they let us go",
+  // At PRI 14 a fit isn't taken in: they cast off and open fire at Close (fights.ts standDown; the user's, 17 December 2026).
+  complyNoQuarter: "They come aboard, hold the ship up to the description on the Advisory and look for what was stolen: if either fits they take no prisoners, but cast off and open fire at Close range; if not they let us go",
   complied: "The ship heaved to, and the hunters came aboard to inspect her.",
   take: { ...HUNTERS.take, inspect: true },
   outcomes: { ...HUNTERS.outcomes, surrendered: "We surrendered, and the hunters came aboard to inspect the ship.", boarded: "The hunters fought their way aboard." },

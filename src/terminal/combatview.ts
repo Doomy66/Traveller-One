@@ -12,7 +12,7 @@
  * puts this view's own elements back each time and calls update().
  */
 import { esc, signed, cr, plural } from "../shared/text";
-import { canHush, hushCost } from "../shared/combat/game";
+import { canHush, canSpare, hushCost } from "../shared/combat/game";
 import { STEP_NAME, outcomeText, MOVE_COST, thrustNow, wardThrust, ammoText, defencesText, enemiesOf, boardingView, weGaveIn, type Action, type CombatState, type LogLine, type Pair, type Side } from "../shared/combat/engine";
 import { LOCATION_NAME, type Location } from "../shared/combat/ships";
 import { BAND_NAME, BAND_KM, BANDS } from "../shared/distance";
@@ -285,6 +285,14 @@ export function mountCombat(onAct: (id: string) => void, onClose: () => void, tr
         <span class="m">${esc(who.threat)}</span></p>
       <p class="m">Her call for help, if it got out, and other ships that saw still count.</p>`;
   };
+  // A mission's ship that struck to us: loot her, or take only what the job wants (combat/game.ts spareHer; the user's, 18 December 2026).
+  const spareHtml = (s: CombatState) => {
+    if (!canSpare(s)) return "";
+    const pick = (id: string, label: string, on: boolean) => `<button type="button" class="small" data-act="spare:${id}" ${on ? `disabled title="Chosen"` : ""}>${label}</button>`;
+    return `<p>Boarding her as we stand down, ${s.spare ? "we take only what the job wants, and leave her cargo and safe" : "we take her cargo and safe, as much as our hold will carry, with what the job wants"}:</p>
+      <p>${pick("loot", "Loot her", !s.spare)} ${pick("job", "Take only what the job wants", !!s.spare)}</p>
+      <p class="m">Her goods would be stolen goods aboard.</p>`;
+  };
   const button = (a: Action) => `<button type="button" class="${a.id === "done" ? "act" : a.id === "surrender" ? "small danger" : a.group === "react" ? "act react" : "small"}" data-act="${esc(a.id)}" ${a.disabled ? `disabled title="${esc(a.disabled)}"` : ""}>${esc(a.label)}${a.detail ? `<span class="m">${esc(a.detail)}</span>` : ""}</button>`;
 
   /** Their ships, in a group: each with her range and state, the one targeted marked; and those out of it. */
@@ -336,7 +344,7 @@ export function mountCombat(onAct: (id: string) => void, onClose: () => void, tr
     side.innerHTML = `<h2>Sensors <span class="red-alert">${s.training ? "Combat training" : "Red alert"}</span></h2>
       <p class="combat-range">${several ? `${esc(s.pending ? "Firing on us" : "Target")}: ${esc(s.ships.pirate.name)} · ` : ""}${esc(BAND_NAME[s.range])} range${s.docked ? ", docked" : ""}${s.dogfight?.on ? ` · dogfight: ${s.dogfight.winner === "player" ? `we have the edge (+2${s.dogfight.margin ? `, +${s.dogfight.margin} next round` : ""})` : s.dogfight.winner === "pirate" ? "they have the edge (−2 to us)" : "even"}` : ""}${s.salvos.length ? ` · ${s.salvos.map((v) => `${plural(v.missiles, "missile")} ${v.from === "player" ? "outbound" : "inbound"}${v.roundsLeft > 0 ? ` (${v.roundsLeft})` : ""}`).join(", ")}` : ""}</p>
       ${boardStrip(s)}
-      ${s.outcome ? `<div class="event${weGaveIn(s.outcome) || s.outcome === "destroyed" ? " court" : ""}"><p class="world"><b>${esc(outcomeText(s))}</b></p>${scuttleHtml(s)}${hushHtml(s)}<p><button type="button" class="act" data-act="close">Stand down</button></p></div>` : ""}
+      ${s.outcome ? `<div class="event${weGaveIn(s.outcome) || s.outcome === "destroyed" ? " court" : ""}"><p class="world"><b>${esc(outcomeText(s))}</b></p>${scuttleHtml(s)}${spareHtml(s)}${hushHtml(s)}<p><button type="button" class="act" data-act="close">Stand down</button></p></div>` : ""}
       ${who ? `<h3>${esc(who)}</h3>` : ""}
       <div class="combat-actions">
         ${acts.filter((a) => a.id === "done").map(button).join("")}

@@ -43,13 +43,14 @@ export function jumpOutcome(effect: number): JumpOutcome {
 
 /**
  * A time the rules give in dice ("1D hours", "6D hours") as a span rather
- * than whole steps: each die a random time between 0 and 6, added up. So 2D
- * hours is two random times of up to six hours, anywhere from minutes to
- * twelve hours, most often about six.
+ * than whole steps: each die a random time between half and six and a half,
+ * the die's 1 to 6 spread over the hour around each, so its mean is the book's
+ * 3.5 (the user's, 18 December 2026: from 0, a prize court's "1D days" took six
+ * hours). So 2D hours is anywhere from an hour to thirteen, most often about seven.
  */
 export function spanD(n: number, random: () => number = Math.random): number {
   let t = 0;
-  for (let i = 0; i < n; i++) t += random() * 6;
+  for (let i = 0; i < n; i++) t += 0.5 + random() * 6;
   return t;
 }
 

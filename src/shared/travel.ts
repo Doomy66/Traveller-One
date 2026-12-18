@@ -148,6 +148,19 @@ export function clearSpot(c: Clear, bodies: readonly Body[]): Location {
   return { mode: "space", body: top(nearestBody(c.x, c.y, bodies).body).key, x: c.x, y: c.y };
 }
 
+/**
+ * A ship's place clear of the jump shadows, fixed once she is there: kept as an offset from its body, so it moves with
+ * the body and no further. Worked out afresh each time, the shortest way out flipped from one side of the limit to the
+ * other as the bodies moved, and the ship with it (the corners run, 18 December 2026: a wreck left beside us 600,000 km
+ * off a few hours later). Any other place, or one already fixed, is returned as it is.
+ */
+export function clearKept(loc: Location, system: StarSystem, bodies: readonly Body[]): Location {
+  const k = loc.mode === "clear" && !loc.rel ? bodyByKey(bodies, loc.body) : undefined;
+  if (!k) return loc;
+  const b = centreOf(k), c = clearOf(system, bodies, b);
+  return { ...loc, rel: { x: c.x - b.x, y: c.y - b.y } };
+}
+
 /** Whether a point (AU) is inside any jump shadow: the star's or a body's (100 diameters). */
 export function inShadow(x: number, y: number, system: StarSystem, bodies: readonly Body[]): boolean {
   const px = x * AU_KM, py = y * AU_KM, starR = starShadowAu(system) * AU_KM;

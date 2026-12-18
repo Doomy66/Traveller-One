@@ -19,7 +19,7 @@ import { cap, cr, andList, possessive, plural } from "../shared/text";
 import { type GameState } from "../shared/game";
 import { dayOf, clockHours } from "../shared/calendar";
 import { missionText, crimeOf, lateDelivery, reportsAt, type Patron } from "../shared/patrons";
-import { SALVAGE_SHARE, goalsPay, goalsEarned, hourText, contractWith, cargoWorth, cargoInHer, whenOf as missionWhen, type Goal } from "../shared/missions";
+import { SALVAGE_SHARE, salvageOf, goalsPay, goalsEarned, hourText, contractWith, cargoWorth, cargoInHer, whenOf as missionWhen, type Goal } from "../shared/missions";
 import { goalsOf, handInOf, heldFor, missionComplete, reportHere, reportLate, reportPay, captivesOf, rescuedOf, uncovered, fitToMove, besideBlock, wreckOf, neverMoved, TOO_FAR, HER_FAULT, targetWhere } from "../shared/missionplay";
 import { letterCoversStop, prizeCrewFrom } from "../shared/marque";
 import { officialName } from "../shared/law";
@@ -155,8 +155,8 @@ export function missionViews(c: MissionContext) {
     const r = p.mission.rescue;
     if (!r || p.done || r.find === "bait" || r.stripped || r.salvaged || (r.found && r.find === "wreck")) return "";
     const pc = `${Math.round(SALVAGE_SHARE * 100)}%`, worth = cargoWorth([...r.ship.cargo, ...heldFor(g, p.id)]);
-    const parts = [r.want !== "vessel" ? `${pc} of her value if she's brought in (${cr(r.ship.value * SALVAGE_SHARE)})` : "",
-      r.want !== "cargo" && worth && !r.stripped ? `${pc} of her cargo's worth if it comes back (${cr(worth * SALVAGE_SHARE)})` : ""].filter(Boolean);
+    const parts = [r.want !== "vessel" ? `${pc} of her value if she's brought in (${cr(salvageOf(r.ship.value))})` : "",
+      r.want !== "cargo" && worth && !r.stripped ? `${pc} of her cargo's worth if it comes back (${cr(salvageOf(worth))})` : ""].filter(Boolean);
     return parts.length ? `her owners pay a salvage award: ${parts.join(", and ")}` : "";
   };
   /** The small print: what's aboard, warnings on the cargo, a pardon, safe conduct, the inspection. */
@@ -180,11 +180,13 @@ export function missionViews(c: MissionContext) {
     const hereW = c.world?.(g.at), rightSystem = g.at === h.at || (!!h.station && !!hereW && reportsAt(p, hereW, h.station, c.world));
     const berth = !g.ship.trip && !g.ship.jump && rightSystem && (g.ship.loc.mode === "docked" || g.ship.loc.mode === "landed");
     const wrong = berth && !h.onArrival ? ` <span class="loss">Not from this berth: ${h.station === "corsair" ? "land at the corsair base" : h.station ? `dock at the ${h.station} base` : "dock or land at the starport"}.</span>` : "";
+    // A world that has exiled us turns us away: said wherever the job has to go (the corners run, 18 December 2026).
+    const shut = (to: string) => ((g.ship.exiled ?? []).includes(to) ? " (it has exiled us, and will turn us away)" : "");
     // Handed in somewhere else first (a hijacked ship, a cargo, a packet or a person): said, so the two places read in order.
     const t = p.mission.target, first = t?.deliver && (p.mission.goals ?? []).some((x) => ["ship", "cargo", "data", "person"].includes(x.id) && !x.done)
-      ? `Deliver to ${place(t.deliver.at, t.deliver.name)} first, then r` : "R";
+      ? `Deliver to ${place(t.deliver.at, t.deliver.name)} first${shut(t.deliver.at)}, then r` : "R";
     const reportAt = h.polity ? `${first}eport at any ${h.station} base of ${esc(officialName(h.polity, p.where))}, for ${esc(h.who ?? p.who)} (given at ${at})`
-      : h.who ? `${first}eport to ${esc(h.who)} at ${at}` : `Deliver to ${at}${(g.ship.exiled ?? []).includes(h.at) ? ", which has exiled us and will turn us away" : ""}`;
+      : h.who ? `${first}eport to ${esc(h.who)} at ${at}${shut(h.at)}` : `Deliver to ${at}${shut(h.at)}`;
     return `<span class="m">${reportAt}${!h.onArrival ? "" : p.due && dayOf(p.due) < dayOf(g.date) && !lateDelivery(p) ? ", to close the job" : ": paid on arrival"}.</span>${wrong}`;
   };
   const status = (p: Patron, big = false) => `${due(p)} ${notes(p)} ${handIn(p, big)}`;

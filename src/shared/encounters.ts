@@ -37,6 +37,7 @@ import { policeBoard } from "./trade/contraband";
 import { huntersNear, warningOf } from "./law";
 import { PRIZE_SHARE } from "./marque";
 import { kindStats } from "./combat/targets";
+import { shipCalled } from "./combat/ships";
 import { atStarport } from "./bases";
 import { rng, diceFrom, dieOf } from "./seeded";
 import type { Lot } from "./trade/cargo";
@@ -374,8 +375,9 @@ interface Beaten { name: string; type: string; design?: string; tons: number }
 /** A ship beaten in a fight, as a find on the sensors `km` off, where the fight ended. */
 function ofFight(g: GameState, id: string, w: Beaten, km: number): Omit<Derelict, "what"> {
   // One of a kind the sensors don't know (a corsair) shows as Unknown (kinds.ts KNOWN_KINDS).
+  // Her type before her name, unless the name says it already ("Crooked Claw's pinnace": combat/ships.ts shipCalled).
   const known = KNOWN_KINDS.has(w.type), kind: ContactKind = known ? (w.type as ContactKind) : "Unknown";
-  return { id, at: g.at, found: g.date, name: known ? w.name : `${w.type} ${w.name}`, kind, tons: w.tons, design: w.design ?? w.type, dm: 0, hurt: "", fuel: 0, hold: 0, value: 0, near: Math.max(0.1, km) };
+  return { id, at: g.at, found: g.date, name: known ? w.name : shipCalled(w), kind, tons: w.tons, design: w.design ?? w.type, dm: 0, hurt: "", fuel: 0, hold: 0, value: 0, near: Math.max(0.1, km) };
 }
 
 /** A ship that struck to us: her prize to deal with. */
@@ -471,7 +473,8 @@ export function salvageFind(g: GameState, f: { id: string; name: string; dm: num
     if (n <= 3) {
       const dmg = dieOf(r);
       ship = { ...ship, condition: Math.max(0, ship.condition - dmg / SHIP.hullPoints) };
-      found.push(`a hazard: she started to break up as we worked, ${hullLoss(dmg, "of damage")}, and we had to cast off`);
+      // The work stops; we stay by her (the corners run, 18 December 2026: "we had to cast off", then took her cargo alongside).
+      found.push(`a hazard: she started to break up as we worked, ${hullLoss(dmg, "of damage")}, and the salvage stopped there`);
       hazard = true;
       break;
     }

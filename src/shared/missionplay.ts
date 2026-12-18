@@ -34,7 +34,7 @@ import { BAND_KM, kmText, kmBetween } from "./distance";
 import { asDisabled, boardAndLoot, cargoLeft, lootPrize, lostOf, transferring } from "./combat/game";
 import { kindStats } from "./combat/targets";
 import { isHeavyPirate } from "./combat/foes";
-import { SALVAGE_SHARE, stillAbout, herGone, herWreck, cargoInHer, goalsEarned, goalsPay, successOf, targetAt, cargoWorth, type HerFault, type Rescue, type TargetShip, type Goal, goalMet, areaRel, navysJob } from "./missions";
+import { stillAbout, herGone, herWreck, cargoInHer, goalsEarned, goalsPay, successOf, targetAt, cargoWorth, type HerFault, type Rescue, type TargetShip, type Goal, goalMet, areaRel, navysJob, baseSold, salvageOf } from "./missions";
 import { escortAfter, escortHeld, escortJob, herFaults, lostInFight, retaken, withEscort, type Escort } from "./escort";
 import { befriend, dropRegular, lateDelivery, letDown, lotMission, navyLetDown, nearestReportBase, regularOf, reportPolity, reportsAt, NOTHING_ABOARD, surveyName, patronOf, type Patron } from "./patrons";
 import type { CrewMember } from "./crew";
@@ -185,9 +185,9 @@ export function sweepBlock(g: GameState, p: Patron, inArea: boolean): string | n
   if (r.found) return "She has been found";
   if (g.ship.combat) return "In a fight";
   if (g.ship.jump) return "In Jump Space";
-  if (g.at !== r.at) return `In the ${r.atName} system`;
+  if (g.at !== r.at) return `Only in the ${r.atName} system`;
   if (g.ship.trip) return "Under way";
-  if (g.ship.loc.mode === "docked" || g.ship.loc.mode === "landed") return "Out in space";
+  if (g.ship.loc.mode === "docked" || g.ship.loc.mode === "landed") return "Must be out in space";
   if (!inArea) return "Fly to the search area first";
   if (doing(g, "sweep")) return "Already searching";
   return null;
@@ -266,7 +266,7 @@ export function startSweep(g: GameState, crew: readonly CrewMember[], id: string
         lines.push(`The ${r.rival!.name} found the ${s.name} first and had stripped her before we got there (${hoursText(strip)}): ${r.rival!.kind === "pirate" ? "she is a gutted wreck, her crew dead" : "her cargo is gone and the claim is theirs, the crew with them"}.`);
         found.dead = r.rival!.kind === "pirate" ? true : found.dead;
       }
-    } else lines.push(`Found her: the ${s.kind} ${s.name}, ${r.find === "bait" ? "running a distress beacon" : r.find === "wreck" ? "a dead wreck, her crew lost" : dead ? "crippled, her crew dead: a prize crew can bring her in, or she can be salvaged" : r.find === "frozen" ? "crippled, her crew frozen in the low berths" : "crippled, her crew alive"}.`);
+    } else lines.push(`Found her: the ${s.kind} ${s.name}, ${r.find === "bait" ? "running a distress beacon" : r.find === "wreck" ? "a dead wreck, her crew lost" : dead ? `crippled, her crew dead${neverMoved(r, p.at) ? `, ${neverMoved(r, p.at)}: she can't be moved, only salvaged` : ": a prize crew can bring her in, or she can be salvaged"}` : r.find === "frozen" ? "crippled, her crew frozen in the low berths" : "crippled, her crew alive"}.`);
     // A wreck is salvaged from Sensors, alongside her (wreckOf, salvageHer; the user's, 12 December 2026: the Piloting
     // pop-up's salvage and the mission's own buttons were two stories of one ship).
     const wreck = wreckOf(id, r, p.at);
@@ -711,6 +711,11 @@ export function missionAfterFight(g: GameState, c: CombatState, crew: readonly C
           { name: t.name, type: t.kind, tons: t.tons }, BAND_KM[c.range]));
         lines.push(`The ${t.name} is ours to take: at Sensors, alongside her.`);
       }
+      // Done with her, and nothing more to take: she goes on her way, and the log says so (the pirate run, 18 December
+      // 2026: she left the list without a word). One left on the sensors goes as any ship that struck does (pursuit.ts struckGo).
+      const after = patronOf(g, job.id);
+      if (after && ho === "yielded" && !stillAbout(after.mission) && t.goal !== "ship" && t.goal !== "pirate" && !c.scuttled && !(g.ship.derelicts ?? []).some((d) => d.beaten?.prizeOffer?.name === t.name))
+        lines.push(`Done with the ${t.name}, we let her go on her way.`);
     }
   }
   // A rival searcher beaten: she is gone, and so is her threat.
@@ -746,6 +751,10 @@ export function missionAfterFight(g: GameState, c: CombatState, crew: readonly C
         ? { ...d, beaten: { ...d.beaten, prizeOffer: { ...d.beaten.prizeOffer, held: r.taken } } } : d)) } : {}) } };
       lines.push(...r.lines);
     }
+    // Their boarders aboard us who gave up as their ship went out of the fight (combat/engine.ts): our prisoners, and
+    // captives for the job too (the naval run, 18 December 2026: they vanished).
+    const gaveUp = [...new Set([...(c.fallen ?? []).map((f) => f.boardFight), c.boardFight])].reduce((t, f) => t + (f?.gaveUp ?? 0), 0);
+    if (gaveUp) { const r = takeCaptives(g, crew, gaveUp, c.seed); g = r.g; lines.push(...r.lines); }
   }
   if (!lines.length) return g;
   return withHud({ ...g, ship: { ...g.ship, log: loggedInOrder(g, ...lines) } }, lines.map(missionLine));
@@ -849,9 +858,10 @@ function deliveredNow(g: GameState, p: Patron, here: boolean): Patron {
     if (here && !t.deliver && t.person && captivesOf(g, p.id) > 0) q = tick(q, "person", g.date);
   }
   if (m.anti) {
-    // Done the day the base was found, not today (playtest: the date moved on to each day we looked).
+    // Done the day the base was found, not today (playtest: the date moved on to each day we looked). Not one another
+    // job has paid for already (missions.ts baseSold).
     const found = (g.ship.corsairs ?? []).find((c) => c.at === m.anti!.base);
-    if (found) q = tick(q, "base", found.date);
+    if (found && !baseSold(g, found.at, p.id)) q = tick(q, "base", found.date);
     const captives = here ? captivesOf(g, p.id) : 0;
     if (captives) q = count(q, "captives", captives, g.date);
   }
@@ -986,10 +996,9 @@ export const heldFor = (g: GameState, id: string) => g.ship.hold.flatMap((l) => 
 export function salvageAward(g: GameState, p: Patron): { ship: number; cargo: number } {
   const r = p.mission.rescue;
   if (!r || !r.found || p.mission.trap || r.find === "bait") return { ship: 0, cargo: 0 };
-  const r100 = (n: number) => Math.round(n / 100) * 100;
-  const ship = r.want !== "vessel" && r.crewed ? r100(r.ship.value * SALVAGE_SHARE) : 0;
+  const ship = r.want !== "vessel" && r.crewed ? salvageOf(r.ship.value) : 0;
   const inHer = r.crewed && cargoInHer(r) ? r.ship.cargo : [];
-  const cargo = r.want !== "cargo" ? r100(cargoWorth([...heldFor(g, p.id), ...inHer]) * SALVAGE_SHARE) : 0;
+  const cargo = r.want !== "cargo" ? salvageOf(cargoWorth([...heldFor(g, p.id), ...inHer])) : 0;
   return { ship, cargo };
 }
 

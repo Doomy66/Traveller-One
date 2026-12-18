@@ -23,7 +23,7 @@ import { starportOf } from "../shared/starport";
 import { portFeature } from "../shared/ports";
 import type { GameState } from "../shared/game";
 import type { Universe, World } from "../shared/universe";
-import { authorityOf, watchText } from "../shared/law";
+import { authorityText, watchText } from "../shared/law";
 import { GOODS, banOf } from "../shared/trade/tables";
 import { SCAN_DAYS, SCAN_RANGE_KM, SCAN_TARGET, type lastScan } from "../shared/scan";
 import { groundText, TARGET_NAME, type LandingMark, type SpotTerrain } from "../shared/landing";
@@ -641,7 +641,7 @@ export function planetSideHtml(u: Universe, here: World, g: GameState, b: Body, 
   const sp = main ? starportOf(here.uwp, here.seed) : null;
   const law = main ? here.profile.law : ehexDigit((b.uwp ?? "")[6]);
   const banned = GOODS.filter((x) => !x.illegal && banOf(x, law) !== null).map((x) => x.name);
-  const auth = authorityOf(here, u), watch = watchText(g, here);
+  const watch = watchText(g, here);
   return `<h2>Sensors</h2>${seated}${belt}
     ${b.uwp && b.seed ? scanHtml(b, scan, !!landing && !landing.cannot, landing?.mark?.near) : ""}
     ${landing && b.uwp && b.seed ? landingHtml(b, landing) : ""}
@@ -655,7 +655,7 @@ export function planetSideHtml(u: Universe, here: World, g: GameState, b: Body, 
     </dl>` : `<p class="note">No starport.</p>`}
     <h3>Law</h3>
     <dl><dt>Law Level</dt><dd>${law}</dd>
-      <dt>Authority</dt><dd>${esc(auth.name)}</dd>
+      <dt>Authority</dt><dd>${esc(authorityText(here, u))}</dd>
       <dt>Banned</dt><dd>${banned.length ? esc(banned.join(", ")) + ", and all illegal goods" : "only illegal goods"}</dd>
       <dt>Watch lists</dt><dd>${watch ? `<span class="loss">${esc(watch)}</span>` : "not on them"}</dd>
       ${main && here.zone ? `<dt>Travel zone</dt><dd>${here.zone === "R" ? '<span class="loss">Red</span>' : '<span class="soon">Amber</span>'}</dd>` : ""}</dl>`;

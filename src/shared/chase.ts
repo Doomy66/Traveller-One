@@ -50,6 +50,9 @@ export interface Target {
   track: Track;
   /** Docked when targeted: her fixed course is to stay there, so the traffic is watched for her leaving, and her new course taken up then (the user's pick 13c, 14 December 2026). */
   docked?: boolean;
+  /** A find or a ship beaten in a fight (the contact's own), and the design she was: known for what she is while targeted (the corners run, 18 December 2026: a pinnace read as a Free Trader). */
+  derelict?: string;
+  design?: string;
 }
 
 /**
@@ -135,7 +138,8 @@ export function targetContact(t: Target, hour: number): Contact {
   // Her course in over, and there she stays.
   const lies = t.track.end.kind === "stay" && t.track.legs.length > 1 && hour >= t.track.legs[t.track.legs.length - 1]!.t0;
   return { id: t.id, name: t.name, kind: t.kind, tons: t.tons, mission: lies ? "in orbit" : t.mission, transponder: t.transponder, thrust: lit ? 1 : 0,
-    place: { body: t.track.frame, mode: "space", km: 0, bearing: 0 }, track: t.track, ...(t.fleet ? { fleet: t.fleet } : {}), ...(t.danger !== undefined ? { danger: t.danger } : {}) };
+    place: { body: t.track.frame, mode: "space", km: 0, bearing: 0 }, track: t.track, ...(t.fleet ? { fleet: t.fleet } : {}), ...(t.danger !== undefined ? { danger: t.danger } : {}),
+    ...(t.derelict ? { derelict: t.derelict } : {}), ...(t.design ? { design: t.design } : {}) };
 }
 
 /** Two burns, the first for `s` of `T` hours, from p0 at v0 to p1 at v1: the thrusts (km/h²). */

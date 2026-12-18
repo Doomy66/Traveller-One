@@ -4,7 +4,8 @@
  * What we loot from a ship is stolen, a pirate's too: it was somebody's before it was theirs. What a letter of marque
  * covers is ours. Stolen goods are no crime to carry, and no search looks for them, but the open market won't have them:
  * - A corsair base buys them as it buys anything, at its full price (market.ts sell; contraband.ts sellBlack), and so does
- *   a world of Law Level 0, where nobody asks.
+ *   a world of Law Level 0, where nobody asks; a small one has few such buyers, each wanting less (market.ts stolenBuyers),
+ *   and one nobody lives on has none.
  * - Any black market we deal with cleans them, for CLEAN_SHARE of their market value: then they sell like any others.
  * - A starport, or a naval or scout base, takes them as lost property, for a prize court's share of their market value.
  * Goods found adrift (a derelict's) were nobody's, so they aren't stolen.
