@@ -21,7 +21,9 @@ import { PORT_INK } from "./inks";
 import { zoomSlider } from "./html";
 
 /** A body scanned closely enough to count: its dashed ring on the map (not the cyan of a class B port). */
+import { BASE_MARK } from "../shared/bases";
 const SCANNED_INK = "#c9a6ff";
+const CORSAIR_INK = BASE_MARK.corsair.ink;
 
 export type { Body };
 
@@ -53,6 +55,8 @@ export interface SystemViewOptions {
   fields?: () => { x: number; y: number; label: string; here: boolean; belt: string }[];
   /** The bodies scanned closely enough to count (corsair.ts scannedClosely), by key, asked every frame: a small mark on each. */
   scanned?: () => ReadonlySet<string>;
+  /** The bodies with a corsair base we have found (corsair.ts), by key: a violet diamond by each (the user's, 20 December 2026). */
+  corsairs?: () => ReadonlySet<string>;
 }
 
 /** The view kept between drawings of a map (SystemViewOptions.keep). */
@@ -350,7 +354,7 @@ export function mountSystemView(
     // Bodies. Their names are gathered and placed afterwards, clear of one another.
     const dots: { b: Body; x: number; y: number; r: number }[] = [];
     const labels: { b: Body; x: number; y: number; size: number; port: string | null }[] = [];
-    const scannedSet = opts.scanned?.();
+    const scannedSet = opts.scanned?.(), corsairSet = opts.corsairs?.();
     for (const b of bodies) {
       if (b.kind === "belt" && !b.main) continue; // the dotted ring is the belt
       if (!visible(b)) continue;
@@ -388,6 +392,12 @@ export function mountSystemView(
         ctx.strokeStyle = SCANNED_INK; ctx.lineWidth = 1.6; ctx.setLineDash([3, 2.5]);
         ctx.beginPath(); ctx.arc(x, y, size + (port ? 8.5 : 4), 0, Math.PI * 2); ctx.stroke();
         ctx.setLineDash([]); ctx.lineWidth = 1;
+      }
+      // A corsair base found there: a violet diamond, top right, one size at any zoom.
+      if (corsairSet?.has(b.key)) {
+        ctx.font = "15px Segoe UI Symbol, Segoe UI, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillStyle = CORSAIR_INK; ctx.fillText("◆", x + size + (port ? 10 : 7), y - size - (port ? 8 : 6));
+        ctx.textAlign = "start"; ctx.textBaseline = "alphabetic";
       }
       dots.push({ b, x, y, r: size + (port ? 4 : 1) });
       const labelled = b === selected || b === hover || b.main || !!port || b.kind === "giant" || isStation(b)
@@ -615,6 +625,9 @@ export function mountSystemView(
         ...(opts.scanned ? [{ text: "Scanned", draw: (x: number, y: number) => {
           ctx.fillStyle = COLOUR.world; ctx.beginPath(); ctx.arc(x, y, 3, 0, Math.PI * 2); ctx.fill();
           ctx.strokeStyle = SCANNED_INK; ctx.lineWidth = 1.6; ctx.setLineDash([3, 2.5]); ctx.beginPath(); ctx.arc(x, y, 7, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); } }] : []),
+        ...(corsairSet?.size ? [{ text: "Corsair base (found)", draw: (x: number, y: number) => {
+          ctx.font = "13px Segoe UI Symbol, Segoe UI, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+          ctx.fillStyle = CORSAIR_INK; ctx.fillText("◆", x, y); ctx.textAlign = "start"; ctx.textBaseline = "alphabetic"; } }] : []),
         { text: "Jump shadow", draw: (x, y) => {
           ctx.beginPath(); ctx.arc(x, y, 7, 0, Math.PI * 2); ctx.fillStyle = SHADOW_FILL; ctx.fill();
           ctx.strokeStyle = SHADOW_EDGE; ctx.lineWidth = 1.2; ctx.setLineDash([2, 3]); ctx.stroke(); ctx.setLineDash([]); } },

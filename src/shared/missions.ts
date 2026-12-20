@@ -11,7 +11,7 @@
  */
 import { tonsOf } from "./trade/cargo";
 import { andList, plural } from "./text";
-import { type Dice, pickOf } from "./seeded";
+import { type Dice, dice, pickOf } from "./seeded";
 import { shipName, pirateName } from "./shipnames";
 import { parsecs, systemOfWorld, type Universe, type World } from "./universe";
 import { dayOf, addDays, clockHours } from "./calendar";
@@ -380,7 +380,7 @@ export const cargoWorth = (c: readonly Cargo[]) => c.reduce((t, x) => t + (GOODS
 
 /** Worlds the fuelled course reaches in `jumps` of the ship's jump (here first), by the fewest jumps, not a straight line. */
 const within = (u: Universe, g: GameState, here: World, jumps: number, f: (w: World) => boolean = () => true) =>
-  [...jumpsFrom(u, here, reachOf(g), jumps, fuelPlanFor(g)).keys()].filter(f).sort((a, b) => parsecs(here, a) - parsecs(here, b));
+  [...jumpsFrom(u, here, reachOf(g), jumps, fuelPlanFor(g, u)).keys()].filter(f).sort((a, b) => parsecs(here, a) - parsecs(here, b));
 
 /**
  * Where a job is reported: a naval or scout base's at any base of its kind and power (patrons.ts reportsAt), whose
@@ -446,7 +446,7 @@ function rescueMission(u: Universe, g: GameState, here: World, d: Dice, want: Wa
   if (want === "cargo") goals.push({ id: "cargo", text: `her cargo (${tonsOf(cargo)} t) brought back to ${backText(here, who)}`, pay: round100(worth / 4), tons: tonsOf(cargo) });
   if (want === "vessel") goals.push({ id: "vessel", text: `the ${name} brought in to ${backText(here, who)}`, pay: salvageOf(value) });
   // There and back by the fuelled course, and two weeks to search.
-  const jumps = jumpsFrom(u, here, reachOf(g), 2, fuelPlanFor(g)).get(w) ?? 2;
+  const jumps = jumpsFrom(u, here, reachOf(g), 2, fuelPlanFor(g, u)).get(w) ?? 2;
   const days = jobDays(21, jumps, 14, true);
   const whose = whole ? "Her crew and the ship herself are what matter" : want === "crew" ? "Her crew are what matter" : want === "cargo" ? "Her cargo is what matters" : "The ship herself is what matters";
   const brief = `The ${kind} ${name} went missing on ${lost} in the ${w.name} system, last heard ${where}. ${whose}. ${rival ? "Others may be looking for her too. " : ""}Search the area (Piloting) once there.`;
@@ -473,14 +473,40 @@ function routeOf(u: Universe, g: GameState, here: World, d: Dice): Stop[] | null
   const route: Stop[] = [];
   let at = start;
   for (let i = 0; i < 3; i++) {
-    const stay = 30 + d.d6() * 3 + d.d6() * 24;
+    const stay = stayOf(d);
     route.push({ at: at.at, name: at.name, arrive, leave: arrive + stay });
-    const next = u.worlds.filter((w) => w !== at && parsecs(at, w) <= 2 && canTrade(w) && !route.some((s) => s.at === w.at));
-    if (!next.length) break;
-    at = pickOf(d, next);
+    const next = onward(u, at, route, d);
+    if (!next) break;
+    at = next;
     arrive = arrive + stay + 7 * 24 + d.d6();
   }
   return route;
+}
+
+/** How long a target ship stays at a stop, hours: a day and a half and 1D days. */
+const stayOf = (d: Dice) => 30 + d.d6() * 3 + d.d6() * 24;
+
+/** Where a target ship goes on to from `at`: a world within 2 parsecs that trades, not one of her last three stops. */
+function onward(u: Universe, at: World, route: readonly Stop[], d: Dice): World | null {
+  const next = u.worlds.filter((w) => w !== at && parsecs(at, w) <= 2 && canTrade(w) && !route.slice(-3).some((s) => s.at === w.at));
+  return next.length ? pickOf(d, next) : null;
+}
+
+/**
+ * A target ship sailing on past the end of her route, so she can still be found (the user's, 20 December 2026: missed
+ * at her last stop, she was nowhere at all): more stops, each rolled from the one before, until one leaves after
+ * `until`. Null if her route reaches that far already.
+ */
+export function sailedOn(u: Universe, t: TargetShip, until: number): Stop[] | null {
+  const out = [...t.route];
+  while (out.at(-1)!.leave < until) {
+    const s = out.at(-1)!, w = u.byHex.get(s.at), d = dice(t.name, s.at, Math.round(s.leave), "sails on");
+    const to = w && onward(u, w, out, d);
+    if (!to) break;
+    const arrive = s.leave + 7 * 24 + d.d6();
+    out.push({ at: to.at, name: to.name, arrive, leave: arrive + stayOf(d) });
+  }
+  return out.length > t.route.length ? out : null;
 }
 
 /** Where a target ship is at a game hour: at a stop (its index), in jump to the next, or gone past her last. */
@@ -544,7 +570,7 @@ function targetMission(u: Universe, g: GameState, here: World, d: Dice, goal: Ta
   // Until she leaves her last stop, then the fuelled course from there to where it is delivered, and a little.
   const last = route[route.length - 1]!, lastLeave = last.leave;
   const fromW = u.byHex.get(last.at), toW = u.byHex.get(deliver?.at ?? here.at);
-  const onward = fromW && toW ? courseJumps(u, fromW, toW, reachOf(g), fuelPlanFor(g)) ?? 2 : 2;
+  const onward = fromW && toW ? courseJumps(u, fromW, toW, reachOf(g), fuelPlanFor(g, u)) ?? 2 : 2;
   const days = Math.ceil((lastLeave - clockHours(g)) / 24) + (onward ? jobDays(14, onward, 2) : 14);
   return { kind: "target", text, to: deliver?.at ?? here.at, toName: deliver?.name ?? here.name, days, pay: 0, goals, brief, target, ...(spyWord ? { spy: spyWord } : {}) };
 }

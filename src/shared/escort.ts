@@ -81,7 +81,7 @@ export function escortMission(u: Universe, g: GameState, here: World, d: Dice, n
   const kind = pickOf(d, navy ? NAVY_SHIPS : PATRONS_SHIPS), name = shipName(d.random), ship = built({ name, kind });
   const range = ship.jump ?? 0, reach = Math.min(SHIP.jump, range), want = Math.ceil(d.d6() / 2);
   // Where she is for: one to three jumps off, as near to what the die says as there is; the Navy's to a naval base if one is.
-  const all = [...jumpsFrom(u, here, reach, 3, fuelPlanFor(g))].filter(([w]) => w !== here && tradesWithUs(g, w));
+  const all = [...jumpsFrom(u, here, reach, 3, fuelPlanFor(g, u))].filter(([w]) => w !== here && tradesWithUs(g, w));
   for (let jumps = want; jumps > 0; jumps--) {
     const at = all.filter(([, n]) => n === jumps).map(([w]) => w), bases = navy ? at.filter((w) => hasNavalBase(w)) : [];
     if (!at.length) continue;

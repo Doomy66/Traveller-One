@@ -296,7 +296,7 @@ The Engineer (j-drive) check is at DM-${depth === 2 ? 8 : 4}: ${Math.round(jumpC
     });
   };
   // Courses go only where the fuel allows, refuelling at ports that sell it or gas giants the ship can skim.
-  const map = mountStarMap(view, u, here, { jump: range, onSelect: render, fuel: fuelPlanFor(S.game!), marks: () => missionWorlds(S.game!, u), corsairs: () => S.game!.ship.corsairs ?? [], wanted: () => wantedMarks(S.game!, u) });
+  const map = mountStarMap(view, u, here, { jump: range, onSelect: render, fuel: fuelPlanFor(S.game!, u), marks: () => missionWorlds(S.game!, u), corsairs: () => S.game!.ship.corsairs ?? [], wanted: () => wantedMarks(S.game!, u) });
   // Opened afresh with a plot made or under way, the system it was plotted for; redrawn in place,
   // the destination chosen before the redraw (if the ship has not moved off since).
   const plotNow = plottingNow(S.game!)?.plot ?? S.game!.ship.plot;

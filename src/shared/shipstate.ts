@@ -243,6 +243,8 @@ export interface LawRecord {
   marque?: import("./marque").Marque;
   /** A letter asked for, its answer still to come (marque.ts marqueAnswer). */
   marqueAsked?: import("./marque").MarqueAsk;
+  /** A corsair base's forger at work on our record, a power at a time (trade/contraband.ts doctorAtBase, forgingDue). */
+  forging?: import("./trade/contraband").Forging[];
   /** When each power last refused us a letter of marque. */
   marqueTried?: Record<string, string>;
   /** Prizes in company (marque.ts). */

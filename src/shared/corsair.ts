@@ -55,8 +55,8 @@ export function hasHiddenBase(w: World): boolean {
   return d6(`${w.seed}|corsair|1`) + d6(`${w.seed}|corsair|2`) + dm >= target;
 }
 
-/** How near a hidden base its ships are about, parsecs. */
-const BASE_REACH = 2;
+/** How near a hidden base its ships are about, parsecs; its forger's reach too (trade/contraband.ts baseDoctoring). */
+export const BASE_REACH = 2;
 const basesNear = new Map<string, World[]>();
 /** The hidden corsair bases within BASE_REACH parsecs of a world (its own included), worked out once. */
 export function hiddenBasesNear(u: Universe, w: World): World[] {

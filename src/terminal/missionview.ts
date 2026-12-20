@@ -18,11 +18,12 @@ import { missionShipId } from "../shared/contactid";
 import { cap, cr, andList, possessive, plural } from "../shared/text";
 import { type GameState } from "../shared/game";
 import { dayOf, clockHours } from "../shared/calendar";
-import { missionText, crimeOf, lateDelivery, reportsAt, type Patron } from "../shared/patrons";
+import { missionText, crimeOf, lateDelivery, reportsAt, regularOf, type Patron } from "../shared/patrons";
 import { SALVAGE_SHARE, salvageOf, goalsPay, goalsEarned, hourText, contractWith, cargoWorth, cargoInHer, whenOf as missionWhen, type Goal } from "../shared/missions";
 import { goalsOf, handInOf, heldFor, missionComplete, reportHere, reportLate, reportPay, captivesOf, rescuedOf, uncovered, fitToMove, besideBlock, wreckOf, neverMoved, TOO_FAR, HER_FAULT, targetWhere, scoutWord } from "../shared/missionplay";
 import { letterCoversStop, prizeCrewFrom } from "../shared/marque";
-import { authorityOf, lawNow, officialName } from "../shared/law";
+import { authorityOf, honourTitle, lawNow, officialName } from "../shared/law";
+import { honourOf } from "../shared/honours";
 import { isGone } from "../shared/traffic";
 import type { CrewMember } from "../shared/crew";
 import { escortHeld } from "../shared/escort";
@@ -32,10 +33,13 @@ import type { Universe, World } from "../shared/universe";
 import { S } from "./session";
 import { inspectionBlock } from "../shared/tasks";
 
-/** A contact met at a naval, scout or corsair base: the base's mark from the star map after their name, its kind on hover. */
-export const baseMark = (station: Station | undefined): string => {
-  const b = station ? BASE_MARK[station] : undefined;
-  return b ? ` <span class="base-mark" style="color:${b.ink}" title="Met at a ${b.name}">${b.glyph}</span>` : "";
+/**
+ * A contact met at a naval, scout or corsair base: the base's mark from the star map after their name, its kind on
+ * hover; one more for each honours level their jobs have brought us (honours.ts; the user's, 19 December 2026).
+ */
+export const baseMark = (station: Station | undefined, done = 0): string => {
+  const b = station ? BASE_MARK[station] : undefined, level = station === "naval" || station === "scout" ? honourOf(done) : 0;
+  return b ? ` <span class="base-mark" style="color:${b.ink}" title="Met at a ${b.name}${level ? `; ${honourTitle(station as "naval" | "scout", level).toLowerCase()} for their jobs` : ""}">${b.glyph.repeat(1 + level)}</span>` : "";
 };
 
 export interface MissionContext {
@@ -115,7 +119,7 @@ export function missionViews(c: MissionContext) {
     const w = c.world?.(p.at), base = w ? basesAt(w).find((b) => b.kind === p.station) : undefined;
     return `the ${p.where} ${base?.title ?? (p.station === "naval" ? "Naval Base" : "Scout Base")}`;
   };
-  const head = (p: Patron) => `<b>${esc(p.who)}${baseMark(p.station)}</b><span class="m">${esc(p.title)}${p.mission.official && !p.station ? `, an official of ${esc(officialName(p.mission.official, p.where))}` : ""}${p.regular ? `, a regular${p.betterOf || p.rate ? ` (${[p.betterOf ? "the better paid of two jobs" : "", p.rate ? `${p.rate} times the pay` : ""].filter(Boolean).join(", at ")})` : ""}` : ""}; ${p.regular ? "called on" : "met"} at ${esc(metAt(p))} on ${p.met}</span>`;
+  const head = (p: Patron) => `<b>${esc(p.who)}${baseMark(p.station, regularOf(g.ship.regulars, p)?.done)}</b><span class="m">${esc(p.title)}${p.mission.official && !p.station ? `, an official of ${esc(officialName(p.mission.official, p.where))}` : ""}${p.regular ? `, a regular${p.rate ? ` (${p.rate} times the pay)` : ""}` : ""}; ${p.regular ? "called on" : "met"} at ${esc(metAt(p))} on ${p.met}</span>`;
   /** What its crime means, for the mark's hover and the right panel. */
   const crimeText = (p: Patron) => {
     const m = p.mission, k = crimeOf(m);

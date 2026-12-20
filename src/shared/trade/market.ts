@@ -788,7 +788,7 @@ export function routesFrom(u: Universe, here: World, g: GameState, crew: readonl
   const noMail = !!g.ship.noMailUntil && dayOf(g.ship.noMailUntil) > today;
   // Worlds the ship can reach in one jump (FREIGHT_JUMPS).
   const reach = reachOf(g);
-  const fuel = fuelPlanFor(g);
+  const fuel = fuelPlanFor(g, u);
   // The port's feature and this period's event (ports.ts); a corsair base has neither.
   const fx = portEffects(here, period, base ? `${here.at}/base` : here.at);
   // A hero in the news here (honours.ts heroAt; the user's, 18 December 2026): passengers seek the ship out, DM+1.

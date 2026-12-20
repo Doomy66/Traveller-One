@@ -36,7 +36,7 @@ import { whenOf, later, now } from "../shared/gameclock";
 import { writeGame } from "../shared/store";
 import { type Chart, chartOf, type Courses, coursesFrom, wireCourses } from "./courses";
 import { sosHtml, eventsHtml, wireEvents } from "./pilotevents";
-import { mapOptions } from "./pilotmap";
+import { mapOptions, corsairRow } from "./pilotmap";
 import { bodyHead, bodyRows, systemRows, scannedRow } from "./bodyrows";
 import { systemFinder, wireSystemFinder, systemBrowser } from "./systembrowser";
 
@@ -192,6 +192,7 @@ export function piloting(): () => void {
       <h3>Ship</h3>
       ${trip ? "" : `<p class="world"><b>${esc(describe(loc, bodies))}</b></p>`}
       <dl>
+        ${corsairRow(here.at, bodies, true)}
         <dt>Shadows</dt><dd>${clearHere(loc, system, bodies) ? "clear of them all" : `inside ${shadowNames}; clear ${kmText(clear.km)} out, any way`}</dd>
         <dt>Thrust</dt><dd>${SHIP.thrust} G <span class="m">${esc(SHIP.type)} manoeuvre drive</span></dd>
         <dt>Fuel</dt><dd>${Math.round(g.ship.fuel)} of ${SHIP.fuelCapacity} t${fuelSplit(g)}</dd>

@@ -72,8 +72,8 @@ function askHtml(d: Dealings): string {
   const regs = regularsHere(g, here.at, stationHere(g) ?? "port");
   const regsHtml = regs.length ? `<h3>Regulars</h3>${regs.map((r) => { const why = callBlock(g, r, u), hero = heroCallDM(g, r, u);
     // Nothing more from them this month (called on already, or nothing to give): the whole entry greys out (the user's).
-    return `<p${spentThisMonth(g, r, u) ? ` class="spent"` : ""}><button type="button" class="small" data-callon="${esc(r.id)}" ${why ? `disabled title="${esc(why)}"` : ""}>Call on ${esc(r.who)}${baseMark(r.station)} · 1D hours</button>
-      <span class="m">${esc(r.title)}: ${plural(r.done, "mission")} done for them since ${r.since}. No check: work on 1D 4+${r.done > 1 ? ` (DM+${regularDM(r)} for the missions done)` : ""}${hero ? ` (DM+${hero}, a hero here)` : ""}${r.done >= 3 ? `, the better paid of two jobs, at ${regularPay(r.done)} times the pay` : ""}, else news on 1D 4+. Once a month, or again at once after a job done for them.${honourText(r)}</span></p>`; }).join("")}` : "";
+    return `<p${spentThisMonth(g, r, u) ? ` class="spent"` : ""}><button type="button" class="small" data-callon="${esc(r.id)}" ${why ? `disabled title="${esc(why)}"` : ""}>Call on ${esc(r.who)}${baseMark(r.station, r.done)} · 1D hours</button>
+      <span class="m">${esc(r.title)}: ${plural(r.done, "mission")} done for them since ${r.since}. No check: work on 1D 4+${r.done > 1 ? ` (DM+${regularDM(r)} for the missions done)` : ""}${hero ? ` (DM+${hero}, a hero here)` : ""}${r.done >= 3 ? `, at ${regularPay(r.done)} times the pay` : ""}, else news on 1D 4+. Once a month, or again at once after a job done for them.${honourText(r)}</span></p>`; }).join("")}` : "";
   return `${last ? `<p class="m">Last time: ${esc(last.replace(/^\S+ /, ""))}</p>` : ""}
     ${station === "naval" ? standingText("naval", "Naval Intelligence gives bigger jobs to ships it trusts", "an officer") : station === "scout" ? standingText("scout", "The news comes in through a scout base, and the Scout Service gives bigger jobs to ships it trusts", "a surveyor") : ""}
     <p><button type="button" class="act" id="ask-round" ${asking ? `disabled title="Already asking round"` : ""}>Ask round for work and rumours · 1D hours</button>
@@ -153,7 +153,9 @@ export function wireContacts(root: HTMLElement, d: Dealings): void {
       const o = reportOutlook(g0, set.report);
       if (o && o.how !== "full" && !confirm(`${o.how === "late" ? `Done only after the due date (${patronOf(g0, set.report)?.due}): reporting now ends it as late, unpaid.` : o.how === "none" ? "Nothing of this mission is done yet: reporting now ends it as failed, unpaid." : "This mission is only done in part: reporting now ends it, paid for what's done."}${o.missing.length ? `
 
-Not done: ${o.missing.join("; ")}.` : ""}
+Not done: ${o.missing.join("; ")}.` : ""}${(() => { const d = patronOf(g0, set.report)?.mission.target?.deliver; return d ? `
+
+A ship, cargo, data or person taken for this job is handed in first at the ${d.name} starport (the highport or downport, not a base); then report the job.` : ""; })()}
 
 Report it anyway?`)) return;
       const r = reportMission(g0, set.report, (at) => S.universe!.byHex.get(at)); writeGame(r.g, crewBack(S, r.back)); show("comms");

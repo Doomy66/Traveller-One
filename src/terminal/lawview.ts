@@ -14,8 +14,7 @@ import { favourCallsOn, setFavourCalls, noticesIn, wipeNotices, navyBarIn, liftN
 import { chance as chance2D } from "../shared/skills";
 import { atMarket, canTrade, saleValue } from "../shared/trade/market";
 import { atCorsairBase, baseRumourDisproved, scoutsCleared } from "../shared/corsair";
-import { baseDoctoring, doctorAtBase } from "../shared/trade/contraband";
-import { doing } from "../shared/tasks";
+import { forgerHtml, wireForger } from "./blackview";
 import { written } from "./shell";
 
 /** Asking the Navy for a letter of marque (marque.ts), on Comms at a naval base. */
@@ -171,16 +170,8 @@ export function lawSection(g: GameState, u: Universe, here: World): string {
   const basesHtml = bases.length
     ? `<table class="trade"><tr><th>System</th><th>Where</th><th class="num">Parsecs</th></tr>${bases.map((x) => `<tr><td>${esc(x.w?.name ?? x.at)}<span class="m">${esc(x.w ? authorityOf(x.w, u).name : "")}</span></td><td>${x.text}<span class="m">${x.note}</span></td><td class="num">${x.pc === 0 ? "here" : x.pc}</td></tr>`).join("")}</table>`
     : `<p class="note">None known. A Detailed Scan of a world finds one hidden there (Effect 4+), and rumours tell of others.</p>`;
-  // Landed at one: its forger.
-  let forger = "";
-  if (atCorsairBase(g)) {
-    const d = baseDoctoring(g, here), busy = doing(g, "doctor");
-    const why = !d ? null : busy ? "Already dealing with an official" : d.cost > g.ship.credits ? `The account has ${cr(g.ship.credits)}` : null;
-    forger = `<h3>The base's forger</h3>${d ? `<p>For ${cr(d.cost)}, ${esc(d.clears.join("; "))} can go missing from ${esc(possessive(d.auth.name))} records.</p>
-      <p><button type="button" class="act" id="law-basedoctor" ${why ? `disabled title="${esc(why)}"` : ""}>Have our record with ${esc(d.auth.name)} doctored · ${cr(d.cost)}, 1D days</button>
-      <span class="m">certain; only ${esc(possessive(d.auth.name))}, whose space this is; the PRI stays</span></p>`
-      : `<p class="note">${esc(authorityOf(here, u).name.replace(/^the /, "The "))}, whose space this is, has nothing on us to doctor.</p>`}`;
-  }
+  // Landed at one: its forger (on Comms' Contacts too, with the black market).
+  const forger = atCorsairBase(g) ? forgerHtml(g, here, u) : "";
   // Prizes waiting to be handed in come first: at the foot of the column the button was missed (the user's, 15 December 2026).
   const prizesHtml = prizesSection(g, u, here), first = (g.ship.prizes ?? []).length > 0;
   return `${first ? prizesHtml.replace("<h3>", '<h3 class="top">') : ""}<h3${first ? "" : ' class="top"'}>Pirate rating</h3>${nameHtml}
@@ -189,20 +180,20 @@ export function lawSection(g: GameState, u: Universe, here: World): string {
     ${ports.length ? `<h3>At ports</h3><ul>${ports.join("")}</ul>` : ""}
     ${marqueSection(g).replace('<h3 class="top">', "<h3>")}${first ? "" : prizesHtml}
     <h3>Corsair bases</h3>${basesHtml}${forger}
-    <details class="why how"><summary>How this works</summary><p class="note">Each power keeps its own record on the ship (the Drinaxian Companion pp70-73, and house rules), and the record stays with the ship if she is laid up or traded in; an extradition request, with its bounty, follows the crew. The Warning is what gets us arrested; an extradition request reaches other powers' ports too, and this one's when the crew fly another ship. A starport official, found through the black market, can doctor one entry off the local power's lists, for a price and a check. A corsair base pays no heed to any of it, and its forger reworks the record with the power whose space it is in: the Warning, the Advisory, the extradition request and the hunters, for five times a starport official's price, with no check.</p></details>`;
+    <details class="why how"><summary>How this works</summary><p class="note">Each power keeps its own record on the ship (the Drinaxian Companion pp70-73, and house rules), and the record stays with the ship if she is laid up or traded in; an extradition request, with its bounty, follows the crew. The Warning is what gets us arrested; an extradition request reaches other powers' ports too, and this one's when the crew fly another ship. A starport official, found through the black market, can doctor one entry off the local power's lists, for a price and a check. A corsair base pays no heed to any of it, and its forger reworks the record with any power within 2 parsecs of it: the Warning, the Advisory, the extradition request and the hunters, for five times a starport official's price, with no check.</p></details>`;
 }
 
 /** The Law tab's buttons: the prize court, the corsair base's forger. */
 export function wireLaw(b: HTMLElement, u: Universe, here: World): void {
+  wireForger(b, here, u);
   b.addEventListener("click", (e) => {
-    const el = (e.target as HTMLElement).closest<HTMLElement>("[data-prizecourt], [data-prizego], #law-basedoctor, [data-favourwipe], [data-favourbar], #law-favourcalls");
+    const el = (e.target as HTMLElement).closest<HTMLElement>("[data-prizecourt], [data-prizego], [data-favourwipe], [data-favourbar], #law-favourcalls");
     if (!el || (el as HTMLButtonElement).disabled) return;
     // Admiral's favours (favours.ts): spent on asking.
     const name = el.dataset.name ?? "";
     if (el.id === "law-favourcalls") written(setFavourCalls(S.game!, !favourCallsOn(S.game!)));
     else if (el.dataset.favourwipe) { if (confirm(`Call in an Admiral's favour to have our record with ${name} wiped?`)) written(wipeNotices(S.game!, el.dataset.favourwipe, name)); }
     else if (el.dataset.favourbar) { if (confirm(`Call in an Admiral's favour to have ${possessive(name)} Navy forget the ${el.dataset.count === "1" ? "job" : "jobs"} we let down?`)) written(liftNavyBar(S.game!, u, el.dataset.favourbar, name)); }
-    else if (el.id === "law-basedoctor") written(doctorAtBase(S.game!, here));
     else if (el.dataset.prizego) written(letPrizeGo(S.game!, S.crew, el.dataset.prizego));
     else if (el.dataset.prizecourt) handInPrize(u, here, el.dataset.prizecourt);
   });

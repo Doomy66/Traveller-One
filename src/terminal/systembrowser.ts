@@ -13,6 +13,7 @@ import { bodiesFor } from "../shared/bases";
 import type { Body } from "../shared/bodies";
 import { lackNote } from "./fuelview";
 import { mountSystemView } from "./systemview";
+import { knownMarks, corsairRow } from "./pilotmap";
 import { bodyHead, bodyRows, systemRows } from "./bodyrows";
 
 /** The find-a-system box on Piloting: view another system's map, or come back. */
@@ -60,6 +61,7 @@ export function systemBrowser(w: World): () => void {
       ${systemFinder()}
       <h3>System</h3>
       ${systemRows(system, names, bodies)}
+      ${(() => { const r = corsairRow(w.at, bodies, false); return r ? `<dl>${r}</dl>` : ""; })()}
       <h3>Starport</h3>
       <dl><dt>Class</dt><dd>${port.cls} <span class="m">${port.quality}</span></dd>
         <dt>Highport</dt><dd>${port.highport ? "yes" : port.cls === "X" ? "no starport" : "no, downport only"}</dd>
@@ -70,5 +72,5 @@ export function systemBrowser(w: World): () => void {
   };
   render(null);
   // No ship in this system: none is drawn, and no line to the body picked.
-  return mountSystemView(view, system, bodies, { onSelect: render });
+  return mountSystemView(view, system, bodies, { onSelect: render, ...knownMarks(w.at, bodies) });
 }

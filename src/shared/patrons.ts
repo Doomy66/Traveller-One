@@ -160,9 +160,8 @@ export interface Patron {
   roll?: number;
   /** Met by calling on a regular (missionplay.ts). */
   regular?: boolean;
-  /** A regular's job: their pay multiplier (missionplay.ts regularPay), and whether it was the better of two offered. */
+  /** A regular's job: their pay multiplier (missionplay.ts regularPay). */
   rate?: number;
-  betterOf?: boolean;
   /** What the report paid, and whether a pardon was given. */
   paid?: number;
   pardoned?: boolean;
@@ -278,9 +277,10 @@ function portRumour(u: Universe, g: GameState, here: World, d: Dice): Rumour | n
 /** A rumour, rolled from `seed`: a market tip, or (one in three) a corsair base, or (one in six) news of a port. */
 export function rumourAt(u: Universe, g: GameState, here: World, seed: string): Rumour | null {
   const d = dice(seed, "rumour");
-  // Word of a target ship missed (missions.ts, house rule): where she is now, very likely true (2D 3+), half the time.
+  // Word of a target ship missed (missions.ts, house rule): where she is now, very likely true (2D 3+); the rumour
+  // heard, while we hunt one (the user's, 20 December 2026), unless it is the same as one heard already.
   const hunted = (g.ship.patrons ?? []).filter((p) => p.taken && !p.done && p.mission.target && !p.mission.target.taken && !p.mission.target.destroyed);
-  if (hunted.length && d.d6() <= 3) {
+  if (hunted.length) {
     const p = pickOf(d, hunted), t = p.mission.target!, h = clockHours(g), at = targetAt(t, h);
     if (at) {
       const untrue = d.roll(2) < 3, stop = untrue ? t.route[Math.floor(d.random() * t.route.length)]! : t.route[at.stop]!;
@@ -399,7 +399,7 @@ function transportMission(u: Universe, g: GameState, here: World, d: Dice, m: { 
   const reach = reachOf(g);
   // By the fuelled course, not a straight line: two jump-3s on the map can be four jumps with nothing between, or
   // nowhere to refuel (route.ts jumpsFrom).
-  const inReach = jumpsFrom(u, here, reach, m.kind === "survey" ? 2 : 1, fuelPlanFor(g));
+  const inReach = jumpsFrom(u, here, reach, m.kind === "survey" ? 2 : 1, fuelPlanFor(g, u));
   const dests = u.worlds.filter((w) => w !== here && inReach.has(w) && (m.kind === "survey" || tradesWithUs(g, w)));
   if (!dests.length) return null;
   const routed = onRoute(d, here, route, (w) => w !== here && (m.kind === "survey" || tradesWithUs(g, w)));
@@ -553,7 +553,7 @@ function serviceRolled(service: Service, u: Universe, g: GameState, here: World,
   // Pirate bases the power has already offered or given us a job against: not offered again until that one is over.
   const today = dayOf(g.date);
   const hunted = new Set((g.ship.patrons ?? []).filter((p) => p.navy === navy && !p.done && (p.taken || dayOf(p.until) >= today) && p.mission.anti).map((p) => p.mission.anti!.base));
-  const twoJumps = jumpsFrom(u, here, reach, 2, fuelPlanFor(g));
+  const twoJumps = jumpsFrom(u, here, reach, 2, fuelPlanFor(g, u));
   const ours = (m: Mission): Patron => ({ id: `${seed}|${service === "naval" ? "n" : "s"}`, at: here.at, where: here.name, who, title, met: g.date,
     until: addDays(g.date, CONTACT_DAYS), mission: m, station: service, ...(service === "naval" ? { navy } : {}), polity: navy, ...(regular ? { regular: true } : {}) });
   const job = (row: Row): Patron | null => {

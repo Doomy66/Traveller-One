@@ -15,6 +15,9 @@ import { sitesOnMap, fieldsOnMap } from "./prospectview";
 import { DERELICT_COLOUR, contactColour } from "./contacts";
 import { contactsIn, contactPosition, type Contact } from "../shared/traffic";
 import { scannedClosely } from "../shared/corsair";
+import { BASE_MARK } from "../shared/bases";
+import { bodyByKey, type Body } from "../shared/bodies";
+import { esc } from "../shared/text";
 import { trackEnd, trackState, type Vec } from "../shared/track";
 import { whenOf, later, now } from "../shared/gameclock";
 import type { SystemViewOptions } from "./systemview";
@@ -29,6 +32,22 @@ function missionKey(g: GameState): string {
 }
 
 /** What the map shows besides the bodies: the ships about, search areas, sites, what has been scanned, and the courses. */
+/**
+ * What we know of a system's bodies, for its map here or viewed from afar (systembrowser.ts): those scanned closely
+ * enough to count (corsair.ts scannedClosely; the user's, 15 December 2026), and those with a corsair base we found
+ * (the user's, 20 December 2026).
+ */
+export const knownMarks = (at: string, bodies: readonly Body[]): Pick<SystemViewOptions, "scanned" | "corsairs"> => ({
+  scanned: () => { const sc = S.game!.ship.scans ?? []; return new Set(bodies.filter((b) => b.seed && sc.some((x) => x.seed === b.seed && scannedClosely(b, x))).map((b) => b.key)); },
+  corsairs: () => new Set((S.game!.ship.corsairs ?? []).filter((c) => c.at === at).map((c) => c.body)),
+});
+
+/** The corsair bases we found in a system, as a row for its Piloting panel ("" if none). */
+export function corsairRow(at: string, bodies: readonly Body[], here: boolean): string {
+  const cb = (S.game!.ship.corsairs ?? []).filter((x) => x.at === at);
+  return cb.length ? `<dt>Corsair base</dt><dd><span style="color:${BASE_MARK.corsair.ink}">◆</span> ${cb.map((x) => `on ${esc(bodyByKey(bodies, x.body)?.name ?? x.name)}`).join(", ")} <span class="m">found ${cb.map((x) => x.date).join(", ")}${here ? "; land at its field from the courses" : ""}</span></dd>` : "";
+}
+
 export function mapOptions(c: Chart): Omit<SystemViewOptions, "onSelect"> {
   const { u, g, shipNow, here, system, bodies } = c;
   // Other ships in the system, this watch (traffic.ts), placed where they are now.
@@ -50,9 +69,7 @@ export function mapOptions(c: Chart): Omit<SystemViewOptions, "onSelect"> {
     const r = p.mission.rescue!, c = areaCentre(r, bodies, areaRel(u, here, r)) ?? { x: 0, y: 0 };
     return { ...c, km: areaKm(r), patches: r.patches, covered: [...r.covered, ...(r.rival?.covered ?? [])], colour: MISSION_COLOUR, label: `Search: the ${r.ship.name}` };
   });
-  // The bodies scanned closely enough to count (corsair.ts scannedClosely): marked on the map (the user's, 15 December 2026).
-  const scannedNow = () => { const sc = S.game!.ship.scans ?? []; return new Set(bodies.filter((b) => b.seed && sc.some((x) => x.seed === b.seed && scannedClosely(b, x))).map((b) => b.key)); };
-  return { ship: shipNow, contacts: contactsNow, keep: `pilot|${g.at}`, areas: areasNow, scanned: scannedNow,
+  return { ship: shipNow, contacts: contactsNow, keep: `pilot|${g.at}`, areas: areasNow, ...knownMarks(here.at, bodies),
     sites: () => sitesOnMap(S.game!, bodies),
     fields: () => fieldsOnMap(S.game!, bodies, S.game!.ship.trip ? null : shipPlace(S.game!.ship.loc, system, bodies)),
     contact: V.pilotContact ?? (g.ship.target?.at === g.at ? g.ship.target.id : null),

@@ -5,10 +5,11 @@
  * Astrogation's star map and by Comms' goods guide (markets two jumps out).
  */
 import { plottingNow } from "./tasks";
-import { parsecs, type Universe, type World } from "./universe";
-import { SHIP, hullAir } from "./ship";
+import { builtSystem, parsecs, type Universe, type World } from "./universe";
+import { bodiesFor } from "./bases";
+import { SHIP } from "./ship";
 import type { GameState } from "./game";
-import { digit, withLack, portFuel, portFuelReachable } from "./refuel";
+import { withLack, portFuel, portFuelReachable, wildWater } from "./refuel";
 import { exiledFrom, portFeature } from "./ports";
 
 /** What a course must allow for fuel: the tanks, what each parsec burns, and where the ship can fill up. */
@@ -31,13 +32,13 @@ export const jumpFuel = (pc: number, tons = SHIP.tons): number => Math.round(0.1
  * planned as if it sets out with full tanks; Astrogation warns when what is in
  * them won't cover the next jump.
  */
-export function fuelPlanFor(g: GameState): FuelPlan {
+export function fuelPlanFor(g: GameState, u: Universe): FuelPlan {
   return {
     capacity: SHIP.fuelCapacity, start: SHIP.fuelCapacity, burn: (pc) => jumpFuel(pc),
     // Starport fuel (none at a port short of it: ports.ts), a gas giant to skim, or water to take on in the wilds of
     // the main world (refuel.ts; allowed beside a port that sells none).
     // A world that has exiled us: only its gas giants (playtest, 18 December 2026: an escort's course ran through one).
-    canRefuel: (w) => { const sells = !!portFuelOf(w), open = !exiledFrom(g, w); return (open && sells && portFuelReachable(w.uwp, w.seed)) || (SHIP.fuelScoops && w.pbg.gasGiants > 0) || (open && wildAtUwp(w.uwp, sells)); },
+    canRefuel: (w) => { const sells = !!portFuelOf(w), open = !exiledFrom(g, w); return (open && sells && portFuelReachable(w.uwp, w.seed)) || (SHIP.fuelScoops && w.pbg.gasGiants > 0) || (open && wildInSystem(u, w, sells)); },
   };
 }
 
@@ -209,17 +210,26 @@ export function routeStopsOf(u: Universe, g: GameState, picked: string | null): 
   const here = u.byHex.get(g.at), to = dest ? u.byHex.get(dest) : undefined;
   if (!here || !to || to === here) return [];
   const jump = jumpRange(g), key = `${here.at}|${to.at}|${jump}|${SHIP.fuelCapacity}|${u.worlds.length}|${(g.ship.exiled ?? []).join()}`;
-  if (stopsMemo.key !== key) stopsMemo = { key, stops: (plotFuelledCourse(u, here, to, jump, fuelPlanFor(g)) ?? []).slice(1) };
+  if (stopsMemo.key !== key) stopsMemo = { key, stops: (plotFuelledCourse(u, here, to, jump, fuelPlanFor(g, u)) ?? []).slice(1) };
   return stopsMemo.stops;
 }
 
 /**
- * Whether a main world can be wild-refuelled, from its UWP alone (for the course planner, which can't generate every
- * system it looks at): as wildWater, a world with water or ice and no good port, Law Level under 6, a hull that can land
- * in its air (ship.ts hullAir).
+ * Whether any world or moon in a world's system has water or ice to take on in the wilds (refuel.ts wildWater), for the
+ * course planner: its other bodies too, not the main world alone (the user's, 20 December 2026: Enos's second world has
+ * water, and the planner sent the ship the long way round). `portSells`: the main world's port sells fuel, so ships take
+ * it on there, not in its wilds. Each system built once, not kept (universe.ts builtSystem); only the answer is.
  */
-export function wildAtUwp(uwp: string, portSells = true): boolean {
-  return digit(uwp, 1) > 0 && digit(uwp, 3) >= 1 && !(portSells && "ABCF".includes(uwp[0]!.toUpperCase())) && digit(uwp, 6) < 6 && hullAir(digit(uwp, 2)).can;
+const wildMemo = new Map<string, boolean>();
+export function wildInSystem(u: Universe, w: World, portSells: boolean): boolean {
+  const key = `${w.at}|${w.systemSeed}|${portSells}`;
+  let has = wildMemo.get(key);
+  if (has === undefined) {
+    const { system, names } = builtSystem(u, w, "001-1100");
+    has = bodiesFor(system, names, w).some((b) => { const x = wildWater(b, system, portSells); return !!x && "kind" in x; });
+    wildMemo.set(key, has);
+  }
+  return has;
 }
 
 /**

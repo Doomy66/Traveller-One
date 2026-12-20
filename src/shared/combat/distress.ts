@@ -4,7 +4,7 @@
  */
 import { check, say, theirShips, type CombatState, type Roll } from "./engine";
 import { foeOf } from "./foes";
-import { handWorking, type CombatShip } from "./ships";
+import { handWorking, shipCalled, type CombatShip } from "./ships";
 import { beatsJam, bestPlaced, jammingDMs, radioOf } from "../sensing";
 import { signed } from "../text";
 
@@ -46,13 +46,13 @@ export function callForHelp(s: CombatState, dark: boolean): void {
     if (best) {
       const hers = check(s, `the ${best.w.ship.name}`, "Electronics (sensors): who are we?", best.dms, 8), ours = check(s, op, "Electronics (sensors): jam her sensors", jam, 8);
       named = beatsJam(hers.total, ours.total);
-      sighting = `the ${best.w.ship.type} ${best.w.ship.name} ${named ? "worked out who we were" : "couldn't tell who we were"}`;
+      sighting = `the ${shipCalled(best.w.ship)} ${named ? "worked out who we were" : "couldn't tell who we were"}`;
       say(s, "pirate", `The ${best.w.ship.name} ${named ? "makes out who we are through our jamming" : "can't make out who we are"}: ${hers.total}, and she needed ${Math.max(8, ours.total + 1)}${ours.total >= 8 ? ` to beat our jamming (${rolled(ours)})` : ""}.`, { ...hers, target: Math.max(8, ours.total + 1), effect: hers.total - Math.max(8, ours.total + 1) });
     }
   }
   const her = s.ships.pirate, { out, roll, why } = radioed(s, her, us, "our");
   // Dark, but she knew us from before: say so, not the transponder (N2's playtest).
-  if (dark && s.knewUs) sighting = `the ${her.type} ${her.name} knew us from before`;
+  if (dark && s.knewUs) sighting = `the ${shipCalled(her)} knew us from before`;
   say(s, "pirate", `The ${her.name} calls for help: ${out ? `it gets out${dark && named ? ", with our name in it" : ""}` : "nobody hears her"} ${why}.`, roll);
   s.call = { out, named, ...(sighting ? { sighting } : {}), lines: s.log.slice(from).map((l) => l.text) };
 }

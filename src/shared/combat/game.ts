@@ -273,7 +273,7 @@ export function startAttack(g: GameState, crew: readonly CrewMember[], contact: 
   const clear = !g.ship.trip && (g.ship.loc.mode === "clear" || g.ship.loc.mode === "space");
   const canJump = opts.canJump ?? (clear && !!g.ship.plot && !(g.ship.faults ?? []).some((f) => f.kind === "jdrive"));
   // A lawful ship attacked under a letter of marque that doesn't cover her: the letter is void (marque.ts).
-  if (target.lawful && marqueNow(g) && !opts.marque && marqueNow(g)!.issuer !== opts.orderedBy) g = voidMarque(g, `we attacked the ${target.ship.type} ${target.ship.name}, which it doesn't cover`);
+  if (target.lawful && marqueNow(g) && !opts.marque && marqueNow(g)!.issuer !== opts.orderedBy) g = voidMarque(g, `we attacked the ${shipCalled(target.ship)}, which it doesn't cover`);
   // A mission's target with an escort, or a renowned pirate with her group (missions.ts).
   const wr = mulberry32((h ^ 0x5bd1e995) >>> 0);
   // Each with her own kind (engine.ts ShipKind): an escort is the law (a Police Cutter, the Navy's Patrol Corvette), the
@@ -287,12 +287,12 @@ export function startAttack(g: GameState, crew: readonly CrewMember[], contact: 
     heldClock: g.ship.pausedAt === undefined, contact: contact.id, lawful: theirs ? false : target.lawful, ...(opts.hijack ? { hijack: true } : {}), ...(was?.knew ? { knewUs: true } : {}),
     ...(opts.marque && target.lawful ? { marque: opts.marque } : {}), ...(opts.orderedBy ? { orderedBy: opts.orderedBy } : {}),
     ...(nameYieldDM(g) ? { nameDM: nameYieldDM(g) } : {}),
-    cause: theirs ? `The ${target.ship.type} ${target.ship.name} opened fire on us` : `${how === "fire" ? "We opened fire on" : "We called on"} the ${target.ship.type} ${target.ship.name}`,
+    cause: theirs ? `The ${shipCalled(target.ship)} opened fire on us` : `${how === "fire" ? "We opened fire on" : "We called on"} the ${shipCalled(target.ship)}`,
     ...(opts.law ? { law: opts.law } : {}), ...(opts.bearing !== undefined ? { bearing: opts.bearing } : {}), ...(opts.jumpFuel !== undefined ? { jumpFuel: { need: opts.jumpFuel, aboard: g.ship.fuel } } : {}) };
   if (begun.wing) begun.wing = begun.wing.map((p, i) => ({ ...p, kind: theirs ? { foe: target.foe, lawful: false } : kinds[i] ?? { foe: target.foe, lawful: target.lawful } }));
   const combat = theirs ? callOurselves(begun) : playerOpens(begun, how, mindOf(begun), target.lawful ? (s) => callForHelp(s, !!g.ship.dark) : undefined);
   const held = setPaused(stopFastForward(g), true);
-  const said = theirs ? `The ${target.ship.type} ${target.ship.name} opened fire on us at ${BAND_NAME[range]} range. Red alert.` : `${how === "fire" ? "Opened fire on" : "Called on"} the ${target.ship.type} ${target.ship.name} at ${BAND_NAME[range]} range${how === "demand" ? " to heave to" : ""}. Red alert.`;
+  const said = theirs ? `The ${shipCalled(target.ship)} opened fire on us at ${BAND_NAME[range]} range. Red alert.` : `${how === "fire" ? "Opened fire on" : "Called on"} the ${shipCalled(target.ship)} at ${BAND_NAME[range]} range${how === "demand" ? " to heave to" : ""}. Red alert.`;
   return passTime({ ...held, ship: { ...held.ship, combat, log: logged(g, ...standsOff(g), ...[...(combat.call?.lines ?? (combat.ourCall ? [combat.ourCall.text] : []))].reverse(), said) } },
     (combat.minutes - begun.minutes) / 60);
 }
@@ -442,8 +442,7 @@ export const cashAboard = (aboard: number) => CASH_FLOAT + CASH_A_HEAD * Math.ma
 export function victimOf(c: CombatState, keys?: readonly string[]): string {
   const ships = theirShips(c), lawful = ships.filter((x) => x.kind.lawful);
   return (lawful.length ? lawful : ships.filter((x) => x.key === (c.focus ?? "e0"))).filter((x) => !keys || keys.includes(x.key))
-    // An escort is named for the ship she guards: "the Patrol Corvette escorting the Dliazhdia" (N2's playtest, 18 December 2026).
-    .map((x) => (/'s? escort$/.test(x.ship.name) ? `${x.ship.type} escorting the ${x.ship.name.replace(/'s? escort$/, "")}` : `${x.ship.type} ${x.ship.name}`)).join(" and the ");
+    .map((x) => shipCalled(x.ship)).join(" and the ");
 }
 
 /** Apply a finished fight to the ship: damage, faults, losses, and what the pirates took. Returns the new state and the log lines. */

@@ -339,7 +339,9 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         days from when she was lost.</li>
         <li><b>A target ship</b> runs a route of her own, given in the briefing: be in the system when she is, find her
         on Piloting or Sensors, and attack, board or destroy her as the job asks. She stays a day and a half and 1D days
-        at each stop; with too short a stay to run in, make port and run out again, she waits at the jump limit. Her escort may be bigger than the
+        at each stop; with too short a stay to run in, make port and run out again, she waits at the jump limit. Missed,
+        she sails on past the end of her route to further stops, each within 2 parsecs of the last; while you hunt her,
+        the rumour you hear on landing or asking round is word of where she is now and where she goes next. Her escort may be bigger than the
         patron said. A cargo, data or a person taken from her is handed over where the patron said, on docking there.
         If she strikes to us, or is crippled or stormed, but is wanted destroyed, Destroy her on the fight's outcome finishes her where she lies (taking her as a prize counts too); for
         the law that is the same as destroying her in the fight. Left struck and not destroyed, she sails on and can be
@@ -376,8 +378,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         <li><b>Regulars:</b> a patron whose job was done on time becomes a regular: a mission that succeeded, or a
         dispatch, quiet cargo, reconnaissance, freight, passengers or data delivered in time. At their world, call on
         them from Contacts (no check, 1D hours, once a month, or again at once after a job done for them; a job declined waits for the month) for more of their kind of work or some news. Each
-        mission done for them after the first adds DM+1 to their having work, up to +4. From 3 done they offer the
-        better paid of two jobs (compared before an escort's double pay), and pay more: 1.25 times from 3 done, 1.5 from 5, twice from 10. A regular
+        mission done for them after the first adds DM+1 to their having work, up to +4. From 3 done they pay more: 1.25 times from 3 done, 1.5 from 5, twice from 10. A regular
         with nothing for you this month is greyed out, with the date to try again.</li>
       </ul>`,
   },
@@ -665,9 +666,11 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         <li><b>A bought official</b> at a starport, found through a black-market contact (Comms, Contacts), can take
         the local power's Warning or Advisory off its lists, for a price and a Persuade check. Or the port police can
         be paid to wave the ship through there for three months.</li>
-        <li><b>A corsair base's forger</b>, landed at a found base, reworks the record with the power whose space it
-        is in: the Warning, the Advisory, the extradition request and the hunters. It is certain and takes 1D days,
-        but costs five times as much. The PRI stays.</li>
+        <li><b>A corsair base's forger</b>, landed at a found base, reworks the record with any power within 2 parsecs
+        of the base, a power at a time: the Warning, the Advisory, the extradition request and the hunters. It is certain and takes 1D days,
+        but costs five times as much. The PRI stays. Find it on Admin's Law tab or Comms' Contacts. You pay at once and
+        needn't wait: the record changes when the work is done, unless an attack in that power's space goes on the
+        record meanwhile, when it comes to nothing and the money is gone.</li>
         <li>The crew of a ship that yields can be paid off or threatened into keeping quiet, from the fight's
         outcome.</li>
       </ul>

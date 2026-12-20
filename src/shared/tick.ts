@@ -24,13 +24,13 @@ import { springBase } from "./basedefence";
 import { escortHeld, escortJob, springAmbush, navyEscortHome } from "./escort";
 import { parkedUpkeep } from "./fleet";
 import { marqueAnswer } from "./marque";
-import { lawArrives } from "./trade/contraband";
+import { forgingDue, lawArrives } from "./trade/contraband";
 import { berth, atMarket, deliver } from "./trade/market";
 import { bunksFreed } from "./trade/passengers";
 import { payClaims, resolveEncounters } from "./encounters";
 import { OVERHEARD, rumourAt, withRumour, rumourHud, lostJobs, jobsHere, springTrap, lapseOffers } from "./patrons";
 import { stationHere } from "./bases";
-import { deliveriesHere, targetsArrived, springBait, springRival, overdueJobs, escortLost, jobHonours } from "./missionplay";
+import { deliveriesHere, targetsArrived, targetsSailOn, springBait, springRival, overdueJobs, escortLost, jobHonours } from "./missionplay";
 import { sosTick } from "./sos";
 import { placeFinds, struckGo, chaseStep, holdClear } from "./pursuit";
 import { thrustChanged } from "./course";
@@ -131,6 +131,9 @@ export function fallingDue(P: Play): void {
   // A letter of marque asked for (marque.ts): its answer, once the time has come.
   const answer = marqueAnswer(P.game);
   if (answer) { keep(P, answer); return; }
+  // A corsair base's forger's work done (trade/contraband.ts), wherever we are.
+  const forged = forgingDue(P.game);
+  if (forged) { keep(P, forged); return; }
   // A naval or scout contact's 10th, 20th or 30th job: the honours it brings (honours.ts), on load as well; a level lost.
   const honoured = P.universe ? honoursDue(P.game, P.universe) ?? levelsNow(P.game, P.universe) : null;
   if (honoured) { keep(P, honoured); return; }
@@ -276,6 +279,9 @@ export function outThere(P: Play, on: Screens): void {
   if (P.game.ship.sos?.aboard) return;
   // A mission's target ship come into the system (missionplay.ts targetsArrived): any fast-forward stops there, and
   // the bridge pings (the user's, 12 December 2026).
+  // Those past the end of their routes sail on (missionplay.ts targetsSailOn), first, so she can be placed.
+  const sail = P.universe ? targetsSailOn(P.game, P.universe) : null;
+  if (sail) { keep(P, sail); }
   const tin = targetsArrived(P.game, now(P.game));
   if (tin) { keep(P, tin); }
   // The annual overhaul four weeks off (upkeep.ts overhaulNotice): once a year, the clock stopped and the bridge pinging.

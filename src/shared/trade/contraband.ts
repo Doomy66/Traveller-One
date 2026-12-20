@@ -59,7 +59,10 @@ import { type Dice, dice } from "../seeded";
 import { moraleDM } from "../payroll";
 import { type GameState } from "../game";
 import { parsecs, type Universe, type World } from "../universe";
-import { dayOf, addDays, periodOf } from "../calendar";
+import { dayOf, addDays, periodOf, clockHours } from "../calendar";
+import { logWith } from "../logarchive";
+import { withHud } from "../hudlines";
+import { later, now } from "../gameclock";
 import { atBaseStation, atStarport, baseInspectionDM, hasNavalBase, portSecurityOf } from "../bases";
 import { GOODS, PURCHASE_PCT, SALE_PCT, pctFor, SUPPLIER_BROKER, banOf, type Good } from "./tables";
 import { dmFor, codesOf, canTrade, crewBroker, cargoTons, prospectFrom, resaleBlock, shutAway, stolenBlock, type Dealer, type Offer, type Prospect } from "./market";
@@ -70,7 +73,7 @@ import { handFor, type CrewMember } from "../crew";
 import { bestHand, better, canAct, chance, handOf, type Hand, type Stat } from "../skills";
 import { readSettings } from "../settings";
 import { stored as storedLaw, attacksOf, chargeAt, type Charge, crimeScene, isOffence, wantedLookup, withoutAttacks, laidUpWithout, type Offence, onRecord, advisoryDM, authorityOf, honoursLetters, lawNow, piracySeverity, portLawOf, raisedAdvisory, unproven, warningOf, withLaw, attackViolence, type Authority, type Court, type Sentence } from "../law";
-import { atCorsairBase } from "../corsair";
+import { atCorsairBase, BASE_REACH } from "../corsair";
 import type { Prize } from "../marque";
 import { safeConductAt } from "../missions";
 import { letDown, patronOf, crimeOf } from "../patrons";
@@ -966,30 +969,73 @@ export function doctorLists(g: GameState, w: World, crew: readonly CrewMember[],
 export const BASE_DOCTOR_TIMES = 5;
 const HUNT_PRICE = 50_000;
 
-/** What the corsair base here can doctor on our record with its power, and the price; null if there's nothing. */
-export function baseDoctoring(g: GameState, w: World): { auth: Authority; cost: number; clears: string[] } | null {
-  const auth = authorityOf(w), law = lawNow(g, auth), lists = doctorable(g, w), hunts = law.hunters?.length ?? 0;
+/** What a corsair base's forger can doctor on our record with one power, and the price. */
+export interface BaseDoctoring { auth: Authority; cost: number; clears: string[] }
+
+/** What the forger can doctor on our record with the power `w` belongs to, priced at `w`'s Law Level; null if nothing. */
+function doctoringWith(g: GameState, w: World, auth: Authority): BaseDoctoring | null {
+  const law = lawNow(g, auth), lists = doctorable(g, w), hunts = law.hunters?.length ?? 0;
   const clears = [...lists.map((e) => e.label), ...(law.wanted && law.warning ? [`${possessive(law.wanted.where)} extradition request`] : []),
     ...(hunts ? [hunts === 1 ? "the hunters out after us" : `the ${hunts} hunts out after us`] : [])];
   if (!clears.length) return null;
   return { auth, clears, cost: BASE_DOCTOR_TIMES * (lists.reduce((t, e) => t + e.cost, 0) + HUNT_PRICE * hunts) };
 }
 
-/** Have the corsair base's forger doctor our record with its power: certain, 1D days. */
-export function doctorAtBase(g: GameState, w: World): GameState | string {
+/**
+ * What the corsair base at `w` can doctor: our record with every power within its reach, BASE_REACH parsecs (the
+ * user's, 19 December 2026), nearest first; each priced at its nearest world's Law Level. Empty if there's nothing.
+ */
+export function baseDoctoring(g: GameState, w: World, u: Universe): BaseDoctoring[] {
+  const seen = new Set<string>(), out: BaseDoctoring[] = [];
+  for (const x of u.worlds.filter((x) => parsecs(w, x) <= BASE_REACH).sort((a, b) => parsecs(w, a) - parsecs(w, b))) {
+    const auth = authorityOf(x, u);
+    if (seen.has(auth.id)) continue;
+    seen.add(auth.id);
+    const d = doctoringWith(g, x, auth);
+    if (d) out.push(d);
+  }
+  return out;
+}
+
+/** The forger's work under way (doctorAtBase): whose record, when it's done, and the attacks it covers, by id. */
+export interface Forging { auth: Authority; dueH: number; due: string; cost: number; clears: string[]; covers: string[] }
+
+const offenceKey = (o: { id?: string; why: string }) => o.id ?? o.why;
+
+/**
+ * Have the corsair base's forger doctor our record with a power within its reach: paid now, certain, done in 1D days.
+ * The ship needn't wait (the user's, 19 December 2026): the record changes only when the work is done, and an attack
+ * on that power's record meanwhile undoes it (forgingDue). One power at a time each, several powers at once.
+ */
+export function doctorAtBase(g: GameState, w: World, authId: string, u: Universe): GameState | string {
   if (!atCorsairBase(g) || g.at !== w.at) return "Only at a corsair base: land at its field first.";
-  const d = baseDoctoring(g, w);
-  if (!d) return "There is nothing on our record here to doctor.";
+  const busy = (g.ship.forging ?? []).find((f) => f.auth.id === authId);
+  if (busy) return `The forger is already at work on our record with ${busy.auth.name}, until ${busy.due}`;
+  const d = baseDoctoring(g, w, u).find((x) => x.auth.id === authId);
+  if (!d) return "There is nothing on that record for the forger here to doctor.";
   const short = cantAfford(g, d.cost);
   if (short) return short;
-  const days = spanD(1, dice(w.at, g.date, g.hour.toFixed(3), "basedoctor").random), end = addDays(g.date, Math.floor(g.hour / 24 + days));
+  const hours = 24 * spanD(1, dice(w.at, g.date, g.hour.toFixed(3), "basedoctor", authId).random), done = later(g, hours);
+  const forging: Forging = { auth: d.auth, dueH: clockHours(g) + hours, due: done.date, cost: d.cost, clears: d.clears, covers: (lawNow(g, d.auth).offences ?? []).map(offenceKey) };
+  const line = `Paid the corsair base's forger ${cr(d.cost)} to make ${andList(d.clears)} go missing from ${possessive(d.auth.name)} records: done by ${done.date}. We needn't wait, but any attack on ${possessive(d.auth.name)} record meanwhile undoes it.`;
+  return { ...g, ship: { ...g.ship, credits: g.ship.credits - d.cost, books: booked(g.ship, "law", -d.cost), forging: [...(g.ship.forging ?? []), forging], log: logged(g, line) } };
+}
+
+/** The forger's work done (doctorAtBase): the record doctored, or, with an attack on it since, nothing. Null till then. */
+export function forgingDue(g: GameState): GameState | null {
+  const all = g.ship.forging ?? [], f = g.ship.jump ? undefined : all.find((x) => clockHours(now(g)) >= x.dueH);
+  if (!f) return null;
+  const { forging: _f, ...rest } = g.ship, left = all.filter((x) => x !== f), ship = left.length ? { ...rest, forging: left } : rest, law = lawNow(g, f.auth), since = (law.offences ?? []).filter((o) => !f.covers.includes(offenceKey(o)));
+  if (since.length) {
+    const line = `The corsair base's forger finished, but ${since.map((o) => o.why).join("; ")} went on ${possessive(f.auth.name)} record since: the work came to nothing, and the ${cr(f.cost)} is gone.`;
+    return withHud({ ...g, ship: { ...ship, log: logWith(ship.log, `${f.due} ${line}`) } }, [{ alert: line }], true);
+  }
   // The attacks behind them too (law.ts offences), or a court would still weigh them.
-  const { warning: _w, advisory: _a, wanted: _x, hunters: _h, offences: _o, ...kept } = lawNow(g, d.auth);
+  const { warning: _w, advisory: _a, wanted: _x, hunters: _h, offences: _o, ...kept } = law;
   void _w; void _a; void _x; void _h; void _o;
-  const next = withLaw({ ...g, ship: { ...g.ship, credits: g.ship.credits - d.cost, books: booked(g.ship, "law", -d.cost) } }, d.auth, kept);
-  const list = andList(d.clears);
-  const line = `${end} For ${cr(d.cost)}, the corsair base's forger saw to it that ${list} went missing from ${possessive(d.auth.name)} records.`;
-  return addTask(next, { kind: "doctor", label: DOCTORING, hours: days * 24, log: line });
+  const next = withLaw({ ...g, ship }, f.auth, kept);
+  const line = `The corsair base's forger saw to it that ${andList(f.clears)} went missing from ${possessive(f.auth.name)} records.`;
+  return withHud({ ...next, ship: { ...next.ship, log: logWith(next.ship.log, `${f.due} ${line}`) } }, [line], true);
 }
 
 /** What an arrangement with this port's police costs: Cr6,000 a Law Level (the port's own, law.ts portLawOf), for three months. */

@@ -308,6 +308,13 @@ export function systemOfWorld(u: Universe, w: World, date: string, hour = 0): Sy
   const key = `${w.at}|${date}|${hour}`;
   const held = systems.get(key);
   if (held) return held;
+  const view = builtSystem(u, w, date, hour);
+  systems.set(key, view);
+  return view;
+}
+
+/** A world's whole system (systemOfWorld), built afresh and not kept: for a look at many systems once each (route.ts). */
+export function builtSystem(u: Universe, w: World, date: string, hour = 0): SystemView {
   const doc = docFor(u, w);
   const sys = (doc && savedSystem(doc, localAt(u, w))) ?? newSystemDoc(w.systemSeed, w.name);
   sys.mainWorldUwp = w.uwp;
@@ -324,9 +331,7 @@ export function systemOfWorld(u: Universe, w: World, date: string, hour = 0): Sy
   // game's hour is added as a fraction of a day so bodies move with the clock.
   const built = systemOf(sys);
   const system = { ...built, atDay: dayOf(date) + hour / 24 };
-  const view = { system, names: namesOf(system, w.name) };
-  systems.set(key, view);
-  return view;
+  return { system, names: namesOf(system, w.name) };
 }
 
 /**

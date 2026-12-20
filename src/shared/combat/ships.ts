@@ -123,8 +123,15 @@ export interface Hand {
 export const handWorking = (h: Hand, skill: string): { label: string; dm: number }[] =>
   [{ label: skill, dm: h.skill }, { label: h.stat ?? "characteristic", dm: h.dm - h.skill }];
 
-/** A ship as the log names her: "Corsair Crooked Claw", or a carried craft's own name, which says what she is already ("Crooked Claw's pinnace"). */
-export const shipCalled = (sh: { type: string; name: string }): string => (/'s? [a-z]/.test(sh.name) ? sh.name : `${sh.type} ${sh.name}`);
+/**
+ * A ship as the log names her: "Corsair Crooked Claw"; an escort for the ship she guards, "Patrol Corvette escorting the
+ * Dliazhdia" (N2's playtest, 18 December 2026); or a carried craft's own name, which says what she is already ("Crooked
+ * Claw's pinnace").
+ */
+export const shipCalled = (sh: { type: string; name: string }): string => {
+  const guards = /^(.*?)'s? escort(?: \d+)?$/.exec(sh.name)?.[1];
+  return guards ? `${sh.type} escorting the ${guards}` : /'s? [a-z]/.test(sh.name) ? sh.name : `${sh.type} ${sh.name}`;
+};
 
 export interface Crew {
   pilot: Hand;
@@ -584,9 +591,9 @@ function commandOrder(crew: readonly CrewMember[]): CrewMember[] {
   return [...(captain ? [captain] : []), ...[...crew].filter((m) => m !== captain).sort((a, b) => command(b) - command(a))];
 }
 
-/** Someone's hand in a boarding fight: Gun Combat and DEX, or Melee and STR, whichever is better. */
+/** Someone's hand in a boarding fight: Gun Combat and DEX, or Melee and STR or DEX (the Core Rulebook's melee attack, the user's, 20 December 2026), whichever is better. */
 function boarderHand(m: CrewMember): Hand {
-  const g = handOf(m, "Gun Combat", undefined, ["DEX"]), me = handOf(m, "Melee", undefined, ["STR"]);
+  const g = handOf(m, "Gun Combat", undefined, ["DEX"]), me = handOf(m, "Melee", undefined, ["STR", "DEX"]);
   return g.dm >= me.dm ? g : me;
 }
 

@@ -34,7 +34,8 @@ import { BAND_KM, kmText, kmBetween } from "./distance";
 import { asDisabled, boardAndLoot, cargoLeft, lootPrize, lostOf, transferring } from "./combat/game";
 import { kindStats } from "./combat/targets";
 import { isHeavyPirate } from "./combat/foes";
-import { reportedAt, stillAbout, herGone, herWreck, cargoInHer, goalsEarned, goalsPay, successOf, targetAt, cargoWorth, type HerFault, type Rescue, type TargetShip, type Goal, goalMet, areaRel, navysJob, baseSold, salvageOf, hourText } from "./missions";
+import { reportedAt, sailedOn, stillAbout, herGone, herWreck, cargoInHer, goalsEarned, goalsPay, successOf, targetAt, cargoWorth, type HerFault, type Rescue, type TargetShip, type Goal, goalMet, areaRel, navysJob, baseSold, salvageOf, hourText } from "./missions";
+import { now } from "./gameclock";
 import { escortAfter, escortHeld, escortJob, herAway, herFaults, lostInFight, retaken, withEscort, type Escort } from "./escort";
 import { befriend, dropRegular, lateDelivery, letDown, lotMission, markDropped, serviceLetDown, nearestReportBase, regularOf, reportPolity, reportsAt, NOTHING_ABOARD, surveyName, patronOf, heroDM, stretchJobs, type Patron } from "./patrons";
 import { scoutIntelIn } from "./honours";
@@ -1236,16 +1237,28 @@ function atRate(p: Patron, mult: number): Patron {
   return { ...p, rate: mult, mission: { ...m, goals, pay: goalsPay({ ...m, goals }) } };
 }
 
-/** A regular's work: rolled twice from 3 missions done, the better paid kept, then paid at their rate. */
+/** A regular's work, paid at their rate: one roll (the better of two dropped, the user's, 19 December 2026). */
 function regularWork(r: Regular, seed: string, work: (seed: string) => Patron | string | null): Patron | string | null {
-  const a0 = work(seed);
-  const b0 = r.done >= 3 ? work(`${seed}|2`) : null;
-  // A job we're not up to (Naval Intelligence, patrons.ts navalPatronAt) is no job: the other roll's, if it has one.
-  const a = typeof a0 === "string" ? null : a0, b = typeof b0 === "string" ? null : b0;
-  // On pay before an escort's doubling (missions.ts), the user's 18 December 2026: the guarded one won three times in four.
-  const base = (p: Patron) => p.mission.pay / (p.mission.target?.escort || p.mission.target?.claimed ? 2 : 1);
-  const best = a && b ? (base(b) > base(a) ? b : a) : a ?? b;
-  return best ? atRate(b ? { ...best, betterOf: true } : best, regularPay(r.done)) : typeof a0 === "string" ? a0 : typeof b0 === "string" ? b0 : null;
+  const p = work(seed);
+  return p && typeof p !== "string" ? atRate(p, regularPay(r.done)) : p;
+}
+
+/**
+ * Target ships we hunt sail on past the end of their routes (missions.ts sailedOn): a month ahead of the clock always
+ * planned, so the traffic and word of her can place her. Null if none needed more.
+ */
+export function targetsSailOn(g: GameState, u: Universe): GameState | null {
+  const until = clockHours(now(g)) + 30 * 24;
+  let more = false;
+  const patrons = (g.ship.patrons ?? []).map((p) => {
+    const t = p.mission.target;
+    if (!p.taken || p.done || !t || t.taken || t.destroyed) return p;
+    const route = sailedOn(u, t, until);
+    if (!route) return p;
+    more = true;
+    return { ...p, mission: { ...p.mission, target: { ...t, route } } };
+  });
+  return more ? { ...g, ship: { ...g.ship, patrons } } : null;
 }
 
 /**
@@ -1284,7 +1297,7 @@ export function callBlock(g: GameState, r: Regular, u?: Universe): string | null
 
 /**
  * Call on a regular (house rule, the user's): no check, 1D hours. New work on 1D 4+, DM+1 for each further mission
- * done for them (at most +4), rolled by their own title, the better of two and paid more the more done (regularPay); else a rumour on 1D 4+, as a Contact passes one on (CRB p91).
+ * done for them (at most +4), rolled by their own title and paid more the more done (regularPay); else a rumour on 1D 4+, as a Contact passes one on (CRB p91).
  */
 export function callOn(g: GameState, r: Regular, work: (seed: string) => Patron | string | null, rumour: (seed: string) => import("./patrons").Rumour | null, u?: Universe): GameState {
   const { seed, hours, work: hasWork, news } = callRolls(g, r, u);

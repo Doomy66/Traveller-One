@@ -26,6 +26,8 @@ import { dayOf } from "./calendar";
 import { holdsShip, busyText, carried, courtFirst } from "./tasks";
 import { later, now } from "./gameclock";
 import { logDate, logged } from "./shiplog";
+import { stopFastForward } from "./fastforward";
+import { withHud } from "./hudlines";
 import { setOff, flyOn, newCourse } from "./arrive";
 import { identified, classAndName } from "./sensing";
 
@@ -253,26 +255,35 @@ function setsOut(g: GameState, crew: readonly CrewMember[], u: Universe, tg: Tar
   const { system, bodies } = systemNow(g, u);
   const { target: _t, ...free } = g.ship, g0 = { ...now(g), ship: free };
   const seen = (h: number) => contactsIn(u, hereOf(u, g), bodies, later(g0, h - hr)).find((x) => x.id === tg.id);
+  const leaving = (x: Contact | undefined): x is Contact => !!x && "from" in x.place && (!!tg.docked || x.place.to.mode === "clear");
   let c = seen(hr), at = hr;
-  // Not there now, looked at a day apart (a day's wait; playtest, 18 December 2026): an hour at a time since the last
-  // look, for when she set out.
-  for (let h = since + 1; !c && h < hr; h += 1) { const x = seen(h); if (x && "from" in x.place) { c = x; at = h; } }
+  // Under way now or gone, looked at hours apart (a fast-forward or a day's wait; playtests, 18 and 19 December 2026:
+  // she was found near the jump point): when she set out, an hour at a time since the last look, then to ten minutes.
+  if (Number.isFinite(since) && (!c || leaving(c))) {
+    for (let h = since + 1; h < hr; h += 1) { const x = seen(h); if (leaving(x)) { c = x; at = h; break; } }
+    for (let m = Math.max(since, at - 1) + 1 / 6; m < at - 1e-6; m += 1 / 6) { const x = seen(m); if (leaving(x)) { c = x; at = m; break; } }
+  }
+  // Found later than she left: the clock goes back to then, so we stop, and follow her, from where she set out.
+  if (at < hr - 1e-6) g = stopFastForward(g, true, at);
   const known = knowHer(g, crew, u, tg), who = known ? `The ${tg.name}` : "The ship we're watching";
+  // Her leaving stops a fast-forward or a Wait until, with a HUD alert (the user's, 19 December 2026: waiting for a
+  // ship to leave dock ran on past it).
+  const told = (x: GameState, line: string) => withHud(stopFastForward({ ...x, ship: { ...x.ship, log: logged(x, line) } }), [{ alert: line }]);
   if (!c) {
     const base = g.ship.trip?.escort ? stopHere(g, u) : g, { target: _g, chase: _c, ...ship } = base.ship;
-    return { ...base, ship: { ...ship, ...(findOf(tg.id) !== null ? {} : { log: logged(base, `${who} has gone: she is no longer on the sensors.`) }) } };
+    return findOf(tg.id) !== null ? { ...base, ship } : told({ ...base, ship }, `${who} has gone: she is no longer on the sensors.`);
   }
   if (!("from" in c.place) || (!tg.docked && c.place.to.mode !== "clear")) return null;
   const leaves = tg.docked ? "undocks from the highport" : "leaves orbit";
   const moved = undockedTarget(g, tg, c, trackOf(c, system, bodies, at, (x, h) => contactPosition(x, (l) => positionOf(l, system, bodies), h)));
-  if (!g.ship.chase) return { ...moved, ship: { ...moved.ship, log: logged(moved, `${who} ${leaves}, ${c.mission}.`) } };
+  if (!g.ship.chase) return told(moved, `${who} ${leaves}, ${c.mission}.`);
   const chased = chaseTarget(moved, u);
   if (typeof chased === "string") {
     const { chase: _c, ...ship } = moved.ship;
     const base = g.ship.trip?.escort ? stopHere({ ...moved, ship }, u) : { ...moved, ship };
-    return { ...base, ship: { ...base.ship, log: logged(base, `${who} ${leaves}, ${c.mission}: we can't follow (${chased.toLowerCase()}).`) } };
+    return told(base, `${who} ${leaves}, ${c.mission}: we can't follow (${chased.toLowerCase()}).`);
   }
-  return { ...chased, ship: { ...chased.ship, log: logged(chased, `${who} ${leaves}, ${c.mission}: we follow her.`) } };
+  return told(chased, `${who} ${leaves}, ${c.mission}: we follow her.`);
 }
 
 /** Target a ship: her course fixed from now on (chase.ts trackOf). */

@@ -3,8 +3,8 @@
  */
 import { cr, signed, esc, possessive } from "../shared/text";
 import type { GameState } from "../shared/game";
-import type { World } from "../shared/universe";
-import { fixerBriber, briber, isContraband, blackProspects, blackSaleValue, hasBlackMarket, contactAt, streetwise, fixerAt, searchChance, checkChance, finding, FIXER, streetwiseOf, searchParty, portSupplierDM, supplierTries, supplierDM, dealing, blackDealer, blackMarketOf, blackPurchasePct, doctorable, arrangedAt, policeCost, bribeLawDM, lookForSupplier, doctorLists, arrangePolice, hireFixer, buyBlack, sellBlack } from "../shared/trade/contraband";
+import type { Universe, World } from "../shared/universe";
+import { fixerBriber, briber, isContraband, blackProspects, blackSaleValue, hasBlackMarket, contactAt, streetwise, fixerAt, searchChance, checkChance, finding, FIXER, streetwiseOf, searchParty, portSupplierDM, supplierTries, supplierDM, dealing, blackDealer, blackMarketOf, blackPurchasePct, doctorable, baseDoctoring, doctorAtBase, arrangedAt, policeCost, bribeLawDM, lookForSupplier, doctorLists, arrangePolice, hireFixer, buyBlack, sellBlack } from "../shared/trade/contraband";
 import { S } from "./session";
 import { canTrade, resaleBlock, stolenBlock } from "../shared/trade/market";
 import { stolenHtml } from "./stolenview";
@@ -12,6 +12,7 @@ import { portSecurityOf } from "../shared/bases";
 import { updateBuyLabel, tonsSlider, buyLabel } from "./html";
 import { canAct, chance as chance2D, untrainedText } from "../shared/skills";
 import { portLawOf, authorityOf } from "../shared/law";
+import { BASE_REACH } from "../shared/corsair";
 import { show, current, written } from "./shell";
 import { doing } from "../shared/tasks";
 import type { Dealings } from "./dealings";
@@ -43,6 +44,28 @@ function contrabandHtml(d: Dealings, offered: boolean): string {
 }
 
 /** Officials to be bought, through the contact (contraband.ts, house rules): the watch lists doctored, the port police arranged. */
+/**
+ * A corsair base's forger (contraband.ts baseDoctoring): our record with each power within its reach, doctored. On
+ * Admin's Law tab and Comms' Contacts (the user's, 19 December 2026: looked for with the black market). Its buttons
+ * carry data-forge, the power's id, on both (wireForger).
+ */
+export function forgerHtml(g: GameState, here: World, u: Universe): string {
+  const working = g.ship.forging ?? [], ds = baseDoctoring(g, here, u).filter((d) => !working.some((f) => f.auth.id === d.auth.id));
+  const at = working.map((f) => `<p class="gain">At work on our record with ${esc(f.auth.name)}: done by ${f.due}. Any attack on ${esc(possessive(f.auth.name))} record meanwhile undoes it.</p>`).join("");
+  const offers = ds.map((d) => `<p>For ${cr(d.cost)}, ${esc(d.clears.join("; "))} can go missing from ${esc(possessive(d.auth.name))} records.</p>
+      <p><button type="button" class="act" data-forge="${esc(d.auth.id)}" ${d.cost > g.ship.credits ? `disabled title="The account has ${cr(g.ship.credits)}"` : ""}>Have our record with ${esc(d.auth.name)} doctored · ${cr(d.cost)}, 1D days</button></p>`).join("");
+  return `<h3>The base's forger</h3>${at}${offers || (at ? "" : `<p class="note">No power within ${BASE_REACH} parsecs of the base has anything on us to doctor.</p>`)}
+    ${offers ? `<p class="m">Certain, for any power within ${BASE_REACH} parsecs of the base; the PRI stays. Paid now, and the ship needn't wait: the record changes when the work is done, unless we attack anyone in that power's space meanwhile.</p>` : ""}`;
+}
+
+/** The forger's buttons (forgerHtml), wherever they are shown. */
+export function wireForger(b: HTMLElement, here: World, u: Universe): void {
+  b.addEventListener("click", (e) => {
+    const el = (e.target as HTMLElement).closest<HTMLButtonElement>("button[data-forge]");
+    if (el && !el.disabled) written(doctorAtBase(S.game!, here, el.dataset.forge!, u));
+  });
+}
+
 function officialsHtml(d: Dealings): string {
   const { atBase, g, u, here } = d;
   if (!dealing(g, here) || atBase) return "";
@@ -124,12 +147,13 @@ export function blackHtml(d: Dealings): { top: string; bottom: string } {
     </table>`;
     goods += contrabandHtml(d, true);
   } else goods = `${blackHead}<p class="note">${atBase ? "" : "Find a supplier or hire a fixer (above) to deal here."}</p>${contrabandHtml(d, false)}`;
-  return { top: `${head}${atBase ? "" : risk}${contact}${officialsHtml(d)}`, bottom: `${goods}${howBlack}` };
+  return { top: `${head}${atBase ? "" : risk}${contact}${officialsHtml(d)}${atBase ? forgerHtml(g, here, u) : ""}`, bottom: `${goods}${howBlack}` };
 }
 
 /** The black market's buttons, and who goes looking. */
 export function wireBlack(b: HTMLElement, d: Dealings): void {
   const { port, here } = d;
+  if (d.atBase) wireForger(b, here, d.u);
   // A goods slider: its Buy button says how much and what it costs, as the Market's.
   b.addEventListener("input", (e) => { const el = e.target as HTMLInputElement; if (el.dataset.price) updateBuyLabel(el); });
   for (const r of b.querySelectorAll<HTMLInputElement>('input[name="bribe-via"]')) {

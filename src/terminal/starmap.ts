@@ -135,6 +135,8 @@ const SPECTRAL: Record<string, string> = {
 
 
 /** Where the map was looking when last closed, so a redraw does not lose it. */
+/** The bases' and the warning's marks, in pixels: one size at any zoom. */
+const ICON_PX = 14;
 let lastView: { at: string; cx: number; cy: number; scale: number } | null = null;
 
 /** A small picture for the key: a dot, a ring, a line or a wash, drawn in SVG. */
@@ -496,29 +498,30 @@ export function mountStarMap(host: HTMLElement, u: Universe, start: World, opts:
         c.fillStyle = "rgba(200,220,255,0.65)";
         c.beginPath(); c.arc(x + size * 2.4, y - size * 2.1, Math.max(1.2, size * 0.38), 0, Math.PI * 2); c.fill();
       }
-      // Its bases (bases.ts): a naval base's star top left, a scout base's triangle bottom left.
-      const bases = basesAt(world);
+      // Its bases (bases.ts): a naval base's star top left, a scout base's triangle bottom left. The marks keep one size
+      // whatever the starport or zoom (the user's, 19 December 2026: Debarre's warning was too small to see); only how
+      // far out from the dot they sit grows with it.
+      const bases = basesAt(world), off = Math.max(ICON_PX * 0.55, size * 2.4);
       if (bases.length) {
-        const fs = Math.max(8, Math.min(15, size * 2.6));
+        const fs = ICON_PX;
         c.font = `${fs}px Segoe UI Symbol, Segoe UI, sans-serif`;
         c.textAlign = "center";
         c.textBaseline = "middle";
         c.globalAlpha = near ? 1 : 0.75;
         for (const b of bases) {
           c.fillStyle = BASE_INK[b.kind];
-          c.fillText(b.kind === "naval" ? "★" : "▲", x - size * 2.5, b.kind === "naval" ? y - size * 2.1 : y + size * 2.1);
+          c.fillText(b.kind === "naval" ? "★" : "▲", x - off, b.kind === "naval" ? y - off * 0.85 : y + off * 0.85);
         }
         c.globalAlpha = 1;
         c.textBaseline = "alphabetic";
       }
       // A Warning out on us there, or wanted there by extradition (the user's, 13 December 2026): bottom right.
       if (wanted?.(world)) {
-        const fs = Math.max(9, Math.min(16, size * 2.8));
-        c.font = `${fs}px Segoe UI Symbol, Segoe UI, sans-serif`;
+        c.font = `${ICON_PX + 2}px Segoe UI Symbol, Segoe UI, sans-serif`;
         c.textAlign = "center";
         c.textBaseline = "middle";
         c.fillStyle = WANTED_INK;
-        c.fillText("⚠", x + size * 2.5, y + size * 2.1);
+        c.fillText("⚠", x + off, y + off * 0.85);
         c.textBaseline = "alphabetic";
       }
       if (labels || near) {
