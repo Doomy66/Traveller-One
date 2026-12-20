@@ -1,5 +1,56 @@
 # Changelog
 
+## 2.2.0, 2026-12-20
+
+**The big changes, in brief**
+
+- **Corsair forgers** clean your record with any power within 2 parsecs, while you get on with things.
+- **Missed target ships** sail on, and the rumours tell you where.
+- **The course planner** finds water and ice on every world and moon in a system.
+- **Waiting for a ship** to leave dock stops when she goes, not hours later.
+- **Many smaller fixes** from play.
+
+Games saved in earlier versions still load.
+
+### The law
+
+- **A corsair base's forger** is on Comms' Contacts as well as Admin's Law tab.
+  It cleans your record with any power that has a world within 2 parsecs of the
+  base, one button per power, and can work on several at once.
+- **Pay and go**: the forger is paid at once and the ship needn't wait. The
+  record clears when the 1D days are up, wherever you are; an attack on that
+  power's record in the meantime undoes the work, and the money is lost.
+
+### Missions
+
+- **Target ships** missed at the last stop of their route sail on to further
+  stops, each within 2 parsecs of the last.
+- **Word of her**: while you hunt a target ship, the rumour you hear on landing
+  or asking round is where she is now and where she goes next.
+- **Regulars** offer one job when called on, not the better paid of two.
+- **Honour stars**: a Navy or Scout contact shows one more star or triangle for
+  each honours level their jobs have brought you.
+- **Handing in**: reporting a job warns that a taken ship, cargo, data or person
+  is handed in at the named world's starport first.
+
+### Travel and the maps
+
+- **Courses** count water or ice on any world or moon of a system for wild
+  refuelling, not only the main world: Flammarion to Caladbolg goes by Enos.
+- **A watched ship leaving** dock or orbit stops a fast-forward or Wait until,
+  at the time she left, with an alert on the HUD.
+- **Piloting** marks a found corsair base on the map, in the key and in the
+  panel; viewing another system's map shows its scanned bodies and corsair base
+  too.
+- **The Astro map's** naval, scout and warning marks keep one size at any zoom.
+
+### Fights
+
+- **Boarding** counts Melee with STR or DEX, whichever is better, as the Core
+  Rulebook's melee attack does.
+- **Escorts** are named for the ship they guard in every log line: "the Patrol
+  Corvette escorting the Make or Break".
+
 ## 2.1.0, 2026-12-18
 
 **The big changes, in brief**
