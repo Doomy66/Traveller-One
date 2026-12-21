@@ -117,9 +117,10 @@ function actionsHere(c: Chart, q: Courses): string {
     highport ? go({ mode: "docked", body: "highport" }, `Dock at ${esc(highport.name)}`) : "",
     main && canLand(main) ? go({ mode: "landed", body: main.key }, `Land at ${esc(main.name)} starport`) : "",
     baseDocks(),
-    // Wild Refuel where it's allowed: on the world or moon the ship is at (in orbit, or docked over it), else the main
-    // world. Only where it can be done: the reasons it can't are on the body's own panel (click it on the map).
-    wildHere(loc.mode === "landed" && !loc.site ? null : [round, main].find((b) => b && !isStation(b) && wildOk(b)) ?? null),
+    // Wild Refuel where it's allowed: on the world or moon the ship is at (in orbit, docked over it, or landed at its
+    // starport: a hop out to the wilds, the user's To do of 20 December 2026), else the main world. Only where it can be
+    // done: the reasons it can't are on the body's own panel (click it on the map).
+    wildHere([round, main].find((b) => b && !isStation(b) && wildOk(b)) ?? null),
     markHere(),
     // A prize that can be handed in here (the user's, 15 December 2026: missed at the foot of the Law tab).
     ...(g.ship.prizes ?? []).filter((p) => !prizeCourtHere(g, here, p)).map((p) => `<button type="button" class="act" data-icon="⚖️" data-prizecourt="${esc(p.id)}">${prizeVerb(p)} the ${esc(p.type)} ${esc(p.name)} · 1D days · ${cr(prizeAward(p, prizeCargoValue(g, u, here)).total)}</button>`),

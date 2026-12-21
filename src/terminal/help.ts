@@ -75,7 +75,8 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         <li><b>Fuel from the wild:</b> with fuel scoops, go into orbit round a gas giant to skim it: the Deep
         (quickest, Pilot DM-2), the Shallows (twice as long, DM-1) or the Extreme Shallows (ten times as long, no DM).
         Each layer crossed is a Pilot check, and a ship bounced back can be damaged. On a world or moon with water or
-        ice and no good port, "Wild refuelling: land on" sets down in the wilds to pump water aboard; once landed, the
+        ice and no good port, "Wild refuelling: land on" sets down in the wilds to pump water aboard, from orbit or
+        straight from its starport; once landed, the
         pumping is started at Piloting or Engineering. Both give unrefined fuel. A ship exiled from a world's port can do
         this there too.</li>
         <li><b>Naval and scout bases</b> are stations of their own, further out than the highport: red on the map for

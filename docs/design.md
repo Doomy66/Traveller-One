@@ -733,7 +733,7 @@ More immediate issues.
 - New models for the Swan and the Gremlin.
 - Floorplans for the published ships.
 - Get rid of the heat haze.
-- Starport to wild refuelling.
+- More varied Scout missions: long-range ones, full system scans, and others.
 
 ## Roadmap
 
