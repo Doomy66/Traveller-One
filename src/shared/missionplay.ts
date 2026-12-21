@@ -37,7 +37,7 @@ import { isHeavyPirate } from "./combat/foes";
 import { reportedAt, sailedOn, stillAbout, herGone, herWreck, cargoInHer, goalsEarned, goalsPay, successOf, targetAt, cargoWorth, type HerFault, type Rescue, type TargetShip, type Goal, goalMet, areaRel, navysJob, baseSold, salvageOf, hourText } from "./missions";
 import { now } from "./gameclock";
 import { escortAfter, escortHeld, escortJob, herAway, herFaults, lostInFight, retaken, withEscort, type Escort } from "./escort";
-import { befriend, dropRegular, lateDelivery, letDown, lotMission, markDropped, serviceLetDown, nearestReportBase, regularOf, reportPolity, reportsAt, NOTHING_ABOARD, surveyName, patronOf, heroDM, stretchJobs, type Patron } from "./patrons";
+import { befriend, dropRegular, lateDelivery, letDown, lotMission, markDropped, serviceLetDown, nearestReportBase, regularOf, reportPolity, reportsAt, NOTHING_ABOARD, surveyName, patronOf, heroDM, stretchJobs, type Patron, type MissionKind } from "./patrons";
 import { scoutIntelIn } from "./honours";
 import { scoutIntel } from "./corsair";
 import type { CrewMember } from "./crew";
@@ -924,8 +924,19 @@ export function goalsOf(g: GameState, p: Patron): Goal[] {
   const m = p.mission;
   if (m.goals) return p.taken ? goalsNow(g, p) : m.goals;
   const live = !!p.taken && !p.done, since = p.taken ?? g.date;
+  const scannedOn = (seed: string) => (live ? (g.ship.scans ?? []).find((x) => x.seed === seed && x.ok && dayOf(x.date) >= dayOf(since)) : undefined);
+  // A system survey: every world and moon there, counted off as each is scanned.
+  if (m.seeds) {
+    const have = m.seeds.filter((s) => scannedOn(s)).length;
+    return [{ id: "scan", text: `a Detailed Scan of every world and moon in the ${m.toName} system (Sensors)`, pay: m.pay, need: m.seeds.length, have }];
+  }
+  // A Scout job's work there (scoutjobs.ts), done at Piloting.
+  if (m.kind === "beacon" || m.kind === "monitor") {
+    const text = m.kind === "beacon" ? `the hazard beacon at the ${m.toName} system's jump limit serviced (Piloting)` : `${m.watch} days' watch on ${m.toName} from orbit (Piloting)`;
+    return [{ id: m.kind, text, pay: m.pay, ...(live && p.worked ? { done: p.worked } : {}) }];
+  }
   if (m.kind === "survey") {
-    const s = live ? (g.ship.scans ?? []).find((x) => x.seed === m.seed && x.ok && dayOf(x.date) >= dayOf(since)) : undefined;
+    const s = scannedOn(m.seed ?? "");
     return [{ id: "scan", text: `a Detailed Scan of ${surveyName(m)} (Sensors)`, pay: m.pay, ...(s ? { done: s.date } : {}) }];
   }
   if (m.kind === "hunt") {
@@ -945,13 +956,16 @@ export function missionComplete(g: GameState, p: Patron): boolean {
   return gs.length > 0 && gs.every((x) => (!!x.done || (!!x.need && (x.have ?? 0) >= x.need)) && !x.aboard);
 }
 
+/** The jobs reported back to the patron, not delivered: a survey, a base hunt, the Scouts' beacon and watch. */
+const REPORTED_BACK: ReadonlySet<MissionKind> = new Set<MissionKind>(["survey", "hunt", "beacon", "monitor"]);
+
 /**
  * Where a mission is handed in: to the patron where they were met (the fuller missions by a Report button there,
  * a survey or base hunt on arrival), or a delivery at its destination on arrival.
  */
 export function handInOf(p: Patron, worldOf?: (at: string) => World | undefined): { at: string; name: string; station?: Station; who?: string; onArrival: boolean; polity?: string } {
   const m = p.mission;
-  if (m.goals || m.kind === "survey" || m.kind === "hunt") {
+  if (m.goals || REPORTED_BACK.has(m.kind)) {
     const polity = reportPolity(p, worldOf);
     return { at: p.at, name: p.where, ...(p.station ? { station: p.station } : {}), who: p.who, onArrival: !m.goals, ...(polity ? { polity } : {}) };
   }
@@ -1367,7 +1381,9 @@ export function missionWorlds(g: GameState, u?: Universe): { at: string; why: st
         : { at: h.at, why: h.who ? `Report to ${h.who} at ${h.name}` : m.escort ? `The ${m.escort.name}, brought safely here for ${p.who}` : `Deliver to ${h.name} for ${p.who}` });
       continue;
     }
-    if (m.kind === "survey") out.push({ at: m.to, why: `A Detailed Scan of ${surveyName(m)} for ${p.who}` });
+    if (m.kind === "survey") out.push({ at: m.to, why: m.seeds ? `Detailed Scans of every world and moon in the ${m.toName} system for ${p.who}` : `A Detailed Scan of ${surveyName(m)} for ${p.who}` });
+    if (m.kind === "beacon") out.push({ at: m.to, why: `Service the hazard beacon at the jump limit for ${p.who}` });
+    if (m.kind === "monitor") out.push({ at: m.to, why: `Keep ${m.watch} days' watch on ${m.toName} from orbit for ${p.who}` });
     if (m.kind === "hunt") out.push({ at: m.to, why: `Find the base in the ${m.toName} system for ${p.who}` });
     if (m.anti) for (const [i, a] of m.anti.area.entries()) out.push({ at: a, why: `Anti-piracy area: ${m.anti.areaNames[i]}` });
     if (m.rescue) out.push({ at: m.rescue.at, why: `Search: the ${m.rescue.ship.name}, ${m.rescue.where}` });

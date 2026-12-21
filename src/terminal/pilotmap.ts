@@ -20,7 +20,7 @@ import { bodyByKey, type Body } from "../shared/bodies";
 import { esc } from "../shared/text";
 import { trackEnd, trackState, type Vec } from "../shared/track";
 import { whenOf, later, now } from "../shared/gameclock";
-import type { SystemViewOptions } from "./systemview";
+import { pickOnMap, type SystemViewOptions } from "./systemview";
 import type { Chart } from "./courses";
 
 /** What changes the missions' contacts (missionplay.ts): kept in the traffic cache's key, so a find or a stop shows at once. */
@@ -48,6 +48,12 @@ export function corsairRow(at: string, bodies: readonly Body[], here: boolean): 
   return cb.length ? `<dt>Corsair base</dt><dd><span style="color:${BASE_MARK.corsair.ink}">◆</span> ${cb.map((x) => `on ${esc(bodyByKey(bodies, x.body)?.name ?? x.name)}`).join(", ")} <span class="m">found ${cb.map((x) => x.date).join(", ")}${here ? "; land at its field from the courses" : ""}</span></dd>` : "";
 }
 
+/** The Piloting map's kept view, one for each system. */
+const pilotKeep = (g: GameState): string => `pilot|${g.at}`;
+
+/** A body picked elsewhere (the Sensors Planet tab's list) picked on Piloting's map too: its panel up there next time. */
+export const pickForPiloting = (g: GameState, body: string): void => pickOnMap(pilotKeep(g), body);
+
 export function mapOptions(c: Chart): Omit<SystemViewOptions, "onSelect"> {
   const { u, g, shipNow, here, system, bodies } = c;
   // Other ships in the system, this watch (traffic.ts), placed where they are now.
@@ -69,7 +75,7 @@ export function mapOptions(c: Chart): Omit<SystemViewOptions, "onSelect"> {
     const r = p.mission.rescue!, c = areaCentre(r, bodies, areaRel(u, here, r)) ?? { x: 0, y: 0 };
     return { ...c, km: areaKm(r), patches: r.patches, covered: [...r.covered, ...(r.rival?.covered ?? [])], colour: MISSION_COLOUR, label: `Search: the ${r.ship.name}` };
   });
-  return { ship: shipNow, contacts: contactsNow, keep: `pilot|${g.at}`, areas: areasNow, ...knownMarks(here.at, bodies),
+  return { ship: shipNow, contacts: contactsNow, keep: pilotKeep(g), areas: areasNow, ...knownMarks(here.at, bodies),
     sites: () => sitesOnMap(S.game!, bodies),
     fields: () => fieldsOnMap(S.game!, bodies, S.game!.ship.trip ? null : shipPlace(S.game!.ship.loc, system, bodies)),
     contact: V.pilotContact ?? (g.ship.target?.at === g.at ? g.ship.target.id : null),

@@ -30,7 +30,9 @@ export type TaskKind =
   // Asking round: for work, a regular called on, a hand, a black market, its fixer met, a letter of marque (startfixes.ts oldMarqueAsk only).
   | "ask" | "call" | "hand" | "blackMarket" | "fixer" | "marque"
   // Encounters and prizes: a distress call answered, a wreck worked, a prize secured, the prize court.
-  | "distress" | "salvage" | "transfer" | "prize" | "prizeCourt";
+  | "distress" | "salvage" | "transfer" | "prize" | "prizeCourt"
+  // The Scouts' jobs (scoutjobs.ts): a hazard beacon serviced, a watch kept on a world.
+  | "beacon" | "watch";
 
 /** Whose console each kind of work keeps busy, for the crew at it (lights.ts busyStations); none for what nobody sits at. */
 export const STATIONS_OF: Record<TaskKind, readonly StationId[]> = {
@@ -43,6 +45,7 @@ export const STATIONS_OF: Record<TaskKind, readonly StationId[]> = {
   customs: ["admin"], police: ["admin"], held: [], prison: [], doctor: [], bribe: [],
   ask: ["comms"], call: ["comms"], hand: ["comms"], blackMarket: ["comms"], fixer: ["comms"], marque: ["comms"],
   distress: ["piloting"], salvage: ["engineering"], transfer: ["engineering"], prize: [], prizeCourt: [],
+  beacon: ["engineering"], watch: ["sensors"],
 };
 
 export interface Task {
@@ -71,6 +74,8 @@ export interface Task {
   layer?: 2 | 3 | 4;
   /** A sweep of a search area (missionplay.ts startSweep): the search as it stands after it, and any find to work. */
   sweep?: { job: string; rescue: import("./missions").Rescue; event?: ShipState["event"] };
+  /** A Scout job's work done (scoutjobs.ts): the beacon serviced or the watch kept, for that job. */
+  worked?: { job: string };
   /** A crippled ship's fault mended (missionplay.ts repairHer), or all of them (yardMendsHer). */
   herFix?: { job: string; fault?: string };
   /** Asking round for work and rumours (patrons.ts): what came of it, kept when done; its rumour goes up on the HUD. */
@@ -224,6 +229,7 @@ export function holdsShip(g: GameState): boolean {
 export function busyText(g: GameState): string {
   const b = g.ship.busy;
   if (!b) return "";
-  // A fast-forward's hidden clock for background work is nothing the crew are doing.
-  return tasksLeft(b).filter((t) => t.kind !== "background").map((t) => `${t.label.toLowerCase()} (${travelLabel(t.left)} to go)`).join(", ");
+  // A fast-forward's hidden clock for background work is nothing the crew are doing. Only the first letter lowered: a
+  // name in the label keeps its capital ("keeping watch on Asteltine", the user's, 21 December 2026).
+  return tasksLeft(b).filter((t) => t.kind !== "background").map((t) => `${t.label.charAt(0).toLowerCase()}${t.label.slice(1)} (${travelLabel(t.left)} to go)`).join(", ");
 }

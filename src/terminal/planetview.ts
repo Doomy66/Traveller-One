@@ -25,7 +25,7 @@ import type { GameState } from "../shared/game";
 import type { Universe, World } from "../shared/universe";
 import { authorityText, watchText } from "../shared/law";
 import { GOODS, banOf } from "../shared/trade/tables";
-import { SCAN_DAYS, SCAN_RANGE_KM, SCAN_TARGET, type lastScan } from "../shared/scan";
+import { SCAN_DAYS, SCAN_RANGE_KM, SCAN_TARGET, lastScan } from "../shared/scan";
 import { groundText, TARGET_NAME, type LandingMark, type SpotTerrain } from "../shared/landing";
 import { portFuelOf } from "../shared/route";
 
@@ -666,8 +666,18 @@ export function bodiesHtml(g: GameState, bodies: readonly Body[], shown: Body): 
   const here = planetHere(g, bodies);
   const list = bodies.filter((b) => b.kind === "world" || b.kind === "giant" || b.kind === "moon" || b.kind === "belt");
   const kind = (b: Body) => (b.main ? "main world" : b.kind === "giant" ? "gas giant" : b.kind === "moon" ? `moon of ${b.parent?.name ?? "a giant"}` : b.kind === "belt" ? "belt" : "world");
+  // Which have been scanned (the user's, 21 December 2026): a world's or moon's Detailed Scan, its settlements shown
+  // while it holds; a belt's prospecting scan.
+  const scanned = (b: Body): string => {
+    if (b.kind === "belt") {
+      const s = (g.ship.belts ?? []).find((x) => x.at === g.at && x.body === b.key && x.ok);
+      return s ? ` <span class="gain">· scanned ${esc(s.date)}</span>` : "";
+    }
+    const s = b.seed ? lastScan(g.ship.scans, b.seed, g.date) : null;
+    return !s?.ok ? "" : s.holds ? ` <span class="gain">· scanned ${esc(s.date)}</span>` : ` <span class="m">· scanned ${esc(s.date)}, out of date</span>`;
+  };
   return `<h3 class="top">The system's worlds</h3><ol class="bodies">${list.map((b) => {
     const port = portOf(b);
-    return `<li data-body="${esc(b.key)}" class="${b === shown ? "on" : ""}">${esc(b.name)} <span class="m">${kind(b)}${port ? `, port ${port}` : ""}${b === here ? " · the ship is here" : ""}</span></li>`;
+    return `<li data-body="${esc(b.key)}" class="${b === shown ? "on" : ""}">${esc(b.name)} <span class="m">${kind(b)}${port ? `, port ${port}` : ""}${b === here ? " · the ship is here" : ""}</span>${scanned(b)}</li>`;
   }).join("")}</ol>`;
 }

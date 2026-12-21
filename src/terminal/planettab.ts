@@ -1,6 +1,7 @@
 /**
  * Sensors' Planet and Belt tabs: the world or belt the ship is at, its scan, and landing sites.
  */
+import { pickForPiloting } from "./pilotmap";
 import { esc } from "../shared/text";
 import type { GameState } from "../shared/game";
 import { beltScanCheck, beltMainHtml, prospectHtml } from "./prospectview";
@@ -230,6 +231,6 @@ export function planetSide(d: Desk): void {
   // Belt tab, prospecting for a new field.
   const lower = belting && shown.kind === "belt" ? "" : S.game!.ship.jump ? `<p class="note">In Jump Space.</p>` : belting ? "" : bodiesHtml(S.game!, bodies, shown);
   if (writeLive(status, lower)) {
-    for (const li of status.querySelectorAll<HTMLElement>("li[data-body]")) li.addEventListener("click", () => { planetPick = li.dataset.body!; d.redraw(); });
+    for (const li of status.querySelectorAll<HTMLElement>("li[data-body]")) li.addEventListener("click", () => { planetPick = li.dataset.body!; pickForPiloting(S.game!, planetPick); d.redraw(); });
   }
 }

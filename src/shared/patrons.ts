@@ -37,7 +37,7 @@ import { GOODS, FREIGHT_RATE, type Good } from "./trade/tables";
 import { dmFor, codesOf, tradesWithUs, cargoTons, lateTenths, TIP_DM, tipDM } from "./trade/market";
 import { dice, times31, type Dice, pickOf } from "./seeded";
 import { portEvent, type PortEvent } from "./ports";
-import { hasHiddenBase } from "./corsair";
+import { hasGround, hasHiddenBase } from "./corsair";
 import { authorityOf, lawNow } from "./law";
 import { basesAt, hasNavalBase, hasScoutBase, bodiesFor, stationHere, type BaseKind, type Station } from "./bases";
 import { SHIP } from "./ship";
@@ -83,7 +83,9 @@ export type MissionKind = "goods" | "quick" | "secret" | "dangerous" | "person" 
   /** The fuller missions (missions.ts): search and rescue, a target ship (piracy, assassination), anti-piracy. */
   | "rescue" | "target" | "anti"
   /** A ship in our charge, seen safely to a world (escort.ts). */
-  | "escort";
+  | "escort"
+  /** The Scouts' (the user's, 21 December 2026): a hazard beacon serviced, a world watched from orbit (scoutjobs.ts). */
+  | "beacon" | "monitor";
 
 export interface Mission {
   kind: MissionKind;
@@ -104,6 +106,10 @@ export interface Mission {
   /** A survey: the body's seed (its Detailed Scan is kept by it), and its name when it isn't the main world. */
   seed?: string;
   body?: string;
+  /** A system survey: the seed of every world and moon there, each to have its Detailed Scan (the user's, 21 December 2026). */
+  seeds?: string[];
+  /** A watch kept on a world (kind "monitor"): the days in orbit round it. */
+  watch?: number;
   /** The fuller missions (missions.ts): the goals ticked off as they are met, the briefing, and each kind's own. */
   goals?: Goal[];
   brief?: string;
@@ -138,6 +144,8 @@ export interface Patron {
   due?: string;
   /** A survey made (the Detailed Scan of the world). */
   surveyed?: boolean;
+  /** A Scout job's work done there (scoutjobs.ts): the beacon serviced, the watch kept; when. */
+  worked?: string;
   /** How it ended: the fuller missions also end in full or partial success, or failure (missionplay.ts). */
   done?: "paid" | "late" | "betrayed" | "lost" | "partial" | "failed";
   /** Met at a base (bases.ts): taken there, and a survey or hunt reported back there. */
@@ -498,7 +506,9 @@ function serviceOf(crew: readonly CrewMember[], only: "Scout" | null = null): { 
  * what they pay, the hostile ones and the escorts repeated at the top for a ship it trusts most. A row that can't be played from here,
  * or whose objective is one the power has already offered or given us (the same pirate base), gives the row below.
  */
-type Row = "courier" | "dangerous" | "person" | "secret" | "survey" | "escort" | "hunt" | NavalJob;
+type Row = "courier" | "dangerous" | "person" | "secret" | "survey" | "escort" | "hunt" | ScoutRow | NavalJob;
+/** The Scouts' own (the user's picks, 21 December 2026): a dispatch or survey further out, a whole system, a beacon, a watch. */
+type ScoutRow = "farCourier" | "beacon" | "system" | "farSurvey" | "monitor" | "farSystem";
 // The surveys and the rescues went to the Scouts' table (the user's, 18 December 2026): each such row is the next job down.
 const NAVAL_ROWS: readonly Row[] = [
   /* 3 or less */ "courier", /* 4 */ "dangerous", /* 5 */ "person", /* 6 */ "secret", /* 7 */ "data", /* 8 */ "data",
@@ -513,10 +523,15 @@ const NAVAL_ROWS: readonly Row[] = [
  * carried, surveys, the rescues, a suspected corsair base found, and a lost scout ship brought back whole with her crew.
  */
 // Widened (the user's, 18 December 2026: with good standing nearly every job was a lost ship): surveys stay common.
+// More kinds (the user's picks, 21 December 2026: at DM+4 eleven jobs in twelve were rescues): a dispatch further
+// out, a beacon, a whole system surveyed, a survey further out, a watch, a whole system further out.
 const SCOUT_ROWS: readonly Row[] = [
-  /* 3 or less */ "courier", /* 4 */ "person", /* 5 */ "person", /* 6 */ "survey", /* 7 */ "survey", /* 8 */ "survey",
-  /* 9 */ "survey", /* 10 */ "crew", /* 11 */ "cargo", /* 12 */ "vessel", /* 13 */ "hunt", /* 14 or more */ "whole",
+  /* 3 or less */ "courier", /* 4 */ "farCourier", /* 5 */ "person", /* 6 */ "beacon", /* 7 */ "survey", /* 8 */ "system",
+  /* 9 */ "farSurvey", /* 10 */ "monitor", /* 11 */ "crew", /* 12 */ "cargo", /* 13 */ "vessel", /* 14 */ "hunt",
+  /* 15 */ "farSystem", /* 16 or more */ "whole",
 ];
+/** Long-range Scout jobs (the user's pick 2c, 21 December 2026): three or four jumps out, at twice the pay. */
+const FAR_JUMPS = 4, FAR_PAY = 2;
 /** Each service's table, its officer's title, its bases, what it calls its dispatch, and its name for a line. */
 const SERVICE: Readonly<Record<Service, { rows: readonly Row[]; title: string; base: (w: World) => boolean; dispatch: string; name: string }>> = {
   naval: { rows: NAVAL_ROWS, title: "Naval Intelligence officer", base: hasNavalBase, dispatch: "Carry a sealed dispatch", name: "Naval Intelligence" },
@@ -553,17 +568,22 @@ function serviceRolled(service: Service, u: Universe, g: GameState, here: World,
   // Pirate bases the power has already offered or given us a job against: not offered again until that one is over.
   const today = dayOf(g.date);
   const hunted = new Set((g.ship.patrons ?? []).filter((p) => p.navy === navy && !p.done && (p.taken || dayOf(p.until) >= today) && p.mission.anti).map((p) => p.mission.anti!.base));
-  const twoJumps = jumpsFrom(u, here, reach, 2, fuelPlanFor(g, u));
+  const plan = fuelPlanFor(g, u), twoJumps = jumpsFrom(u, here, reach, 2, plan);
+  // Three or four jumps out, for the long-range jobs; worked out only when one is rolled.
+  let farMemo: Map<World, number> | null = null;
+  const farOff = () => (farMemo ??= new Map([...jumpsFrom(u, here, reach, FAR_JUMPS, plan)].filter(([, n]) => n > 2)));
   const ours = (m: Mission): Patron => ({ id: `${seed}|${service === "naval" ? "n" : "s"}`, at: here.at, where: here.name, who, title, met: g.date,
     until: addDays(g.date, CONTACT_DAYS), mission: m, station: service, ...(service === "naval" ? { navy } : {}), polity: navy, ...(regular ? { regular: true } : {}) });
   const job = (row: Row): Patron | null => {
-    if (row === "courier") {
-      const bases = u.worlds.filter((w) => w !== here && sv.base(w) && twoJumps.has(w));
+    if (row === "courier" || row === "farCourier") {
+      const long = row === "farCourier", pool = long ? farOff() : twoJumps;
+      const bases = u.worlds.filter((w) => w !== here && sv.base(w) && pool.has(w));
       if (!bases.length) return null;
       const mine = bases.filter((w) => authorityOf(w).id === navy);
-      const routed = onRoute(d, here, route, (w) => w !== here && sv.base(w));
+      const routed = long ? null : onRoute(d, here, route, (w) => w !== here && sv.base(w));
       const to = routed?.w ?? pickOf(d, mine.length ? mine : bases), pc = Math.max(1, parsecs(here, to));
-      return ours({ kind: "courier", text: sv.dispatch, to: to.at, toName: to.name, toPower: authorityOf(to).id, days: jobDays(7 + pc * 7, routed?.jumps ?? twoJumps.get(to) ?? 1, 1), pay: Math.round((d.roll(2) * 5_000 + pc * 5_000) * 1.5 / 100) * 100 });
+      return ours({ kind: "courier", text: long ? `${sv.dispatch} a long way` : sv.dispatch, to: to.at, toName: to.name, toPower: authorityOf(to).id, days: jobDays(7 + pc * 7, routed?.jumps ?? pool.get(to) ?? 1, 1),
+        pay: Math.round((d.roll(2) * 5_000 + pc * 5_000) * 1.5 * (long ? FAR_PAY : 1) / 100) * 100 });
     }
     if (row === "secret") {
       const dests = u.worlds.filter((w) => w !== here && parsecs(here, w) <= reach && tradesWithUs(g, w));
@@ -574,12 +594,42 @@ function serviceRolled(service: Service, u: Universe, g: GameState, here: World,
       return ours({ kind: "secret", text: "Carry a quiet cargo", to: to.at, toName: to.name, days: jobDays(21, routed?.jumps ?? 1, 2), tons, d66: good.d66,
         pay: Math.round((tons * (routed?.rate ?? FREIGHT_RATE[Math.min(6, pc)]!) * 18 + d.roll(2) * 3_000) / 100) * 100 });
     }
-    if (row === "survey") {
-      const far = u.worlds.filter((w) => w !== here && twoJumps.has(w));
-      if (!far.length) return null;
+    // A planet's survey; a whole system's, every world and moon in it, the planet's pay for the main world and half as
+    // much again for each of the others (the user's pick 2a, 21 December 2026); either three or four jumps out, the
+    // frontier first (class E or X ports), at twice the pay.
+    if (row === "survey" || row === "system" || row === "farSurvey" || row === "farSystem") {
+      const long = row === "farSurvey" || row === "farSystem", whole = row === "system" || row === "farSystem", pool = long ? farOff() : twoJumps;
+      const all = u.worlds.filter((w) => w !== here && pool.has(w));
+      if (!all.length) return null;
+      const edge = long ? all.filter((w) => "EX".includes(w.uwp.charAt(0).toUpperCase())) : [];
+      const routed = long ? null : onRoute(d, here, route, (w) => w !== here);
+      const to = routed?.w ?? pickOf(d, edge.length ? edge : all);
+      const seeds = whole ? systemSeeds(u, to, g.date) : [];
+      if (whole && seeds.length < 2) return null;
+      const pay = d.roll(3) * 15_000 * (1 + Math.max(0, seeds.length - 1) / 2) * (long ? FAR_PAY : 1);
+      const text = service === "naval" ? "Reconnaissance" : `Survey ${long ? "a distant" : "a"} ${whole ? "system" : "planet"}`;
+      return ours({ kind: "survey", text, to: to.at, toName: to.name, days: jobDays(42, routed?.jumps ?? pool.get(to) ?? 2, 5 + seeds.length, true),
+        ...(whole ? { seeds } : { seed: to.seed }), pay: Math.round(pay / 100) * 100 });
+    }
+    // A hazard beacon at a system's jump limit (High Guard: survey scouts maintain beacons and markers), serviced and
+    // reported back (house rule, the user's pick 1c, 21 December 2026): pay 2D x Cr10,000, at the Scouts' half as much again.
+    if (row === "beacon") {
+      const all = u.worlds.filter((w) => w !== here && twoJumps.has(w));
+      if (!all.length) return null;
       const routed = onRoute(d, here, route, (w) => w !== here);
-      const to = routed?.w ?? pickOf(d, far);
-      return ours({ kind: "survey", text: service === "scout" ? "Survey a planet" : "Reconnaissance", to: to.at, toName: to.name, days: jobDays(42, routed?.jumps ?? twoJumps.get(to) ?? 2, 5, true), seed: to.seed, pay: Math.round(d.roll(3) * 15_000 / 100) * 100 });
+      const to = routed?.w ?? pickOf(d, all);
+      return ours({ kind: "beacon", text: "Service a hazard beacon", to: to.at, toName: to.name, days: jobDays(21, routed?.jumps ?? twoJumps.get(to) ?? 1, 2, true), pay: Math.round(d.roll(2) * 10_000 * 1.5 / 100) * 100 });
+    }
+    // A watch kept on an unusual world (the Companion: scout bases monitor one), 1D weeks in orbit round it (the user's
+    // pick 1d, 21 December 2026): an Amber or Red Zone, or exotic, corrosive or insidious air (A to C), where there is one.
+    // Pay 3D x Cr10,000 and Cr20,000 a week, at the Scouts' half as much again.
+    if (row === "monitor") {
+      const all = u.worlds.filter((w) => w !== here && twoJumps.has(w));
+      if (!all.length) return null;
+      const odd = all.filter((w) => w.zone === "A" || w.zone === "R" || (w.profile.atmosphere >= 10 && w.profile.atmosphere <= 12));
+      const to = pickOf(d, odd.length ? odd : all), weeks = d.roll(1), watch = weeks * 7;
+      return ours({ kind: "monitor", text: "Keep watch on a world", to: to.at, toName: to.name, watch, days: jobDays(21 + watch, twoJumps.get(to) ?? 1, watch + 2, true),
+        pay: Math.round((d.roll(3) * 10_000 + weeks * 20_000) * 1.5 / 100) * 100 });
     }
     // Munitions to an outpost, an agent put in or a defector brought out: the book's transport jobs, at the services'
     // half as much again.
@@ -692,7 +742,10 @@ export function missionText(p: Patron): string {
   // briefing still said "reported back here".
   const pol = reportPolity(p);
   const back = `${pol ? "at" : "here at"} ${reportedAt(p.station, pol, p.where)}`;
-  const what = m.kind === "survey" ? `a Detailed Scan of ${surveyName(m)}, reported back ${back}`
+  const what = m.seeds ? `a Detailed Scan of every world and moon in the ${m.toName} system (${m.seeds.length}), reported back ${back}`
+    : m.kind === "survey" ? `a Detailed Scan of ${surveyName(m)}, reported back ${back}`
+    : m.kind === "beacon" ? `the hazard beacon at the ${m.toName} system's jump limit serviced (hours of work, clear of the jump shadows there), reported back ${back}`
+    : m.kind === "monitor" ? `${m.watch} days' watch on ${m.toName} from orbit, reported back ${back}`
     : m.kind === "courier" ? `to the ${p.station ?? "naval"} base at ${m.toName}, unopened`
     : m.kind === "hunt" ? `the one suspected in the ${m.toName} system: find it (a Detailed Scan finds a hidden base) and report it ${back}`
     : m.escort ? `the ${m.escort.kind} ${m.escort.name} (${m.escort.tons} t, Jump-${m.escort.jump}) seen safely to ${m.toName}`
@@ -706,6 +759,14 @@ const within = (p: Patron): string => (p.noLimit ? "with no time limit" : `withi
 
 /** Whether a job taken is past its due date by `today` (a day number): never with no time limit. */
 export const pastDue = (p: Patron, today: number): boolean => !!p.due && dayOf(p.due) < today;
+
+/** Every world and moon of a system with ground to scan (corsair.ts hasGround), for a system survey. */
+function systemSeeds(u: Universe, w: World, date: string): string[] {
+  try {
+    const { system, names } = systemOfWorld(u, w, date);
+    return bodiesFor(system, names, w).filter(hasGround).map((b) => b.seed!);
+  } catch { return []; }
+}
 
 /** The body a survey is of: the main world one time in three, else another world or moon there with a profile. */
 function surveyBody(u: Universe, w: World, date: string, d: { roll: (n: number) => number }): { seed: string; name?: string } {
@@ -854,7 +915,7 @@ export function declineJob(g: GameState, id: string): GameState {
 }
 
 /** Jobs that put nothing in the hold or a stateroom: a dispatch, data, a report. They can be handed over during an inspection. */
-export const NOTHING_ABOARD: ReadonlySet<MissionKind> = new Set<MissionKind>(["survey", "data", "courier", "hunt", "rescue", "target", "anti", "escort"]);
+export const NOTHING_ABOARD: ReadonlySet<MissionKind> = new Set<MissionKind>(["survey", "data", "courier", "hunt", "rescue", "target", "anti", "escort", "beacon", "monitor"]);
 /**
  * The power whose bases take a base job's report (the user's pick 1a, 15 December 2026): a naval base's job at any naval
  * base of it, a scout base's at any scout base of it, not only where it was given. Null for a job from the starport or a
@@ -910,7 +971,9 @@ export function jobsHere(g: GameState, here: World, where: Where = "port", inspe
     const m = p.mission;
     if (NEW_KINDS.has(m.kind)) return false;
     if (inspected && !NOTHING_ABOARD.has(m.kind)) return false;
+    if (m.seeds) return back(p) && m.seeds.every((s) => scanned(s, p.taken!));
     if (m.kind === "survey") return back(p) && scanned(m.seed ?? "", p.taken!);
+    if (m.kind === "beacon" || m.kind === "monitor") return back(p) && !!p.worked;
     // Found before or since the job was taken: no scan again for a base we know (the user's, 6 December 2026).
     if (m.kind === "hunt") return back(p) && (g.ship.corsairs ?? []).some((c) => c.at === m.to);
     if (m.kind === "courier") return m.to === here.at && where === (p.station ?? "naval");

@@ -5,6 +5,7 @@ import { cameOf } from "../shared/shiplog";
 import { esc, possessive, cr, plural } from "../shared/text";
 import type { GameState } from "../shared/game";
 import { areaRel } from "../shared/missions";
+import { scoutWorkHere, workBlock, startWork } from "../shared/scoutjobs";
 import { running, areaCentre, inSearchArea, sweepBlock, uncovered, startSweep, takeBeaten, lootBeaten } from "../shared/missionplay";
 import { S } from "./session";
 import { V } from "./view";
@@ -56,7 +57,7 @@ export const sosHtml = (g: GameState): string => {
 
 /** What waits on the captain here: an encounter or what came of the last, a court's sentence, and a search to make. */
 export function eventsHtml(c: Chart, q: Courses): string {
-  const { u, main, g, loc, trip, shipAt, here, bodies } = c;
+  const { u, main, g, loc, trip, shipAt, here, bodies, system } = c;
   const { go } = q;
   // An encounter waiting on the captain (encounters.ts): answer or salvage, or leave it.
   const ev = g.ship.event;
@@ -96,7 +97,15 @@ export function eventsHtml(c: Chart, q: Courses): string {
       <div class="acts"><button type="button" class="act" data-sweep="${esc(p.id)}" ${why ? `disabled title="${esc(why)}"` : ""}>Search the area · 1D hours</button></div>
       <p class="note">${why ? `${esc(why)}. ` : ""}One sweep is Analysing Sensor Data: Average (8+) Electronics (sensors), INT, with the sensors' DM. Success covers a patch, Effect 4+ two.</p>`;
   }).join("");
-  return courtHtml + eventHtml + searchHtml;
+  // The Scouts' beacon and watch jobs here (scoutjobs.ts): their work, started from here.
+  const scoutHtml = scoutWorkHere(g).map((p) => {
+    const m = p.mission, why = workBlock(g, p, system, bodies), beacon = m.kind === "beacon";
+    return `<h3 class="mission-head">${beacon ? "The hazard beacon" : `Watch on ${esc(m.toName)}`}</h3>
+      <p class="m">${possessive(esc(p.who))} job. ${beacon ? "The beacon is at the jump limit: stop clear of the jump shadows to work on it." : `${m.watch} days in orbit round ${esc(m.toName)}, the ship held there until it is done.`}</p>
+      <div class="acts"><button type="button" class="act" data-scoutwork="${esc(p.id)}" ${why ? `disabled title="${esc(why)}"` : ""}>${beacon ? "Service the beacon · 1D hours" : `Keep watch · ${m.watch} days`}</button></div>
+      <p class="note">${beacon ? "Average (8+) Electronics or Mechanic, EDU, by the best aboard; a failure costs the hours, and it can be tried again." : "Report the watch at a scout base afterwards."}</p>`;
+  }).join("");
+  return courtHtml + eventHtml + searchHtml + scoutHtml;
 }
 
 /** An Admiral's favour held in the court's polity (favours.ts, honours.ts): the button that has the case quashed. */
@@ -110,6 +119,14 @@ function quashHtml(g: GameState, u: Chart["u"], underWay: boolean): string {
 /** Their buttons, and the SOS's. */
 export function wireEvents(side: HTMLElement, c: Chart): void {
   const { u, here } = c;
+  for (const b of side.querySelectorAll<HTMLButtonElement>("button[data-scoutwork]")) b.addEventListener("click", () => {
+    did(startWork(S.game!, S.crew, b.dataset.scoutwork!, c.system, c.bodies), (r) => {
+      // Only waiting, as a sweep is: started fast-forwarded.
+      const k = lastTask(r.g);
+      writeGame(k && !fastForwarding(r.g).busy && !r.g.ship.combat ? fastForwardTask(r.g, k) : r.g);
+      showMessage(r.text, false);
+    });
+  });
   for (const b of side.querySelectorAll<HTMLButtonElement>("button[data-sweep]")) b.addEventListener("click", () => {
     did(startSweep(S.game!, S.crew, b.dataset.sweep!), (r) => {
     // A sweep starts fast-forwarded, as mining does (the user's, 12 December 2026): its hours are only waiting.

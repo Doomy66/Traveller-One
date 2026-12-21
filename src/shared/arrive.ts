@@ -253,7 +253,7 @@ function settle(g: GameState): GameState | null {
       ...(done.some((k) => k.kind === "dig") ? { stuck: false } : {}),
       ...heardAfter(g.ship, done),
       ...markAfter(g.ship.mark, done),
-      ...missionAfter(g.ship, done),
+      ...missionAfter(g.ship, done, when),
     };
     // The crew's own work (a repair, a skim) done: its outcome on the HUD, in place of the last action's.
     // Prospecting done (prospect.ts): a belt's sites, a survey, the ore mined and what went wrong.
@@ -363,10 +363,13 @@ function paidFor(ship: ShipState, done: readonly Task[], when: string): Partial<
   return { credits: after.credits, books: after.books };
 }
 
-/** Missions' tasks done (missionplay.ts): a sweep's search as it now stands (and a wreck to work), a fault of hers mended. */
-function missionAfter(ship: ShipState, done: readonly Task[]): Partial<ShipState> {
-  const sweeps = done.filter((k) => k.sweep), fixes = done.filter((k) => k.herFix);
-  if (!sweeps.length && !fixes.length) return {};
+/**
+ * Missions' tasks done (missionplay.ts): a sweep's search as it now stands (and a wreck to work), a fault of hers mended,
+ * a Scout job's work there (scoutjobs.ts), dated `when`.
+ */
+function missionAfter(ship: ShipState, done: readonly Task[], when: string): Partial<ShipState> {
+  const sweeps = done.filter((k) => k.sweep), fixes = done.filter((k) => k.herFix), worked = new Set(done.flatMap((k) => (k.worked ? [k.worked.job] : [])));
+  if (!sweeps.length && !fixes.length && !worked.size) return {};
   // What a crew goal says once her crew are found dead.
   const NONE_LEFT = ": none is left alive";
   const patrons = (ship.patrons ?? []).map((p) => {
@@ -378,6 +381,7 @@ function missionAfter(ship: ShipState, done: readonly Task[]): Partial<ShipState
       q = { ...q, mission: { ...q.mission, ...(goals ? { goals } : {}), rescue: r } };
     }
     for (const k of fixes) if (k.herFix!.job === p.id) q = withoutFault(q, k.herFix!.fault);
+    if (worked.has(p.id)) q = { ...q, worked: when };
     return q;
   });
   const event = !ship.event ? sweeps.find((k) => k.sweep!.event)?.sweep!.event : undefined;

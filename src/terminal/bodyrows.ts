@@ -1,6 +1,7 @@
 /**
  * What is known of a body or a system, for the panels that show one.
  */
+import { dayOf } from "../shared/calendar";
 import { esc } from "../shared/text";
 import { goalsOf } from "../shared/missionplay";
 import { S } from "./session";
@@ -49,9 +50,10 @@ export function systemRows(system: StarSystem, names: ReturnType<typeof systemOf
  */
 export function scannedRow(b: Body, named = false): string {
   const g = S.game!, s = b.seed ? lastScan(g.ship.scans, b.seed, g.date) : null;
-  // A survey of this body (patrons.ts): who wants it, until it's done.
-  const job = b.seed ? (g.ship.patrons ?? []).find((p) => p.taken && !p.done && p.mission.kind === "survey" && p.mission.seed === b.seed) : undefined;
-  const wanted = job && !goalsOf(g, job).every((x) => x.done) ? `<dt>Mission</dt><dd class="mission-note">${named ? `${esc(b.name)}: ` : ""}a Detailed Scan for ${esc(job.who)} (Sensors)</dd>` : "";
+  // A survey of this body, or of its whole system (patrons.ts): who wants it, until it's done.
+  const job = b.seed ? (g.ship.patrons ?? []).find((p) => p.taken && !p.done && p.mission.kind === "survey" && (p.mission.seed === b.seed || !!p.mission.seeds?.includes(b.seed!))) : undefined;
+  const thisDone = job?.mission.seeds ? !!s?.ok && dayOf(s.date) >= dayOf(job.taken!) : !!job && goalsOf(g, job).every((x) => x.done);
+  const wanted = job && !thisDone ? `<dt>Mission</dt><dd class="mission-note">${named ? `${esc(b.name)}: ` : ""}a Detailed Scan for ${esc(job.who)} (Sensors)</dd>` : "";
   if (!s?.ok) return wanted;
   return `${wanted}<dt>Scanned</dt><dd>${named ? `${esc(b.name)}, ` : ""}${s.date} <span class="m">${s.holds ? `settlements on the Planet map until ${s.until}` : "out of date now"}</span></dd>`;
 }

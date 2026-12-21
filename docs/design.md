@@ -693,6 +693,23 @@ is the better of the two (bestIn).
   a level lost is logged (honours.ts levelsNow, ShipState.levels).
 - The Scouts' table (patrons.ts SCOUT_ROWS, servicePatronAt, serviceStanding): 2D plus standing at a scout base, as
   the Navy's; the Navy's surveys and rescues moved to it. A Scout job let down drops that contact (serviceLetDown).
+- More Scout jobs (the user's picks 1a-1e, 2a, 2c, 3a, 21 December 2026; at DM+4 eleven jobs in twelve had been
+  rescues). The table, 2D plus standing: 3 or less a dispatch, 4 a dispatch three or four jumps away, 5 a person, 6 a
+  hazard beacon, 7 a planet's survey, 8 a system's, 9 a planet's three or four jumps out, 10 a watch, 11 a lost crew,
+  12 a lost cargo, 13 a lost ship, 14 a suspected corsair base, 15 a system's survey three or four jumps out, 16 or
+  more a lost scout ship whole. A row with nothing round here falls to the next one down, as before.
+  - A system survey (Mission.seeds): a Detailed Scan of every world and moon there with ground (corsair.ts hasGround),
+    the planet's pay (3D x Cr15,000) for the main world and half that again for each of the others; a day more for
+    each body. Not offered for a system of one.
+  - Long-range (house rule): three or four jumps out by the fuelled course, worlds with a class E or X port first, at
+    twice the pay; the job's days count the jumps as any job's do.
+  - A hazard beacon (High Guard: survey scouts maintain beacons and markers; house rule): at the system's jump
+    limit, worked from clear of the jump shadows, 1D hours and an Average (8+) Electronics or Mechanic check, EDU, by
+    the best aboard; a failure costs the hours and can be tried again. 2D x Cr10,000, the Scouts' half as much again.
+  - A watch (the Companion: scout bases monitor an unusual world; house rule): an Amber or Red Zone world, or one with
+    air A to C, within two jumps where there is one; 1D weeks in orbit round it as one task, the ship held there.
+    3D x Cr10,000 and Cr20,000 a week, the Scouts' half as much again.
+  - Both are reported at a scout base of the power, as a survey is (Patron.worked, scoutjobs.ts).
 - Losing a contact: a let-down Navy or Scout job (patrons.ts serviceLetDown), or a murder or mass murder conviction (contraband.ts
   serve, murderous; honours.ts loseTopContact). Favours, kit and medals stay.
 
@@ -733,7 +750,6 @@ More immediate issues.
 - New models for the Swan and the Gremlin.
 - Floorplans for the published ships.
 - Get rid of the heat haze.
-- More varied Scout missions: long-range ones, full system scans, and others.
 
 ## Roadmap
 

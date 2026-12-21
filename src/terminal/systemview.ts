@@ -61,6 +61,14 @@ export interface SystemViewOptions {
 
 /** The view kept between drawings of a map (SystemViewOptions.keep). */
 let kept: { key: string; view: { cx: number; cy: number; scale: number; angle: number; tilt: number }; body?: string } | null = null;
+/** A body picked from elsewhere for the map kept as `key`, to be selected when it is next drawn (pickOnMap). */
+let pickNext: { key: string; body: string } | null = null;
+
+/** Pick a body on a kept map from another screen (the Sensors Planet tab's list for Piloting: the user's, 21 December 2026). */
+export function pickOnMap(key: string, body: string): void {
+  if (kept?.key === key) kept = { ...kept, body };
+  else pickNext = { key, body };
+}
 /** A framing asked for the next drawing: the ship and where it is going (AU), both in view. */
 let frameNext: { x: number; y: number } | null = null;
 
@@ -115,6 +123,7 @@ export function mountSystemView(
   const shipAt = () => opts.ship?.() ?? { x: (main ?? bodies[0])?.x ?? 0, y: (main ?? bodies[0])?.y ?? 0 };
   let ship = shipAt();
   let selected: Body | null = null;
+  if (opts.keep && pickNext?.key === opts.keep) { selected = bodies.find((b) => b.key === pickNext!.body) ?? null; pickNext = null; }
   /** The ship picked (a contact's id), and where each contact was drawn this frame (screen px), for clicks. */
   let picked: string | null = opts.contact ?? null;
   let drawnContacts: { id: string; x: number; y: number }[] = [];
