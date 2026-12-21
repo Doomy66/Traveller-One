@@ -34,10 +34,10 @@ import { BAND_KM, kmText, kmBetween } from "./distance";
 import { asDisabled, boardAndLoot, cargoLeft, lootPrize, lostOf, transferring } from "./combat/game";
 import { kindStats } from "./combat/targets";
 import { isHeavyPirate } from "./combat/foes";
-import { reportedAt, sailedOn, stillAbout, herGone, herWreck, cargoInHer, goalsEarned, goalsPay, successOf, targetAt, cargoWorth, type HerFault, type Rescue, type TargetShip, type Goal, goalMet, areaRel, navysJob, baseSold, salvageOf, hourText } from "./missions";
+import { reportedAt, sailedOn, stillAbout, herGone, herWreck, cargoInHer, goalsEarned, successOf, targetAt, cargoWorth, type HerFault, type Rescue, type TargetShip, type Goal, goalMet, areaRel, navysJob, baseSold, salvageOf, hourText } from "./missions";
 import { now } from "./gameclock";
 import { escortAfter, escortHeld, escortJob, herAway, herFaults, lostInFight, retaken, withEscort, type Escort } from "./escort";
-import { befriend, dropRegular, lateDelivery, letDown, lotMission, markDropped, serviceLetDown, nearestReportBase, regularOf, reportPolity, reportsAt, NOTHING_ABOARD, surveyName, patronOf, heroDM, stretchJobs, type Patron, type MissionKind } from "./patrons";
+import { befriend, payTimes, dropRegular, lateDelivery, letDown, lotMission, markDropped, serviceLetDown, nearestReportBase, regularOf, reportPolity, reportsAt, NOTHING_ABOARD, surveyName, patronOf, heroDM, stretchJobs, type Patron, type MissionKind } from "./patrons";
 import { scoutIntelIn } from "./honours";
 import { scoutIntel } from "./corsair";
 import type { CrewMember } from "./crew";
@@ -1241,15 +1241,8 @@ export function regularPay(done: number): number {
   return done >= 10 ? 2 : done >= 5 ? 1.5 : done >= 3 ? 1.25 : 1;
 }
 
-/** A regular's job at their rate: each goal's pay (or the job's own) multiplied, to the nearest Cr100. */
-function atRate(p: Patron, mult: number): Patron {
-  if (mult === 1) return p;
-  const r100 = (n: number) => Math.round(n * mult / 100) * 100;
-  const m = p.mission;
-  if (!m.goals) return { ...p, rate: mult, mission: { ...m, pay: r100(m.pay) } };
-  const goals = m.goals.map((x) => ({ ...x, pay: r100(x.pay) }));
-  return { ...p, rate: mult, mission: { ...m, goals, pay: goalsPay({ ...m, goals }) } };
-}
+/** A regular's job at their rate (patrons.ts payTimes). */
+const atRate = (p: Patron, mult: number): Patron => (mult === 1 ? p : { ...payTimes(p, mult), rate: mult });
 
 /** A regular's work, paid at their rate: one roll (the better of two dropped, the user's, 19 December 2026). */
 function regularWork(r: Regular, seed: string, work: (seed: string) => Patron | string | null): Patron | string | null {

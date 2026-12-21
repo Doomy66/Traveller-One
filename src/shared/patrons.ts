@@ -47,7 +47,7 @@ import { bestHand, type Hand } from "./skills";
 import type { CrewMember } from "./crew";
 import type { Regular } from "./missionplay";
 import { heroAt, jobTime, levelAt, type Service } from "./honours";
-import { newMission, navalMission, reportedAt, FIRST, LAST, corsairMission, officialOf, targetAt, type NavalJob, type Goal, type Rescue, type TargetShip, type AntiPiracy, type Offerer, type NewMission } from "./missions";
+import { newMission, navalMission, reportedAt, FIRST, LAST, corsairMission, officialOf, targetAt, goalsPay, type NavalJob, type Goal, type Rescue, type TargetShip, type AntiPiracy, type Offerer, type NewMission } from "./missions";
 import { escortHeld, escortJob, escortMission, navyEscort, type Escort } from "./escort";
 import { type Lot, tonsOf } from "./trade/cargo";
 import { logged, loggedInOrder } from "./shiplog";
@@ -513,7 +513,7 @@ type ScoutRow = "farCourier" | "beacon" | "system" | "farSurvey" | "monitor" | "
 const NAVAL_ROWS: readonly Row[] = [
   /* 3 or less */ "courier", /* 4 */ "dangerous", /* 5 */ "person", /* 6 */ "secret", /* 7 */ "data", /* 8 */ "data",
   /* 9 */ "agent", /* 10 */ "agent", /* 11 */ "destroy", /* 12 */ "ship", /* 13 */ "anti", /* 14 */ "anti", /* 15 */ "escort",
-  /* 16 */ "ship", /* 17 */ "ship", /* 18 */ "escort", /* 19 */ "pirate", /* 20 */ "ship", /* 21 */ "escort", /* 22 */ "pirate",
+  /* 16 */ "destroy", /* 17 */ "ship", /* 18 */ "escort", /* 19 */ "pirate", /* 20 */ "destroy", /* 21 */ "escort", /* 22 */ "pirate",
   /* 23 */ "ship", /* 24 or more */ "pirate",
 ];
 
@@ -532,6 +532,21 @@ const SCOUT_ROWS: readonly Row[] = [
 ];
 /** Long-range Scout jobs (the user's pick 2c, 21 December 2026): three or four jumps out, at twice the pay. */
 const FAR_JUMPS = 4, FAR_PAY = 2;
+/**
+ * The most of our standing that picks a Scout job; each point over it adds a tenth to the pay instead (the user's pick
+ * 1a, 21 December 2026: at DM+7 a regular's jobs were four in five rescues, the rows at the top of the table).
+ */
+const SCOUT_ROW_DM = 4;
+
+/** A job's pay multiplied: each goal's (or the job's own), to the nearest Cr100. */
+export function payTimes(p: Patron, mult: number): Patron {
+  if (mult === 1) return p;
+  const r100 = (n: number) => Math.round(n * mult / 100) * 100;
+  const m = p.mission;
+  if (!m.goals) return { ...p, mission: { ...m, pay: r100(m.pay) } };
+  const goals = m.goals.map((x) => ({ ...x, pay: r100(x.pay) }));
+  return { ...p, mission: { ...m, goals, pay: goalsPay({ ...m, goals }) } };
+}
 /** Each service's table, its officer's title, its bases, what it calls its dispatch, and its name for a line. */
 const SERVICE: Readonly<Record<Service, { rows: readonly Row[]; title: string; base: (w: World) => boolean; dispatch: string; name: string }>> = {
   naval: { rows: NAVAL_ROWS, title: "Naval Intelligence officer", base: hasNavalBase, dispatch: "Carry a sealed dispatch", name: "Naval Intelligence" },
@@ -650,11 +665,23 @@ function serviceRolled(service: Service, u: Universe, g: GameState, here: World,
     if (!nm || (nm.anti && hunted.has(nm.anti.base))) return null;
     return patronFor(nm, { seed, here, g, who, title, roll: 0, station: service, regular: !!regular });
   };
-  for (let i = Math.max(0, Math.min(sv.rows.length - 1, total - 3)); i >= 0; i--) {
-    const p = job(sv.rows[i]!);
-    if (p) return p;
-  }
-  return null;
+  // The job on the table at a total; a row with nothing round here falls to the next row down.
+  const pick = (t: number): Patron | null => {
+    for (let i = Math.max(0, Math.min(sv.rows.length - 1, t - 3)); i >= 0; i--) {
+      const p = job(sv.rows[i]!);
+      if (p) return p;
+    }
+    return null;
+  };
+  const rowDm = service === "scout" ? Math.min(dm, SCOUT_ROW_DM) : dm;
+  let p = pick(roll + rowDm);
+  // The same kind of job as the last from this base: rolled once more (the user's picks 2a and 3c, 21 December 2026).
+  // The Navy's by what it is (a hijack, a ship destroyed, a pirate hunted are all targets), the Scouts' by kind (any
+  // rescue).
+  const sort = (x: Patron) => (service === "naval" ? x.mission.text : x.mission.kind);
+  const last = (g.ship.patrons ?? []).filter((x) => x.station === service && x.at === here.at).reduce<Patron | null>((a, x) => (!a || dayOf(x.met) >= dayOf(a.met) ? x : a), null);
+  if (p && last && sort(p) === sort(last)) p = pick(d.roll(2) + rowDm) ?? p;
+  return p && dm > rowDm ? payTimes(p, 1 + (dm - rowDm) / 10) : p;
 }
 
 const CORSAIR_TITLES = ["Corsair captain", "Smuggler", "Fence", "Crime boss's agent", "Corsair quartermaster", "Information broker",

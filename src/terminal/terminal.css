@@ -387,7 +387,11 @@ table.crew .duty { margin-left: 4px; color: #7dffb0; font-family: "Segoe UI Symb
 table.crew .duty.off { color: var(--dim); opacity: 0.5; }
 table.assess tr.skill-head th { text-align: left; color: var(--accent); padding-top: 10px; border-bottom: 1px solid var(--line); }
 table.assess tr.skill-head .mi { font-weight: normal; }
-table.assess tr[data-assess] { cursor: pointer; }
+table.assess tr[data-assess], table.assess tr.skill-head { cursor: pointer; }
+table.assess tbody.shut tr[data-assess] { display: none; }
+table.assess tr.skill-head .caret::before { content: "\25BE"; display: inline-block; width: 1.1em; color: var(--dim); }
+table.assess tbody.shut tr.skill-head .caret::before { content: "\25B8"; }
+table.assess tr.skill-head:hover th { background: rgba(95, 212, 255, 0.06); }
 table.trade tr.owned td { color: var(--dim); opacity: 0.6; }
 table.assess tr[data-assess]:hover td { background: rgba(95, 212, 255, 0.06); }
 img.face { width: 28px; height: 35px; object-fit: cover; border-radius: 3px; vertical-align: middle; margin-right: 8px; background: #0d141c; }

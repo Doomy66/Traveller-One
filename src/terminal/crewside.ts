@@ -196,6 +196,9 @@ export function showAgeing(side: HTMLElement, fresh = false): void {
  * of their best of the characteristics the book's examples use with the skill (skillStatOf, as the record's tooltips
  * have it). A name opens that crew member's record.
  */
+/** The skills opened in Skills aboard: each folded to its best to start with (the user's, 21 December 2026). */
+const skillsOpen = new Set<string>();
+
 export function assessSkills(side: HTMLElement): void {
   ageingDone = null;
   const bySkill = new Map<string, { stats: readonly string[]; who: { i: number; level: number; dm: number; stat: string }[] }>();
@@ -213,11 +216,18 @@ export function assessSkills(side: HTMLElement): void {
   const rows = skills.map(([name, { stats, who }]) => {
     const stat = stats.length ? stats.join(" or ") : null;
     who.sort((a, b) => b.level + b.dm - (a.level + a.dm) || b.level - a.level || S.crew[a.i]!.name.localeCompare(S.crew[b.i]!.name));
-    return `<tr class="skill-head"><th colspan="4">${esc(name)} <span class="mi">${stat ?? (/^Jack/.test(name) ? "softens untrained checks" : "no usual characteristic")}</span></th></tr>
-      ${who.map((w) => { const m = S.crew[w.i]!; return `<tr data-assess="${w.i}"><td>${esc(m.name)}${m.away ? ` <span class="mi">away</span>` : ""}${m.refusing ? ` <span class="mi">refusing duty</span>` : ""}</td><td class="num">${w.level}</td><td class="num">${stat ? `${signed(w.dm)}${stats.length > 1 || w.stat.endsWith("implant") ? ` <span class="mi">${w.stat}</span>` : ""}` : ""}</td><td class="num"><b>${signed(w.level + w.dm)}</b></td></tr>`; }).join("")}`;
+    const best = who[0]!, open = skillsOpen.has(name);
+    return `<tbody data-skill="${esc(name)}"${open ? "" : ` class="shut"`}><tr class="skill-head" aria-expanded="${open}" title="Show or hide who has it"><th colspan="3"><span class="caret"></span>${esc(name)} <span class="mi">${stat ?? (/^Jack/.test(name) ? "softens untrained checks" : "no usual characteristic")} · best ${esc(S.crew[best.i]!.name)}${who.length > 1 ? `, ${who.length} have it` : ""}</span></th><th class="num">${stat ? signed(best.level + best.dm) : ""}</th></tr>
+      ${who.map((w) => { const m = S.crew[w.i]!; return `<tr data-assess="${w.i}"><td>${esc(m.name)}${m.away ? ` <span class="mi">away</span>` : ""}${m.refusing ? ` <span class="mi">refusing duty</span>` : ""}</td><td class="num">${w.level}</td><td class="num">${stat ? `${signed(w.dm)}${stats.length > 1 || w.stat.endsWith("implant") ? ` <span class="mi">${w.stat}</span>` : ""}` : ""}</td><td class="num"><b>${signed(w.level + w.dm)}</b></td></tr>`; }).join("")}</tbody>`;
   }).join("");
   side.innerHTML = `<h2>Admin</h2><h3 class="top">Skills aboard</h3>
-    <p class="note">Each skill the crew have, and who has it, best first: their level plus their best DM of the characteristics the book's own example checks use with the skill. A check uses those and any its task calls for, whichever is best. Click a name for their record.</p>
-    ${skills.length ? `<table class="trade assess"><tr><th>Crew member</th><th class="num">Level</th><th class="num">DM</th><th class="num">In all</th></tr>${rows}</table>` : `<p class="note">Nobody aboard has a skill.</p>`}`;
+    <p class="note">Each skill the crew have, and who has it, best first: their level plus their best DM of the characteristics the book's own example checks use with the skill. A check uses those and any its task calls for, whichever is best. Click a skill to see everyone who has it, and a name for their record.</p>
+    ${skills.length ? `<table class="trade assess"><thead><tr><th>Crew member</th><th class="num">Level</th><th class="num">DM</th><th class="num">In all</th></tr></thead>${rows}</table>` : `<p class="note">Nobody aboard has a skill.</p>`}`;
   for (const tr of side.querySelectorAll<HTMLElement>("tr[data-assess]")) tr.addEventListener("click", () => showMember(side, S.crew[Number(tr.dataset.assess)]!));
+  for (const head of side.querySelectorAll<HTMLElement>("tr.skill-head")) head.addEventListener("click", () => {
+    const body = head.closest("tbody")!, k = body.dataset.skill!, open = !skillsOpen.delete(k);
+    if (open) skillsOpen.add(k);
+    body.classList.toggle("shut", !open);
+    head.setAttribute("aria-expanded", String(open));
+  });
 }

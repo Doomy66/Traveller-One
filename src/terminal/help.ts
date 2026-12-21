@@ -95,8 +95,11 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         of the jump shadows (1D hours, Electronics or Mechanic 8+, tried again if it fails), the watch from orbit round
         the world. Its standing counts the
         jobs done for the Scouts, the surveyor you know, the asking round, a hero, and anyone aboard who served in the
-        Scouts (+1, an officer +2); a Scout job let down loses that surveyor for good. Naval
-        Intelligence rolls 2D on its own table, plus your standing with it, and pays half as much again. The more it
+        Scouts (+1, an officer +2); only the first +4 of it picks the job, and each point over adds a tenth to the
+        pay. A job of the same kind as the last from that base is rolled for once more. A Scout job let down loses that
+        surveyor for good. Naval
+        Intelligence rolls 2D on its own table, plus your standing with it, and pays half as much again; a job the same
+        as the last from that base is rolled for once more. The more it
         trusts you, the bigger the job: a sealed dispatch, munitions, an agent or a defector, a quiet cargo (contraband
         if found, and they will deny it), a data packet, a foreign agent to seize, a courier
         to destroy, a ship to hijack, pirates to stop, a renowned pirate to hunt or a transport to escort. Your

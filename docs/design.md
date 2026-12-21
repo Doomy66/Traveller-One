@@ -698,6 +698,14 @@ is the better of the two (bestIn).
   hazard beacon, 7 a planet's survey, 8 a system's, 9 a planet's three or four jumps out, 10 a watch, 11 a lost crew,
   12 a lost cargo, 13 a lost ship, 14 a suspected corsair base, 15 a system's survey three or four jumps out, 16 or
   more a lost scout ship whole. A row with nothing round here falls to the next one down, as before.
+  - Standing capped for the row (the user's picks 1a, 2a, 21 December 2026: a regular called on at DM+7 gave four
+    rescues in five). Only the first +4 picks the job (patrons.ts SCOUT_ROW_DM); each point over it adds a tenth to
+    the pay (payTimes, shared with a regular's rate). A job the same kind as the last from that base is rolled for
+    once more. Called on at DM+7, rescues fell to about a quarter.
+  - The Navy's the same way (the user's pick 3c): a job the same as the last from that base (by what it is: a hijack,
+    a ship destroyed) rolled for once more, and rows 16 and 20 a ship destroyed, not hijacked (anti-piracy was tried
+    at 16, but with no pirate base to aim at it fell to the escort below). Its standing still picks the job, uncapped:
+    the pirate hunts are at 19 and up. At Flammarion, DM+10, hijacks fell from 55% to 10%.
   - A system survey (Mission.seeds): a Detailed Scan of every world and moon there with ground (corsair.ts hasGround),
     the planet's pay (3D x Cr15,000) for the main world and half that again for each of the others; a day more for
     each body. Not offered for a system of one.
