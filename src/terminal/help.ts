@@ -688,7 +688,8 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
       letter covers attacks on the enemy's ships in the enemy's space, with the transponder on. The enemy still calls
       it piracy, but a merchant that strikes, or an enemy patrol ship crippled or boarded, can be taken as a prize with
       two of our crew aboard her, or looted, from her Sensors panel alongside her. Goods looted under the letter are ours to sell anywhere, not stolen. The power's prize court, at its class A or B starports, pays 5% of her value new
-      and of her cargo's once it has sat; the cash in her safe is ours when she is taken. A merchant robbed with no letter can be taken whole
+      and of her cargo's once it has sat: 1D days, rolled again at a naval or scout base and again for each level of
+      your standing with the power, the lowest roll taken. The cash in her safe is ours when she is taken. A merchant robbed with no letter can be taken whole
       too, as long as she can still fly: only a corsair base buys her, for 2% of her value, and if
       a court has the crew first she goes back to her owners.</p>
       <p><b>The courts.</b> With a case waiting there's no trading or fuelling until it is heard. An Advocate aboard helps. Sentences are kept to fines and exile; turn off Lenient courts in

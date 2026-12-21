@@ -24,7 +24,7 @@
  *   first): they are off the bridge and out of fights until she is delivered. As many prizes as the crew can spare
  *   (the user's, 15 December 2026, adventure run 2 Q9: two at most until then, even for an 800 t warship), at least two
  *   crew left aboard. She keeps company with the ship wherever it goes.
- * - At a class A or B starport of the issuing power, the prize court condemns her (1D days; at a naval or scout base, the lower of two 1D rolls): PRIZE_SHARE of her value
+ * - At a class A or B starport of the issuing power, the prize court condemns her (the lowest of so many 1D days: courtDice): PRIZE_SHARE of her value
  *   new for the damage she took, and of what her cargo fetches there. The prize crew come back aboard.
  * - A pirate that surrenders is taken the same way, with no letter (the user's, 15 December 2026: she was paid for on
  *   the spot, with nobody sailing her): handed in at any starport (not a corsair base), the ship condemned there for
@@ -42,7 +42,7 @@ import { atStarport, dockedBase, type BaseKind, served, SERVICE } from "./bases"
 import type { Universe, World } from "./universe";
 import { dayOf, addDays, clockHours } from "./calendar";
 import { authorityOf, warningOf, type Authority, powerName, lawNow, honourTitle } from "./law";
-import { baseOpenTo, levelAt } from "./honours";
+import { baseOpenTo, levelAt, bestAt } from "./honours";
 import { starportOf } from "./starport";
 import { skillOf, type CrewMember } from "./crew";
 import { bestHand, canAct } from "./skills";
@@ -396,8 +396,18 @@ export function prizeAward(p: Prize, cargoValue: (c: Prize["cargo"][number]) => 
   return { ship, cargo, total: ship + cargo };
 }
 
+/**
+ * How many 1D the court rolls for her, taking the lowest, in days: one; another at a naval or scout base (the user's,
+ * 15 December 2026); another for each level of our standing with the world's power (honours.ts bestAt, the user's pick
+ * 4a, 21 December 2026), not for a ship sold as salvage or to corsairs.
+ */
+export const courtDice = (g: GameState, u: Universe, w: World, p: Prize): number =>
+  1 + (dockedBase(g) ? 1 : 0) + (p.salvage || p.outlaw ? 0 : bestAt(g, u, w));
+/** The court's time as a button shows it. */
+export const courtTime = (n: number): string => (n === 1 ? "1D days" : `1D days, the lowest of ${n}`);
+
 /** The prize court condemns her: the award paid, her prize crew back aboard (the crew returned, to be saved by the caller). */
-export function condemnPrize(g: GameState, w: World, crew: readonly CrewMember[], id: string, cargoValue: (c: Prize["cargo"][number]) => number): { g: GameState; crew: CrewMember[] } | string {
+export function condemnPrize(g: GameState, u: Universe, w: World, crew: readonly CrewMember[], id: string, cargoValue: (c: Prize["cargo"][number]) => number): { g: GameState; crew: CrewMember[] } | string {
   const p = (g.ship.prizes ?? []).find((x) => x.id === id);
   if (!p) return { g, crew: [...crew] };
   const why = prizeCourtHere(g, w, p);
@@ -407,8 +417,8 @@ export function condemnPrize(g: GameState, w: World, crew: readonly CrewMember[]
   const line = p.salvage ? `Sold the salvaged ${p.type} at ${w.name}: ${cr(a.ship)} for her (${Math.round(p.condition * 100)}% sound)${a.cargo ? ` and ${cr(a.cargo)} for her cargo` : ""}.`
     : `${p.outlaw ? `The corsairs at ${w.name} bought` : `${possessive(w.name)} ${p.pirates ? "authorities" : "prize court"} condemned`} the ${p.type} ${p.name}: ${cr(a.ship)} for the ship${p.condition < 1 ? ` (${Math.round(p.condition * 100)}% sound)` : ""}${a.cargo ? ` and ${cr(a.cargo)} for her cargo` : ""}, ${cr(a.total)} in all. Her prize crew are back aboard.`;
   const next = { ...g, ship: { ...g.ship, credits: g.ship.credits + a.total, prizes: (g.ship.prizes ?? []).filter((x) => x !== p) } };
-  // 1D days; at a naval or scout base, the lower of two 1D rolls (the user's, 15 December 2026).
-  const days = Math.min(spanD(1, rng(p.id, "court")), dockedBase(g) ? spanD(1, rng(p.id, "court", 2)) : Infinity);
+  // The lowest of so many 1D, in days (courtDice).
+  const days = Math.min(...Array.from({ length: courtDice(g, u, w, p) }, (_, i) => spanD(1, i ? rng(p.id, "court", i + 1) : rng(p.id, "court"))));
   return { g: paidWhenDone(g, next, "prizes", line, { kind: "prizeCourt", label: p.outlaw ? "Selling the stolen ship" : PRIZE_COURT, hours: days * 24 }), crew: back };
 }
 
