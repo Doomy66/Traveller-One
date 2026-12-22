@@ -1,6 +1,7 @@
 /**
  * The game itself on Settings: the ship, the date, the place and the funds changed, saves, and another universe.
  */
+import { hhmm } from "../shared/calendar";
 import { chooseSector } from "../ui/firstrun";
 import { freshShip } from "../shared/fleet";
 import { logWith } from "../shared/logarchive";
@@ -12,7 +13,7 @@ import { type GameState } from "../shared/game";
 import { S } from "./session";
 import { hereOf } from "../shared/whereabouts";
 import { readShipChoice, DESIGNS, SHIP, writeShipChoice, shipOf } from "../shared/ship";
-import { downloadText, moneyInput } from "./html";
+import { downloadText, moneyInput, noHandler } from "./html";
 import { esc, errText, possessive, cr } from "../shared/text";
 import { QUIRKS, stepComputer, type QuirkId } from "../shared/shipyard";
 import { mortgageState, freshMortgage } from "../shared/mortgage";
@@ -112,7 +113,7 @@ export function gameSettings(): string {
     </fieldset>
     <fieldset><legend>Date and time</legend>
       <label class="row">Imperial date <input type="text" id="g-date" value="${t.date}" size="9"></label>
-      <label class="row">Time <input type="time" id="g-time" value="${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}"></label>
+      <label class="row">Time <input type="time" id="g-time" value="${hhmm(h * 60 + m)}"></label>
       <p class="m" id="g-dateerr"></p>
     </fieldset>
     <fieldset><legend>Where</legend>
@@ -183,12 +184,12 @@ export function wireGameSettings(b: HTMLElement): void {
         const folder = await window.traveller.saveCharGen(at, files);
         say(`Saved to ${at}, and ${them} in ${folder}.`);
       } catch (err) {
-        say(/No handler registered/.test(String(err))
+        say(noHandler(err)
           ? `Saved to ${at}. Could not save the crew as Char-Gen characters: restart TravellerOne (this window predates it) and save again.`
           : `Saved to ${at}. Could not save the crew as Char-Gen characters: ${errText(err)}`);
       }
     } catch (err) {
-      if (/No handler registered/.test(String(err))) download();
+      if (noHandler(err)) download();
       else say(`Could not save: ${errText(err)}`);
     }
   });
@@ -218,7 +219,7 @@ The game being played now is replaced. Save it first if you want to keep it.`)) 
       if (r) load(r.text, r.path);
     } catch (err) {
       // An app started before loading was added: the browser's own file picker instead.
-      if (/No handler registered/.test(String(err))) file.click();
+      if (noHandler(err)) file.click();
       else say(`Could not load: ${errText(err)}`);
     }
   });

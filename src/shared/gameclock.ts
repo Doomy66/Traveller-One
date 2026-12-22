@@ -6,7 +6,7 @@ import type { Jump, GameState } from "./game";
 import { gameNow, syncPause } from "./clock";
 import type { ShipState } from "./shipstate";
 import { SHIP } from "./ship";
-import { addDays, clockHours } from "./calendar";
+import { addDays, clockHours, hhmm } from "./calendar";
 import { progress } from "./travel";
 import { busyHours, tasksEnd } from "./tasks";
 
@@ -160,6 +160,6 @@ export function whenOf(g0: GameState): string {
   // The story over: the day it ended, the clock stopped (playtest, 16 December 2026: it ran on).
   if (g0.ship.ended) return g0.ship.ended.date;
   const g = now(g0);
-  const h = Math.floor(g.hour), m = Math.floor((g.hour - h) * 60);
-  return `${g.date} ${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+  const h = Math.floor(g.hour);
+  return `${g.date} ${hhmm(h * 60 + Math.floor((g.hour - h) * 60))}`;
 }

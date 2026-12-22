@@ -7,7 +7,7 @@ import { kmText, kmBetween } from "./distance";
 import { bodiesFor } from "./bases";
 import { type Universe, type World, systemOfWorld, parsecs } from "./universe";
 import { bodiesOf, bodyByKey, type Body } from "./bodies";
-import { starShadowAu } from "@planethex/gen/system";
+import { starShadowAu, type StarSystem } from "@planethex/gen/system";
 import { AU_KM } from "@planethex/gen/jump";
 import { bestFor, handAt, type CrewMember } from "./crew";
 import { chainDM, chance, handDMs, handOf, nobody, type DM, type Hand, totalDM } from "./skills";
@@ -121,6 +121,27 @@ export function makeJump(u: Universe, from: World, to: World, targetKey: string,
 }
 
 /**
+ * Out of any jump shadow a jump would have come out in, the star's or a body's: a shadow drops a ship out at its edge.
+ * Straight out from each in turn, and round again, as clear of one can be inside the next.
+ */
+function pushedClear(p: { x: number; y: number }, system: StarSystem, bodies: readonly Body[]): { x: number; y: number } {
+  const shadows = [...bodies.map((b) => ({ x: b.x, y: b.y, r: b.shadowKm / AU_KM })), { x: 0, y: 0, r: starShadowAu(system) }];
+  let { x, y } = p;
+  for (let round = 0; round < 4; round++) {
+    let moved = false;
+    for (const s of shadows) {
+      const dx = x - s.x, dy = y - s.y, d = Math.hypot(dx, dy);
+      // A hair inside is at the edge (100 diameters exactly, by the roll).
+      if (s.r <= 0 || d >= s.r * 0.999) continue;
+      x = s.x + (d ? dx / d : 1) * s.r * 1.02; y = s.y + (dy / (d || 1)) * s.r * 1.02;
+      moved = true;
+    }
+    if (!moved) break;
+  }
+  return { x, y };
+}
+
+/**
  * A jump failed by 2 (Core p157): at the target system, `k` x 100 diameters from the target world, in a random
  * direction, pushed clear of any other jump shadow it would have fallen into.
  */
@@ -129,15 +150,11 @@ function offTarget(u: Universe, w: World, targetKey: string, date: string, k: nu
   const bodies = bodiesOf(system, names, false);
   const target = bodyByKey(bodies, targetKey) ?? bodyByKey(bodies, "main") ?? bodies[0]!;
   const km = k * target.shadowKm, a = Math.random() * Math.PI * 2;
-  let x = target.x + Math.cos(a) * km / AU_KM, y = target.y + Math.sin(a) * km / AU_KM;
-  for (const b of bodies) {
-    const rAu = b.shadowKm / AU_KM, dx = x - b.x, dy = y - b.y, d = Math.hypot(dx, dy);
-    if (b !== target && rAu > 0 && d < rAu) { x = b.x + (dx / (d || 1)) * rAu * 1.02; y = b.y + (dy / (d || 1)) * rAu * 1.02; }
-  }
-  const away = kmBetween({ x, y }, target);
+  const at = { x: target.x + Math.cos(a) * km / AU_KM, y: target.y + Math.sin(a) * km / AU_KM };
+  const { x, y } = pushedClear(at, system, bodies), away = kmBetween({ x, y }, target), pushed = kmBetween({ x, y }, at) > km * 0.05;
   return {
     loc: { mode: "space", body: target.key, x, y },
-    summary: `emerged at ${w.name}, ${k * 100} diameters from ${target.name} (${kmText(away)}), a long flight in.`,
+    summary: `emerged at ${w.name}, ${pushed ? `dropped out at the edge of a jump shadow ${kmText(away)} from ${target.name}` : `${k * 100} diameters from ${target.name} (${kmText(away)})`}, a long flight in.`,
   };
 }
 
@@ -153,13 +170,7 @@ function scatter(u: Universe, w: World, targetKey: string, date: string): { loc:
   const starAu = starShadowAu(system);
   let r = Math.max(starAu * 1.05, orbitAu * (0.3 + Math.random() * 1.4));
   const a = Math.random() * Math.PI * 2;
-  let x = Math.cos(a) * r, y = Math.sin(a) * r;
-  // Out of any shadow it would have fallen into.
-  for (const b of bodies) {
-    const rAu = b.shadowKm / AU_KM;
-    const dx = x - b.x, dy = y - b.y, d = Math.hypot(dx, dy);
-    if (rAu > 0 && d < rAu) { x = b.x + (dx / (d || 1)) * rAu * 1.02; y = b.y + (dy / (d || 1)) * rAu * 1.02; }
-  }
+  const { x, y } = pushedClear({ x: Math.cos(a) * r, y: Math.sin(a) * r }, system, bodies);
   r = Math.hypot(x - target.x, y - target.y);
   return {
     loc: { mode: "space", body: target.key, x, y },

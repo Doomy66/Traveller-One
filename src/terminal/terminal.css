@@ -337,7 +337,6 @@ input.tons { width: 54px; background: #07111c; color: var(--text); border: 1px s
 .route .m { display: inline; }
 .route .lots label { display: inline-block; margin: 2px 14px 2px 0; cursor: pointer; }
 .route .lots label.mail { color: var(--accent); }
-.trade-msg { border: 1px solid #ff8a7a; color: #ff8a7a; border-radius: 3px; padding: 6px 10px; }
 ol.log { list-style: none; padding-left: 0; font-size: 12px; color: var(--dim); }
 ol.log li { margin-bottom: 4px; }
 
@@ -610,7 +609,6 @@ dt.goto:hover { color: #fff; text-decoration: underline; }
 .belt-table td:last-child { text-align: right; }
 /* A site mined out: greyed, the prospects' colours too. */
 /* Its Travel to button keeps its colour: it still works. */
-.belt-table tr.mined-out td, .belt-table tr.mined-out td *:not(button) { color: var(--dim); }
 /* A site's radioactive traces, before its prospects: yellow, greyed where it has none, a blank where it isn't known. */
 .belt-table .radio { display: inline-block; width: 1.1em; text-align: center; color: #ffd54a; font-family: "Segoe UI Symbol", "Segoe UI", sans-serif; cursor: default; }
 .belt-table .radio.none { color: var(--dim); opacity: 0.45; }

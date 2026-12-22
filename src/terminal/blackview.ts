@@ -9,7 +9,7 @@ import { S } from "./session";
 import { canTrade, resaleBlock, stolenBlock } from "../shared/trade/market";
 import { stolenHtml } from "./stolenview";
 import { portSecurityOf } from "../shared/bases";
-import { updateBuyLabel, tonsSlider, buyLabel } from "./html";
+import { tonsSlider, buyLabel, onButton, wireSliders } from "./html";
 import { canAct, chance as chance2D, untrainedText } from "../shared/skills";
 import { portLawOf, authorityOf } from "../shared/law";
 import { BASE_REACH } from "../shared/corsair";
@@ -155,7 +155,7 @@ export function wireBlack(b: HTMLElement, d: Dealings): void {
   const { port, here } = d;
   if (d.atBase) wireForger(b, here, d.u);
   // A goods slider: its Buy button says how much and what it costs, as the Market's.
-  b.addEventListener("input", (e) => { const el = e.target as HTMLInputElement; if (el.dataset.price) updateBuyLabel(el); });
+  wireSliders(b);
   for (const r of b.querySelectorAll<HTMLInputElement>('input[name="bribe-via"]')) {
     r.addEventListener("change", () => { bribeVia = r.value as "crew" | "fixer"; show("comms"); });
   }
@@ -168,10 +168,7 @@ export function wireBlack(b: HTMLElement, d: Dealings): void {
     if (box.checked) bmPicked.add(who); else bmPicked.delete(who);
     show(current);
   });
-  b.addEventListener("click", (e) => {
-    const el = (e.target as HTMLElement).closest("button") as HTMLButtonElement | null;
-    if (!el || el.disabled) return;
-    const set = el.dataset;
+  onButton(b, (el, set) => {
     if (el.id === "bm-look") written(lookForSupplier(S.game!, here, S.crew, [...bmPicked]));
     else if (el.id === "bm-police") written(arrangePolice(S.game!, here, S.crew, fixerChosen(S.game!, here)));
     else if (el.id === "bm-fixer") written(hireFixer(S.game!, here));

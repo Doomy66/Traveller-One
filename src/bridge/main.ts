@@ -1,6 +1,7 @@
 import { errText } from "../shared/text";
 import { GAME_KEY, WELCOME_KEY, GALAXY_REV_KEY, SETTINGS_KEY } from "../shared/keys";
 import * as B from "@babylonjs/core";
+import { newScene } from "./make";
 import { STATIONS } from "../shared/stations";
 import { LAYOUTS } from "./layouts";
 import { bridgeOf } from "../shared/bridges";
@@ -15,7 +16,7 @@ import { SHIP } from "../shared/ship";
 import { surfaceWorker } from "./world";
 import { bakeAo, registerBakedAo } from "./aovolume";
 import { readSettings, writeSettings } from "../shared/settings";
-import { canvas, loading, setView } from "./page";
+import { canvas, loading, overlay, setView } from "./page";
 import { DEV_OLD, reportToServer } from "./dev";
 import { setupPicture } from "./picture";
 import { frameRate, reportPerf } from "./perf";
@@ -31,19 +32,12 @@ import { sectorMissing } from "../shared/newgame";
 async function main(): Promise<void> {
   reportToServer();
   // The canvas has no alpha channel: nothing shows through it (the page behind is black), and an
-  // opaque canvas is one less layer for the browser to blend. It keeps its own anti-aliasing:
-  // without it High quality drew with heavy colour fringes (Medium and Low were unharmed).
+  // opaque canvas is one less layer for the browser to blend. Nor has it anti-aliasing of its own: the scene is drawn
+  // to the passes' own picture (picture.ts), smoothed there, and only the finished picture comes to the canvas.
   // Before any material is made: the bridge's baked ambient shadowing reads through each of them (aovolume.ts).
   registerBakedAo();
-  const engine = new B.Engine(canvas, true, { stencil: true, antialias: true, alpha: DEV_OLD.has("alpha"), powerPreference: "high-performance" }, true);
-  const scene = new B.Scene(engine);
-  // The bridge does its own picking (setupStations), against the consoles alone: Babylon's own pick
-  // of the whole scene on every move, press and release of the mouse found nothing anyone used.
-  scene.skipPointerMovePicking = true;
-  scene.skipPointerDownPicking = true;
-  scene.skipPointerUpPicking = true;
-  scene.clearColor = new B.Color4(0, 0, 0, 1);
-  scene.ambientColor = new B.Color3(0.02, 0.02, 0.03);
+  const engine = new B.Engine(canvas, false, { stencil: true, antialias: false, alpha: DEV_OLD.has("alpha"), powerPreference: "high-performance" }, true);
+  const scene = newScene(engine);
   if (import.meta.env.DEV) (window as unknown as { __scene: B.Scene }).__scene = scene;
 
   // Image-based lighting from a CC0 hangar HDRI (Poly Haven), kept dim: it only
@@ -159,10 +153,30 @@ async function main(): Promise<void> {
   const sh = layout.shadowHalf;
   space.sun.orthoLeft = -sh; space.sun.orthoRight = sh; space.sun.orthoTop = sh; space.sun.orthoBottom = -sh;
 
-  // Allow more than four lights per material (sun, the lamps and the jump light).
-  for (const m of scene.materials) if (m instanceof B.PBRMaterial) m.maxSimultaneousLights = Math.max(6, layout.lamps.length + 2);
+  // Allow more than four lights per material (sun, the lamps and the jump light), those made later too: the crew's,
+  // loaded once they are known, took the first four and never the light of Jump Space.
+  const lit = (m: B.Material) => {
+    if (!(m instanceof B.PBRMaterial)) return;
+    m.maxSimultaneousLights = Math.max(6, layout.lamps.length + 2);
+    // Thin bright edges would sparkle from frame to frame.
+    m.enableSpecularAntiAliasing = true;
+  };
+  scene.materials.forEach(lit);
+  scene.onNewMaterialAddedObservable.add(lit);
+  // The haze over a landing is miles out: nothing in the room is worked out for it.
+  for (const m of [...shell.casters, ...shell.glass, ...chairs, ...consoles.flatMap((c) => c.meshes)]) m.applyFog = false;
 
-  const picture = setupPicture(scene, engine, camera, layout, space, shadows);
+  /**
+   * With the game paused, or the terminal open over the bridge, nothing outside moves: a third of the frames will do, and
+   * the graphics card cools. Not while the view is being turned, nor for a second after.
+   */
+  let touched = 0;
+  for (const k of ["pointermove", "pointerdown", "wheel", "keydown"]) window.addEventListener(k, () => { touched = performance.now(); }, { passive: true });
+  let paused = false;
+  setInterval(() => { paused = readGame()?.ship.pausedAt !== undefined; }, 500);
+  const resting = () => (!overlay.hidden || paused) && performance.now() - touched > 1000;
+
+  const picture = setupPicture(scene, engine, camera, layout, space, shadows, resting);
   // Changed on the terminal's Settings tab.
   window.addEventListener("storage", (e) => {
     if (e.key !== SETTINGS_KEY) return;
@@ -201,7 +215,8 @@ async function main(): Promise<void> {
 
   stage("pipelines set up");
   // Render from the start so shaders compile; show the view once it is ready.
-  engine.runRenderLoop(() => scene.render());
+  let turn = 0;
+  engine.runRenderLoop(() => { if (!resting() || ++turn % 3 === 0) scene.render(); });
   const notReady = setInterval(() => {
     const meshes = scene.meshes.filter((m) => !m.isReady(true)).map((m) => m.name);
     const textures = scene.textures.filter((t) => !t.isReady()).map((t) => t.name);
@@ -260,7 +275,7 @@ async function main(): Promise<void> {
     }
     note.hidden = true;
     stage(`universe read: ${u.name}, ${u.worlds.length} worlds`);
-    playOn(u, { scene, camera, layout, space, shell, consoles, lights, people, seatAll, glow: picture.glow, say, unsay: () => { note.hidden = true; }, stage });
+    playOn(u, { scene, camera, layout, space, shell, consoles, lights, people, seatAll, say, unsay: () => { note.hidden = true; }, stage });
   }).catch((err) => {
     console.error("[bridge] universe", err);
     note.textContent = errText(err);

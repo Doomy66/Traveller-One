@@ -3,6 +3,8 @@
  * field's scan, its sites to travel to, and the site the ship is holding at, with its mining; on Piloting, the fields
  * and sites on the map, to travel to.
  */
+import { fmtTons } from "../shared/prospect";
+import { isBerthed } from "../shared/travel";
 import { kmBetween } from "../shared/distance";
 import { esc, signed, cr, plural } from "../shared/text";
 import { portOf, type Body } from "../shared/bodies";
@@ -33,7 +35,6 @@ export function checkText(target: number, who: string, dms: readonly DM[]): stri
   return `${DIFFICULTY[target] ?? `${target}+`}, ${who}: ${shown.map((d) => `${d.label} ${signed(d.dm)}`).join(", ")} = DM${signed(total)}`;
 }
 
-const t1 = (t: number) => (Math.round(t * 10) / 10).toLocaleString(undefined, { maximumFractionDigits: 1 });
 
 /** What the kit amounts to, in a line. */
 export function kitText(k: Kit): string {
@@ -73,7 +74,7 @@ export function sitesOnMap(g: GameState, bodies: readonly Body[]): { x: number; 
 /** What is known of a site, in a few words: tonnage and traces where known, how much is mined. */
 export function siteText(s: Site): string {
   return [
-    s.seenTons ? (siteLeft(s) > 0 ? `${t1(siteLeft(s))} of ${s.tons} t left` : "mined out") : s.mined > 0 ? `${t1(s.mined)} t mined, size unknown` : "size unknown",
+    s.seenTons ? (siteLeft(s) > 0 ? `${fmtTons(siteLeft(s))} of ${s.tons} t left` : "mined out") : s.mined > 0 ? `${fmtTons(s.mined)} t mined, size unknown` : "size unknown",
     s.seenRadio ? (s.radio ? "radioactive traces" : "no radioactive traces") : "traces unknown",
   ].join(", ");
 }
@@ -83,7 +84,7 @@ export function beltScanBlock(g: GameState, km: number, field: FieldNow, scanned
   if (g.ship.jump) return "In Jump Space";
   if (g.ship.trip) return "Under way";
   if (scanned?.ok) return `${field.name} has been scanned: prospect for a new field for more sites`;
-  if (g.ship.loc.mode === "docked" || g.ship.loc.mode === "landed") return "It is scanned from space, at the field";
+  if (isBerthed(g.ship.loc)) return "It is scanned from space, at the field";
   if (km > BELT_REACH_KM) return "Travel to the field to scan it";
   if ((g.ship.busy?.tasks ?? []).some((t) => t.prospect?.kind === "scan")) return "Scanning…";
   return null;
@@ -155,7 +156,7 @@ const bar = (label: string, frac: number, text: string, title = "") => `<div cla
 /** The cargo hold's level: tons aboard of its capacity, what is free on the tooltip. */
 function holdBar(g: GameState): string {
   const cap = SHIP.cargoCapacity, used = cargoTons(g);
-  return bar("Cargo", cap > 0 ? used / cap : 0, `${t1(used)} of ${t1(cap)} t`, `${t1(Math.max(0, cap - used))} t free`);
+  return bar("Cargo", cap > 0 ? used / cap : 0, `${fmtTons(used)} of ${fmtTons(cap)} t`, `${fmtTons(Math.max(0, cap - used))} t free`);
 }
 
 /**
@@ -166,7 +167,7 @@ function holdBar(g: GameState): string {
 function sitesTable(scan: BeltScan, travel: (s: Site) => string, here?: string): string {
   const out = (s: Site) => !!s.seenTons && siteLeft(s) <= 0;
   const live = scan.sites.filter((s) => !out(s)), done = scan.sites.filter(out);
-  const left = (s: Site) => s.seenTons ? `${t1(siteLeft(s))} of ${s.tons} t` : s.mined > 0 ? `${t1(s.mined)} t mined` : "unknown";
+  const left = (s: Site) => s.seenTons ? `${fmtTons(siteLeft(s))} of ${s.tons} t` : s.mined > 0 ? `${fmtTons(s.mined)} t mined` : "unknown";
   // Radioactive traces (the user's, 10 December 2026): a radiation symbol, greyed where the site is known to have none,
   // a blank space where it isn't known.
   const traces = (s: Site) => `<span class="radio${!s.seenRadio ? " unknown" : s.radio ? "" : " none"}" title="${!s.seenRadio ? "Radioactive traces unknown" : s.radio ? "Radioactive traces" : "No radioactive traces"}">\u2622\uFE0E</span>`;
@@ -193,7 +194,7 @@ export function sitePilotHtml(g: GameState, crew: readonly CrewMember[], kit: Ki
   const drones = kit.droneSets * 5 - kit.dronesLost, drills = kit.drills.filter((d) => !d.faulty);
   const dr = mineDMs(crew, scan, site, crewDM, "drones"), pl = pilotDMs(g, crew);
   // The ore left in the rock, once its tonnage is known (the user's, 9 December 2026); the hold's level heads the page.
-  const oreBar = site.seenTons ? bar("Ore left", site.tons > 0 ? siteLeft(site) / site.tons : 0, `${t1(siteLeft(site))} t`) : "";
+  const oreBar = site.seenTons ? bar("Ore left", site.tons > 0 ? siteLeft(site) / site.tons : 0, `${fmtTons(siteLeft(site))} t`) : "";
   // The kit only when some of it is lost or damaged.
   const hurt = kit.dronesLost > 0 || kit.drills.some((d) => d.faulty);
   return `<h3 class="mission-head">${esc(site.name)}</h3>

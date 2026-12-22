@@ -21,6 +21,9 @@ contextBridge.exposeInMainWorld("traveller", {
   // A crew member opened in Char-Gen, in a window of the game's; saved there, they come back to onCharGenReturned.
   editInCharGen: (text, key) => ipcRenderer.invoke("edit-in-chargen", text, key),
   onCharGenReturned: (callback) => ipcRenderer.on("chargen-returned", (_e, r) => callback(r)),
+  // The ship opened in the Ship Designer the same way; saved there, her design comes back to onShipReturned.
+  editInShipDesigner: (text, name) => ipcRenderer.invoke("edit-in-shipdesigner", text, name),
+  onShipReturned: (callback) => ipcRenderer.on("ship-returned", (_e, r) => callback(r)),
   // Open PlanetHex or CharGen in the system's browser.
   openApp: (which) => ipcRenderer.send("open-app", which),
   // A later release on GitHub, asked for at start-up (null if none, or offline); its release notes or download opened.

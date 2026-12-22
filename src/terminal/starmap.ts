@@ -56,6 +56,8 @@ function placeOf(w: World): [number, number] {
 
 /** Dot size by starport class: a clear step between each, A the biggest, X a pinprick. */
 const PORT_SIZE: Record<string, number> = { A: 5.2, B: 4.2, C: 3.3, D: 2.6, E: 2.1, X: 1.5 };
+/** The dot the marks round a world are placed by, whatever its own dot's size: a class B port's, so they clear most. */
+const MARK_DOT = 4.2;
 /** A line of the map's key: its swatch and what it stands for. */
 const row = (sw: string, text: string) => `<li>${sw}<span>${text}</span></li>`;
 
@@ -66,8 +68,12 @@ const row = (sw: string, text: string) => `<li>${sw}<span>${text}</span></li>`;
 export type MapView = "star" | "population" | "trade" | "law" | "political";
 const VIEW_NAMES: Record<MapView, string> = { star: "Star type", population: "Population", trade: "Trade", law: "Law Level", political: "Political" };
 
-/** Law Level 0 to A+ as one violet, dark (lawless) to pale (strict): apart from the population's orange and the polities' washes. */
-const LAW_RAMP = ["#4b2870", "#5a2f85", "#6a3699", "#7a3eab", "#8a48bb", "#9a55c8", "#a964d3", "#b776dc", "#c58ae4", "#d4a2ec", "#e6c6f5"];
+/**
+ * Law Level 0 to A+, each step a colour of its own (the user's, 21 December 2026: the shades of one violet couldn't be
+ * told apart): grey for no law, then blue, teal, green, yellow, orange, red and magenta as it tightens. A level between
+ * two of the key's rows has the colour between them.
+ */
+const LAW_RAMP = ["#8d99a6", "#3f7dff", "#22a5e0", "#19cdb4", "#4fd35c", "#a8e03c", "#f0e23a", "#ffb21f", "#ff7a2a", "#ff3b3b", "#ff4fd8"];
 /** What each level bans, by its weapons (Core Rulebook p251): the rest of the law tightens with it. */
 const LAW_TEXT = ["no law", "poison gas, explosives, undetectable weapons", "portable energy weapons", "military weapons", "light assault weapons, submachine guns",
   "concealable weapons", "all firearms but shotguns and stunners", "shotguns", "bladed weapons, stunners", "all weapons", "all weapons, and much more besides"];
@@ -135,8 +141,15 @@ const SPECTRAL: Record<string, string> = {
 
 
 /** Where the map was looking when last closed, so a redraw does not lose it. */
-/** The bases' and the warning's marks, in pixels: one size at any zoom. */
+/** The bases' and the warning's marks, in pixels, at a zoom: the same for every world (markPx). */
 const ICON_PX = 14;
+/** How far the marks grow as the map is zoomed in: they are never smaller than ICON_PX, however far out. */
+const ICON_GROW = 1.7;
+/**
+ * The marks' size at a zoom (pixels per hex radius): by the zoom alone, never the world's starport or population (the
+ * user's, 21 December 2026), and never too small to see (the user's, 19 December 2026: Debarre's warning was).
+ */
+const markPx = (scale: number): number => ICON_PX * Math.min(ICON_GROW, Math.max(1, scale / 50));
 let lastView: { at: string; cx: number; cy: number; scale: number } | null = null;
 
 /** A small picture for the key: a dot, a ring, a line or a wash, drawn in SVG. */
@@ -480,7 +493,8 @@ export function mountStarMap(host: HTMLElement, u: Universe, start: World, opts:
       const near = d <= opts.jump;
       const p = world.profile;
       const col = colourIn(view, world, u);
-      const size = (view === "political" ? popSize(world) : PORT_SIZE[p.starport] ?? 2.6) * Math.min(1.4, Math.max(0.6, scale / 34));
+      const zoomed = Math.min(1.4, Math.max(0.6, scale / 34));
+      const size = (view === "political" ? popSize(world) : PORT_SIZE[p.starport] ?? 2.6) * zoomed;
       const g = c.createRadialGradient(x, y, 0, x, y, size * 5);
       g.addColorStop(0, col + (near ? "cc" : "70"));
       g.addColorStop(1, col + "00");
@@ -492,18 +506,17 @@ export function mountStarMap(host: HTMLElement, u: Universe, start: World, opts:
       c.globalAlpha = 1;
       if (world.zone === "A" || world.zone === "R") {
         c.strokeStyle = world.zone === "A" ? "rgba(255,190,80,0.75)" : "rgba(255,80,80,0.85)";
-        c.beginPath(); c.arc(x, y, size * 3, 0, Math.PI * 2); c.stroke();
+        c.beginPath(); c.arc(x, y, MARK_DOT * zoomed * 3, 0, Math.PI * 2); c.stroke();
       }
       if (world.pbg.gasGiants > 0) {
         c.fillStyle = "rgba(200,220,255,0.65)";
-        c.beginPath(); c.arc(x + size * 2.4, y - size * 2.1, Math.max(1.2, size * 0.38), 0, Math.PI * 2); c.fill();
+        c.beginPath(); c.arc(x + MARK_DOT * zoomed * 2.4, y - MARK_DOT * zoomed * 2.1, Math.max(1.2, MARK_DOT * zoomed * 0.38), 0, Math.PI * 2); c.fill();
       }
-      // Its bases (bases.ts): a naval base's star top left, a scout base's triangle bottom left. The marks keep one size
-      // whatever the starport or zoom (the user's, 19 December 2026: Debarre's warning was too small to see); only how
-      // far out from the dot they sit grows with it.
-      const bases = basesAt(world), off = Math.max(ICON_PX * 0.55, size * 2.4);
+      // Its bases (bases.ts): a naval base's star top left, a scout base's triangle bottom left. The marks' size and how
+      // far out they sit go by the zoom alone (markPx), so they are the same at every world.
+      const bases = basesAt(world), mark = markPx(scale), off = Math.max(mark * 0.55, MARK_DOT * zoomed * 2.4);
       if (bases.length) {
-        const fs = ICON_PX;
+        const fs = mark;
         c.font = `${fs}px Segoe UI Symbol, Segoe UI, sans-serif`;
         c.textAlign = "center";
         c.textBaseline = "middle";
@@ -517,7 +530,7 @@ export function mountStarMap(host: HTMLElement, u: Universe, start: World, opts:
       }
       // A Warning out on us there, or wanted there by extradition (the user's, 13 December 2026): bottom right.
       if (wanted?.(world)) {
-        c.font = `${ICON_PX + 2}px Segoe UI Symbol, Segoe UI, sans-serif`;
+        c.font = `${mark + 2}px Segoe UI Symbol, Segoe UI, sans-serif`;
         c.textAlign = "center";
         c.textBaseline = "middle";
         c.fillStyle = WANTED_INK;
@@ -526,7 +539,7 @@ export function mountStarMap(host: HTMLElement, u: Universe, start: World, opts:
       }
       if (labels || near) {
         const fs = Math.max(10, Math.min(14, scale * 0.34));
-        const ty = y + size * 2 + Math.max(10, scale * 0.36);
+        const ty = y + MARK_DOT * zoomed * 2 + Math.max(10, scale * 0.36);
         // A world of a billion or more (population digit 9 up) in capitals, as Traveller maps write it, and heavier
         // so it still reads for anyone who finds capitals hard going. Only the label: the name keeps its own case.
         const loud = p.population >= LOUD_FROM;

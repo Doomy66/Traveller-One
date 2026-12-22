@@ -16,6 +16,7 @@
  * off a tilted ship is a Routine (6+) Pilot check with the table's DM, a failure costing an hour and a hull point.
  */
 import { atSensors } from "./scan";
+import { netTriangle } from "./icosanet";
 import { ICO_FACES, ICO_VERTICES } from "@planethex/grid/icosahedron";
 import { type GameState } from "./game";
 import { spanD, hoursText, check, d6, describeCheck } from "./rules";
@@ -85,6 +86,15 @@ export function siteFound(result: number, size: number, d6: () => number): { far
   return { far: "a few metres" };
 }
 
+/**
+ * How far a settlement stands from a landing at its mark, km: as far as the safe site the sensors found was (siteFound's
+ * words, "700 m", "1,200 km"), a mile or so off at the least.
+ */
+export function townKm(mark: { site?: string }): number {
+  const n = parseFloat((mark.site ?? "").replace(/,/g, ""));
+  return Math.max(1.5, Number.isFinite(n) ? (/\d m$/.test(mark.site!) ? n / 1000 : n) : 0);
+}
+
 /** How a wilderness landing went (Companion p92): 2D + the Pilot check's Effect. */
 export interface WildLanding {
   result: number;
@@ -110,18 +120,6 @@ export function wildLanding(result: number, afloat = false): WildLanding {
 
 /** Digging a stuck ship free (house rule: the book says only "significant work"): 2D days. */
 export const DIG_DAYS_DICE = 2;
-
-/** The icosahedron net's faces as the Planet map lays them out (PlanetHex grid.ts netTriangle), a face edge 1. */
-const H = Math.sqrt(3) / 2;
-function netTriangle(f: number): [[number, number], [number, number], [number, number]] {
-  const { group, column: k } = ICO_FACES[f]!;
-  switch (group) {
-    case "north-cap": return [[k + 0.5, 0], [k, H], [k + 1, H]];
-    case "north-band": return [[k, H], [k + 0.5, 2 * H], [k + 1, H]];
-    case "south-band": return [[k + 0.5, 2 * H], [k + 1.5, 2 * H], [k + 1, H]];
-    default: return [[k + 1, 3 * H], [k + 1.5, 2 * H], [k + 0.5, 2 * H]];
-  }
-}
 
 /** A point of the map's net as a direction from the world's centre (unit), or null off the net. */
 export function netDirection(x: number, y: number): [number, number, number] | null {

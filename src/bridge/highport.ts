@@ -1,6 +1,7 @@
+import { ringMesh } from "./make";
 import * as B from "@babylonjs/core";
 import { mergeByMaterial } from "./merge";
-import { mulberry32 } from "../shared/seeded";
+import { mulberry32, weighted } from "../shared/seeded";
 import { mooring, navLight, platingTexture, runningLights, stationParts, windowGlass, windowTexture } from "./stationparts";
 
 /**
@@ -40,7 +41,7 @@ export interface StationSpec {
 }
 
 const HULLS: [number, number, number][] = [
-  [140, 146, 156], [196, 198, 202], [168, 150, 120], [120, 136, 160], [150, 156, 140], [210, 205, 190],
+  [140, 146, 156], [158, 161, 167], [168, 150, 120], [120, 136, 160], [150, 156, 140], [166, 160, 146],
 ];
 
 export function buildHighport(scene: B.Scene, addOutside: (m: B.AbstractMesh) => void = () => {}): Highport {
@@ -55,13 +56,13 @@ export function buildHighport(scene: B.Scene, addOutside: (m: B.AbstractMesh) =>
   const dark = new B.PBRMaterial("hpDark", scene);
   dark.albedoColor = new B.Color3(0.08, 0.085, 0.1);
   dark.metallic = 0.6;
-  dark.roughness = 0.5;
-  dark.directIntensity = 0.6;
+  dark.roughness = 0.62;
+  dark.directIntensity = 0.45;
   const solar = new B.PBRMaterial("hpSolar", scene);
   solar.albedoColor = new B.Color3(0.04, 0.07, 0.16);
   solar.metallic = 0.3;
-  solar.roughness = 0.25;
-  solar.directIntensity = 0.7;
+  solar.roughness = 0.45;
+  solar.directIntensity = 0.35;
   const rock = new B.PBRMaterial("hpRock", scene);
   rock.albedoColor = new B.Color3(0.32, 0.29, 0.26);
   rock.metallic = 0;
@@ -79,12 +80,7 @@ export function buildHighport(scene: B.Scene, addOutside: (m: B.AbstractMesh) =>
     for (const t of textures) t.dispose();
     meshes = [];
     const r = mulberry32(spec.seed ^ 0x51a7);
-    const pick = <T,>(...opts: [T, number][]): T => {
-      const all = opts.reduce((t, [, w]) => t + w, 0);
-      let x = r() * all;
-      for (const [o, w] of opts) if ((x -= w) <= 0) return o;
-      return opts[0]![0];
-    };
+    const pick = <T,>(...opts: [T, number][]): T => weighted(r, ...opts);
     const low = spec.tl <= 9, high = spec.tl >= 13;
     const design = pick<"wheel" | "stack" | "cluster" | "rock">(["wheel", high ? 4 : 2.5], ["stack", low ? 3 : 2], ["cluster", high ? 3 : 1.5], ["rock", low ? 2 : 0.8]);
     // Size: a class A port at a busy world is the biggest, a B or lower port smaller.
@@ -117,7 +113,7 @@ export function buildHighport(scene: B.Scene, addOutside: (m: B.AbstractMesh) =>
       for (let k = 0; k < rings; k++) {
         const dia = (rings === 2 ? (k ? 560 : 860) : 720 + r() * 220) * scale, thick = (44 + r() * 34) * scale;
         const y = rings === 2 ? (k ? 160 : -60) * scale : (r() - 0.5) * 120 * scale;
-        lit((g) => { const t = B.MeshBuilder.CreateTorus("hpRing", { diameter: dia, thickness: thick + g, tessellation: 128 }, scene); t.position.y = y; return t; });
+        lit((g) => { const t = ringMesh(scene, "hpRing", dia, thick + g, 128); t.position.y = y; return t; });
         const spokes = 3 + Math.floor(r() * 6);
         for (let i = 0; i < spokes; i++) {
           const a = (i / spokes) * Math.PI * 2;

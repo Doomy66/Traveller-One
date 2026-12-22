@@ -7,6 +7,7 @@
  * as before (merge.ts), so nothing more is drawn.
  */
 import * as B from "@babylonjs/core";
+import { meshFrom } from "./make";
 
 /**
  * A box `width` by `height` by `depth`, centred on the origin like MeshBuilder.CreateBox, its edges and corners
@@ -52,12 +53,5 @@ export function roundedBox(name: string, o: { width: number; height: number; dep
       }
     }
   }
-  const data = new B.VertexData();
-  data.positions = positions;
-  data.normals = normals;
-  data.uvs = uvs;
-  data.indices = indices;
-  const mesh = new B.Mesh(name, scene);
-  data.applyToMesh(mesh);
-  return mesh;
+  return meshFrom(scene, name, { positions, normals, uvs, indices });
 }

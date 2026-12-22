@@ -6,7 +6,8 @@ import type { StationId } from "../shared/stations";
  */
 export type ScreenPainter = (ctx: CanvasRenderingContext2D, w: number, h: number, t: number) => void;
 
-const BG = "#020a12";
+/** The unlit glass: a dark teal, so a screen reads as switched on across the bridge. */
+const BG = "#0a2632";
 
 function frame(ctx: CanvasRenderingContext2D, w: number, h: number, colour: string, title: string): void {
   ctx.fillStyle = BG;

@@ -13,7 +13,7 @@ import { escortJob } from "../shared/escort";
 import { courseBlock, cannotLandOn } from "../shared/course";
 import { fuelLacks, navyWantedAt, wantedAt } from "../shared/trade/contraband";
 import { travelLabel } from "@planethex/gen/travel";
-import { TARGET_NAME, onWater, type LandingTarget } from "../shared/landing";
+import { TARGET_NAME, onWater, type LandingTarget, townKm } from "../shared/landing";
 import { wildWater, ftu, fuelOptions } from "../shared/refuel";
 import { portFeature } from "../shared/ports";
 import { parseUwp } from "@planethex/planet";
@@ -150,7 +150,7 @@ function placeOn(btn: HTMLButtonElement, bodies: Body[]): Location {
   const mk = S.game!.ship.mark;
   if (to.spot && mk?.near && !to.spot.base && Math.abs(mk.x - to.spot.x) < 1e-6 && Math.abs(mk.y - to.spot.y) < 1e-6) {
     const b = bodies.find((x) => x.key === to.body), people = b?.seed ? placesOf(b.seed)?.find((p) => p.name === mk.near)?.people ?? 0 : 0;
-    to.spot = { ...to.spot, town: { name: mk.near, people, km: mk.site ? Math.max(1.5, parseFloat(mk.site) || 1.5) : 1.5 } };
+    to.spot = { ...to.spot, town: { name: mk.near, people, km: townKm(mk) } };
   }
   return to;
 }

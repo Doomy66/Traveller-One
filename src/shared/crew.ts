@@ -9,7 +9,7 @@
  * they are rolled once.
  */
 
-import { dieOf } from "./seeded";
+import { twoDice } from "./seeded";
 import { signed, plural } from "./text";
 import { type SeatId, rolesOf } from "./looks";
 import { rollCrewMember, crewLevel } from "@chargen/engine/crew";
@@ -369,6 +369,12 @@ export function shareCount(m: Pick<CrewMember, "benefits">): number {
   return (m.benefits?.shipShares ?? 0) + shipEquity(m).reduce((s, e) => s + e.shares, 0);
 }
 
+/** Crew back aboard from a prize or a ship brought in (missionplay.ts): no longer away. */
+export function backAboard(crew: readonly CrewMember[], names: readonly string[]): CrewMember[] {
+  if (!names.length) return [...crew];
+  return crew.map((m) => (names.includes(m.name) && m.away ? (({ away: _a, ...rest }) => rest)(m) as CrewMember : m));
+}
+
 /** A crew member moved to another post, at their level and pay for it. */
 export function asPost(m: CrewMember, postId: string): CrewMember {
   const p = findPosition(postId);
@@ -487,18 +493,8 @@ export function aboardText(joined: string, today: string): string {
  * for it, seeded by the port and the day, so the same port on the same day
  * has the same applicants.
  */
-export async function rollApplicants(post: string, seed: number, peoples: Peoples | null, count = 4, dm = 0): Promise<CrewMember[]> {
-  const random = seededRandom(seed);
-  const nextSeed = seedsFrom(random);
-  const p = findPosition(post);
-  const out: CrewMember[] = [];
-  for (let i = 0; i < count; i++) {
-    const min = hireLevel(random, dm);
-    const m = await rollCrewMember(p, min, DEFAULT_SETTINGS, speciesFrom(peoples, random), nextSeed);
-    out.push(summarise(m.t, p.id, p.name, m.level));
-  }
-  return out;
-}
+export const rollApplicants = (post: string, seed: number, peoples: Peoples | null, count = 4, dm = 0): Promise<CrewMember[]> =>
+  rollLeaning(post, findPosition(post), seed, peoples, count, dm);
 
 /**
  * The DM on the hiring level roll (hireLevel) at a port (house rule, the user's picks, 10 December 2026: the books
@@ -516,7 +512,7 @@ export function hireDM(population: number, starport: string): number {
  * is the post's salary +50% a level above 1 (Core p181, Char-Gen crewSalary).
  */
 export function hireLevel(random: () => number, dm: number): number {
-  const roll = dieOf(random) + dieOf(random) + dm;
+  const roll = twoDice(random) + dm;
   return roll >= 12 ? 3 : roll >= 9 ? 2 : 1;
 }
 
@@ -574,12 +570,6 @@ export async function rollLeaning(post: string, lean: CrewPosition, seed: number
     out.push(summarise(m.t, p.id, p.name, Math.max(0, crewLevel(m.t, p))));
   }
   return out;
-}
-
-/** Someone taken on for another post than the one they were rolled for: its pay and their skill at it. */
-export function forPost(m: CrewMember, post: string): CrewMember {
-  const p = findPosition(post), level = Math.max(0, levelFor(m, post));
-  return { ...m, post: p.id, postName: p.name, level, salary: m.dead ? 0 : crewSalary(p, Math.max(1, level)) };
 }
 
 /** The week a date falls in, counted from 001-1105: a port's applicants change weekly. */

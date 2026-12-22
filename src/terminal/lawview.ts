@@ -16,6 +16,7 @@ import { atMarket, canTrade, saleValue } from "../shared/trade/market";
 import { atCorsairBase, baseRumourDisproved, scoutsCleared } from "../shared/corsair";
 import { forgerHtml, wireForger } from "./blackview";
 import { written } from "./shell";
+import { servesIn } from "../shared/bases";
 
 /** Asking the Navy for a letter of marque (marque.ts), on Comms at a naval base. */
 export function marqueAsk(g: GameState, u: Universe, here: World): string {
@@ -75,7 +76,7 @@ const timeText = (t: number): string => (t === Infinity ? "no time limit" : t ==
  * favours (favours.ts callOff). Admin's Law tab.
  */
 function honoursSection(g: GameState, u: Universe): string {
-  const regs = (g.ship.regulars ?? []).filter((r) => r.station === "naval" || r.station === "scout");
+  const regs = (g.ship.regulars ?? []).filter((r) => servesIn(r));
   // A world of each polity we have a contact in, for the privileges (honours.ts works them out at a world).
   const worldOf = new Map<string, World>();
   for (const r of regs) { const w = u.byHex.get(r.at); if (w && honourOf(r.done)) worldOf.set(authorityOf(w, u).id, w); }

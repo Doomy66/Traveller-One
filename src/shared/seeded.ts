@@ -88,6 +88,8 @@ export function scattered(seed: number): () => number {
 
 /** One die from a run of numbers. */
 export const dieOf = (random: () => number): number => Math.floor(random() * 6) + 1;
+/** Two dice from a run. */
+export const twoDice = (r: () => number): number => dieOf(r) + dieOf(r);
 
 /** A run of numbers thrown as dice. */
 export interface Dice { d6(): number; roll(n: number): number; random(): number }
@@ -102,3 +104,10 @@ export const dice = (...parts: (string | number)[]): Dice => diceFrom(seededRand
 
 /** One of a list, by three dice read as a number from 0 to 215 (even enough for short lists). */
 export const pickOf = <T>(d: Dice, list: readonly T[]): T => list[((d.d6() - 1) * 36 + (d.d6() - 1) * 6 + d.d6() - 1) % list.length]!;
+
+/** One of several by weight, from one number of a run. */
+export function weighted<T>(r: () => number, ...opts: [T, number][]): T {
+  let x = r() * opts.reduce((t, [, w]) => t + w, 0);
+  for (const [o, w] of opts) if ((x -= w) <= 0) return o;
+  return opts[0]![0];
+}

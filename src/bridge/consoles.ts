@@ -4,20 +4,9 @@ import { station, type StationId } from "../shared/stations";
 import type { SeatId } from "../shared/looks";
 import { SCREENS } from "./screens";
 import type { BridgeLayout, ConsoleSpec, Finish, SpareSpec } from "./layout";
-import { mergeByMaterial, mergeFixed } from "./merge";
-import { roundedBox } from "./rounded";
+import { mergeByMaterial } from "./merge";
+import { BACK, deskMaterials, deskParts, hoodPicture, hoodReadout, makeChair, screenSize, type Stuff } from "./furniture";
 import type { Indicator } from "../shared/lights";
-
-/**
- * A console's four blocks, their edges rounded (rounded.ts): the pedestal, the plinth it stands on, the desk top and
- * the lip along its near edge. The pedestal's round is kept to 2 cm: its LED bars lie on its faces, out to its corners.
- */
-const DESK = {
-  base: (scene: B.Scene, w: number) => roundedBox("base", { width: w, height: 0.76, depth: 0.28, radius: 0.02, segments: 2 }, scene),
-  plinth: (scene: B.Scene, w: number) => roundedBox("plinth", { width: w + 0.06, height: 0.06, depth: 0.6, radius: 0.02, segments: 2 }, scene),
-  top: (scene: B.Scene, w: number) => roundedBox("top", { width: w + 0.04, height: 0.06, depth: 0.66, radius: 0.025 }, scene),
-  lip: (scene: B.Scene, w: number) => roundedBox("lip", { width: w + 0.06, height: 0.07, depth: 0.04, radius: 0.018, segments: 2 }, scene),
-};
 
 /** A crew position: a console section with a live screen and a chair. Clicking it opens its terminal. */
 export interface Console {
@@ -60,13 +49,16 @@ export interface SpareConsole {
 /** The bridge's spare consoles (layout.spares), built with the rest. */
 export const spareConsoles: SpareConsole[] = [];
 
+/** How far above their own brightness the screens are drawn, so they glow in the bloom (picture.ts). */
+const SCREEN_GLOW = 1.7;
+
 /** Make a spare console work as a station's (its picture, badge and clicks), or go dark again (null). */
 export function setSpare(scene: B.Scene, sp: SpareConsole, st: StationId | null, brightness: number): void {
   if (sp.station === st) return;
   sp.station = st;
   for (const m of [sp.screen, sp.pick]) m.metadata = st ? { station: st } : null;
   sp.mat.emissiveColor = st ? B.Color3.White() : B.Color3.Black();
-  sp.mat.emissiveIntensity = st ? brightness : 0;
+  sp.mat.emissiveIntensity = st ? brightness * SCREEN_GLOW : 0;
   for (const m of sp.ledMeshes) m.setEnabled(!!st);
   // Redrawn for the new station when the ship's state is next shown (showIndicator).
   sp.indicator = null;
@@ -75,7 +67,7 @@ export function setSpare(scene: B.Scene, sp: SpareConsole, st: StationId | null,
   if (st) {
     const b = badge(scene, st);
     b.parent = sp.badgeFrame;
-    b.position.set(0, 0.06, -0.056);
+    b.position.set(0, BACK.badge.y, BACK.badge.z);
     sp.badge = b;
     const ctx = sp.tex.getContext() as unknown as CanvasRenderingContext2D;
     const { width, height } = sp.tex.getSize();
@@ -154,8 +146,22 @@ export function buildConsoles(scene: B.Scene, layout: BridgeLayout): Console[] {
   trim.roughness = f.grime ? 0.55 : 0.3;
   if (grime) trim.albedoTexture = grime;
 
-  const consoles = layout.consoles.map((s) => buildConsole(scene, s, body, trim, f));
-  const chair = makeChair(scene, body, f, grime);
+  const pad = new B.PBRMaterial("chairPad", scene);
+  pad.albedoColor = new B.Color3(...f.pad);
+  pad.metallic = 0;
+  pad.roughness = f.padRough;
+  if (grime) pad.albedoTexture = grime;
+
+  const stuff: Record<Stuff, B.Material> = { body, trim, ...deskMaterials(scene) };
+  // The keys and the hoods' readouts of every console together: a mesh each, never clicked.
+  const small: B.Mesh[] = [];
+  const consoles = layout.consoles.map((s) => buildConsole(scene, s, stuff, f, small));
+  const hoods = hoodPicture(scene, layout.consoles.map((s) => s.id));
+  for (const [i, s] of layout.consoles.entries()) {
+    if (s.led !== "back") small.push(hoodReadout(scene, s.width, i, layout.consoles.length, consoles[i]!.root.getChildTransformNodes(true, (n) => n.name === "desk")[0]!, hoods));
+  }
+  for (const m of mergeByMaterial(small, (m) => `consoles-${m.material!.name}`)) { m.isPickable = false; m.receiveShadows = true; }
+  const chair = makeChair(scene, body, trim, pad);
   for (const [i, s] of layout.consoles.entries()) {
     const c = chair.createInstance(`chair-${s.id}`);
     c.position.set(s.x + s.faceX * CHAIR_AT, s.y ?? 0, s.z + s.faceZ * CHAIR_AT);
@@ -171,15 +177,15 @@ export function buildConsoles(scene: B.Scene, layout: BridgeLayout): Console[] {
       // Laid on the back of the backrest, which is tilted back: the same frame as that part of the chair.
       const frame = new B.TransformNode(`badgeFrame-${s.id}`, scene);
       frame.parent = c;
-      frame.position.set(0, 0.88, -0.27);
-      frame.rotation.x = -0.16;
+      frame.position.set(0, BACK.y, BACK.z);
+      frame.rotation.x = BACK.lean;
       b.parent = frame;
-      b.position.set(0, 0.06, -0.056);
+      b.position.set(0, BACK.badge.y, BACK.badge.z);
     }
     crewChairs.push({ chair: c, id: s.id, colour: station(s.id).colour });
   }
   // Consoles nobody works, each with an empty chair, until someone is put at one (setSpare).
-  const spareScreens = buildSpares(scene, layout.spares ?? [], body, trim);
+  const spareScreens = buildSpares(scene, layout.spares ?? [], stuff);
   spareConsoles.length = 0;
   for (const [i, s] of (layout.spares ?? []).entries()) {
     const c = chair.createInstance(`chair-spare${i}`);
@@ -187,8 +193,8 @@ export function buildConsoles(scene: B.Scene, layout: BridgeLayout): Console[] {
     c.rotation.y = Math.atan2(-s.faceX, -s.faceZ);
     const frame = new B.TransformNode(`badgeFrame-spare${i}`, scene);
     frame.parent = c;
-    frame.position.set(0, 0.88, -0.27);
-    frame.rotation.x = -0.16;
+    frame.position.set(0, BACK.y, BACK.z);
+    frame.rotation.x = BACK.lean;
     spareConsoles.push({ seat: `spare${i}`, chair: c, ...spareScreens[i]!, station: null, badge: null, badgeFrame: frame });
   }
   // The captain's chair, where the view is from: the chair the others are copies of
@@ -245,12 +251,12 @@ export function buildConsoles(scene: B.Scene, layout: BridgeLayout): Console[] {
 
 /**
  * The consoles no station uses: the same desk on its pedestal, the screen dark and no LED bar.
- * The desks are furniture, so all of them together are two meshes (body, trim); each screen is
+ * The desks are furniture, so all of them together are one mesh a material; each screen is
  * its own, with a picture of its own, dark until someone sits there (setSpare), and each has an
  * unseen box over the desk for the pointer.
  */
 type SpareParts = Pick<SpareConsole, "screen" | "pick" | "tex" | "mat" | "led" | "ledMeshes" | "indicator">;
-function buildSpares(scene: B.Scene, spares: SpareSpec[], body: B.Material, trim: B.Material): SpareParts[] {
+function buildSpares(scene: B.Scene, spares: SpareSpec[], stuff: Record<Stuff, B.Material>): SpareParts[] {
   if (!spares.length) return [];
   const out: SpareParts[] = [];
   const parts: B.Mesh[] = [];
@@ -258,17 +264,9 @@ function buildSpares(scene: B.Scene, spares: SpareSpec[], body: B.Material, trim
     const root = new B.TransformNode(`spare-${i}`, scene);
     root.position.set(s.x, s.y ?? 0, s.z);
     root.rotation.y = Math.atan2(-s.faceX, -s.faceZ);
-    const w = s.width;
-    const add = (m: B.Mesh, mat: B.Material, parent: B.TransformNode = root) => { m.parent = parent; m.material = mat; parts.push(m); return m; };
-    add(DESK.base(scene, w), body).position.set(0, 0.38, 0.19);
-    add(DESK.plinth(scene, w), trim).position.set(0, 0.03, 0.06);
-    const desk = new B.TransformNode("desk", scene);
-    desk.parent = root;
-    desk.position.set(0, 0.9, 0.02);
-    desk.rotation.x = -0.32;
-    add(DESK.top(scene, w), body, desk);
-    add(DESK.lip(scene, w), trim, desk).position.set(0, 0.005, -0.34);
-    const sw = w * 0.86, sh = Math.min(0.5, sw / 2);
+    const w = s.width, desk = deskFrame(scene, root);
+    for (const { mesh, of } of deskParts(scene, s, root, desk, null)) { mesh.material = stuff[of]; parts.push(mesh); }
+    const { sw, sh } = screenSize(w);
     const tex = new B.DynamicTexture(`screen-spare${i}`, { width: 1024, height: 512 }, scene, true);
     // Dark to begin with (a picture never drawn is never ready, and the bridge waits on every texture).
     const tctx = tex.getContext() as unknown as CanvasRenderingContext2D;
@@ -320,12 +318,21 @@ function buildSpares(scene: B.Scene, spares: SpareSpec[], body: B.Material, trim
     } else bar(0.09, edge - side * 0.065, 0.335, Math.PI);
     out.push({ screen, pick, tex, mat, led, ledMeshes, indicator: null });
   }
-  const whole = [body, trim].map((mat) => mergeFixed(parts.filter((p) => p.material === mat), `spares-${mat.name}`));
+  const whole = mergeByMaterial(parts, (m) => `spares-${m.material!.name}`);
   for (const m of whole) m.receiveShadows = true;
   return out;
 }
 
-function buildConsole(scene: B.Scene, s: ConsoleSpec, body: B.Material, trim: B.Material, f: Finish): Console {
+/** The sloped top's frame: raised at the back, at a height the seated crew's hands reach. */
+function deskFrame(scene: B.Scene, root: B.TransformNode): B.TransformNode {
+  const desk = new B.TransformNode("desk", scene);
+  desk.parent = root;
+  desk.position.set(0, 0.9, 0.02);
+  desk.rotation.x = -0.32;
+  return desk;
+}
+
+function buildConsole(scene: B.Scene, s: ConsoleSpec, stuff: Record<Stuff, B.Material>, f: Finish, small: B.Mesh[]): Console {
   const root = new B.TransformNode(`console-${s.id}`, scene);
   root.position.set(s.x, s.y ?? 0, s.z);
   // Local -z is the operator's side; turn it to face (faceX, faceZ).
@@ -342,22 +349,11 @@ function buildConsole(scene: B.Scene, s: ConsoleSpec, body: B.Material, trim: B.
     return m;
   };
 
-  // Pedestal, set well back under the desk: the operator's knees and feet go in front of it.
-  const base = add(DESK.base(scene, w), body);
-  base.position.set(0, 0.38, 0.19);
-  const plinth = add(DESK.plinth(scene, w), trim);
-  plinth.position.set(0, 0.03, 0.06);
-
-  // Sloped desk top, raised at the back, at a height the seated crew's hands reach.
-  const desk = new B.TransformNode("desk", scene);
-  desk.parent = root;
-  desk.position.set(0, 0.9, 0.02);
-  desk.rotation.x = -0.32;
-  const top = add(DESK.top(scene, w), body);
-  top.parent = desk;
-  const lip = add(DESK.lip(scene, w), trim);
-  lip.parent = desk;
-  lip.position.set(0, 0.005, -0.34);
+  const desk = deskFrame(scene, root);
+  for (const { mesh, of } of deskParts(scene, s, root, desk, s.id)) {
+    if (of === "body" || of === "trim") { const on = mesh.parent; add(mesh, stuff[of]).parent = on; }
+    else { mesh.material = stuff[of]; small.push(mesh); }
+  }
 
   // The screen: a plane lying on the desk, facing up and towards the operator.
   const texW = 1024, texH = 512;
@@ -368,10 +364,10 @@ function buildConsole(scene: B.Scene, s: ConsoleSpec, body: B.Material, trim: B.
   screenMat.albedoColor = B.Color3.Black();
   screenMat.emissiveTexture = tex;
   screenMat.emissiveColor = B.Color3.White();
-  screenMat.emissiveIntensity = f.screen;
+  screenMat.emissiveIntensity = f.screen * SCREEN_GLOW;
   screenMat.metallic = 0;
   screenMat.roughness = 0.15;
-  const sw = w * 0.86, sh = Math.min(0.5, sw / 2);
+  const { sw, sh } = screenSize(w);
   const screen = add(B.MeshBuilder.CreatePlane("screen", { width: sw, height: sh }, scene), screenMat);
   screen.parent = desk;
   screen.position.set(0, 0.032, 0.02);
@@ -409,7 +405,7 @@ function buildConsole(scene: B.Scene, s: ConsoleSpec, body: B.Material, trim: B.
   root.computeWorldMatrix(true);
   desk.computeWorldMatrix(true);
   screen.computeWorldMatrix(true);
-  // One mesh per material (merge.ts): the body, the trim, the screen and the LED bar, four in place of seven.
+  // One mesh per material (merge.ts): the body, the trim, the screen and the LED bar.
   const whole = mergeByMaterial(meshes);
   for (const m of whole) {
     m.receiveShadows = true;
@@ -461,6 +457,7 @@ function badge(scene: B.Scene, id: StationId): B.Mesh {
   mat.diffuseTexture = tex;
   mat.emissiveTexture = tex;
   mat.emissiveColor = new B.Color3(0.55, 0.55, 0.55);
+  tex.level = 1.35; // bright enough to glow (picture.ts)
   mat.useAlphaFromDiffuseTexture = true;
   mat.specularColor = B.Color3.Black();
   const plane = B.MeshBuilder.CreatePlane(`badge-${id}`, { size: 0.4 }, scene);
@@ -533,47 +530,6 @@ export const crewChairs: { chair: B.AbstractMesh; id: StationId; colour: string 
 
 /** Every chair source mesh, for shadows. */
 export const chairs: B.Mesh[] = [];
-
-/** An empty crew chair on a pedestal, built once and instanced. The sitter faces +z. */
-function makeChair(scene: B.Scene, metalMat: B.Material, f: Finish, grime: B.Texture | null): B.Mesh {
-  const pad = new B.PBRMaterial("chairPad", scene);
-  pad.albedoColor = new B.Color3(...f.pad);
-  pad.metallic = 0;
-  pad.roughness = f.padRough;
-  if (grime) pad.albedoTexture = grime;
-
-  const parts: B.Mesh[] = [];
-  // Every block has its edges rounded (rounded.ts): the padding deeply, as upholstery is, the metal a little.
-  const box = (w: number, h: number, d: number, x: number, y: number, z: number, mat: B.Material, tilt = 0, radius = 0.015, segments = 2) => {
-    const m = roundedBox("chairPart", { width: w, height: h, depth: d, radius, segments }, scene);
-    m.position.set(x, y, z);
-    m.rotation.x = tilt;
-    m.material = mat;
-    parts.push(m);
-  };
-  const cyl = (r: number, h: number, y: number, mat: B.Material, top = r) => {
-    const m = B.MeshBuilder.CreateCylinder("chairPart", { diameterBottom: r * 2, diameterTop: top * 2, height: h, tessellation: 32 }, scene);
-    m.position.y = y;
-    m.material = mat;
-    parts.push(m);
-  };
-  // In chair space the sitter faces +z (towards the desk once rotated).
-  // The foot spreads to the floor and the column to the seat, in place of a disc and a plain post.
-  cyl(0.28, 0.05, 0.025, metalMat, 0.17);
-  cyl(0.055, 0.3, 0.2, metalMat);
-  cyl(0.055, 0.06, 0.36, metalMat, 0.13);
-  box(0.4, 0.05, 0.4, 0, 0.41, 0, metalMat);
-  box(0.54, 0.09, 0.52, 0, 0.48, 0.02, pad, 0, 0.04, 3);
-  box(0.52, 0.66, 0.1, 0, 0.88, -0.27, pad, -0.16, 0.045, 3);
-  for (const x of [-0.3, 0.3]) {
-    box(0.06, 0.05, 0.36, x, 0.7, 0.0, pad, 0, 0.022);
-    box(0.035, 0.2, 0.035, x, 0.6, -0.12, metalMat, 0, 0.012);
-  }
-  const chair = B.Mesh.MergeMeshes(parts, true, true, undefined, false, true)!;
-  chair.name = "chair";
-  chair.receiveShadows = true;
-  return chair;
-}
 
 /**
  * Wear for a workaday ship: a pale texture with stains, scuffs and scratches,

@@ -52,6 +52,10 @@ export interface TravellerBridge {
   editInCharGen?(text: string, key: string): Promise<boolean>;
   /** A character saved in that Char-Gen window: who it was sent for, and the file's text. */
   onCharGenReturned?(callback: (r: { key: string; text: string }) => void): void;
+  /** Open the ship's design (a .ship file's text) in the Ship Designer, in a window of the game's. */
+  editInShipDesigner?(text: string, name: string): Promise<boolean>;
+  /** The design saved in that window: the text that was sent (`key`), and the text saved. */
+  onShipReturned?(callback: (r: { key: string; text: string }) => void): void;
   /** Open PlanetHex or CharGen in the system's browser (an app started before this was added hasn't it). */
   openApp?(which: SisterApp): void;
   /** A later release of the game on GitHub, asked for once (null: none, offline, or run from source). */

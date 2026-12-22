@@ -1,6 +1,7 @@
 /**
  * Refitting the ship at a yard, from Engineering.
  */
+import { appError, onButton } from "./html";
 import { cr, signed, esc, possessive, plural } from "../shared/text";
 import { courtFirst } from "../shared/tasks";
 import { fitOf, quoteRefit, freeKit, kitDue, kitBy, MOUNT_KINDS, MOUNTS, TURRET_WEAPON_KINDS, TURRET_WEAPONS, BARBETTE_KINDS, BARBETTES, SENSOR_GRADES, SENSORS, computersFor, CAT_LABEL, moveMount, orderRefit, type Fit, type RefitContext } from "../shared/refit";
@@ -15,7 +16,11 @@ import { portEffects, shipyardLacking, portFeature } from "../shared/ports";
 import { worldTL } from "../shared/software";
 import { surchargeAt } from "../shared/mortgage";
 import { dockedBase, SURPLUS_PRICE } from "../shared/bases";
-import { SHIP, readShipChoice, writeShipChoice } from "../shared/ship";
+import { SHIP, readShipChoice, writeShipChoice, thrustOf, jumpOf } from "../shared/ship";
+import type { OtherCat } from "../shared/redesign";
+import type { FaultKind } from "../shared/upkeep";
+import { starportOf } from "../shared/starport";
+import { showMessage } from "./shell";
 import { parse as parseDesign, serialise as serialiseDesign } from "@shipdesign/io/save";
 import { FLAT_SYSTEMS, type MountKind, type TurretWeapon, type BarbetteWeapon } from "@shipdesign/rules/index";
 import type { Design } from "@shipdesign/engine/design";
@@ -25,8 +30,27 @@ import { periodOf } from "../shared/calendar";
 import { writeGame } from "../shared/store";
 import { hasShipyard } from "../shared/services";
 
-/** The refit being planned, over the design it was planned on (dropped if the design changes). */
-let refitDraft: { base: string; fit: Fit } | null = null;
+/** The refit being planned, over the design it was planned on (dropped if the design changes), and her as drawn again in the Ship Designer (shipReturned), if she was. */
+let refitDraft: { base: string; fit: Fit; drawn?: Design } | null = null;
+
+/** The ship opened in the Ship Designer, in a window of the game's (electron main.cjs edit-in-shipdesigner; the user's, 22 December 2026). */
+async function editInShipDesigner(): Promise<void> {
+  const choice = readShipChoice();
+  try {
+    if (await window.traveller?.editInShipDesigner?.(choice.design, choice.name)) showMessage(`The ${choice.name} is open in the Ship Designer. Save her there (its Save button) and she comes back here as a planned refit, priced; save as often as you like.`, false);
+  } catch (err) {
+    showMessage(appError("open the Ship Designer", err), true);
+  }
+}
+
+/** The ship saved in the Ship Designer: a refit planned, for the player to price and order. False if it can't be one. */
+export function shipReturned(r: { key: string; text: string }): boolean {
+  const drawn = parseDesign(r.text), choice = readShipChoice();
+  if (!drawn) { showMessage("What came back from the Ship Designer could not be read as a ship.", true); return false; }
+  if (r.key !== choice.design) { showMessage(`The ${choice.name} has changed since she was sent to the Ship Designer: open her there again from Engineering, Refits.`, true); return false; }
+  refitDraft = { base: choice.design, fit: fitOf(drawn), drawn };
+  return true;
+}
 
 /** What the refit checks against: the yard here (or this world's TL, to plan by), the hold, the berths, the account, and the kit owed in this polity (fitted free). */
 function refitContext(g: GameState, here: World, design: Design): RefitContext {
@@ -34,7 +58,8 @@ function refitContext(g: GameState, here: World, design: Design): RefitContext {
   const comp = compartmentsOf(g);
   // The yard's prices here (ports.ts): dearer at a private port, or with piracy in the region.
   const yardK = atMarket(g) && !atCorsairBase(g) && S.universe ? portEffects(here, periodOf(g.date), portAt(S.universe, g, here)).yard : 1;
-  return { tl: worldTL(here.uwp ?? ""), credits: g.ship.credits, surcharge: surchargeAt(g, here) * yardK, cargo: cargoTons(g), fuel: g.ship.fuel,
+  const broken: Partial<Record<FaultKind, OtherCat>> = { mdrive: "thrust", jdrive: "jump", power: "plant" };
+  return { tl: worldTL(here.uwp ?? ""), classA: starportOf(here.uwp, here.seed).cls === "A", driveFaults: (g.ship.faults ?? []).flatMap((f) => broken[f.kind] ?? []), credits: g.ship.credits, surcharge: surchargeAt(g, here) * yardK, cargo: cargoTons(g), fuel: g.ship.fuel,
     ...(dockedBase(g) === "naval" ? { surplus: SURPLUS_PRICE } : {}),
     ...(S.universe ? { free: freeKit(g, design, authorityOf(here, S.universe).id) } : {}),
     inConcealed: comp.inConcealed, inFuel: comp.inFuel, quirkConcealed: comp.concealed - SHIP.concealedTons,
@@ -56,7 +81,7 @@ function refitBar(g: GameState, here: World): string | null {
 export function refitHtml(g: GameState, here: World): string {
   const choice = readShipChoice(), design = parseDesign(choice.design)!;
   if (!refitDraft || refitDraft.base !== choice.design) refitDraft = { base: choice.design, fit: fitOf(design) };
-  const f = refitDraft.fit, ctx = refitContext(g, here, design), q = quoteRefit(design, f, ctx), bar = refitBar(g, here);
+  const f = refitDraft.fit, ctx = refitContext(g, here, design), q = quoteRefit(design, f, ctx, refitDraft.drawn), bar = refitBar(g, here), free = q.changed && !q.jobs.length;
   const mcr = (n: number) => cr(n * 1_000_000);
   // The services' kit owed here is fitted whatever the yard's tech level (refit.ts freeKit): no "not here" on it.
   const tlHere = (id: string, tl: number) => (ctx.free?.has(id) ? undefined : tl);
@@ -86,6 +111,9 @@ export function refitHtml(g: GameState, here: World): string {
   const dm = (n: number) => `DM${signed(n)}`;
   return `
     <details class="why how"><summary>How this works</summary><p class="note">Minor refits (High Guard) at a class A or B starport's shipyard: turrets and barbettes, sensors, computer, prospecting and boarding gear, fuel kit and accommodation. Fitting something costs 1.1 times its price; only taking something out, a tenth of what it cost. Each job takes a day for each MCr1 it costs (the book's build rate), less at a yard of TL12 and up (90% of the time at TL12, down to 50% at TL16), at least a day, one after another; the yard works on one ship's order at a time, so a refit waits its turn behind repairs and parts being replaced, and runs alongside the annual overhaul (house rule: the book's tenth of the ship's build time, however little is done, ran to weeks). Hull, armour, drives and power plant can't be changed.</p></details>
+    ${window.traveller?.editInShipDesigner ? `<p><button type="button" class="small" data-rf="designer">Edit her in the Ship Designer</button>
+      <span class="m">opens her in a window of its own · anything but the hull and armour can change · Save there brings her back here as a planned refit</span></p>` : ""}
+    ${refitDraft.drawn ? `<p class="gain">Planned from the Ship Designer: what she comes to is at the foot of this page. Her software and ammunition stay as they are.</p>` : ""}
     <fieldset class="group"><legend>Hardpoints <span class="m">${hp.used} of ${hp.available} ${hp.firmpoints ? "firmpoints" : "hardpoints"} in use after</span></legend>
     ${f.mounts.length ? `<table class="trade refit"><tr><th>#</th><th>Mount</th><th>Weapons</th><th></th><th></th></tr>${rows}</table>
       <p class="m">The gunners take the guns in this order, the best gunner the first. Moving one up or down costs nothing and takes no time.</p>` : `<p class="note">No turrets or barbettes.</p>`}
@@ -123,10 +151,14 @@ export function refitHtml(g: GameState, here: World): string {
     <p>In the fuel tanks ${num("fuelcomp", f.fuelCompartmentTons)} t <span class="m">their tons come out of the fuel tanks · Cr4,000 a ton · DM−6 to a search · reached only with the tanks a quarter full or less</span></p>
     <p class="note">High Guard pp50 and 62. Stow contraband in them from the hold, at Comms.</p>
     </fieldset><fieldset class="group"><legend>The refit</legend>
-    ${q.jobs.length ? `<table class="trade"><tr><th>Work</th><th>In</th><th>Out</th><th class="num">Cost</th></tr>
+    ${free ? `${q.why.map((w) => `<p class="loss">${esc(w)}</p>`).join("")}<p>No work for a yard: only how she is written up has changed (her crew list, floor plan, name of design or description).</p>
+      <p><button type="button" class="act" data-rf="keep" ${q.why.length ? `disabled title="${esc(q.why.join(" "))}"` : ""}>Save the changes · free</button>
+        <button type="button" class="small" data-rf="reset">Clear the changes</button></p>`
+    : q.jobs.length ? `<table class="trade"><tr><th>Work</th><th>In</th><th>Out</th><th class="num">Cost</th></tr>
       ${q.jobs.map((j) => `<tr><td>${CAT_LABEL[j.cat]}</td><td>${j.fit.map(esc).join(", ") || "none"}</td><td>${j.out.map(esc).join(", ") || "none"}</td><td class="num">${cr(j.cost)}</td></tr>`).join("")}
       <tr><td colspan="3"><b>${q.days ? `${plural(q.days, "day")} in the yard${(g.ship.busy?.tasks ?? []).some((k) => k.yard) ? ", after the work already ordered" : ""}` : "No time in the yard"}</b>${ctx.surcharge > 1 ? ` <span class="loss">(this yard's prices are up ${Math.round((ctx.surcharge - 1) * 100)}%)</span>` : ""}</td><td class="num"><b>${cr(q.cost)}</b></td></tr></table>
       <table class="trade"><tr><th>The ship</th><th class="num">Now</th><th class="num">After</th></tr>
+        ${refitDraft.drawn ? `${row("Thrust", `${thrustOf(design)} G`, `${thrustOf(q.design)} G`)}${row("Jump", `J-${jumpOf(design)}`, `J-${jumpOf(q.design)}`)}` : ""}
         ${row("Cargo hold", `${q.hold[0]} t`, `${q.hold[1]} t`)}
         ${row("Fuel tanks", `${q.tanks[0]} t`, `${q.tanks[1]} t`)}
         ${row("Power, running (the plant makes)", `${q.power[0]} (${q.before.powerAvailable})`, `${q.power[1]} (${q.after.powerAvailable})`)}
@@ -142,11 +174,12 @@ export function refitHtml(g: GameState, here: World): string {
       <p><button type="button" class="act" data-rf="order" ${bar || q.why.length ? `disabled title="${esc(bar || q.why.join(" "))}"` : ""}>Order the refit · ${cr(q.cost)}</button>
         <button type="button" class="small" data-rf="reset">Clear the changes</button></p>
       <p class="note">The mortgage stays on what the ship was bought for; what the refit adds to her worth counts when she is traded in. New posts (another gunner) show as vacant in Admin.</p>`
-      : `<p class="note">Change something above to see what it costs. ${bar ? esc(bar) : ""}</p>`}</fieldset>`;
+      : `${q.why.map((w) => `<p class="loss">${esc(w)}</p>`).join("")}${refitDraft.drawn ? `<p><button type="button" class="small" data-rf="reset">Clear the ship from the Ship Designer</button></p>` : ""}<p class="note">Change something above to see what it costs. ${bar ? esc(bar) : ""}</p>`}</fieldset>`;
 }
 
 /** Why the hardpoints can't be moved up or down now, if they can't. */
 function moveBlocked(g: GameState, design: NonNullable<ReturnType<typeof parseDesign>>, f: Fit): string | null {
+  if (refitDraft?.drawn) return "Order or clear the ship from the Ship Designer first";
   if (JSON.stringify(fitOf(design).mounts) !== JSON.stringify(f.mounts)) return "Order or clear the changes to the hardpoints first";
   if ((g.ship.busy?.tasks ?? []).some((t) => t.prospect?.kind === "mine")) return "Not while the drills are mining";
   return null;
@@ -203,6 +236,7 @@ export function wireRefit(b: HTMLElement, here: World): void {
     else if (k === "tube") f.breachingTube = (el as HTMLInputElement).checked;
     else if (k === "concealed") f.concealedTons = Math.min(Math.floor(SHIP.tons * 0.05), n);
     else if (k === "fuelcomp") f.fuelCompartmentTons = n;
+    else if (k === "designer") { void editInShipDesigner(); return; }
     else if (k === "reset") refitDraft = null;
     else if (k === "up" || k === "down") {
       const choice = readShipChoice(), design = parseDesign(choice.design)!, g = S.game!;
@@ -214,9 +248,16 @@ export function wireRefit(b: HTMLElement, here: World): void {
       const faults = renameMounts(g.ship.faults ?? [], r.labels);
       if (faults !== g.ship.faults) { writeGame({ ...g, ship: { ...g.ship, faults } }); return; }
     }
+    else if (k === "keep") {
+      const q = quoteRefit(parseDesign(readShipChoice().design)!, f, refitContext(S.game!, here, parseDesign(readShipChoice().design)!), refitDraft.drawn);
+      if (q.why.length || q.jobs.length) return;
+      refitDraft = null;
+      writeShipChoice({ design: serialiseDesign(q.design) }); location.reload();
+      return;
+    }
     else if (k === "order") {
       const design = parseDesign(readShipChoice().design)!, g = S.game!;
-      const q = quoteRefit(design, f, refitContext(g, here, design));
+      const q = quoteRefit(design, f, refitContext(g, here, design), refitDraft.drawn);
       if (refitBar(g, here) || q.why.length || !q.jobs.length) return;
       if (!confirm(`Order the refit?
 
@@ -231,5 +272,5 @@ ${q.cost ? `${cr(q.cost)}` : "No charge"}, and ${q.days ? `${plural(q.days, "day
     redraw();
   };
   box.addEventListener("change", (e) => { const el = (e.target as HTMLElement).closest<HTMLInputElement | HTMLSelectElement>("[data-rf]"); if (el && el.tagName !== "BUTTON") change(el); });
-  box.addEventListener("click", (e) => { const el = (e.target as HTMLElement).closest<HTMLButtonElement>("button[data-rf]"); if (el && !el.disabled) change(el); });
+  onButton(box, change, "button[data-rf]");
 }

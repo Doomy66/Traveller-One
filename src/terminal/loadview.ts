@@ -1,6 +1,7 @@
 /**
  * Comms' freight, mail and passengers.
  */
+import { onButton } from "./html";
 import { cr, signed, esc, possessive, plural } from "../shared/text";
 import { dayOf } from "../shared/calendar";
 import { S } from "./session";
@@ -122,10 +123,7 @@ export function wireLoads(b: HTMLElement, d: Dealings): void {
     room.textContent = chosen ? `${chosen} of ${free} t free` : `${free} t free in the hold`;
     room.className = chosen > free ? "loss" : "m";
   });
-  b.addEventListener("click", (e) => {
-    const el = (e.target as HTMLElement).closest("button") as HTMLButtonElement | null;
-    if (!el || el.disabled) return;
-    const set = el.dataset;
+  onButton(b, (_el, set) => {
     if (set.board) {
       const k = Number(set.board);
       const want = {} as Record<Passage, number>;

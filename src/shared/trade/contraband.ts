@@ -52,6 +52,7 @@
  *   life or death end the game. The lenient setting caps sentences at a fine
  *   or exile.
  */
+import { patronOf, withPatron } from "../byid";
 import { tonsOf } from "./cargo";
 import { andList, possessive, signed, cr, plural } from "../text";
 import { readCrew } from "../crewstore";
@@ -59,13 +60,13 @@ import { type Dice, dice } from "../seeded";
 import { moraleDM } from "../payroll";
 import { type GameState } from "../game";
 import { parsecs, type Universe, type World } from "../universe";
-import { dayOf, addDays, periodOf, clockHours } from "../calendar";
+import { dayOf, addDays, periodOf, clockHours, dateAfter } from "../calendar";
 import { logWith } from "../logarchive";
 import { withHud } from "../hudlines";
 import { later, now } from "../gameclock";
 import { atBaseStation, atStarport, baseInspectionDM, hasNavalBase, portSecurityOf } from "../bases";
 import { GOODS, PURCHASE_PCT, SALE_PCT, pctFor, SUPPLIER_BROKER, banOf, type Good } from "./tables";
-import { dmFor, codesOf, canTrade, crewBroker, cargoTons, prospectFrom, resaleBlock, shutAway, stolenBlock, type Dealer, type Offer, type Prospect } from "./market";
+import { buyLot, nearestPaying, dmFor, codesOf, canTrade, crewBroker, cargoTons, prospectFrom, resaleBlock, shutAway, stolenBlock, type Dealer, type Offer, type Prospect } from "./market";
 import { SHIP } from "../ship";
 import { reachOf } from "../route";
 import { spanD, hoursText } from "../rules";
@@ -76,7 +77,7 @@ import { stored as storedLaw, attacksOf, chargeAt, type Charge, crimeScene, isOf
 import { atCorsairBase, BASE_REACH } from "../corsair";
 import type { Prize } from "../marque";
 import { safeConductAt } from "../missions";
-import { letDown, patronOf, crimeOf } from "../patrons";
+import { letDown, crimeOf } from "../patrons";
 import { renownAt, bestIn, favoursIn, friendlyTransponder, spendFavour, loseTopContact } from "../honours";
 import { callOff, courtAuth } from "../favours";
 import { exiledFrom, portEffects, portFeature, type Lacks } from "../ports";
@@ -243,7 +244,7 @@ export function lookForSupplier(g: GameState, w: World, crew: readonly CrewMembe
   const tries = party.map((p) => { const roll = d.roll(2), days = spanD(1, d.random); return { ...p, total: roll + p.dm, days, found: roll + p.dm >= 8 }; });
   const finder = tries.filter((t) => t.found).sort((a, b) => a.days - b.days)[0];
   const days = finder ? finder.days : Math.max(...tries.map((t) => t.days));
-  const end = addDays(g.date, Math.floor(g.hour / 24 + days)), names2 = tries.map((t) => t.m.name);
+  const end = dateAfter(g, days), names2 = tries.map((t) => t.m.name);
   const who = finder ? finder.m.name : andList(names2);
   const rolls = tries.map((t) => `${tries.length > 1 ? `${t.m.name} ` : ""}${t.total}`).join(", ");
   const kept = { ...(g.ship.supplierTries ?? {}), [triesKey(g, w)]: supplierTries(g, w) + tries.length };
@@ -329,23 +330,9 @@ export function blackSaleValue(g: GameState, w: World, crew: readonly CrewMember
 /** Buy contraband from the black market here. Says why instead if it cannot. */
 export function buyBlack(g: GameState, w: World, crew: readonly CrewMember[], d66: number, tons: number, port = w.at): GameState | string {
   if (!dealing(g, w)) return "Find the black market first.";
-  const period = periodOf(g.date);
+  const period = periodOf(g.date), dealer = blackDealer(g, w, crew);
   const offer = blackMarketOf(w, period, g.ship.market).find((o) => o.good.d66 === d66);
-  if (!offer || offer.tons <= 0) return "The supplier has none left.";
-  if (tons > offer.tons) return `The supplier has only ${offer.tons} tons.`;
-  if (cargoTons(g) + tons > SHIP.cargoCapacity) return `The hold has room for ${SHIP.cargoCapacity - cargoTons(g)} tons.`;
-  const dealer = blackDealer(g, w, crew);
-  const perTon = Math.round(offer.good.base * blackPurchasePct(w, period, offer.good, dealer, port) / 100);
-  const cost = Math.round(perTon * tons * (1 + dealer.cut));
-  const short = cantAfford(g, cost);
-  if (short) return short;
-  const market = Object.fromEntries(Object.entries(g.ship.market ?? {}).filter(([k]) => k.includes(`|${period}|`)));
-  const key = `${w.at}|${period}|black|${d66}`;
-  market[key] = (market[key] ?? 0) + tons;
-  const lot: Lot = { kind: "goods", d66, name: offer.good.name, tons, paid: Math.round(cost / tons), from: w.at, bought: g.date, ...(port !== w.at ? { port } : {}) };
-  return addTask({ ...g, ship: { ...g.ship, credits: g.ship.credits - cost, books: booked(g.ship, "purchases", -cost, offer.good.name), market, hold: [...g.ship.hold, lot],
-    log: logged(g, `Bought ${tons} t of ${offer.good.name} on the black market at ${w.name} for ${cr(cost)}.`) } },
-    { kind: "buy", label: `Buying ${offer.good.name}`, hours: spanD(1) });
+  return buyLot(g, w, { offer, tons, dealer, port, where: `on the black market at ${w.name}`, key: `${w.at}|${period}|black|${d66}`, pct: () => blackPurchasePct(w, period, offer!.good, dealer, port) });
 }
 
 /** Sell a lot of contraband on the black market here. */
@@ -381,10 +368,8 @@ export function blackProspects(u: Universe, g: GameState, here: World, good: Goo
   const within = (jumps: number) => u.worlds
     .filter((w) => w !== here && !exiledFrom(g, w) && parsecs(here, w) <= reach * jumps)
     .map((w) => blackProspectAt(here, w, Math.ceil(parsecs(here, w) / reach), good, paid, dealer))
-    .filter((p): p is Prospect => !!p && p.profit > 0)
-    .sort((a, b) => b.profit - a.profit || a.parsecs - b.parsecs);
-  const near = within(2);
-  return (near.length ? near : within(3)).slice(0, max);
+    .filter((p): p is Prospect => !!p && p.profit > 0);
+  return nearestPaying(within, max);
 }
 
 // ---- The law ----------------------------------------------------------------------
@@ -795,7 +780,7 @@ function reclaim(g: GameState, c: Court, u?: Universe): { g: GameState; text: st
   const what = [...prizes.map((p) => `the ${p.type} ${p.name} (her prize crew back aboard${jobOf(p) ? `; ${jobOf(p)!.who} won't get her now` : ""})`), ...(tons ? [`${tons} t of goods stolen in its power's space${theirs(auth) && authAt(g.at) !== auth ? " and where we are held" : ""}`] : [])];
   const list = andList(what);
   // A job she was hijacked for is over with her gone.
-  for (const p of prizes) { const j = jobOf(p); if (j && !j.done) g = letDown({ ...g, ship: { ...g.ship, patrons: (g.ship.patrons ?? []).map((x) => (x.id === j.id ? { ...x, done: "failed" as const, until: addDays(g.date, 28) } : x)) } }, j).g; }
+  for (const p of prizes) { const j = jobOf(p); if (j && !j.done) g = letDown(withPatron(g, j.id, (x) => ({ ...x, done: "failed", until: addDays(g.date, 28) })), j).g; }
   return {
     g: { ...g, ship: { ...g.ship, prizes: (g.ship.prizes ?? []).filter((p) => !prizes.includes(p)), hold: g.ship.hold.filter((l) => !goods.includes(l)) } },
     text: ` ${c.where} took back what was stolen: ${list}.`,
@@ -932,7 +917,7 @@ export function doctorLists(g: GameState, w: World, crew: readonly CrewMember[],
   const short = cantAfford(g, entry.cost);
   if (short) return short;
   const d = dice(w.at, g.date, g.hour.toFixed(3), "doctor", what);
-  const roll = d.roll(2), total = roll + b.dm + entry.dm, effect = total - 8, days = spanD(1, d.random), end = addDays(g.date, Math.floor(g.hour / 24 + days));
+  const roll = d.roll(2), total = roll + b.dm + entry.dm, effect = total - 8, days = spanD(1, d.random), end = dateAfter(g, days);
   const auth = authorityOf(w), law = lawNow(g, auth);
   let next: GameState, line: string;
   if (effect >= 0) {

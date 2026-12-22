@@ -1,5 +1,6 @@
 import { ease } from "../shared/easing";
 import * as B from "@babylonjs/core";
+import { glowMat, pbrMat, type Rgb } from "./make";
 
 /**
  * Cargo coming aboard or going off, seen from the bridge (the user's request, 30 November 2026): landed at a
@@ -32,21 +33,8 @@ const DEPOT = new B.Vector3(-230, GROUND_Y + GLIDE, 260);
 const PODS = 2, LANE = 8, SPEED = 10, DWELL = 3;
 
 export function buildCargo(scene: B.Scene, addOutside: (m: B.AbstractMesh) => void): Cargo {
-  const pbr = (name: string, rgb: [number, number, number], metal = 0.5, rough = 0.5) => {
-    const m = new B.PBRMaterial(name, scene);
-    m.albedoColor = new B.Color3(...rgb);
-    m.metallic = metal;
-    m.roughness = rough;
-    m.environmentIntensity = 0.3;
-    return m;
-  };
-  const glow = (name: string, rgb: [number, number, number]) => {
-    const m = new B.StandardMaterial(name, scene);
-    m.emissiveColor = new B.Color3(...rgb);
-    m.diffuseColor = B.Color3.Black();
-    m.disableLighting = true;
-    return m;
-  };
+  const pbr = (name: string, rgb: Rgb, metal = 0.5, rough = 0.5) => pbrMat(scene, name, rgb, metal, rough, 0.3);
+  const glow = (name: string, rgb: Rgb) => glowMat(scene, name, rgb);
   // Containers in the usual liveries; the pallets dark steel with a yellow cab.
   const boxMats = ([[0.85, 0.45, 0.12], [0.2, 0.36, 0.6], [0.7, 0.72, 0.74], [0.55, 0.16, 0.12], [0.3, 0.45, 0.3], [0.86, 0.82, 0.7]] as [number, number, number][])
     .map((c, i) => pbr(`cargoBox${i}`, c, 0.35, 0.6));

@@ -3,7 +3,7 @@ import { buildCanopy } from "../canopy";
 import { ShellBuilder, glowing, surface } from "../shell";
 import { buildWallMedallions } from "../medallion";
 import { buildWallReadouts, type WallScreen } from "../wallscreens";
-import type { BridgeLayout, ConsoleSpec, Shell, SpareSpec } from "../layout";
+import { onArc, type BridgeLayout, type ConsoleSpec, type Shell, type SpareSpec } from "../layout";
 
 /**
  * The command deck, for warships of 600 tons and up: a round room with the
@@ -144,11 +144,9 @@ async function build(scene: B.Scene): Promise<Shell> {
 
 /** On the ring, against the wall: the console at radius 5.45, its operator facing out. */
 function ringConsole(id: ConsoleSpec["id"], d: number): ConsoleSpec {
-  const a = deg(d);
-  const [x, z] = ShellBuilder.at(C[0], C[1], 5.45, a);
   // Facing out, the operator's right is forward on the port side and aft on the
   // starboard: the bar goes on the end nearer the window.
-  return { id, x, z, y: RING_Y, faceX: -Math.sin(a), faceZ: -Math.cos(a), width: 1.15, ledSide: d < 0 ? 1 : -1 };
+  return { id, ...onArc(...C, 5.45, d), y: RING_Y, width: 1.15, ledSide: d < 0 ? 1 : -1 };
 }
 
 const CONSOLES: ConsoleSpec[] = [

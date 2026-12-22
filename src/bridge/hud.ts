@@ -243,7 +243,7 @@ export function buildHud(u: Universe, systemFor: Outside["systemFor"], latest: (
       : g.ship.event && g.ship.eventHeld ? `<div class="pausebar on"><b>Clock held</b> ${g.ship.event.title.replace(/[&<>"]/g, "")}: answer it at Piloting</div>`
       : paused ? `<div class="pausebar on"><b>Paused</b>
       <button type="button" id="pause" title="Resume the game (P)">&#x25B6; Resume</button>
-      <button type="button" id="waituntil" aria-label="Wait until" title="Wait until: fast-forward to a date and time, then back to real time">&#x23E9;</button></div>` : "";
+      <button type="button" id="waituntil" aria-label="Wait until" title="Wait until: fast-forward to a date and time, then back to real time">&#x1F552;&#xFE0E;</button></div>` : "";
     // A later release: its notes and the download for this copy, the installer or the portable .exe.
     const upd = update ? `<div class="update">TravellerOne ${update.version} is out (this is ${update.current})
       <button type="button" id="updnotes" title="The release notes, in your browser">Release notes</button>

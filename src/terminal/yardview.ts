@@ -1,6 +1,7 @@
 /**
  * Comms' shipyard: ships for sale, the one picked, and the ships laid up.
  */
+import { onButton } from "./html";
 import { bedless } from "../shared/trade/passengers";
 import { cr, esc, errText, plural } from "../shared/text";
 import { shipyardAt, tradeIn, noTradeIn, secondLoan, cannotTradeFor, ageText, QUIRKS, newListing, designText, paymentFor, cannotBuild, fileListing, buyShip, type Listing } from "../shared/shipyard";
@@ -193,7 +194,7 @@ export function wireYard(b: HTMLElement, d: Dealings): void {
     const detail = b.querySelector<HTMLElement>("#shipdetail");
     if (!detail || !y) return;
     detail.innerHTML = shipDetail(d, y, yardPick);
-    const l = y.listingOf(yardPick), hull = l ? shipView(l.ship.type, l.ship.tons) : null;
+    const l = y.listingOf(yardPick), hull = l ? shipView(l.ship.type, l.ship.tons, designText(l)) : null;
     if (hull) detail.querySelector("h3")?.after(hull);
   };
   fillDetail();
@@ -238,9 +239,7 @@ export function wireYard(b: HTMLElement, d: Dealings): void {
     const v = (e.target as HTMLSelectElement).value;
     pickShip(v === "" ? null : `new:${v}`);
   });
-  b.addEventListener("click", (e) => {
-    const el = (e.target as HTMLElement).closest("button") as HTMLButtonElement | null;
-    if (!el || el.disabled) return;
+  onButton(b, (el) => {
     if (el.id === "yard-load") {
       b.querySelector<HTMLInputElement>("#yard-file")?.click();
     } else if (el.dataset.sendfor !== undefined) {

@@ -1,6 +1,7 @@
 /**
  * Comms' Contacts tab: asking round, missions, offers, rumours and the black market, and what is picked in full.
  */
+import { patronOf } from "../shared/byid";
 import { signed, esc, cr, plural } from "../shared/text";
 import type { GameState } from "../shared/game";
 import { dayOf } from "../shared/calendar";
@@ -8,11 +9,11 @@ import { contactAt, FIXER } from "../shared/trade/contraband";
 import { S } from "./session";
 import { canTrade, TIP_DM } from "../shared/trade/market";
 import { baseRumourDisproved } from "../shared/corsair";
-import { baseWorkDM, stationHere } from "../shared/bases";
+import { baseWorkDM, scoutsAtNaval, servesIn, stationHere } from "../shared/bases";
 import { astroTarget } from "./astrogation";
 import { routeStopsOf } from "../shared/route";
 import { V } from "./view";
-import { workHand, workTries, workDM, WORK_TARGET, serviceStanding, patronsNow, cannotTake, CONTACT_DAYS, patronOf, takeJob, declineJob, navalPatronAt, servicePatronAt, corsairPatronAt, patronAt, rumourAt } from "../shared/patrons";
+import { workHand, workTries, workDM, WORK_TARGET, serviceStanding, patronsNow, cannotTake, CONTACT_DAYS, takeJob, declineJob, navalPatronAt, servicePatronAt, corsairPatronAt, patronAt, rumourAt } from "../shared/patrons";
 import { berthsOf } from "../shared/trade/passengers";
 import { askRound } from "../shared/askround";
 import { chance as chance2D } from "../shared/skills";
@@ -49,10 +50,11 @@ function missionsOf(d: Dealings) {
 const box = (legend: string, html: string, note = "") => `<fieldset class="group"><legend>${legend}${note ? ` <span class="m">${note}</span>` : ""}</legend>${html}</fieldset>`;
 
 /** A naval or scout regular's jobs toward our next honour with the service (honours.ts): " 13 jobs; 15 for Friend of the Navy." */
-function honourText(r: { station?: string; done: number }): string {
-  if (r.station !== "naval" && r.station !== "scout") return "";
+function honourText(r: { station?: string; service?: "scout"; done: number }): string {
+  const service = servesIn(r);
+  if (!service) return "";
   const level = honourOf(r.done), next = HONOUR_AT[level];
-  return next ? ` ${plural(r.done, "job")}; ${next} for ${honourTitle(r.station, level + 1)}.` : ` ${r.done} jobs: ${honourTitle(r.station, level)}.`;
+  return next ? ` ${plural(r.done, "job")}; ${next} for ${honourTitle(service, level + 1)}.` : ` ${r.done} jobs: ${honourTitle(service, level)}.`;
 }
 
 /** Asking round the startown for work and rumours (patrons.ts): Carouse or Streetwise, Average (8+), 1D hours. */
@@ -72,10 +74,10 @@ function askHtml(d: Dealings): string {
   const regs = regularsHere(g, here.at, stationHere(g) ?? "port");
   const regsHtml = regs.length ? `<h3>Regulars</h3>${regs.map((r) => { const why = callBlock(g, r, u), hero = heroCallDM(g, r, u);
     // Nothing more from them this month (called on already, or nothing to give): the whole entry greys out (the user's).
-    return `<p${spentThisMonth(g, r, u) ? ` class="spent"` : ""}><button type="button" class="small" data-callon="${esc(r.id)}" ${why ? `disabled title="${esc(why)}"` : ""}>Call on ${esc(r.who)}${baseMark(r.station, r.done)} · 1D hours</button>
+    return `<p${spentThisMonth(g, r, u) ? ` class="spent"` : ""}><button type="button" class="small" data-callon="${esc(r.id)}" ${why ? `disabled title="${esc(why)}"` : ""}>Call on ${esc(r.who)}${baseMark(r, r.done)} · 1D hours</button>
       <span class="m">${esc(r.title)}: ${plural(r.done, "mission")} done for them since ${r.since}. No check: work on 1D 4+${r.done > 1 ? ` (DM+${regularDM(r)} for the missions done)` : ""}${hero ? ` (DM+${hero}, a hero here)` : ""}${r.done >= 3 ? `, at ${regularPay(r.done)} times the pay` : ""}, else news on 1D 4+. Once a month, or again at once after a job done for them.${honourText(r)}</span></p>`; }).join("")}` : "";
   return `${last ? `<p class="m">Last time: ${esc(last.replace(/^\S+ /, ""))}</p>` : ""}
-    ${station === "naval" ? standingText("naval", "Naval Intelligence gives bigger jobs to ships it trusts", "an officer") : station === "scout" ? standingText("scout", "The news comes in through a scout base, and the Scout Service gives bigger jobs to ships it trusts", "a surveyor") : ""}
+    ${station === "naval" ? standingText("naval", "Naval Intelligence gives bigger jobs to ships it trusts", "an officer") + (scoutsAtNaval(u, here) ? standingText("scout", "The scouts here work out of the naval base, and a contact may be one of theirs instead", "a surveyor") : "") : station === "scout" ? standingText("scout", "The news comes in through a scout base, and the Scout Service gives bigger jobs to ships it trusts", "a surveyor") : ""}
     <p><button type="button" class="act" id="ask-round" ${asking ? `disabled title="Already asking round"` : ""}>Ask round for work and rumours · 1D hours</button>
       <span class="m">${esc(hand.name)}, ${esc(hand.skill)} ${signed(hand.dm)}${tries ? `, −${tries} for the tries here this month` : ""}${bdm.dm ? `, +${bdm.dm} ${esc(bdm.why)}` : ""}${unpaid ? `, −${-unpaid} for the crew unpaid` : ""}: ${Math.round(chanceNow * 100)}% to hear something worth knowing; a good result (Effect 2+) turns up a patron with a job too.</span></p>
     ${regsHtml}`;
@@ -165,8 +167,8 @@ Report it anyway?`)) return;
       const reg = (g0.ship.regulars ?? []).find((x) => x.id === set.callon);
       if (!reg) return;
       const route = routeStopsOf(u, g0, astroTarget);
-      redo(callOn(g0, reg, (seed) => reg.station === "naval" ? navalPatronAt(u, g0, here, seed, S.crew, route, { who: reg.who, done: reg.done })
-        : reg.station === "scout" ? servicePatronAt("scout", u, g0, here, seed, S.crew, route, { who: reg.who, done: reg.done })
+      redo(callOn(g0, reg, (seed) => servesIn(reg) === "naval" ? navalPatronAt(u, g0, here, seed, S.crew, route, { who: reg.who, done: reg.done })
+        : servesIn(reg) === "scout" ? servicePatronAt("scout", u, g0, here, seed, S.crew, route, { who: reg.who, done: reg.done })
         : reg.station === "corsair" ? corsairPatronAt(u, g0, here, seed, route, { who: reg.who, title: reg.title }) : patronAt(u, g0, here, seed, reg.station === "scout", route, { roll: reg.roll, who: reg.who, title: reg.title }),
         (seed) => rumourAt(u, g0, here, seed), u));
     } else if (set.astro) { V.astroFocus = set.astro; switchTo("astrogation"); }

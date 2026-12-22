@@ -19,6 +19,7 @@ import { medalName, type Service } from "./honours";
 import { powerName } from "./law";
 import { logged } from "./shiplog";
 import { cap } from "./text";
+import { servesIn } from "./bases";
 
 type Owed = NonNullable<GameState["ship"]["medalsOwed"]>[number];
 type TrainingOwed = NonNullable<GameState["ship"]["trainingOwed"]>[number];
@@ -40,7 +41,7 @@ export const owedName = (o: Owed): string => medalName(o.auth, o.name, o.service
 
 /** Whose base a medal or training is from: the contact's, or the polity's if the contact is no longer ours. */
 function placeOf(g: GameState, who: string, service: Service, polity: string | null): string {
-  const r = (g.ship.regulars ?? []).find((x) => x.who === who && x.station === service), base = `${service === "naval" ? "naval" : "scout"} base`;
+  const r = (g.ship.regulars ?? []).find((x) => x.who === who && servesIn(x) === service), base = `${r?.station ?? service} base`;
   return r ? `the ${base} at ${r.where}` : `a ${base}${polity ? ` in ${polity}` : ""}`;
 }
 export const medalPlace = (g: GameState, o: Owed): string => placeOf(g, o.from, o.service, o.name);

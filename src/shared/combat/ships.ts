@@ -24,7 +24,7 @@ import { STEALTH_TYPES } from "@shipdesign/rules/hull";
 import type { Design } from "@shipdesign/engine/design";
 import { BARBETTES, BAY_SIZES, BAY_WEAPONS, POINT_DEFENCE, SPINAL_WEAPONS, TURRET_WEAPONS, type TurretWeapon } from "@shipdesign/rules/weapons";
 import { ordnanceKey } from "./ordnance";
-import { DESIGNS, countermeasuresOf } from "../ship";
+import { DESIGNS, SENSOR_DM, countermeasuresOf, jumpOf, thrustOf } from "../ship";
 import { pirateName, powerShipName } from "../shipnames";
 import { DUTY_POSTS, ENGINEERS, PILOTS, sensorPost, type CrewMember } from "../crew";
 import { rolesOf } from "../looks";
@@ -300,8 +300,6 @@ export interface CombatShip {
   purse?: number;
 }
 
-const SENSOR_DM: Readonly<Record<string, number>> = { basic: -4, civilian: -2, military: 0, improved: 1, advanced: 2 };
-
 function groupOf(kind: TurretWeapon, count: number): WeaponGroup {
   const r = TURRET_WEAPONS[kind];
   const dice = /^(\d+)D/.exec(r.damage)?.[1];
@@ -429,13 +427,14 @@ function mountsOf(design: Design, armEmpty: boolean): { mounts: Mount[]; stores:
 
 export function shipOfDesign(design: Design, name: string, armEmpty: boolean): Omit<CombatShip, "crew"> {
   const s = sheet(design);
-  const m = design.manoeuvre;
-  const thrust = (m === undefined ? 0 : typeof m === "number" ? m : m.thrust) + (design.highBurnThruster?.thrust ?? 0);
+  const thrust = thrustOf(design), drive = design.manoeuvre;
   return {
     name, type: s.name, tons: s.hullTons, tl: s.tl, hullMax: s.hullPoints, hull: s.hullPoints,
-    jump: design.jump === undefined ? 0 : typeof design.jump === "number" ? design.jump : design.jump.rating,
+    jump: jumpOf(design),
     power: (() => {
-      const basic = s.hullTons * 0.2, perThrust = s.hullTons * 0.1;
+      const basic = s.hullTons * 0.2;
+      // A concealed drive draws the power of its whole rating for half the Thrust.
+      const perThrust = s.hullTons * 0.1 * (typeof drive === "object" && drive.concealed ? drive.thrust / Math.max(1, thrust) : 1);
       const all = s.powerRequirements.filter((e) => !e.whenJumping).reduce((t, e) => t + e.power, 0);
       return { available: s.powerAvailable, basic, perThrust, rest: Math.max(0, all - basic - perThrust * thrust) };
     })(),

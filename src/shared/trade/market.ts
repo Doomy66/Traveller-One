@@ -27,7 +27,7 @@ import { atStarport, bodiesFor } from "../bases";
 import { parsecs, systemOfWorld, type Universe, type World } from "../universe";
 import { dayOf, addDays, periodOf } from "../calendar";
 import { portOf } from "../bodies";
-import { bodyAt } from "../travel";
+import { bodyAt, isBerthed } from "../travel";
 import { spanD, hoursText } from "../rules";
 import { SHIP } from "../ship";
 import { serviceRank, type CrewMember } from "../crew";
@@ -523,10 +523,14 @@ export function prospects(u: Universe, g: GameState, here: World, good: Good, pa
     .map((w) => ({ w, pc: parsecs(here, w) }))
     .filter(({ pc }) => pc <= reach * jumps)
     .map(({ w, pc }) => prospectAt(u, here, w, Math.ceil(pc / reach), good, paid, at(w), spoiled))
-    .filter((p) => p.profit > 0)
-    .sort((a, b) => b.profit - a.profit || a.parsecs - b.parsecs);
-  const near = within(2);
-  return (near.length ? near : within(3)).slice(0, max);
+    .filter((p) => p.profit > 0);
+  return nearestPaying(within, max);
+}
+
+/** The best of the markets that pay, the most profit first: within two jumps, or three if none nearer does. */
+export function nearestPaying(within: (jumps: number) => Prospect[], max: number): Prospect[] {
+  const best = (jumps: number) => within(jumps).sort((a, b) => b.profit - a.profit || a.parsecs - b.parsecs), near = best(2);
+  return (near.length ? near : best(3)).slice(0, max);
 }
 
 // ---- Buying and selling ---------------------------------------------------------
@@ -567,27 +571,34 @@ function prune(market: Record<string, number>, period: number): Record<string, n
   return Object.fromEntries(Object.entries(market).filter(([k]) => k.includes(`|${period}|`)));
 }
 
-/** Buy tons of a good here at the supplier's price. Says why instead if it cannot. */
-export function buy(g: GameState, u: Universe, w: World, crew: readonly CrewMember[], d66: number, tons: number): GameState | string {
-  const period = periodOf(g.date);
-  const port = portAt(u, g, w);
-  const offer = marketOf(w, period, g.ship.market, port).find((o) => o.good.d66 === d66);
+/** What is wanted of a supplier, and at what price: `pct` of base; `key` the market record it goes under, `at` the port its goods are marked from (portAt). */
+interface Buying { offer: Offer | undefined; tons: number; dealer: Dealer; pct: () => number; key: string; port: string; where: string; also?: Partial<GameState["ship"]> }
+
+/** Buy tons of a good from a supplier, on the open market or the black (contraband.ts). Says why instead if it cannot. */
+export function buyLot(g: GameState, w: World, o: Buying): GameState | string {
+  const { offer, tons, dealer } = o;
   if (!offer || offer.tons <= 0) return "The supplier has none left.";
   if (tons > offer.tons) return `The supplier has only ${offer.tons} tons.`;
   if (cargoTons(g) + tons > SHIP.cargoCapacity) return `The hold has room for ${SHIP.cargoCapacity - cargoTons(g)} tons.`;
-  const dealer = dealerAt(g, w, crew, port);
-  const perTon = Math.round(offer.good.base * purchasePct(u, w, period, offer.good, dealer, port, tipDM(g, w, d66, "buy") + nexusBulkDM(w, tons, port)) / 100);
+  const perTon = Math.round(offer.good.base * o.pct() / 100);
   const cost = Math.round(perTon * tons * (1 + dealer.cut));
   const short = cantAfford(g, cost);
   if (short) return short;
-  const market = prune(g.ship.market ?? {}, period);
-  const key = `${port.endsWith("/base") ? port : w.at}|${period}|bought|${d66}`;
-  market[key] = (market[key] ?? 0) + tons;
-  const lot: Lot = { kind: "goods", d66, name: offer.good.name, tons, paid: Math.round(cost / tons), from: w.at, bought: g.date, ...(port !== w.at ? { port } : {}) };
+  const market = prune(g.ship.market ?? {}, periodOf(g.date));
+  market[o.key] = (market[o.key] ?? 0) + tons;
+  const lot: Lot = { kind: "goods", d66: offer.good.d66, name: offer.good.name, tons, paid: Math.round(cost / tons), from: w.at, bought: g.date, ...(o.port !== w.at ? { port: o.port } : {}) };
   // Negotiating the deal is a Broker check, 1D hours (CRB p66).
-  return addTask({ ...g, ship: { ...g.ship, credits: g.ship.credits - cost, books: booked(g.ship, "purchases", -cost, offer.good.name), market, hold: [...g.ship.hold, lot], tradedAt: tradedHere(g, w),
-    log: logged(g, `Bought ${tons} t of ${offer.good.name} at ${w.name} for ${cr(cost)}.`) } },
+  return addTask({ ...g, ship: { ...g.ship, credits: g.ship.credits - cost, books: booked(g.ship, "purchases", -cost, offer.good.name), market, hold: [...g.ship.hold, lot], ...o.also,
+    log: logged(g, `Bought ${tons} t of ${offer.good.name} ${o.where} for ${cr(cost)}.`) } },
     { kind: "buy", label: `Buying ${offer.good.name}`, hours: spanD(1) });
+}
+
+/** Buy tons of a good here at the supplier's price. Says why instead if it cannot. */
+export function buy(g: GameState, u: Universe, w: World, crew: readonly CrewMember[], d66: number, tons: number): GameState | string {
+  const period = periodOf(g.date), port = portAt(u, g, w), dealer = dealerAt(g, w, crew, port);
+  const offer = marketOf(w, period, g.ship.market, port).find((o) => o.good.d66 === d66);
+  return buyLot(g, w, { offer, tons, dealer, port, where: `at ${w.name}`, key: `${port.endsWith("/base") ? port : w.at}|${period}|bought|${d66}`, also: { tradedAt: tradedHere(g, w) },
+    pct: () => purchasePct(u, w, period, offer!.good, dealer, port, tipDM(g, w, d66, "buy") + nexusBulkDM(w, tons, port)) });
 }
 
 /** Days before goods can be sold again where they were bought (resaleBlock). */
@@ -974,7 +985,7 @@ export function dumpCost(l: Lot): { owed: number; text: string } {
 
 /** Whether the ship is out in space, where cargo can be jettisoned: not docked or landed (under way counts), and not in jump. */
 export function inSpace(g: GameState): boolean {
-  return !g.ship.jump && (!!g.ship.trip || (g.ship.loc.mode !== "docked" && g.ship.loc.mode !== "landed"));
+  return !g.ship.jump && (!!g.ship.trip || !isBerthed(g.ship.loc));
 }
 
 /**

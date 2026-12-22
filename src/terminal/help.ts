@@ -21,7 +21,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
       either window, and it plays out in seconds. The clock still moves on by the whole time, so bills fall due and
       things happen on the way as they would have. <b>F</b> again, or the stop button in its place, goes back to real
       time. Settings can fast-forward every trip and every jump as it starts. In a fight the clock is held.</p>
-      <p><b>Wait until.</b> To wait for a date and time, press <b>&#x23E9;</b> (Wait until) beside Resume on the bridge's
+      <p><b>Wait until.</b> To wait for a date and time, press <b>&#x1F552;&#xFE0E;</b> (the clock, Wait until) beside Resume on the bridge's
       pause bar, or at the top of the terminal. Set the date and time with &minus; and +, type them in, or pick In 1
       hour, 6 hours, a day or a week; at most 28 days ahead. The clock is fast-forwarded there, a trip, a jump or the
       ship's work moving on with it, and the game goes back to real time at that moment. An encounter on the way stops it, as it stops
@@ -97,7 +97,9 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         jobs done for the Scouts, the surveyor you know, the asking round, a hero, and anyone aboard who served in the
         Scouts (+1, an officer +2); only the first +4 of it picks the job, and each point over adds a tenth to the
         pay. A job of the same kind as the last from that base is rolled for once more. A Scout job let down loses that
-        surveyor for good. Naval
+        surveyor for good. A power with naval bases and no scout base (the Zhodani, the Sword Worlds, the Aslan
+        clans) has its scouts at its naval bases: a contact found there is Naval Intelligence's or a scout's, evenly, each
+        with their own table and standing, and a scout's job is reported at any of its naval bases. Naval
         Intelligence rolls 2D on its own table, plus your standing with it, and pays half as much again; a job the same
         as the last from that base is rolled for once more. The more it
         trusts you, the bigger the job: a sealed dispatch, munitions, an agent or a defector, a quiet cargo (contraband
@@ -136,7 +138,8 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
   {
     id: "jump", title: "Jumping: Astrogation", html: `
       <p>Astrogation shows the sector. Click a system, or find one by name, and the course appears: the fewest jumps
-      the drive and the fuel allow, refuelling on the way where it can. Each stop opens to show its world and what fuel
+      the drive and the fuel allow, refuelling on the way where it can. Where several courses take as few, it keeps to the
+      trade lanes (the Trade view draws them), the busiest of them. Each stop opens to show its world and what fuel
       there is. The buttons at the top right colour the map by star, population, trade or Law Level; Political colours
       each system by who holds it. A red ⚠ at a system's bottom right means its ports will try to arrest us: a Warning
       out on us from whoever holds it, or another world's extradition request reaching it. Hover the system, or pick
@@ -166,6 +169,11 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         spares here at a starport or a naval or scout base, or sell them back at half the price. Each lost hull point is a Routine (6+) Mechanic
         check of an hour. The best mechanic aboard does it, whatever their role, with everyone in a maintenance role and
         any engineer who has Mechanic above 0. Each takes a point of their own, so two patch the hull in half the time.</li>
+        <li><b>The Ship Designer:</b> "Edit her in the Ship Designer", on Refits, opens the ship in the designer, in a window of
+          its own (it needs the internet). Change anything but the hull and armour and press Save there: she comes back as
+          a planned refit, priced by High Guard, for you to order at a yard. The power plant, drives, spinal mounts and
+          launch tubes cost 1.5 times the new part (half the old one just to take out) and can't grow bigger, and a jump
+          drive needs a class A starport. Her software and ammunition stay as they are.</li>
         <li><b>Refits and software:</b> plan a minor refit (weapons, sensors, computer, repair drones, fuel kit,
         accommodation, hidden compartments) and have a class A or B yard fit it. The yard takes a tenth of a day for
         each MCr1 of what it fits, at least a day; the jobs are done at once, so the biggest sets the time (a house
@@ -303,7 +311,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         field turns up work for those outside the law: piracy, assassinations, smuggling, freight, data and passengers
         carried, and searches for lost ships, taken and reported there. A criminal job (smuggling, piracy, murder)
         carries a red skull and crossbones; hover it for what the crime means. A contact met at a base has its
-        mark from the star map after their name: a red ★ for a naval base, an amber ▲ for a scout base, a violet ◆ for a
+        mark from the star map after their name: a red ★ for a naval base, an amber ▲ for a scout base (or a scout met at a naval base), a violet ◆ for a
         corsair base. Contacts lists them in group boxes:
         Asking round, Missions (those taken), Offers, Rumours and the Black market. Pick a mission or an offer for
         it in full on the right: the briefing, each goal and what it pays, and its places (click one to open it in
@@ -570,8 +578,9 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         whether there is one or not. A base rumour reads "searched: none found" once every world and moon in its
         system has had a scan of Effect 4+. A found base stays on the map, and Piloting offers to land at it, a
         Routine (6+) landing. It has unrefined fuel, a repair yard and a black market, and no law (see The law).</li>
-        <li><b>Traffic</b> lists the ships coming and going in the system. <b>Observation port</b> is the view all
-        round the ship: drag to look, the wheel zooms, double-click looks ahead.</li>
+        <li><b>Traffic</b> lists the ships coming and going in the system. <b>Observation port</b> shows your
+        ship from above and behind, with what is round her: drag to go round her, the wheel zooms, double-click goes
+        back behind and above.</li>
         <li><b>In a fight</b> the clock holds, and each round you choose the crew's actions: manoeuvre, fire, react to
         incoming fire, repair, board, run or jump out. <b>Jump out</b> sits with Surrender, there all through the fight
         once a jump is plotted, and is the engineer's action in the Actions step; under way, the ship stops where she is

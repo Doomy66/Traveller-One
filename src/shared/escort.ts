@@ -12,6 +12,8 @@
  * - What a fight leaves her needing is put right beside her at Engineering, with our crew and our spares, as a lost
  *   ship's is (missionplay.ts repairHer); a shipyard does it at her owners' cost. Her crew see to the lesser hits.
  */
+import { withPatron } from "./byid";
+import { isBerthed } from "./travel";
 import { contactShip, kindValue } from "./combat/targets";
 import type { CombatShip } from "./combat/ships";
 import { sheIsBeaten, theirShips, weGaveIn, type CombatState } from "./combat/engine";
@@ -98,7 +100,7 @@ export function escortMission(u: Universe, g: GameState, here: World, d: Dice, n
 /** The ship in our charge and the Navy's escort, between fights: who they are and where, for Sensors and Piloting. Null with neither. */
 export function inCompany(g: GameState): string | null {
   const e = escortJob(g)?.mission.escort, n = navyEscort(g);
-  const ours = e ? `In our charge: the ${e.name}, ${e.kind}, ${e.tons} t. ${e.waits ? "She waits where we left her (Piloting: back to her)." : g.ship.loc.mode === "docked" || g.ship.loc.mode === "landed" ? "She is in port with us." : "She keeps station beside us."}${e.faults?.length ? " She has damage to mend (Engineering)." : ""}` : "";
+  const ours = e ? `In our charge: the ${e.name}, ${e.kind}, ${e.tons} t. ${e.waits ? "She waits where we left her (Piloting: back to her)." : isBerthed(g.ship.loc) ? "She is in port with us." : "She keeps station beside us."}${e.faults?.length ? " She has damage to mend (Engineering)." : ""}` : "";
   const navy = n ? `The Navy's escort: the ${n.kind} ${n.name} keeps station beside us ${n.to ? "until we dock or land at a port here" : "as far as a port in the next system we jump to"}.` : "";
   return [ours, navy].filter(Boolean).join(" ") || null;
 }
@@ -210,8 +212,7 @@ export function springAmbush(g: GameState): { g: GameState; cause: string; seed:
 }
 
 /** The game with her as she is now. */
-export const withEscort = (g: GameState, id: string, escort: Escort): GameState => ({ ...g, ship: { ...g.ship,
-  patrons: (g.ship.patrons ?? []).map((p) => (p.id === id ? { ...p, mission: { ...p.mission, escort } } : p)) } });
+export const withEscort = (g: GameState, id: string, escort: Escort): GameState => withPatron(g, id, (p) => ({ ...p, mission: { ...p.mission, escort } }));
 
 // ---- The Navy's escort, and the Navy's ships that join us ------------------------------------
 

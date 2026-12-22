@@ -18,6 +18,7 @@
  * Char-Gen does the term: the crew member made a Char-Gen character (its reader of our saves), its skill roll and
  * advancement run, and the record made again from the character (crew.ts withTraveller).
  */
+import { chance } from "./skills";
 import { cr } from "./text";
 import { GAME_KEY, CREW_KEY } from "./keys";
 import type { CareerRecord, Traveller } from "@chargen/engine/character";
@@ -152,10 +153,7 @@ export function skillLevel(m: CrewMember, skill: string): number {
 function passChance(t: Traveller, check: string): number {
   const r = /^(STR|DEX|END|INT|EDU|SOC) (\d+)\+$/.exec(check);
   if (!r) return 0;
-  const need = Number(r[2]) - characteristicDM(t.stats[r[1] as keyof Traveller["stats"]] ?? 0);
-  let n = 0;
-  for (let a = 1; a <= 6; a++) for (let b = 1; b <= 6; b++) if (a + b >= need) n++;
-  return n / 36;
+  return chance(characteristicDM(t.stats[r[1] as keyof Traveller["stats"]] ?? 0), Number(r[2]));
 }
 
 /**

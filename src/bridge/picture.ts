@@ -1,6 +1,11 @@
 /**
- * How the bridge is drawn: the glow, the ambient shadowing and the passes after the scene, at the quality the settings
- * ask for, and what is given up while the frame rate is low.
+ * How the bridge is drawn: the ambient shadowing and the passes after the scene, at the quality the settings ask for, and
+ * what is given up while the frame rate is low.
+ *
+ * Lamps, screens and drives glow by the bloom alone. A glow layer of Babylon's did it as well until December 2026: it drew
+ * the whole scene a second time, a quarter of the frame. Screen-space ambient shadowing went with it: it stood in front of
+ * the pipeline's own first picture, so High lost its anti-aliasing and its brightness above white, and the room's
+ * shadowing measured once (aovolume.ts) does the same for next to nothing.
  */
 import * as B from "@babylonjs/core";
 import { type Space } from "./space";
@@ -9,7 +14,6 @@ import { setBakedAo } from "./aovolume";
 import { readSettings, type Quality } from "../shared/settings";
 
 export interface Picture {
-  glow: B.GlowLayer;
   pipeline: B.DefaultRenderingPipeline;
   readonly quality: Quality;
   /** How many of the quality's steps are given up now, of how many. */
@@ -21,76 +25,57 @@ export interface Picture {
   setAdaptive(on: boolean): void;
 }
 
-export function setupPicture(scene: B.Scene, engine: B.Engine, camera: B.UniversalCamera, layout: BridgeLayout, space: Space, shadows: B.ShadowGenerator | null): Picture {
-  // Developing, VITE_GLOW=0.25,24: try another size and blur for the glow layer, to measure it.
-  const tryGlow = import.meta.env.DEV && import.meta.env.VITE_GLOW ? String(import.meta.env.VITE_GLOW).split(",").map(Number) : null;
-  const glowSize = tryGlow ? { ratio: tryGlow[0]!, kernel: tryGlow[1]! } : layout.glow;
-  const glow = new B.GlowLayer("glow", scene, { mainTextureRatio: glowSize?.ratio ?? 0.25, blurKernelSize: glowSize?.kernel ?? 24 });
-  glow.intensity = 0.55;
-  for (const m of space.excludeFromGlow) glow.addExcludedMesh(m);
-  glow.addExcludedMesh(space.planet);
-
-  const ssao = new B.SSAO2RenderingPipeline("ssao", scene, { ssaoRatio: 0.5, blurRatio: 0.5 }, [camera]);
-  ssao.radius = 0.6;
-  ssao.totalStrength = 1.1;
-  ssao.samples = 16;
-  ssao.expensiveBlur = true;
-  ssao.maxZ = 40;
-
+export function setupPicture(scene: B.Scene, engine: B.Engine, camera: B.UniversalCamera, layout: BridgeLayout, space: Space, shadows: B.ShadowGenerator | null, resting: () => boolean): Picture {
   const pipeline = new B.DefaultRenderingPipeline("post", true, scene, [camera]);
   pipeline.samples = 4;
   pipeline.bloomEnabled = true;
-  pipeline.bloomThreshold = 0.85;
-  pipeline.bloomWeight = 0.35;
-  pipeline.bloomKernel = 64;
-  pipeline.bloomScale = 0.5;
+  pipeline.bloomThreshold = 0.6;
+  pipeline.bloomWeight = 0.38;
+  // At a quarter of the size: the same spread as 64 at half, for a quarter of the work.
+  pipeline.bloomKernel = 32;
+  pipeline.bloomScale = 0.25;
   pipeline.imageProcessingEnabled = true;
   pipeline.imageProcessing.toneMappingEnabled = true;
   pipeline.imageProcessing.toneMappingType = B.ImageProcessingConfiguration.TONEMAPPING_ACES;
   pipeline.imageProcessing.exposure = layout.exposure;
   pipeline.imageProcessing.contrast = 1.12;
   pipeline.imageProcessing.vignetteEnabled = true;
-  pipeline.imageProcessing.vignetteWeight = 1.6;
-  pipeline.chromaticAberrationEnabled = true;
-  pipeline.chromaticAberration.aberrationAmount = 6;
+  pipeline.imageProcessing.vignetteWeight = 1.0;
+  // The night sky and dark walls shade smoothly, without bands.
+  pipeline.imageProcessing.ditheringEnabled = true;
+  pipeline.imageProcessing.ditheringIntensity = 1 / 255;
   pipeline.grainEnabled = true;
-  pipeline.grain.intensity = 5;
+  pipeline.grain.intensity = 3;
   pipeline.grain.animated = true;
 
   let quality: Quality = "high";
-  let ssaoOn = true;
   /**
    * What is given up, in order, while the frame rate is low (the T600 under its power limit, say), for each quality:
-   * the ambient shadowing, the four-sample anti-aliasing (the cheap kind instead), then the picture drawn smaller and
-   * stretched, by this much. `eased` is how many of them are given up now.
+   * the four-sample anti-aliasing (the cheap kind instead), then the picture drawn smaller and stretched, by this much.
+   * `eased` is how many of them are given up now.
    */
-  const easeSteps = (q: Quality): ("ssao" | "msaa" | number)[] => q === "high" ? ["ssao", "msaa", 1.15, 1.3, 1.5] : q === "medium" ? [1.15, 1.3, 1.5] : [1.2, 1.4];
+  const easeSteps = (q: Quality): ("msaa" | number)[] => q === "high" ? ["msaa", 1.15, 1.3, 1.5] : q === "medium" ? [1.15, 1.3, 1.5] : [1.2, 1.4];
   let eased = 0, adaptive = readSettings().adaptiveQuality;
   const applyQuality = (q: Quality) => {
     quality = q;
     const hi0 = q === "high", lo = q === "low";
     const given = easeSteps(q).slice(0, eased);
-    const hi = hi0 && !given.includes("ssao"), msaa = hi0 && !given.includes("msaa");
+    const msaa = hi0 && !given.includes("msaa");
     const smaller = given.reduce<number>((s, x) => (typeof x === "number" ? x : s), 1);
     if (shadows) {
       shadows.mapSize = hi0 ? 2048 : 1024;
       shadows.filteringQuality = hi0 ? B.ShadowGenerator.QUALITY_MEDIUM : B.ShadowGenerator.QUALITY_LOW;
     }
     space.setShadowsAllowed(!lo);
-    if (hi !== ssaoOn) {
-      if (hi) scene.postProcessRenderPipelineManager.attachCamerasToRenderPipeline("ssao", camera);
-      else scene.postProcessRenderPipelineManager.detachCamerasFromRenderPipeline("ssao", camera);
-      ssaoOn = hi;
-    }
-    // Ambient shadowing all the same, from the room as measured when it was built, while the screen-space pass is off.
-    setBakedAo(hi ? 0 : 0.6);
-    glow.isEnabled = !lo;
     pipeline.samples = msaa ? 4 : 1;
-    pipeline.fxaaEnabled = !msaa;
-    pipeline.chromaticAberrationEnabled = !lo;
+    // At High as well: a bright edge against the dark keeps its steps through the four samples (they are averaged before
+    // the brightness is brought down to the screen's).
+    pipeline.fxaaEnabled = true;
     pipeline.grainEnabled = !lo;
     engine.setHardwareScalingLevel(((lo ? 1.5 : 1) * smaller) / window.devicePixelRatio);
   };
+  // Ambient shadowing, from the room as measured when it was built.
+  setBakedAo(0.6);
   // Developing, VITE_QUALITY=high|medium|low: that quality whatever the settings say (for measuring on a kept save).
   applyQuality((import.meta.env.DEV && (import.meta.env.VITE_QUALITY as Quality | undefined)) || readSettings().quality);
   // Each second: under 50 frames a second for four seconds, the next thing is given up; at 57 or better for half a
@@ -100,7 +85,7 @@ export function setupPicture(scene: B.Scene, engine: B.Engine, camera: B.Univers
     let lowFor = 0, highFor = 0, settle = 25, retryAfter = 30, sinceBack = 999;
     setInterval(() => {
       // Not while the window is hidden (its frames are held back), nor while the profiler is switching things itself.
-      if (!adaptive || document.hidden || import.meta.env.VITE_PROFILE) { lowFor = highFor = 0; return; }
+      if (!adaptive || document.hidden || resting() || import.meta.env.VITE_PROFILE) { lowFor = highFor = 0; return; }
       sinceBack++;
       if (settle > 0) { settle--; return; }
       const fps = engine.getFps();
@@ -123,7 +108,7 @@ export function setupPicture(scene: B.Scene, engine: B.Engine, camera: B.Univers
     }, 1000);
   }
   return {
-    glow, pipeline,
+    pipeline,
     get quality() { return quality; },
     get eased() { return eased; },
     get steps() { return easeSteps(quality).length; },

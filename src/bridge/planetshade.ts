@@ -33,8 +33,11 @@ void main() {
   gl_Position = viewProjection * p;
 }`;
 
+/** The exposure for a shader to tone-map with itself, or 0 where a pass after the scene does it (the bridge's own picture). */
+export const toneOf = (scene: B.Scene): number => (scene.imageProcessingConfiguration.applyByPostProcess ? 0 : scene.imageProcessingConfiguration.exposure);
+
 /** Linear colour to the screen's, where no pass after the scene does it (tone > 0: the exposure). */
-const TONE = `
+export const TONE = `
 vec3 toScreen(vec3 c, float tone) {
   if (tone <= 0.0) return c;
   c *= tone;

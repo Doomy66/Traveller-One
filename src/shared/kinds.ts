@@ -62,6 +62,9 @@ export const KIND: Readonly<Record<ContactKind, KindFacts>> = {
   Unknown: { tons: 100, thrust: 1, dark: 1, role: "pirate", design: "Free Trader", models: ["Striker", "Spitfire"] },
 };
 
+/** How often a Subsidised Merchant calling at a world is the Swan (the user's 800-ton jump-3 merchant), and a yacht the 50-ton Roam Pod. */
+export const SWAN_SHARE = 0.2, ROAM_POD_SHARE = 0.35, ROAM_POD_TONS = 50;
+
 /** The kinds a ship can be known as on the sensors: every kind but Unknown. */
 export const KNOWN_KINDS: ReadonlySet<string> = new Set(Object.keys(KIND).filter((k) => k !== "Unknown"));
 

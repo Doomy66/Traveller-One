@@ -14,7 +14,7 @@ import { endTaskNow, fastAgain } from "./fastforward";
 import { inDateOrder, doneOn, loggedInOrder } from "./shiplog";
 import type { ShipState } from "./shipstate";
 import { type Task, busyHours, tasksEnd, type Busy, addTask, POLICE_SEARCH, CUSTOMS } from "./tasks";
-import { type Trip, progress, fastForwardTrip } from "./travel";
+import { type Trip, progress, fastForwardTrip, isBerthed } from "./travel";
 import { readSettings } from "./settings";
 import { gameNow } from "./clock";
 import { spanD } from "./rules";
@@ -124,7 +124,7 @@ export function setOff(g: GameState, trip0: Trip): GameState {
   const trip = paced(trip0);
   const b = g.ship.busy;
   // Leaving port, nobody has been looking for her in space meanwhile.
-  const out = g.ship.loc.mode === "docked" || g.ship.loc.mode === "landed";
+  const out = isBerthed(g.ship.loc);
   if (!b) return { ...g, ship: { ...g.ship, trip, ...(out ? { encounterHour: searchedTo(now(g)) } : {}) } };
   const ran = Math.min(busyHours(b), tasksEnd(b));
   const moved = later(g, ran);
@@ -270,7 +270,7 @@ function settle(g: GameState): GameState | null {
   // The clock first, then the ship as it is after it (the trip's fuel burn and refining kept).
   const moved = later(g, t.hours);
   // Docked or landed, we have given up on any ship we had targeted (chase.ts): she leaves our list.
-  const berthing = t.to.mode === "docked" || t.to.mode === "landed";
+  const berthing = isBerthed(t.to);
   const { trip: _done, ...ship0 } = berthing ? (({ target: _t, chase: _c, ...rest }) => rest)(moved.ship) : moved.ship;
   // Tasks begun on the way, still running: their clock counted from now, as the trip's time is in the date already
   // (the hours they ran during the trip would otherwise move the clock again when they end).

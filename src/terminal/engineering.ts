@@ -4,7 +4,7 @@
 import { cr, signed, esc, andList, partyText, possessive, plural } from "../shared/text";
 import { repairable, critEffect, thrustNow, type CombatState } from "../shared/combat/engine";
 import { LOCATIONS, LOCATION_NAME } from "../shared/combat/ships";
-import { body, buyLabel, updateBuyLabel, sidePanel } from "./html";
+import { body, buyLabel, updateBuyLabel, sidePanel, onButton } from "./html";
 import { chance, maintState, hullLost, upkeepCost, maintenanceCost, overhaulCost, lifeSupportCost, jumpDriveWorks, powerNow, jumpPowerNeed, jumpPowerShort, unpowered, replaceCost, replaceDays, repairerText, repairChance, repairerFor, hullTeam, hullHours, repairDM, sparesFree, yardRepairQuote, SPARES_PRICE, SPARES_RESALE, payMaintenance, overhaul, sellSpares, buySpares, yardRepair, replaceAtYard, repair, repairHull } from "../shared/upkeep";
 import { S } from "./session";
 import { hereOf } from "../shared/whereabouts";
@@ -27,14 +27,14 @@ import type { Patron } from "../shared/patrons";
 import { herKm, stopBeside } from "../shared/pursuit";
 import { dronesHtml } from "./prospectview";
 import { readSettings } from "../shared/settings";
-import { refitHtml, wireRefit } from "./refitview";
+import { refitHtml, wireRefit, shipReturned } from "./refitview";
 import { expertsOwned, expertsRunning, EXPERT_SKILLS, expertDoes, canRunExperts, EXPERT_LEVELS, expertOffers, buyExpert } from "../shared/expert";
 import { replaceDrones } from "../shared/prospect";
 import { jumpEngineer, jumpConditions } from "../shared/jumping";
 import { moraleDM, payrollOf } from "../shared/payroll";
 import { atStation } from "./atstation";
 import { hullNodes } from "./shipview";
-import { content, did, written } from "./shell";
+import { content, did, showMessage, switchTo, written } from "./shell";
 import { courtFirst, tasksLeft, doing } from "../shared/tasks";
 import type { GameState } from "../shared/game";
 import { refineRate } from "../shared/gameclock";
@@ -49,6 +49,14 @@ let repairNote = "";
 type EngTab = "ship" | "refits";
 
 let engTab: EngTab = "ship";
+
+/** The ship back from the Ship Designer: her refit planned, and its page shown. */
+export function shipBack(r: { key: string; text: string }): void {
+  if (!S.game || !shipReturned(r)) return;
+  engTab = "refits";
+  switchTo("engineering");
+  showMessage("Back from the Ship Designer: her refit is planned below, with what it costs. Nothing is done until you order it.", false);
+}
 
 /** In a fight, Engineering's damage report: what has been hit, how badly, what it does, and what is being done about it. */
 function damageReport(c: CombatState): string {
@@ -295,9 +303,7 @@ export function engineering(): () => void {
   wireFuel(b, fuel);
   b.querySelector<HTMLInputElement>("#sparetons")?.addEventListener("input", (e) => updateBuyLabel(e.target as HTMLInputElement));
   b.querySelector<HTMLInputElement>("#selltons")?.addEventListener("input", (e) => updateBuyLabel(e.target as HTMLInputElement));
-  b.addEventListener("click", (e) => {
-    const el = (e.target as HTMLElement).closest("button") as HTMLButtonElement | null;
-    if (!el || el.disabled) return;
+  onButton(b, (el) => {
     if (el.dataset.fuel) {
       return; // wireFuel handles it
     } else if (el.id === "paymaint") {

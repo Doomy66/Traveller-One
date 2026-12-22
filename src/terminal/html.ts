@@ -2,7 +2,7 @@
  * Pieces of a page the stations share: text made safe for it, panels, buying by the ton, folds and links kept working
  * as a panel is drawn again.
  */
-import { esc, cr } from "../shared/text";
+import { esc, cr, errText } from "../shared/text";
 import { NEXUS_BULK_TONS } from "../shared/ports";
 
 /**
@@ -23,6 +23,34 @@ export function sidePanel(title: string, html: string): HTMLElement {
   side.innerHTML = `<h2>${title}</h2>${html}`;
   return side;
 }
+
+/** A station with a map: the map's place, and the panel beside it. */
+export function viewAndSide(host: HTMLElement): { view: HTMLElement; side: HTMLElement } {
+  const view = document.createElement("section"), side = document.createElement("aside");
+  view.className = "view";
+  side.className = "side";
+  host.append(view, side);
+  return { view, side };
+}
+
+/** Clicks on a panel's buttons, those that can be pressed: `act` gets the button and its data attributes. */
+export function onButton(root: HTMLElement, act: (el: HTMLButtonElement, set: DOMStringMap) => void, sel = "button"): void {
+  root.addEventListener("click", (e) => {
+    const el = (e.target as HTMLElement).closest<HTMLButtonElement>(sel);
+    if (el && !el.disabled) act(el, el.dataset);
+  });
+}
+
+/** The goods sliders on a panel: each one's Buy button says how much and what it costs. */
+export const wireSliders = (root: HTMLElement): void =>
+  root.addEventListener("input", (e) => { const el = e.target as HTMLInputElement; if (el.dataset.price) updateBuyLabel(el); });
+
+/** The app was started before what was asked of it was added (its main process has no such handler). */
+export const noHandler = (err: unknown): boolean => /No handler registered/.test(String(err));
+
+/** Why the app could not do `what` ("open Char-Gen"), in words. `lacks`: what an app started before it was added predates. */
+export const appError = (what: string, err: unknown, lacks = "it"): string =>
+  noHandler(err) ? `Could not ${what}: restart TravellerOne (this window predates ${lacks}) and try again.` : `Could not ${what}: ${errText(err)}`;
 
 export function body(html: string): HTMLElement {
   const b = document.createElement("section");
@@ -74,17 +102,17 @@ export function keepHowOpen(root: HTMLElement): void {
   }
 }
 
-/**
- * A box for a sum of credits, shown with thousands separators (1,173,334) as it is typed:
- * anything but the digits (and a leading minus) is ignored, and the caret stays after the
- * same digit. `commit` gets the whole number when the box is changed.
- */
 /** A sum as typed: thousands separators dropped, a decimal point kept (the corners run: "1.7" was read as 17). NaN if it is none. */
 export function readMoney(t: string): number {
   const neg = t.trim().startsWith("-"), d = t.replace(/[^0-9.]/g, "");
   return /[0-9]/.test(d) ? (neg ? -1 : 1) * Number(d) : NaN;
 }
 
+/**
+ * A box for a sum of credits, shown with thousands separators (1,173,334) as it is typed:
+ * anything but the digits (and a leading minus) is ignored, and the caret stays after the
+ * same digit. `commit` gets the whole number when the box is changed.
+ */
 export function moneyInput(box: HTMLInputElement, commit: (v: number) => void): void {
   const was = box.value;
   box.addEventListener("input", () => {

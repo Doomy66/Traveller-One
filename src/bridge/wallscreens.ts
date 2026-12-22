@@ -1,5 +1,6 @@
 import { scattered } from "../shared/seeded";
 import * as B from "@babylonjs/core";
+import { stillMesh } from "./make";
 
 /**
  * Displays set into a round room's wall, between its ribs: readouts of no
@@ -50,22 +51,6 @@ function lit(scene: B.Scene, name: string, tex: B.Texture, strength: number): B.
   return m;
 }
 
-function meshOf(scene: B.Scene, name: string, positions: number[], normals: number[], uvs: number[], indices: number[], mat: B.Material): B.Mesh {
-  const mesh = new B.Mesh(name, scene);
-  const data = new B.VertexData();
-  data.positions = positions;
-  data.normals = normals;
-  data.uvs = uvs;
-  data.indices = indices;
-  data.applyToMesh(mesh);
-  mesh.material = mat;
-  mesh.isPickable = false;
-  // They never move.
-  mesh.freezeWorldMatrix();
-  mesh.doNotSyncBoundingInfo = true;
-  return mesh;
-}
-
 /** Up to twelve readouts on the wall of a room of radius r round (cx, cz). A screen narrower than the rest shows the left of its picture. */
 export function buildWallReadouts(scene: B.Scene, cx: number, cz: number, r: number, screens: WallScreen[]): B.Mesh {
   const tex = new B.DynamicTexture("wallReadouts", { width: COLS * CELL_W, height: ROWS * CELL_H }, scene, true);
@@ -87,7 +72,7 @@ export function buildWallReadouts(scene: B.Scene, cx: number, cz: number, r: num
   });
   tex.update();
   tex.anisotropicFilteringLevel = 8;
-  return meshOf(scene, "wallReadouts", positions, normals, uvs, indices, lit(scene, "wallReadouts", tex, 0.85));
+  return stillMesh(scene, "wallReadouts", { positions, normals, uvs, indices }, lit(scene, "wallReadouts", tex, 0.85));
 }
 
 const CYAN = "120, 200, 255", AMBER = "255, 176, 72", RED = "255, 84, 64", GREEN = "110, 230, 150";

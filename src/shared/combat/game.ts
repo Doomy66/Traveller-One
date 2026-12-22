@@ -11,7 +11,7 @@
  *   the cargo their hold will take and the cash aboard (not the account).
  */
 import { findContactId, missionShipOf } from "../contactid";
-import { andList, possessive, cr, plural } from "../text";
+import { andList, possessive, cr, plural, cap } from "../text";
 import { ourShip } from "./ourship";
 import { type GameState, type ShipState } from "../game";
 import { marqueNow, voidMarque, powers, PRIZE_SHARE, type PrizeOffer } from "../marque";
@@ -21,7 +21,7 @@ import { hullLost, type Fault, type FaultKind } from "../upkeep";
 import { GOODS } from "../trade/tables";
 import { act, actions, run, startCombat, outcomeText, boardFightText, playerOpens, cantMove, firepower, theirShips, thrustNow, sheIsBeaten, sheIsDown, weGaveIn, type CombatState, type ShipKind, roundMinutes } from "./engine";
 import { wardShip, standsOff, navyWard } from "../escort";
-import { foeOf, HEAVY_TEMPER, inDanger, companyOf, PACK_SHIPS, type FoeId, type PirateDanger } from "./foes";
+import { foeOf, HEAVY_TEMPER, inDanger, companyOf, PACK_SHIPS, STRIKE_BOAT, type FoeId, type PirateDanger } from "./foes";
 import { contactShip, mindOf, contactShipOf } from "./targets";
 import { callForHelp, callOurselves } from "./distress";
 import { wingOf, foeShipName, pirateShip, strengthOf, craftShip, crewedShip, shipCalled, type CombatShip } from "./ships";
@@ -34,7 +34,7 @@ import { fillHold } from "../trade/market";
 import { piracyCourt, warningCourt, SEARCH, STOWED_DM } from "../trade/contraband";
 import { attackId, honoursLetters, lawNow, noQuarter, powerName, withLaw, nameYieldDM, violenceOf, LAW_TIERS } from "../law";
 import { inspection } from "./inspect";
-import { hashByChar, mulberry32, shuffled, dieOf, diceFrom } from "../seeded";
+import { hashByChar, mulberry32, shuffled, diceFrom, twoDice } from "../seeded";
 import { tenths, type Lot, tonsOf } from "../trade/cargo";
 import { withHud } from "../hudlines";
 import { setPaused, passTime } from "../gameclock";
@@ -83,6 +83,8 @@ export interface PirateStart {
   wary?: boolean;
   /** Sent after the ship in our charge: it's her they go for. */
   orders?: boolean;
+  /** The Gremlin may come in place of the rest, if we are near her match (foes.ts STRIKE_BOAT). */
+  strike?: boolean;
   /** A Navy ship near the fight that joins us (fights.ts allyNear: the friendly transponder), and the line that says so. */
   ally?: { ship: CombatShip; line: string };
 }
@@ -98,12 +100,14 @@ const IN_STRENGTH = 4;
  * pack or a heavy ship). A ship more than twice the strength of all of them is left alone; but one time in
  * IN_STRENGTH they come for her in strength, a match for her but not more than three times her strength: half the time a
  * pack of three or four (`pack`), else a heavy ship and consorts. `come` rolls a group at a danger. Null: they shadow us
- * and leave.
+ * and leave. `strike`: the Gremlin alone in place of those in strength, or null when it isn't to be her.
  */
-function sizedUp<G extends { pirate: CombatShip; wing: CombatShip[] }>(ours: number, first: G, r: () => number, come: (danger: PirateDanger, force: boolean) => G, pack: (ships: number) => G): G | null {
+function sizedUp<G extends { pirate: CombatShip; wing: CombatShip[] }>(ours: number, first: G, r: () => number, come: (danger: PirateDanger, force: boolean) => G, pack: (ships: number) => G, strike: () => G | null): G | null {
   const total = (x: G) => strengthOfAll([x.pirate, ...x.wing]);
   if (2 * total(first) >= ours) return first;
   if (r() >= 1 / IN_STRENGTH) return null;
+  const her = strike();
+  if (her) return her;
   const match = (tries: number, roll: (i: number) => G) => { for (let i = 0; i < tries; i++) { const x = roll(i), t = total(x); if (2 * t >= ours && t <= 3 * ours) return x; } return null; };
   return (r() < 0.5 ? match(12, (i) => pack(3 + (i % 2))) : null) ?? match(24, (i) => come(i < 4 ? 1 : 2, true));
 }
@@ -120,14 +124,23 @@ export function startPirates(g: GameState, crew: readonly CrewMember[], extra = 
   // Rolled apart from the fight's own dice, so the fight goes as it would have.
   const isPirates = foe.id === "pirates", pr = mulberry32(seed ^ 0x6a09e667);
   const taken = new Set((g.ship.raiders ?? []).map((x) => x.name));
-  const back = isPirates ? returning(g.ship.raiders, g.at, dayOf(logDate(g)), pr) : null;
-  const backDesign = back ? DESIGNS.find((d) => d.name === back.type) : undefined;
   // The ship in our charge (escort.ts): in the fight with us, and they size up the pair of us. With none, the Navy's
   // escort or a Navy ship nearby fights beside us (honours.ts, the user's, 18 December 2026): one ship beside us at most.
   const fights = isPirates || foe.id === "raiders", charge = fights ? wardShip(g) : undefined, navy = fights && !charge ? navyWard(g) : undefined;
   const ally = navy ?? (fights && !charge ? how.ally : undefined), ward = charge ?? ally?.ship;
   // They size up the ships flying with us; a Navy ship nearby only comes in once the fight has begun.
   const flying = charge ?? navy?.ship, ours = strengthOfAll(flying ? [player, flying] : [player]);
+  // The Gremlin (foes.ts STRIKE_BOAT) only comes for a ship near her match, back again or not; and once one is beaten here, there is no other.
+  const striker = () => pirateShip(pr, { ...inDanger(foe, 1), ships: [{ name: STRIKE_BOAT.name, weight: 1 }] });
+  const nearHers = (x: CombatShip) => strengthOf(x) <= STRIKE_BOAT.match * ours;
+  const strike = () => {
+    if (!how.strike || (g.ship.raiders ?? []).some((x) => x.type === STRIKE_BOAT.name && x.at === g.at && x.fate !== "at large")) return null;
+    const pirate = striker();
+    return nearHers(pirate) && pr() < STRIKE_BOAT.chance ? pirate : null;
+  };
+  const about = (g.ship.raiders ?? []).filter((x) => x.type !== STRIKE_BOAT.name || nearHers(striker()));
+  const back = isPirates ? returning(about, g.at, dayOf(logDate(g)), pr) : null;
+  const backDesign = back ? DESIGNS.find((d) => d.name === back.type) : undefined;
   // One of them and those with her (foes.ts group), who are held to a share of our own strength.
   const come = (danger: PirateDanger, force: boolean) => {
     const rolled = pirateShip(rnd, inDanger(foe, danger));
@@ -136,7 +149,10 @@ export function startPirates(g: GameState, crew: readonly CrewMember[], extra = 
   const pack = (n: number) => { const [pirate, ...wing] = Array.from({ length: n }, () => pirateShip(rnd, { ...inDanger(foe, 1), ships: PACK_SHIPS })); return { pirate: pirate!, wing }; };
   const first = come(how.danger ?? 0, how.group === "force");
   if (back && backDesign) first.pirate = crewedShip(backDesign.text, back.name, foe, pr, true);
-  const met = how.these ?? (how.wary ? sizedUp(ours, first, pr, come, pack) : first);
+  // At a corsair base she leads its ships; after a ship in our charge she comes alone, in place of those in strength.
+  const boat = how.wary || how.these ? null : strike();
+  if (boat) first.pirate = boat;
+  const met = how.these ?? (how.wary ? sizedUp(ours, first, pr, come, pack, () => { const pirate = strike(); return pirate && { pirate, wing: [] }; }) : first);
   if (!met) return { ...g, ship: { ...g.ship, log: logged(g, `A ship running without a transponder shadowed us${ward ? ` and the ${ward.name}` : ""} for a while, saw what she was up against, and broke off.`) } };
   const named = (x: CombatShip): CombatShip => {
     if (!isPirates || x.tons < 100 || x.name === back?.name) return x;
@@ -483,7 +499,7 @@ export function applyOutcome(g: GameState, c: CombatState): GameState {
   const hurt = me.people?.length ? new Set((me.injuries ?? []).map((h) => h.name).filter((n) => !(me.lost ?? []).includes(n))).size : me.hurt;
   if (hurt > 0 && o !== "destroyed") lines.push(`${hurt} aboard hurt in the fight.`);
   // What they take if they won (foes.ts): cargo, supplies, credits; a patrol searches and fines instead.
-  const foe = foeOf(c.foe), take = foe.take, they = foe.they[0]!.toUpperCase() + foe.they.slice(1);
+  const foe = foeOf(c.foe), take = foe.take, they = cap(foe.they);
   // Whoever comes aboard searches for goods in hidden compartments as a port's search does (trade/contraband.ts): one
   // 2D roll for the ship, 8+, DM-4 in a concealed compartment, DM-6 in a fuel tank one (the user's, 7 December 2026).
   // What's in the hold they find. Rolled from the fight's seed, so reloading doesn't roll it again.
@@ -509,7 +525,7 @@ export function applyOutcome(g: GameState, c: CombatState): GameState {
       const tons = tenths(tonsOf(seized));
       // Rolled from the fight's seed, so reloading a save doesn't roll the fine again.
       const fr = mulberry32(c.seed ^ 0x2f1e5a3d);
-      const fine = tons * 1_000 + (o === "complied" ? 0 : (dieOf(fr) + dieOf(fr)) * 10_000);
+      const fine = tons * 1_000 + (o === "complied" ? 0 : (twoDice(fr)) * 10_000);
       ship = { ...ship, hold: ship.hold.filter((l) => !seized.includes(l)), credits: ship.credits - fine, books: booked(ship, "law", -fine) };
       lines.push(tons || fine ? `${they} searched the ship${tons ? `, seized ${tons} t of contraband` : ""}${fine ? ` and fined us ${cr(fine)}` : ""}.` : `${they} searched the ship, found nothing and let us go.`);
       if (looked) lines.push(looked);

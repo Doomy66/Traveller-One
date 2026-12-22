@@ -13,7 +13,7 @@ import type { CrewMember } from "./crew";
 import type { Patron } from "./patrons";
 import type { StarSystem } from "@planethex/gen/system";
 import type { Body } from "./bodies";
-import { clearHere } from "./travel";
+import { clearHere, isBerthed } from "./travel";
 import { addTask, doing } from "./tasks";
 import { bestHand, handDMs } from "./skills";
 import { check, describeCheck, spanD, hoursText } from "./rules";
@@ -35,7 +35,7 @@ export function workBlock(g: GameState, p: Patron, system: StarSystem, bodies: r
   if (g.ship.trip) return "Under way";
   if (doing(g, "beacon", "watch")) return "At work on it already";
   const loc = g.ship.loc;
-  if (p.mission.kind === "beacon") return loc.mode !== "docked" && loc.mode !== "landed" && clearHere(loc, system, bodies) ? null : "Travel clear of the jump shadows first: the beacon is at the jump limit";
+  if (p.mission.kind === "beacon") return !isBerthed(loc) && clearHere(loc, system, bodies) ? null : "Travel clear of the jump shadows first: the beacon is at the jump limit";
   const w = watchedOf(bodies);
   return w && loc.mode === "orbit" && loc.body === w.key ? null : `Go into orbit round ${w?.name ?? p.mission.toName} first`;
 }
@@ -50,12 +50,12 @@ export function startWork(g: GameState, crew: readonly CrewMember[], id: string,
   if (m.kind === "monitor") {
     const hours = (m.watch ?? 7) * 24;
     return { g: addTask(g, { kind: "watch", label: `Keeping watch on ${m.toName}`, hours, hud: true, worked: { job: id },
-      log: `${logDate(g)} Kept ${m.watch} days' watch on ${m.toName} from orbit for ${p.who}: report it at a scout base.` }), text: `The watch on ${m.toName} begins: ${m.watch} days in orbit.` };
+      log: `${logDate(g)} Kept ${m.watch} days' watch on ${m.toName} from orbit for ${p.who}: report it at a ${p.station ?? "scout"} base.` }), text: `The watch on ${m.toName} begins: ${m.watch} days in orbit.` };
   }
   const h = bestHand(crew, [{ skill: "Electronics", stats: ["EDU"] }, { skill: "Mechanic", stats: ["EDU"] }]);
   const c = check(`Servicing the beacon (${h.name})`, 8, handDMs(h));
   const hours = spanD(1, dice(id, "beacon", g.date, Math.floor(clockHours(g))).random);
-  const line = `${describeCheck(c)}: ${c.success ? `the beacon is working again; report it at a scout base` : "it still won't hold its signal. Try again"}.`;
+  const line = `${describeCheck(c)}: ${c.success ? `the beacon is working again; report it at a ${p.station ?? "scout"} base` : "it still won't hold its signal. Try again"}.`;
   return { g: addTask(g, { kind: "beacon", label: "Servicing the beacon", hours, hud: true, log: `${logDate(g)} ${line}`, ...(c.success ? { worked: { job: id } } : {}) }),
     text: `${h.name} goes out to the beacon: ${hoursText(hours)}.` };
 }

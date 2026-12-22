@@ -28,7 +28,7 @@ import {
     type CombatState, type PirateMind, type Side
 } from "./engine";
 import { PIRATES, chooseQuarry, gunsUp, readyToFire, reactAs, jamIncoming, fixWorst } from "./pirates";
-import { mulberry32, hashByChar, dieOf } from "../seeded";
+import { mulberry32, hashByChar, dieOf, twoDice } from "../seeded";
 
 export type { Role } from "../kinds";
 
@@ -72,7 +72,7 @@ function holdOf(hold: number, goods: readonly (typeof GOODS)[number][], r: () =>
 }
 
 /** A trader's safe: 2D x Cr5,000 for each 200 tons of her. */
-const safeOf = (tons: number, r: () => number) => (dieOf(r) + dieOf(r)) * 5_000 * Math.max(1, Math.round(tons / 200));
+const safeOf = (tons: number, r: () => number) => (twoDice(r)) * 5_000 * Math.max(1, Math.round(tons / 200));
 
 /**
  * What a pirate carries (house rule, the user's, 15 December 2026: the books are silent). Bound home, to her base's

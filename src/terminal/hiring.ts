@@ -1,12 +1,13 @@
 /**
  * Hiring: the applicants at a port, asking round for someone, and those let go here.
  */
+import { recordUpdated } from "./chargen";
 import { cr, signed, esc, errText, possessive, plural } from "../shared/text";
 import { peoplesAt } from "../shared/peoples";
 import type { GameState } from "../shared/game";
-import { levelFor, postStat, rolesText, HAND_SKILLS, takeRole, forPost, writePool, fromSaved, updatedFrom, rollLeaning, leanFor, hireDM, poolKey, weekOf, beltersAt, readPool, rollApplicants, applicantCount, BELTER, type CrewMember, changedText } from "../shared/crew";
+import { levelFor, postStat, rolesText, HAND_SKILLS, takeRole, asPost, writePool, fromSaved, updatedFrom, rollLeaning, leanFor, hireDM, poolKey, weekOf, beltersAt, readPool, rollApplicants, applicantCount, BELTER, type CrewMember, changedText } from "../shared/crew";
 import { S } from "./session";
-import { memberKey, holdingOf, worth, canLeave, rekeyMember } from "../shared/funds";
+import { holdingOf, worth, canLeave } from "../shared/funds";
 import { hereOf } from "../shared/whereabouts";
 import { cantGo, formerHere, withFormer, withoutFormer } from "../shared/crewlife";
 import { rolesOf } from "../shared/looks";
@@ -92,7 +93,7 @@ export async function showApplicants(side: HTMLElement, g: GameState, post: stri
       <td><select data-handskill="${esc(s.m.name)}">${skillOptions(picks.get(s.m.name) ?? lastSkill)}</select></td></tr>`).join("")}</tbody></table>
     <div class="acts"><button type="button" class="act" id="askround">Ask round · 1D days</button></div>`}
     </details>
-    ${found.length ? `<h3>Found asking round</h3>${found.map((f, k) => `<p class="m">Asked for: ${esc(f.skill)}; here until ${f.until}.</p>${card(forPost(f.m, post), "found", k)}`).join("")}` : ""}
+    ${found.length ? `<h3>Found asking round</h3>${found.map((f, k) => `<p class="m">Asked for: ${esc(f.skill)}; here until ${f.until}.</p>${card(asPost(f.m, post), "found", k)}`).join("")}` : ""}
     <h3>Or someone you made</h3>
     <button type="button" class="act" id="load">Load a saved character…</button>
     <input type="file" id="loadfile" accept=".traveller,.json,application/json" hidden>
@@ -114,7 +115,7 @@ export async function showApplicants(side: HTMLElement, g: GameState, post: stri
     const fh = found.find((f) => f.m === who);
     if (fh) {
       writeGame(withoutFound(S.game!, fh));
-      who = forPost(who, post);
+      who = asPost(who, post);
     }
     if (list.includes(who)) writePool(key, list.filter((c) => c !== who));
     if (belters.includes(who)) writePool(beltKey, belters.filter((c) => c !== who));
@@ -144,14 +145,7 @@ export async function showApplicants(side: HTMLElement, g: GameState, post: stri
       const j = S.crew.findIndex((x) => x.name === loaded.name);
       if (j < 0) { hire(loaded); return; }
       const was = S.crew[j]!, now = updatedFrom(was, text, post);
-      S.crew = S.crew.map((x, k) => (k === j ? now : x));
-      if (S.game) {
-        const line = `${possessive(now.name)} record was updated from a saved character${changedText(was, now)}. Their roles stay as they were.`;
-        const moved = rekeyMember(S.game, memberKey(was), memberKey(now));
-        S.game = { ...moved, ship: { ...moved.ship, log: logged(moved, line) } };
-        writeGame(S.game, S.crew);
-      }
-      poolFunds(S);
+      recordUpdated(j, now, `${possessive(now.name)} record was updated from a saved character${changedText(was, now)}. Their roles stay as they were.`);
       show("admin");
     } catch (err) {
       showMessage(errText(err));

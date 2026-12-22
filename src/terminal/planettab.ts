@@ -9,7 +9,7 @@ import { S } from "./session";
 import { kitOf, fieldOf, fieldPlace, seekField, scanField, beltScanOf, fieldLoc, siteHere, type Pace } from "../shared/prospect";
 import { SHIP } from "../shared/ship";
 import type { Body } from "../shared/bodies";
-import { landingTarget, searchSite, type LandingMark } from "../shared/landing";
+import { landingTarget, searchSite, type LandingMark, townKm } from "../shared/landing";
 import { V } from "./view";
 import { ourState, systemAtStart } from "../shared/whereabouts";
 import { savedWorldOf, type Universe, type World } from "../shared/universe";
@@ -136,7 +136,7 @@ function keepFound(here: World, g: GameState, shown: Body): void {
   if (!g.ship.trip && g.ship.loc.mode === "landed" && sp && !sp.town && !sp.base && mk0?.near && g.ship.loc.body === shown.key && shown.seed
     && Math.abs(mk0.x - sp.x) < 1e-6 && Math.abs(mk0.y - sp.y) < 1e-6) {
     const people = placesOf(shown.seed)?.find((p) => p.name === mk0.near)?.people;
-    if (people !== undefined) writeGame({ ...g, ship: { ...g.ship, loc: { ...g.ship.loc, spot: { ...sp, town: { name: mk0.near, people, km: mk0.site ? Math.max(1.5, parseFloat(mk0.site) || 1.5) : 1.5 } } } } });
+    if (people !== undefined) writeGame({ ...g, ship: { ...g.ship, loc: { ...g.ship.loc, spot: { ...sp, town: { name: mk0.near, people, km: townKm(mk0) } } } } });
   }
   // A base found before the map had placed it: its landing field kept with it now, for Piloting.
   const pad = foundBase && foundBase.x === undefined && shown.seed ? baseOf(shown.seed)?.[0] : undefined;

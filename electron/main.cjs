@@ -182,7 +182,7 @@ ipcMain.handle("read-universe", async () => {
 ipcMain.handle("has-second-screen", () => secondDisplay() !== undefined);
 
 // The sister apps, opened in the player's own browser (where their file pickers work): only these, by name.
-const APPS = { planethex: "https://doomy66.github.io/PlanetHex/", chargen: "https://doomy66.github.io/Traveller-Char-Gen/" };
+const APPS = { planethex: "https://doomy66.github.io/PlanetHex/", chargen: "https://doomy66.github.io/Traveller-Char-Gen/", shipdesign: "https://doomy66.github.io/Traveller-Ship-Design/" };
 ipcMain.on("open-app", (_e, which) => { if (Object.hasOwn(APPS, which)) void shell.openExternal(APPS[which]); });
 
 // A later release (Settings, Updates): GitHub asked once at start-up for its latest release of the game. Installed or
@@ -255,62 +255,125 @@ ipcMain.handle("save-character", async (e, text, name) => {
   await fs.writeFile(r.filePath, text, "utf8");
   return r.filePath;
 });
-// A crew member edited in Char-Gen and brought back (the user's, 12 December 2026): Char-Gen (the published site, as
-// Open CharGen has it) in a window of our own, with its own storage. The character goes in as Char-Gen's stored
-// session, and its Resume button opens it. Saving it there (a .traveller download) lands in a temp folder instead of
-// asking where, and goes back to the window that sent it, which updates the record. Other downloads ask as usual.
-const CHARGEN_STORE = "traveller-char-gen.session";
-const chargenTemp = () => path.join(app.getPath("temp"), "TravellerOne-chargen");
-/** @type {BrowserWindow | null} */ let chargen = null;
-/** Who the character came from: the window to send it back to, and who it is there. */
-/** @type {{ to: Electron.WebContents, key: string } | null} */ let chargenFor = null;
-let chargenWatched = false;
-function chargenWindow() {
-  if (chargen && !chargen.isDestroyed()) return chargen;
-  chargen = new BrowserWindow({
-    width: 1300, height: 900, title: "Char-Gen - TravellerOne", backgroundColor: "#000000", icon: path.join(__dirname, "icon.ico"),
-    autoHideMenuBar: true, webPreferences: { partition: "persist:chargen", contextIsolation: true, sandbox: true },
-  });
-  chargen.setMenu(null);
-  chargen.webContents.setWindowOpenHandler(({ url: to }) => {
-    if (/^https?:\/\//.test(to)) void shell.openExternal(to);
-    return { action: "deny" };
-  });
-  chargen.on("closed", () => { chargen = null; chargenFor = null; });
-  const ses = chargen.webContents.session;
-  if (!chargenWatched) {
-    chargenWatched = true;
-    ses.on("will-download", (_e, item) => {
-      const name = path.basename(item.getFilename());
-      const back = chargenFor;
-      if (!back || !/\.traveller$/i.test(name)) return;
-      const at = path.join(chargenTemp(), `${Date.now()}-${name}`);
+// A crew member edited in Char-Gen and brought back (the user's, 12 December 2026), and the ship in the Ship Designer
+// (22 December 2026): the published site, in a window of our own with its own storage. What is saved there as a file of
+// its kind lands in a temp folder instead of asking where, and goes back to the window that sent it. Other downloads
+// ask as usual.
+const SISTERS = {
+  chargen: { title: "Char-Gen - TravellerOne", width: 1300, file: /\.traveller$/i, returned: "chargen-returned" },
+  shipdesign: { title: "Ship Designer - TravellerOne", width: 1500, file: /\.ship$/i, returned: "ship-returned" },
+};
+/** Each one's window, and who its work goes back to: the page that sent it, and what it is there. */
+/** @type {Record<string, { win: BrowserWindow | null, back: { to: Electron.WebContents, key: string } | null, watched: boolean }>} */
+const sisters = { chargen: { win: null, back: null, watched: false }, shipdesign: { win: null, back: null, watched: false } };
+const sisterTemp = (which) => path.join(app.getPath("temp"), `TravellerOne-${which}`);
+/** The sister app's window, loaded afresh, for the page `to` to send work to; null if the player keeps what is open there. */
+async function sisterWindow(which, to, key) {
+  const { title, width, file, returned } = SISTERS[which], it = sisters[which];
+  await fs.mkdir(sisterTemp(which), { recursive: true });
+  if (!it.win || it.win.isDestroyed()) {
+    const win = it.win = new BrowserWindow({
+      width, height: 900, title, backgroundColor: "#000000", icon: path.join(__dirname, "icon.ico"),
+      autoHideMenuBar: true, webPreferences: { partition: `persist:${which}`, contextIsolation: true, sandbox: true },
+    });
+    win.setMenu(null);
+    win.webContents.setWindowOpenHandler(({ url: link }) => {
+      if (/^https?:\/\//.test(link)) void shell.openExternal(link);
+      return { action: "deny" };
+    });
+    // Changes not saved there: the page asks to stay, which in this window would only leave its close button dead.
+    win.webContents.on("will-prevent-unload", (e) => {
+      const go = dialog.showMessageBoxSync(win, { type: "question", title, message: "There are changes here that haven't been saved back to TravellerOne.",
+        buttons: ["Lose them", "Stay"], defaultId: 1, cancelId: 1 });
+      if (go === 0) e.preventDefault();
+    });
+    win.on("closed", () => { it.win = null; it.back = null; });
+  }
+  const win = it.win;
+  if (!it.watched) {
+    it.watched = true;
+    win.webContents.session.on("will-download", (_e, item) => {
+      const name = path.basename(item.getFilename()), back = it.back;
+      if (!back || !file.test(name)) return;
+      const at = path.join(sisterTemp(which), `${Date.now()}-${name}`);
       item.setSavePath(at);
       item.once("done", async (_d, state) => {
         if (state !== "completed") return;
         try {
           const text = await fs.readFile(at, "utf8");
-          if (!back.to.isDestroyed()) back.to.send("chargen-returned", { key: back.key, text });
-        } catch (err) { console.error("Char-Gen return:", err); }
+          if (!back.to.isDestroyed()) back.to.send(returned, { key: back.key, text });
+        } catch (err) { console.error(`${title}, return:`, err); }
         await fs.rm(at, { force: true });
       });
     });
   }
-  return chargen;
+  try { await win.loadURL(APPS[which]); } catch (err) {
+    // The player chose to stay with what is open there.
+    if (/ERR_ABORTED/.test(String(err)) && win.webContents.getURL().startsWith(APPS[which])) { showSister(win); return null; }
+    throw err;
+  }
+  it.back = { to, key };
+  return win;
 }
+function showSister(win) {
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+}
+// The character goes in as Char-Gen's stored session, and its Resume button opens it.
+const CHARGEN_STORE = "traveller-char-gen.session";
 ipcMain.handle("edit-in-chargen", async (e, text, key) => {
   JSON.parse(text);
-  await fs.mkdir(chargenTemp(), { recursive: true });
-  const win = chargenWindow();
-  chargenFor = { to: e.sender, key: String(key) };
-  await win.loadURL(APPS.chargen);
+  const win = await sisterWindow("chargen", e.sender, String(key));
+  if (!win) return false;
   await win.webContents.executeJavaScript(`localStorage.setItem(${JSON.stringify(CHARGEN_STORE)}, ${JSON.stringify(text)}); true`);
   await win.loadURL(APPS.chargen);
   // Its Resume button, once the landing page has drawn it (up to 5 seconds).
   await win.webContents.executeJavaScript(`new Promise((done) => { let n = 0; const go = () => { const b = document.getElementById("landing-resume"); if (b) { b.click(); done(true); } else if (++n > 50) done(false); else setTimeout(go, 100); }; go(); })`);
-  if (win.isMinimized()) win.restore();
-  win.show();
-  win.focus();
+  showSister(win);
+  return true;
+});
+// The ship goes in as the file its Open button picks: a stand-in, whose Save comes back here as a download. Its other
+// buttons are as ever: Open again, or Save as, picks a real file.
+function shipHandover(text, shown, file) {
+  const real = window.showOpenFilePicker;
+  window.showOpenFilePicker = async () => {
+    window.showOpenFilePicker = real;
+    return [{
+      name: shown,
+      getFile: async () => new File([text], file, { type: "application/json" }),
+      createWritable: async () => {
+        let out = "";
+        return {
+          write: async (part) => { out += part; },
+          close: async () => {
+            const a = document.createElement("a");
+            a.href = URL.createObjectURL(new Blob([out], { type: "application/json" }));
+            a.download = file;
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+          },
+        };
+      },
+    }];
+  };
+  return new Promise((done) => {
+    let n = 0;
+    const go = () => {
+      const b = document.getElementById("landing-open");
+      if (b) { b.click(); done(true); } else if (++n > 50) done(false); else setTimeout(go, 100);
+    };
+    go();
+  });
+}
+ipcMain.handle("edit-in-shipdesigner", async (e, text, name) => {
+  JSON.parse(text);
+  const win = await sisterWindow("shipdesign", e.sender, text);
+  if (!win) return false;
+  const file = `${String(name).replace(/[^A-Za-z0-9 _-]/g, "").trim() || "ship"}.ship`;
+  const opened = await win.webContents.executeJavaScript(`(${shipHandover})(${[text, `${name}: Save sends her back to TravellerOne`, file].map((x) => JSON.stringify(x)).join(", ")})`);
+  showSister(win);
+  if (!opened) throw new Error("the Ship Designer's page had no Open button.");
   return true;
 });
 

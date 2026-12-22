@@ -1,5 +1,6 @@
 import { easeBetween } from "../shared/easing";
 import * as B from "@babylonjs/core";
+import { softDot } from "./make";
 import { SKY_REACH, type Space } from "./space";
 import { type GameState } from "../shared/game";
 import { giantColumn, GIANT_COLUMN_U } from "./world";
@@ -81,19 +82,7 @@ const WISPS_LOW = -20, WISPS_HIGH = 40, WISPS_AHEAD = 800;
 const DIVE_SHARE = 0.25, CLIMB_SHARE = 0.12;
 
 /** A soft round puff, for the cloud streamers. */
-function puffTexture(scene: B.Scene): B.DynamicTexture {
-  const t = new B.DynamicTexture("skimPuff", { width: 128, height: 128 }, scene, true);
-  const c = t.getContext() as unknown as CanvasRenderingContext2D;
-  const g = c.createRadialGradient(64, 64, 0, 64, 64, 64);
-  g.addColorStop(0, "rgba(255,255,255,0.9)");
-  g.addColorStop(0.45, "rgba(255,255,255,0.45)");
-  g.addColorStop(1, "rgba(255,255,255,0)");
-  c.fillStyle = g;
-  c.fillRect(0, 0, 128, 128);
-  t.hasAlpha = true;
-  t.update();
-  return t;
-}
+const puffTexture = (scene: B.Scene): B.DynamicTexture => softDot(scene, "skimPuff", 128, [[0, 0.9], [0.45, 0.45], [1, 0]]);
 
 /** The giant's band colours, sampled down the middle of its surface texture. */
 function bandColours(surface: B.DynamicTexture): B.Color3[] {
@@ -293,7 +282,6 @@ export function buildSkim(scene: B.Scene, space: Space, camera: B.Camera, pitch:
   wisps.renderingGroupId = 1;
 
   // Lit by nothing but themselves: keep them out of the glow layer, which would bloom the whole deck.
-  for (const l of scene.effectLayers) if (l instanceof B.GlowLayer) { l.addExcludedMesh(deck); l.addExcludedMesh(haze); l.addExcludedMesh(ceiling); l.addExcludedMesh(veil); }
 
   let active = false;
   /** When this skim was first seen (ms), for the dive. */
@@ -305,6 +293,7 @@ export function buildSkim(scene: B.Scene, space: Space, camera: B.Camera, pitch:
   let ceilingTex: B.Texture | null = null;
   /** The stars and the sun, put out while the Deep's overcast hides them (they would show through it). */
   let hidden: B.AbstractMesh[] = [];
+  const stars = scene.getMeshByName("stars");
   const skyHidden = (hide: boolean) => {
     if (hide && !hidden.length) {
       hidden = scene.meshes.filter((m) => m.isEnabled() && /^(sky|stars|sunDisc)/.test(m.name));
@@ -426,6 +415,7 @@ export function buildSkim(scene: B.Scene, space: Space, camera: B.Camera, pitch:
     space.setSelfLit(0);
     root.setEnabled(false);
     skyHidden(false);
+    if (stars) stars.visibility = 1;
     puffs.stop();
     wisps.stop();
     // Those still in flight cleared: left, they froze with the emitter and came back at once at the next skim's start,
@@ -510,6 +500,8 @@ export function buildSkim(scene: B.Scene, space: Space, camera: B.Camera, pitch:
       hazeMat.alpha = look.haze * into;
       veilMat.alpha = look.veil * into;
       veil.setEnabled(veilMat.alpha > 0.005);
+      // The brightest stars are brighter than white, and would shine through the murk: they go out as it thickens.
+      if (stars) stars.visibility = Math.max(0, 1 - veilMat.alpha * 3);
       // Racing aft: the texture slides under the ship.
       // (Aft is the offset falling: rising, the deck ran ahead of the ship, against the streamers, and the giant
       // looked to be going backwards. The user's, 12 December 2026.)

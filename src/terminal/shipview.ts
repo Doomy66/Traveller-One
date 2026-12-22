@@ -1,18 +1,16 @@
 import * as B from "@babylonjs/core";
-import { ShipModels, lengthFor, modelOfDesign, type Model, type ShipBody } from "../ui/shipmodels";
-import { SHIP } from "../shared/ship";
+import { ShipModels, hullOf, lengthFor, type ShipBody } from "../ui/shipmodels";
+import { SHIP, readShipChoice } from "../shared/ship";
 
 /**
  * Our own ship's hull in Admin's Accounts panel (the user's, 13 December 2026), when her design has a model of its own
- * (ui/shipmodels.ts; not a stand-in from the Quaternius pack): lit as on the bridge (a key light, a fill and the
+ * (ui/shipmodels.ts; not a stand-in from the Quaternius pack) or a hull made from her floor plan (ui/planhull.ts): lit as on the bridge (a key light, a fill and the
  * hangar's reflections), first seen three-quarters from ahead and above. Drag to turn her, the wheel to come in or
  * stand off, a double-click to go back to the first view. One canvas and engine for the session, kept between visits
  * to the panel; frames are drawn only while she is being turned or zoomed (and as the turn eases off), so nothing
  * runs while she sits there, and nothing is read back off the GPU.
  */
 
-/** Stand-ins for designs with no model of their own: not shown as our ship. */
-const STAND_INS: ReadonlySet<Model> = new Set(["Spitfire", "Striker"]);
 /** The first view: from ahead and to port, a little above. */
 const ALPHA = Math.PI / 2 + 0.75, BETA = 1.05;
 
@@ -118,16 +116,16 @@ function frame(v: View, body: ShipBody): void {
   v.cam.maxZ = v.home * 8;
 }
 
-/** The view with her in it, to put in the panel; null if her design has no model of its own. */
-export function shipView(type: string, tons: number): HTMLElement | null {
-  const model = modelOfDesign(type);
-  if (!model || STAND_INS.has(model)) return null;
-  const v = view ?? setUp(), key = `${model}|${tons}`;
+/** The view with her in it, to put in the panel; null if her design (its text) has neither a model of its own nor a floor plan. */
+export function shipView(type: string, tons: number, design: string): HTMLElement | null {
+  const { model, plan } = hullOf(type, design);
+  if (!model && !plan) return null;
+  const v = view ?? setUp(), key = plan ?? `${model}|${tons}`;
   if (v.key !== key) {
     v.key = key;
     v.body?.dispose();
     v.body = null;
-    void v.models.make(model, lengthFor(tons), "own").then(async (body) => {
+    void v.models.make(model, lengthFor(tons), "own", plan).then(async (body) => {
       if (v.key !== key) { body.dispose(); return; }
       v.body = body;
       frame(v, body);
@@ -142,9 +140,9 @@ export function shipView(type: string, tons: number): HTMLElement | null {
 
 // ---- The other stations: enough to show the layout ------------------------
 
-/** Our ship herself, where her design has a model of its own (shipview.ts): a heading and the view, for a side panel. */
+/** Our ship herself, where her design has a model of its own or a floor plan (shipview.ts): a heading and the view, for a side panel. */
 export function hullNodes(): HTMLElement[] {
-  const hull = shipView(SHIP.type, SHIP.tons);
+  const hull = shipView(SHIP.type, SHIP.tons, readShipChoice().design);
   if (!hull) return [];
   const h = document.createElement("h3");
   h.textContent = `${SHIP.name}: ${SHIP.type}, ${SHIP.tons.toLocaleString()} tons`;

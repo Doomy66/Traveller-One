@@ -1,6 +1,7 @@
 /**
  * What waits on the captain at Piloting: encounters, courts, searches, and being stranded.
  */
+import { isBerthed } from "../shared/travel";
 import { cameOf } from "../shared/shiplog";
 import { esc, possessive, cr, plural } from "../shared/text";
 import type { GameState } from "../shared/game";
@@ -56,6 +57,10 @@ export const sosHtml = (g: GameState): string => {
 };
 
 /** What waits on the captain here: an encounter or what came of the last, a court's sentence, and a search to make. */
+/** The prize crews of the ships held before and not now: a power has taken back its own. */
+const prizesLost = (before: readonly { crew: string[] }[], next: GameState): string[] =>
+  before.filter((p) => !(next.ship.prizes ?? []).some((x) => x === p)).flatMap((p) => p.crew);
+
 export function eventsHtml(c: Chart, q: Courses): string {
   const { u, main, g, loc, trip, shipAt, here, bodies, system } = c;
   const { go } = q;
@@ -70,7 +75,7 @@ export function eventsHtml(c: Chart, q: Courses): string {
   if (V.eventResult && ((V.eventResult.find && !find) || g.ship.combat)) V.eventResult = null;
   const resultHtml = !ev && V.eventResult ? `<div class="event"><p class="world"><b>${esc(V.eventResult.title)}</b></p>
     ${V.eventResult.lines.map((l) => `<p>${esc(l)}</p>`).join("")}
-    ${find ? `<button type="button" class="act" id="ev-closein"${loc.mode === "docked" || loc.mode === "landed" ? ` disabled title="From a berth: lift off or undock first"` : ""}>Close in on ${find.pod ? "it" : "her"}</button> <button type="button" class="small" id="ev-leavefind">Leave ${find.pod ? "it" : "her"}</button>`
+    ${find ? `<button type="button" class="act" id="ev-closein"${isBerthed(loc) ? ` disabled title="From a berth: lift off or undock first"` : ""}>Close in on ${find.pod ? "it" : "her"}</button> <button type="button" class="small" id="ev-leavefind">Leave ${find.pod ? "it" : "her"}</button>`
       : `<button type="button" class="small" id="ev-ok">OK</button>`}${V.eventResult.until !== undefined ? ` <span class="m">The clock moves on to the end of the ${esc(V.eventResult.work ?? "work")}${V.eventResult.hours ? `, ${hoursText(V.eventResult.hours)}` : ""}.</span>` : ""}</div>` : "";
   const eventHtml = resultHtml + (ev ? `<div class="event"><p class="world"><b>${esc(ev.title)}</b></p><p>${esc(ev.text)}</p>
     ${ev.prizeOffer ? (() => { const why = prizeBar(g, S.crew, ev.prizeOffer); return `<button type="button" class="act" id="ev-takeprize" ${why ? `disabled title="${esc(why)}"` : ""}>Take her as a prize</button>
@@ -103,7 +108,7 @@ export function eventsHtml(c: Chart, q: Courses): string {
     return `<h3 class="mission-head">${beacon ? "The hazard beacon" : `Watch on ${esc(m.toName)}`}</h3>
       <p class="m">${possessive(esc(p.who))} job. ${beacon ? "The beacon is at the jump limit: stop clear of the jump shadows to work on it." : `${m.watch} days in orbit round ${esc(m.toName)}, the ship held there until it is done.`}</p>
       <div class="acts"><button type="button" class="act" data-scoutwork="${esc(p.id)}" ${why ? `disabled title="${esc(why)}"` : ""}>${beacon ? "Service the beacon · 1D hours" : `Keep watch · ${m.watch} days`}</button></div>
-      <p class="note">${beacon ? "Average (8+) Electronics or Mechanic, EDU, by the best aboard; a failure costs the hours, and it can be tried again." : "Report the watch at a scout base afterwards."}</p>`;
+      <p class="note">${beacon ? "Average (8+) Electronics or Mechanic, EDU, by the best aboard; a failure costs the hours, and it can be tried again." : `Report the watch at a ${p.station ?? "scout"} base afterwards.`}</p>`;
   }).join("");
   return courtHtml + eventHtml + searchHtml + scoutHtml;
 }
@@ -176,14 +181,14 @@ export function wireEvents(side: HTMLElement, c: Chart): void {
       if (!confirm(`${sentenceText(s, c.where)}?${final ? "\n\nThis ends the game: the ship's story is over." : s.k === "exile" ? `\n\nThe ship can never dock or land at ${c.where} again.${(S.game!.ship.faults ?? []).some((f) => f.kind === "jdrive") ? " With her jump drive out she can't leave by herself either: a call for help can bring a tow to another world." : ""}` : s.k === "prison" ? "\n\nThe months pass at once, the ship impounded; wages, maintenance and life support, the mortgage and any berthing keep running." : ""}`)) return;
       // A power taking back its own ships (trade/contraband.ts reclaim): their prize crews come back aboard.
       const before = S.game!.ship.prizes ?? [], next = serve(S.game!, Number(btn.dataset.serve), S.universe ?? undefined);
-      writeGame(next, crewBack(S, before.filter((p) => !(next.ship.prizes ?? []).includes(p)).flatMap((p) => p.crew)));
+      writeGame(next, crewBack(S, prizesLost(before, next)));
     });
   }
   // The case quashed by an Admiral's favour (trade/contraband.ts quash): a power taking back its own ships, their prize crews come back aboard.
   side.querySelector<HTMLButtonElement>("#ev-quash")?.addEventListener("click", () => {
     if (!confirm("Call in an Admiral's favour to have the case quashed?")) return;
     const before = S.game!.ship.prizes ?? [];
-    did(quash(S.game!, u), (next) => writeGame(next, crewBack(S, before.filter((p) => !(next.ship.prizes ?? []).includes(p)).flatMap((p) => p.crew))));
+    did(quash(S.game!, u), (next) => writeGame(next, crewBack(S, prizesLost(before, next))));
   });
   side.querySelector<HTMLButtonElement>("#payfine")?.addEventListener("click", () => {
     written(payFine(S.game!));

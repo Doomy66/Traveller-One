@@ -1,9 +1,10 @@
 import * as B from "@babylonjs/core";
+import { fillLight, glowMat } from "./make";
 import { sheIsBeaten, type CombatState, type LogLine } from "../shared/combat/engine";
 import { type CombatShip, type Location } from "../shared/combat/ships";
 import { type Band } from "../shared/distance";
 import { buildBlasts } from "./blasts";
-import { ShipModels, lengthFor, modelFor, modelOfDesign, type Model, type ShipBody } from "../ui/shipmodels";
+import { ShipModels, hullOf, lengthFor, modelFor, type ShipBody } from "../ui/shipmodels";
 
 /**
  * Their ships in a fight, outside the windows (docs/design.md, Ship combat): every one of theirs still in it, each a
@@ -37,11 +38,6 @@ const ALONGSIDE = 90;
 /** Between one line's fire and the next, as a round's log plays out (ms). */
 const BEAT = 320;
 
-/** Which hull stands in for a ship of a fight's type (shipmodels.ts has them by the traffic's kinds). */
-function modelOfType(type: string, seed: number): Model {
-  return modelOfDesign(type) ?? modelFor("Unknown", seed);
-}
-
 type FoeState = "fighting" | "disabled" | "destroyed" | "gone";
 /** One of their ships as the fight has her now. */
 interface Seen { key: string; ship: CombatShip; range: Band; docked: boolean; fleeing: boolean; moving: boolean; state: FoeState }
@@ -72,26 +68,12 @@ function shipsOf(c: CombatState): Seen[] {
 export function buildPirate(scene: B.Scene, addOutside: (m: B.AbstractMesh) => void): PirateOut {
   const models = ShipModels.of(scene);
   const blasts = buildBlasts(scene, addOutside);
-  const glowMat = (name: string, c: B.Color3) => {
-    const m = new B.StandardMaterial(name, scene);
-    m.disableLighting = true;
-    m.diffuseColor = B.Color3.Black();
-    m.emissiveColor = c;
-    return m;
-  };
-  const redMat = glowMat("foePortLamp", new B.Color3(1, 0.12, 0.08)), greenMat = glowMat("foeStbdLamp", new B.Color3(0.15, 1, 0.3));
-  const whiteMat = glowMat("foeStrobe", new B.Color3(1, 1, 1)), driveMat = glowMat("foeDrive", new B.Color3(0.45, 0.65, 1));
-  const flashMat = glowMat("foeFlash", new B.Color3(1, 0.45, 0.25));
+  const redMat = glowMat(scene, "foePortLamp", new B.Color3(1, 0.12, 0.08)), greenMat = glowMat(scene, "foeStbdLamp", new B.Color3(0.15, 1, 0.3));
+  const whiteMat = glowMat(scene, "foeStrobe", new B.Color3(1, 1, 1)), driveMat = glowMat(scene, "foeDrive", new B.Color3(0.45, 0.65, 1));
+  const flashMat = glowMat(scene, "foeFlash", new B.Color3(1, 0.45, 0.25));
   const OUR_BEAM = new B.Color3(0.55, 0.8, 1), THEIR_BEAM = new B.Color3(1, 0.3, 0.15);
-  // A little light on their hulls from our side, so a ship with the sun behind her isn't a black shape on black
-  // (our own glare, the planet's shine): theirs alone, nothing else outside.
-  const fill = new B.DirectionalLight("foeFill", new B.Vector3(0.15, -0.35, 1), scene);
-  fill.intensity = 1.4;
-  fill.diffuse = new B.Color3(0.85, 0.9, 1);
-  fill.specular = new B.Color3(0.3, 0.3, 0.3);
-  const lit: B.AbstractMesh[] = [];
-  fill.includedOnlyMeshes = lit;
-  fill.setEnabled(false);
+  // So a ship with the sun behind her shows: theirs alone, nothing else outside.
+  const fill = fillLight(scene, "foeFill"), lit = fill.includedOnlyMeshes;
 
   /** A ship of theirs outside: her hull once loaded, her lamps, where she is and where she is going. */
   interface Foe {
@@ -140,7 +122,8 @@ export function buildPirate(scene: B.Scene, addOutside: (m: B.AbstractMesh) => v
       f.asked = asked;
       f.len = lengthFor(s.ship.tons);
       const foe = f;
-      void models.make(modelOfType(s.ship.design ?? s.ship.type, fightSeed + k), f.len, `foeBody-${s.key}`).then((b) => {
+      const wears = hullOf(s.ship.design ?? s.ship.type);
+      void models.make(wears.model ?? modelFor("Unknown", fightSeed + k), f.len, `foeBody-${s.key}`, wears.plan).then((b) => {
         if (foe.asked !== asked || foes.get(foe.key) !== foe) { b.dispose(); return; }
         foe.body?.dispose();
         foe.body = b;

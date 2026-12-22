@@ -1,6 +1,8 @@
 import * as B from "@babylonjs/core";
+import { fillLight, glowMat } from "./make";
 import { merging } from "./merge";
-import { ShipModels, lengthFor, modelFor, modelOfDesign, type ShipBody } from "../ui/shipmodels";
+import { ShipModels, hullOf, lengthFor, modelFor, type ShipBody } from "../ui/shipmodels";
+import { plannedKind } from "../ui/planhull";
 import type { ContactKind } from "../shared/traffic";
 import { stepped, times31 } from "../shared/seeded";
 
@@ -33,13 +35,7 @@ const AHEAD_BEARING = 0.1, AHEAD_RISE = 0.05;
 export function buildShips(scene: B.Scene, addOutside: (m: B.AbstractMesh) => void): Ships {
   const MAX = 8;
   const models = ShipModels.of(scene);
-  const glow = (name: string, c: B.Color3) => {
-    const m = new B.StandardMaterial(name, scene);
-    m.disableLighting = true;
-    m.diffuseColor = B.Color3.Black();
-    m.emissiveColor = c;
-    return m;
-  };
+  const glow = (name: string, c: B.Color3) => glowMat(scene, name, c);
   const red = glow("trafficRed", new B.Color3(1, 0.15, 0.1)), green = glow("trafficGreen", new B.Color3(0.15, 1, 0.3));
   const white = glow("trafficWhite", new B.Color3(1, 1, 1)), drive = glow("trafficDrive", new B.Color3(0.5, 0.75, 1));
 
@@ -90,8 +86,9 @@ export function buildShips(scene: B.Scene, addOutside: (m: B.AbstractMesh) => vo
     if (s.asked === key) return;
     s.asked = key;
     const h = times31(id);
-    const len = lengthFor(tons), model = (design ? modelOfDesign(design) : null) ?? modelFor(kind ?? null, h, tons);
-    void models.make(model, len, `trafficBody${i}`).then((b) => {
+    const len = lengthFor(tons), own = design ? hullOf(design) : null, model = own?.model ?? modelFor(kind ?? null, h, tons);
+    const plan = own ? own.plan : kind ? plannedKind(kind, tons) : null;
+    void models.make(model, len, `trafficBody${i}`, plan).then((b) => {
       if (s.asked !== key) { b.dispose(); return; }
       s.body?.dispose();
       s.body = b;
@@ -109,12 +106,7 @@ export function buildShips(scene: B.Scene, addOutside: (m: B.AbstractMesh) => vo
 
   // A little light on the ship kept ahead from our side, as on a fight's ships (pirate.ts), so with the sun behind her
   // she isn't a black shape on black: hers alone, nothing else outside.
-  const fill = new B.DirectionalLight("aheadFill", new B.Vector3(0.15, -0.35, 1), scene);
-  fill.intensity = 1.4;
-  fill.diffuse = new B.Color3(0.85, 0.9, 1);
-  fill.specular = new B.Color3(0.3, 0.3, 0.3);
-  fill.includedOnlyMeshes = [];
-  fill.setEnabled(false);
+  const fill = fillLight(scene, "aheadFill");
   let filled: ShipBody | null = null;
 
   let shown = 0, angle = 0, lastMs = performance.now();

@@ -2,7 +2,7 @@ import * as B from "@babylonjs/core";
 import { buildCanopy } from "../canopy";
 import { buildMedallion } from "../medallion";
 import { ShellBuilder, glowing, surface } from "../shell";
-import type { BridgeLayout, ConsoleSpec, Shell, SpareSpec } from "../layout";
+import { onArc, type BridgeLayout, type ConsoleSpec, type Shell } from "../layout";
 
 /**
  * The panorama bridge, for civilian ships of 600 tons and up: bright, clean
@@ -109,21 +109,15 @@ async function build(scene: B.Scene): Promise<Shell> {
   return { casters: [...room, medallion, ...canopy.frame], glass: [canopy.glass] };
 }
 
+/** A console on the stations' arc, its light bar on the outer end. */
+const onTheArc = (d: number): Omit<ConsoleSpec, "id"> => ({ ...onArc(...C, 4.8, d), width: 1.25, ledSide: d < 0 ? -1 : 1 });
 /** The stations on an arc of radius 4.8 round C, port to starboard, each facing out to the glass. */
 const ORDER = ["comms", "engineering", "piloting", "astrogation", "sensors", "admin"] as const;
 const ANGLES = [-52, -31, -10, 10, 31, 52];
-const CONSOLES: ConsoleSpec[] = ORDER.map((id, i) => {
-  const a = deg(ANGLES[i]!);
-  const [x, z] = ShellBuilder.at(C[0], C[1], 4.8, a);
-  return { id, x, z, faceX: -Math.sin(a), faceZ: -Math.cos(a), width: 1.25, ledSide: a < 0 ? -1 : 1 };
-});
+const CONSOLES: ConsoleSpec[] = ORDER.map((id, i) => ({ id, ...onTheArc(ANGLES[i]!) }));
 
 /** A console nobody works at each end of the arc, one step on from the outermost stations. */
-const SPARES: SpareSpec[] = [-73, 73].map((d) => {
-  const a = deg(d);
-  const [x, z] = ShellBuilder.at(C[0], C[1], 4.8, a);
-  return { x, z, faceX: -Math.sin(a), faceZ: -Math.cos(a), width: 1.25, ledSide: a < 0 ? -1 : 1 };
-});
+const SPARES = [-73, 73].map(onTheArc);
 
 export const PANORAMA: BridgeLayout = {
   id: "panorama",

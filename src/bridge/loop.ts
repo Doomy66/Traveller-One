@@ -8,7 +8,7 @@ import * as B from "@babylonjs/core";
 import { bodiesFor } from "../shared/bases";
 import { gameNow } from "../shared/clock";
 import { kmText } from "../shared/distance";
-import { type Space } from "./space";
+import { type Space, drawAfter, DRAW_SKY } from "./space";
 import { buildOutside, driveOutside } from "./outside";
 import { spareConsoles, showIndicator, type Console } from "./consoles";
 import type { BridgeLayout, Shell } from "./layout";
@@ -39,13 +39,14 @@ import { startState } from "../shared/newgame";
 /** The bridge as built (main.ts), and the line of text over it (`say`), taken off again by `unsay`. */
 export interface Room {
   scene: B.Scene; camera: B.UniversalCamera; layout: BridgeLayout; space: Space; shell: Shell; consoles: Console[]; lights: B.PointLight[];
-  people: People; seatAll: (crew: readonly Person[]) => Promise<void>; glow: B.GlowLayer; say: (text: string) => void; unsay: () => void; stage: (text: string) => void;
+  people: People; seatAll: (crew: readonly Person[]) => Promise<void>; say: (text: string) => void; unsay: () => void; stage: (text: string) => void;
 }
 
 /** The game played on the bridge, once the universe is read: from here on, for as long as the window is open. */
-export function playOn(u: Universe, { scene, camera, layout, space, shell, consoles, lights, people, seatAll, glow, say, unsay, stage }: Room): void {
+export function playOn(u: Universe, { scene, camera, layout, space, shell, consoles, lights, people, seatAll, say, unsay, stage }: Room): void {
   const jumpSpace = buildJumpSpace(scene);
-  glow.addExcludedMesh(jumpSpace.mesh);
+  // Behind everything, so only what is seen of it through the windows is worked out: it was drawn first, all of it.
+  drawAfter(jumpSpace.mesh, DRAW_SKY);
   // In jump space the bridge is lit only by what is outside: a light just
   // beyond the canopy, coloured and pulsing with it.
   const jumpLight = new B.PointLight("jumpLight", new B.Vector3(...layout.jumpLight), scene);

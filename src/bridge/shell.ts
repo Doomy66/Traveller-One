@@ -141,5 +141,7 @@ export function glowing(scene: B.Scene, name: string, rgb: [number, number, numb
   const m = new B.StandardMaterial(name, scene);
   m.emissiveColor = new B.Color3(...rgb).scale(strength);
   m.disableLighting = true;
+  // Seen from both sides, as a surface is: a strip in a ceiling faces down.
+  m.backFaceCulling = false;
   return m;
 }

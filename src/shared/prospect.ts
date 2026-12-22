@@ -524,11 +524,12 @@ export function planMining(o: {
 /** "12.4 t: 9.1 t Common Ore, 3.3 t Uncommon Ore" */
 export function oreText(tons: Record<number, number>): string {
   const parts = [ORE.radioactives, ORE.crystals, ORE.uncommon, ORE.common].filter((k) => (tons[k] ?? 0) > 0)
-    .map((k) => `${fmt(tons[k]!)} t ${ORE_NAME[k]}`);
+    .map((k) => `${fmtTons(tons[k]!)} t ${ORE_NAME[k]}`);
   const all = Object.values(tons).reduce((a, b) => a + b, 0);
-  return parts.length ? `${fmt(all)} t: ${parts.join(", ")}` : "nothing";
+  return parts.length ? `${fmtTons(all)} t: ${parts.join(", ")}` : "nothing";
 }
-const fmt = (t: number) => (Math.round(t * 10) / 10).toLocaleString(undefined, { maximumFractionDigits: 1 });
+/** Tons to a tenth, with thousands separators. */
+export const fmtTons = (t: number) => (Math.round(t * 10) / 10).toLocaleString(undefined, { maximumFractionDigits: 1 });
 
 /** The work's label on the HUD. */
 export const miningLabel = (site: string, belt: string) => `Mining ${site}, ${belt}`;
@@ -644,7 +645,7 @@ export function prospectAfter(ship: ShipState, done: readonly Omit<Task, "kind">
         return { ...s, mined, seenRadio: true, worked: true, ...(mined >= s.tons - 0.05 ? { seenTons: true as const } : {}) };
       });
       const stopped = ran.length < p.days.length ? "stopped" : p.why;
-      const line = `${hoursText(k.hours)} mining ${siteName}, ${p.belt}: ${oreText(all)}${waste >= 0.1 ? `; ${fmt(waste)} t of ${p.leftOre ?? "Common Ore"} left on the rock` : ""}${stopped ? ` (${stopped})` : ""}.`;
+      const line = `${hoursText(k.hours)} mining ${siteName}, ${p.belt}: ${oreText(all)}${waste >= 0.1 ? `; ${fmtTons(waste)} t of ${p.leftOre ?? "Common Ore"} left on the rock` : ""}${stopped ? ` (${stopped})` : ""}.`;
       // Dated by the last day dug (the log reads newest first: the job's start date put it below its own days' dice).
       log.push(`${(part ?? ran[ran.length - 1])?.date ?? date} ${line}`);
       hud.push(line);

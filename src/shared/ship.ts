@@ -6,8 +6,8 @@
  * ship. Chosen on the terminal's Settings tab; kept in localStorage, and both
  * windows reload when it changes.
  */
+import { CONCEALED_MANOEUVRE_DRIVE } from "@shipdesign/rules/drives";
 import farTrader from "@shipdesign/catalogue/Far-Trader.ship?raw";
-import swan from "./designs/Swan.ship?raw";
 import fuelSkimmer from "./designs/Fuel-Skimmer.ship?raw";
 import { parse, serialise } from "@shipdesign/io/save";
 import { CATALOGUE } from "@shipdesign/catalogue/index";
@@ -115,19 +115,23 @@ export function countermeasuresOf(d: Pick<Design, "systems">): 0 | 4 | 6 {
 /** The DM a sensor suite gives every check made with it (Core p181). */
 export const SENSOR_DM: Readonly<Record<string, number>> = { basic: -4, civilian: -2, military: 0, improved: 1, advanced: 2 };
 
-function thrustOf(d: Design): number {
+/** A design's Thrust: its manoeuvre drive's, halved (rounded down) if it is concealed (High Guard), and a high-burn thruster's. */
+export function thrustOf(d: Design): number {
   const m = d.manoeuvre;
-  const drive = m === undefined ? 0 : typeof m === "number" ? m : m.thrust * (m.concealed ? 0.5 : 1);
+  const drive = m === undefined ? 0 : typeof m === "number" ? m : m.concealed ? Math.floor(m.thrust * CONCEALED_MANOEUVRE_DRIVE.thrustFactor) : m.thrust;
   return drive + (d.highBurnThruster?.thrust ?? 0);
 }
 
-function jumpOf(d: Design): number {
+export function jumpOf(d: Design): number {
   const j = d.jump;
   return j === undefined ? 0 : typeof j === "number" ? j : j.rating;
 }
 
 /** Tons of a per-ton system in a design. */
-const perTonOf = (d: Design, k: string) => (d.systems ?? []).reduce((t, x) => t + ("perTon" in x && x.perTon === k ? x.tons ?? 0 : 0), 0);
+export const perTonOf = (d: Pick<Design, "systems">, k: string): number => (d.systems ?? []).reduce((t, x) => t + ("perTon" in x && x.perTon === k ? x.tons ?? 0 : 0), 0);
+
+/** How many of a system that comes by the piece. */
+export const flatCount = (d: Pick<Design, "systems">, id: string): number => (d.systems ?? []).reduce((t, x) => t + ("flat" in x && x.flat === id ? x.quantity ?? 1 : 0), 0);
 
 /** The hold, the fuel tanks and the hidden compartments of a design, the fuel tank compartments in the tanks (above). */
 export function holdAndTanks(d: Design, s: ReturnType<typeof sheet>): { cargoCapacity: number; fuelCapacity: number; concealedTons: number; fuelCompartmentTons: number } {
@@ -200,8 +204,7 @@ function shipFrom(text: string, name: string, military?: boolean): Ship {
     plantFuelPerHour: design.powerPlant.weeks > 0 ? s.fuel.powerPlant / (design.powerPlant.weeks * 7 * 24) : 0,
     // Streamlined ships have fuel scoops built in (Core p185); others only if the design fits them.
     fuelScoops: design.hull.configuration === "streamlined" || (design.systems ?? []).some((x) => "fuelScoops" in x),
-    processorTons: (design.systems ?? []).reduce(
-      (t, x) => t + ("perTon" in x && x.perTon === "fuelProcessor" ? x.tons ?? 0 : 0), 0),
+    processorTons: perTonOf(design, "fuelProcessor"),
     streamlined: design.hull.configuration === "streamlined",
     streamline: HULL_CONFIGURATIONS[design.hull.configuration]?.streamlined ?? "partial",
     // Screens (meson, nuclear damper) are no weapon: combat/ships.ts mountsOf leaves them out too.
@@ -217,13 +220,13 @@ function shipFrom(text: string, name: string, military?: boolean): Ship {
     doubleOccupancy: design.doubleOccupancy === true,
     lowBerths: design.lowBerths ?? 0,
     designedFor: { high: s.passengers.high, middle: s.passengers.middle, low: s.passengers.low },
-    medicalBays: (design.systems ?? []).reduce((t, x) => t + ("flat" in x && x.flat === "medicalBay" ? x.quantity ?? 1 : 0), 0),
-    brigs: (design.systems ?? []).reduce((t, x) => t + ("flat" in x && x.flat === "brig" ? x.quantity ?? 1 : 0), 0),
+    medicalBays: flatCount(design, "medicalBay"),
+    brigs: flatCount(design, "brig"),
     repairDrones: (design.systems ?? []).some((x) => "perTon" in x && x.perTon === "repairDrones"),
     sensors: design.sensors ?? "basic",
     sensorDM: SENSOR_DM[design.sensors ?? "basic"] ?? -4,
     countermeasures: countermeasuresOf(design),
-    miningDrones: (design.systems ?? []).reduce((t, x) => t + ("flat" in x && x.flat === "miningDrones" ? x.quantity ?? 1 : 0), 0),
+    miningDrones: flatCount(design, "miningDrones"),
     mineralSuite: (design.systems ?? []).some((x) => "flat" in x && x.flat === "mineralDetectionSuite"),
     processing: s.software.processing,
     software: (design.software ?? []).map((x) => ({ software: x.software, level: x.level ?? 0 })),
@@ -253,12 +256,12 @@ function normal(text: string): string {
   return d ? serialise(d) : text;
 }
 
-/** The game's own designs, saved from the designer (src/shared/designs): the Swan, an 800-ton jump-3 merchant. */
-const OWN_DESIGNS: readonly string[] = [swan, fuelSkimmer];
+/** The game's own designs, saved from the designer (src/shared/designs): the Fuel Skimmer. */
+const OWN_DESIGNS: readonly string[] = [fuelSkimmer];
 
 /**
  * Every design: the designer's four High Guard fixtures and its catalogue, and the game's own, smallest first. One of a
- * name: the designer's where it has the design too (its catalogue took in the Swan, and the list showed it twice).
+ * name: the designer's where it has the design too.
  */
 const DESIGNER: readonly { name: string; tons: number; text: string }[] = [
   ...[FREE_TRADER, SCOUT_COURIER, PATROL_CORVETTE, DESTROYER_ESCORT].map((d) => ({ name: d.name, tons: d.hull.tons, text: normal(serialise(d)) })),

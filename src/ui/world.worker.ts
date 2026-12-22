@@ -11,12 +11,14 @@
  * page), so if its plate changes this must follow; world.ts checks one against the
  * other when developing with VITE_CHECK_PLATE=1.
  */
+import { cloudMap, worldSurface } from "./surface";
 import { errText } from "../shared/text";
 import { planetDetail } from "@planethex/gen/detail";
-import { newPlanet, parseUwp } from "@planethex/planet";
+import { parseUwp } from "@planethex/planet";
 import { buildSurface, shaderFor } from "@planethex/surface";
 import { cloudAt } from "@planethex/gen/cloud";
-import { locate, faceWeights, ICO_FACES, ICO_VERTICES } from "@planethex/grid/icosahedron";
+import { NET_H, NET_W, netTriangle, onNet } from "../shared/icosanet";
+import { locate, ICO_FACES, ICO_VERTICES } from "@planethex/grid/icosahedron";
 import { starportSite } from "@planethex/gen/site";
 import { populationShares, settlementCount, settlementNames, settlementSites } from "@planethex/gen/settle";
 import { openHeightField, type OpenHeightField } from "@planethex/gen/field";
@@ -121,9 +123,7 @@ const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
 
 function draw(job: PlateJob): PlateDone {
   const t0 = performance.now();
-  const detail = planetDetail(job.seed, job.uwp, job.settings);
-  const planet = Object.assign(newPlanet(job.seed), { name: job.name, uwp: job.uwp }, job.settings);
-  const surface = buildSurface(planet, detail, 12);
+  const { detail, surface } = worldSurface(job.seed, job.uwp, job.name, job.settings);
   const shade = shaderFor(surface, "orbital");
 
   const table = new Float64Array(20 * FACE_POINTS);
@@ -169,20 +169,7 @@ function draw(job: PlateJob): PlateDone {
 
   const tColour = performance.now();
   // Cloud cover from PlanetHex's cloud model, as world.ts samples it.
-  let cloud: Uint8ClampedArray<ArrayBuffer> | null = null;
-  if (surface.clouds.cover > 0.01) {
-    const cw = job.clouds, ch = cw / 2;
-    cloud = new Uint8ClampedArray(new ArrayBuffer(cw * ch));
-    for (let y = 0; y < ch; y++) {
-      const lat = (0.5 - (y + 0.5) / ch) * Math.PI;
-      const cl = Math.cos(lat), sl = Math.sin(lat);
-      for (let x = 0; x < cw; x++) {
-        const lon = ((x + 0.5) / cw - 0.5) * 2 * Math.PI;
-        const c = cloudAt(surface.clouds, [cl * Math.cos(lon), sl, cl * Math.sin(lon)]);
-        cloud[y * cw + x] = Math.round(Math.max(0, Math.min(1, c)) * 220);
-      }
-    }
-  }
+  const cloud = cloudMap(surface.clouds, job.clouds);
   const tCloud = performance.now();
   // The ground's slope and its open water (planetshade.ts). The sea is level; the land's slopes are scaled so the
   // steepest thirtieth of them are as steep as the picture can hold, whatever the world's roughness.
@@ -272,20 +259,12 @@ function cityLights(job: PlateJob, surface: ReturnType<typeof buildSurface>, peo
 
 const dotOf = (a: readonly number[], b: readonly number[]) => a[0]! * b[0]! + a[1]! * b[1]! + a[2]! * b[2]!;
 
-/** Each face's corners in the unfolded net (PlanetHex grid.ts netTriangle): 5.5 face edges wide, three rows of triangles. */
-const H = Math.sqrt(3) / 2, NET_W = 5.5, NET_H = 3 * H;
-function netTriangle(f: number): [[number, number], [number, number], [number, number]] {
-  const { group, column: k } = ICO_FACES[f]!;
-  switch (group) {
-    case "north-cap": return [[k + 0.5, 0], [k, H], [k + 1, H]];
-    case "north-band": return [[k, H], [k + 0.5, 2 * H], [k + 1, H]];
-    case "south-band": return [[k + 0.5, 2 * H], [k + 1.5, 2 * H], [k + 1, H]];
-    default: return [[k + 1, 3 * H], [k + 1.5, 2 * H], [k + 0.5, 2 * H]];
-  }
-}
-
 /** The open-ended field for a world (PlanetHex gen/field.ts), kept while the same world is asked for again. */
 let deep: { key: string; field: OpenHeightField; cache: Map<number, number> } | null = null;
+
+/** The last world drawn as a net, kept: a map comes in many tiles, and building the world each time was most of the work. */
+let netWorld: { key: string; detail: ReturnType<typeof planetDetail>; surface: ReturnType<typeof buildSurface>; shade: ReturnType<typeof shaderFor>;
+  site: ReturnType<typeof starportSite> | undefined; places?: Place[]; base?: [number, number][] } | null = null;
 
 /**
  * PlanetHex's segmented map (its ui/map.ts net) as pixels, any part of it at any size: for each pixel, the face whose
@@ -293,23 +272,13 @@ let deep: { key: string; field: OpenHeightField; cache: Map<number, number> } | 
  * the sphere. The ground is worked out to the depth the pixels can show: from the world's built field while that is
  * fine enough (128 steps a face edge), and past that from its open-ended field, the same heights carried on down
  * (as PlanetHex's own close-up view does), so zooming in shows new detail rather than a stretched picture.
+ * Outside the net it is transparent, and the clouds are laid on. For Sensors' Planet tab.
  */
-/** The last world drawn as a net, kept: a map comes in many tiles, and building the world each time was most of the work. */
-let netWorld: { key: string; detail: ReturnType<typeof planetDetail>; surface: ReturnType<typeof buildSurface>; shade: ReturnType<typeof shaderFor>;
-  site: ReturnType<typeof starportSite> | undefined; places?: Place[]; base?: [number, number][] } | null = null;
-
-  /**
-   * The surface as PlanetHex's segmented map instead (Sensors' Planet tab): the icosahedron's twenty faces unfolded
-   * into its zigzag net, `width` pixels across, every pixel sampled from the height field (no hexes), clouds laid on,
-   * and outside the net transparent.
-   */
 function drawNet(job: PlateJob): PlateDone {
   const t0 = performance.now();
   const wkey = `${job.seed}|${job.uwp}|${job.settings.orbitAu}|${job.settings.luminosity}`;
   if (netWorld?.key !== wkey) {
-    const detail0 = planetDetail(job.seed, job.uwp, job.settings);
-    const planet = Object.assign(newPlanet(job.seed), { name: job.name, uwp: job.uwp }, job.settings);
-    const surface0 = buildSurface(planet, detail0, 12);
+    const { detail: detail0, surface: surface0 } = worldSurface(job.seed, job.uwp, job.name, job.settings);
     netWorld = { key: wkey, detail: detail0, surface: surface0, shade: shaderFor(surface0, "orbital"), site: undefined };
   }
   const { detail, surface, shade } = netWorld;
@@ -386,13 +355,7 @@ function drawNet(job: PlateJob): PlateDone {
   if (job.mark && netWorld.site === undefined) netWorld.site = starportSite(surface.grid, surface.heights, surface.seaLevel);
   const site = job.mark ? netWorld.site : null;
   if (site) {
-    const c = surface.grid.cells[site.cell]!.centre;
-    for (let f = 0; f < 20; f++) {
-      const w = faceWeights(f, c);
-      if (!w || w.some((x) => x < -1e-6)) continue;
-      const [a, b, cc] = tris[f]!;
-      marks.push([((w[0] * a[0] + w[1] * b[0] + w[2] * cc[0]) - view.x) * px, ((w[0] * a[1] + w[1] * b[1] + w[2] * cc[1]) - view.y) * px]);
-    }
+    marks.push(...onNet(surface.grid.cells[site.cell]!.centre).map(([x, y]): [number, number] => [(x - view.x) * px, (y - view.y) * px]));
   }
   // Its settlements, placed as PlanetHex's map places them (main.ts placeCities): the starport the first city, the rest
   // spread over the most habitable ground around it, named in the world's one voice, sharing its people by rank.
@@ -405,18 +368,8 @@ function drawNet(job: PlateJob): PlateDone {
       const taken = port ? [port.cell] : [];
       const sites = wanted ? settlementSites(surface.grid, surface.heights, surface.seaLevel, surface.biome, surface.caps, wanted - taken.length, taken) : [];
       const shares = populationShares(wanted, detail.population ?? 0), names = settlementNames(job.seed, wanted);
-      const onNet = (cell: number): [number, number][] => {
-        const c = surface.grid.cells[cell]!.centre, at: [number, number][] = [];
-        for (let f = 0; f < 20; f++) {
-          const w = faceWeights(f, c);
-          if (!w || w.some((x) => x < -1e-6)) continue;
-          const [a, b, cc] = tris[f]!;
-          at.push([w[0] * a[0] + w[1] * b[0] + w[2] * cc[0], w[0] * a[1] + w[1] * b[1] + w[2] * cc[1]]);
-        }
-        return at;
-      };
       netWorld.places = [...taken, ...sites].map((cell, rank) => ({
-        name: rank < taken.length ? "Starport" : names[rank] ?? "", people: shares[rank] ?? 0, port: rank < taken.length, at: onNet(cell),
+        name: rank < taken.length ? "Starport" : names[rank] ?? "", people: shares[rank] ?? 0, port: rank < taken.length, at: onNet(surface.grid.cells[cell]!.centre),
       }));
     }
     places = netWorld.places;
@@ -436,16 +389,7 @@ function drawNet(job: PlateJob): PlateDone {
       land.sort((a, b) => b.rough - a.rough || a.id - b.id);
       const pool = land.slice(0, Math.max(1, Math.ceil(land.length / 3)));
       const pick = pool.length ? pool[Math.floor(mixedUnit(`${job.seed}|corsair|spot`) * pool.length)]! : null;
-      netWorld.base = [];
-      if (pick) {
-        const c = cells[pick.id]!.centre;
-        for (let f = 0; f < 20; f++) {
-          const w = faceWeights(f, c);
-          if (!w || w.some((x) => x < -1e-6)) continue;
-          const [a, b, cc] = tris[f]!;
-          netWorld.base.push([w[0] * a[0] + w[1] * b[0] + w[2] * cc[0], w[0] * a[1] + w[1] * b[1] + w[2] * cc[1]]);
-        }
-      }
+      netWorld.base = pick ? onNet(cells[pick.id]!.centre) : [];
     }
     base = netWorld.base;
   }

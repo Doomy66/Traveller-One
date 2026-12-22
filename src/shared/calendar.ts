@@ -23,6 +23,18 @@ export function addDays(date: string, days: number): string {
   return formatImperialDate({ day, year });
 }
 
+/** The date some days on from the game's own date and hour. */
+export const dateAfter = (g: { date: string; hour: number }, days: number): string => addDays(g.date, Math.floor(g.hour / 24 + days));
+
+/** The date and hour of an hour from the epoch, counted from a date the game has now. */
+export function dateAtHour(g: { date: string }, h: number): { date: string; hour: number } {
+  const day = Math.floor(h / 24);
+  return { date: addDays(g.date, day - dayOf(g.date)), hour: h - day * 24 };
+}
+
+/** "14:30", for a time in whole minutes. */
+export const hhmm = (mins: number): string => `${String(Math.floor(mins / 60)).padStart(2, "0")}:${String(mins % 60).padStart(2, "0")}`;
+
 /** The four-week period that pay, maintenance, the mortgage, a port's market and its offers go by. */
 export const PERIOD_DAYS = 28;
 

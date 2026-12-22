@@ -112,7 +112,6 @@ function spareRow(r: Roster, i: number): string {
 /** Who sits at each console of the bridge. */
 function seatsHtml(): string {
   const seats = seatsFor(S.crew);
-  const at = (n: number) => (n >= 0 ? `+${n}` : `−${-n}`);
   // The spare consoles of the bridge the ship has now, and any taken on another bridge (so they can be cleared).
   const spareNames = SPARE_SEATS[bridgeOf(SHIP, readSettings().bridge)];
   const spares: { seat: SeatId; label: string }[] = spareNames.map((label, n) => ({ seat: `spare${n}` as SeatId, label }));
@@ -122,7 +121,7 @@ function seatsHtml(): string {
   const row = (seat: SeatId, label: string, spare: boolean) => {
     const i = seats[seat], chosen = S.crew.findIndex((m) => m.seat === seat);
     // At a spare, the work is the sitter's own role's.
-    const work = (m: CrewMember) => { const st = spare ? roleStation(m) : (seat as StationId); return st ? at(rollFor(m, st)) : "no role"; };
+    const work = (m: CrewMember) => { const st = spare ? roleStation(m) : (seat as StationId); return st ? signed(rollFor(m, st)) : "no role"; };
     const auto = spare ? "Nobody" : `Automatic${chosen < 0 && i !== undefined ? `: ${esc(S.crew[i]!.name)}` : chosen < 0 ? ": nobody" : ""}`;
     const opts = [`<option value="auto"${chosen < 0 ? " selected" : ""}>${auto}</option>`,
       ...S.crew.map((m, k) => `<option value="${k}"${chosen === k ? " selected" : ""}>${esc(m.name)}, ${esc(rolesText(m) || "no role")} (${spare ? `as ${esc(roleStation(m) ? station(roleStation(m)!).label : "nothing")}, ` : ""}${work(m)})</option>`)];

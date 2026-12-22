@@ -28,7 +28,7 @@ import { devFight } from "./training";
 import { sensors } from "./sensors";
 import { charGenReturned } from "./chargen";
 import { admin } from "./admin";
-import { engineering } from "./engineering";
+import { engineering, shipBack } from "./engineering";
 import { newGameSetup } from "./newgame";
 import { settingsPanel } from "./settingspanel";
 import { fastForwardNext, fastForwarding } from "../shared/fastforward";
@@ -180,11 +180,12 @@ loadUniverse((t) => { V.universeNote = t; if (!S.universe) { content.className =
   crewFixes(S, !!stored);
   // Characters saved in the Char-Gen window come back here.
   window.traveller?.onCharGenReturned?.(charGenReturned);
+  window.traveller?.onShipReturned?.(shipBack);
   // Paid from the bridge, some of the crew's pay is put by on their record there: read again here.
   window.addEventListener("storage", (e) => { if (e.key === CREW_KEY) crewChanged(S); });
   // Another ship design may hold less fuel.
   if (S.game.ship.fuel > SHIP.fuelCapacity) {
-    S.game = { ...S.game, ship: { ...S.game.ship, fuel: SHIP.fuelCapacity } };
+    S.game = { ...S.game, ship: { ...S.game.ship, fuel: SHIP.fuelCapacity, unrefined: Math.min(S.game.ship.unrefined ?? 0, SHIP.fuelCapacity) } };
     writeGame(S.game);
   }
   // A fight saved mid-way: brought up to the player's next choice (the pirates' moves played out).

@@ -336,14 +336,7 @@ export function portGround(seed: string, uwp: string, name: string, settings: { 
   // PlanetHex's site is coastal on its coarse grid, whose cells are hundreds of km across: find the
   // real shore near it (the nearest sea within 400 km) and come to the port a few km inland of it.
   if (!placed && sea > 0 && heightAt(centre, latticeFor(2)) > sea) {
-    const n = latticeFor(4);
-    let nearest: { km: number; bearing: number } | null = null;
-    for (let b = 0; b < 36; b++) {
-      const bearing = (b / 36) * Math.PI * 2;
-      for (let km = 4; km <= 400 && (!nearest || km < nearest.km); km += 4) {
-        if (heightAt(along(centre, km, bearing), n) <= sea) { nearest = { km, bearing }; break; }
-      }
-    }
+    const nearest = seek(centre, (h) => h <= sea, latticeFor(4), 4, 400);
     if (nearest) {
       // Walk back from the water to the first dry ground a little way in.
       const n2 = latticeFor(0.25);

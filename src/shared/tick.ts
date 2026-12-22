@@ -13,9 +13,9 @@ import { crewUnsaved, writeCrew, readCrew } from "./crewstore";
 import { parsecs, type Universe } from "./universe";
 import { clockHours } from "./calendar";
 import { type GameState } from "./game";
-import { type CrewMember } from "./crew";
+import { type CrewMember, backAboard } from "./crew";
 import { applyFaults, driveOut, unpowered, autoPayMaintenance, rollPoorMaintenance, overhaulNotice, tallyUpkeep } from "./upkeep";
-import { hurtInLanding, backAboard, postsPaid, pooledInLine, termsServed, healed, refusersLeave, walkOff, powerTick, type TermServed } from "./crewlife";
+import { hurtInLanding, postsPaid, pooledInLine, termsServed, healed, refusersLeave, walkOff, powerTick, type TermServed } from "./crewlife";
 import type { TermPlan, AnagathicsPay } from "./ageing";
 import { payDay } from "./payroll";
 import { autoPayMortgage, repossessIfDue } from "./mortgage";
@@ -35,7 +35,7 @@ import { sosTick } from "./sos";
 import { placeFinds, struckGo, chaseStep, holdClear } from "./pursuit";
 import { thrustChanged } from "./course";
 import { startFight, lawFleet, huntersCome } from "./fights";
-import { progress, tripPosition, shipPlace, positionOf } from "./travel";
+import { progress, tripPosition, shipPlace, positionOf, isBerthed } from "./travel";
 import { times31 } from "./seeded";
 import { storyOver } from "./ending";
 import { missionLine, withHud } from "./hudlines";
@@ -288,7 +288,7 @@ export function outThere(P: Play, on: Screens): void {
   const ohn = overhaulNotice(P.game);
   if (ohn) { keep(P, stopFastForward(ohn)); }
   // A patron's betrayal (patrons.ts, roll 66): arrived in the system the job was for, out in space, the ambush is sprung.
-  if (!P.game.ship.combat && P.game.ship.loc.mode !== "docked" && P.game.ship.loc.mode !== "landed") {
+  if (!P.game.ship.combat && !isBerthed(P.game.ship.loc)) {
     const t = springTrap(P.game) ?? springBait(P.game);
     if (t) { keep(P, miningStopped(P.game, startFight(t.g, P.crew, P.universe!, t.seed, { cause: t.cause, surprise: true }))); on.fight(); return; }
     // A pirate who found the lost ship with us turns on us (missionplay.ts): pirates, so the fight is lawful.
@@ -296,14 +296,14 @@ export function outThere(P: Play, on: Screens): void {
     if (rv) { keep(P, miningStopped(P.game, startFight(rv.g, P.crew, P.universe!, rv.seed, { cause: rv.cause, range: "medium" }))); on.fight(); return; }
   }
   // A corsair base's ships come out for us (basedefence.ts), under way or not, but not at a berth.
-  if (!P.game.ship.combat && !P.game.ship.jump && !P.game.ship.event && !P.game.ship.court && (P.game.ship.trip || (P.game.ship.loc.mode !== "docked" && P.game.ship.loc.mode !== "landed"))) {
+  if (!P.game.ship.combat && !P.game.ship.jump && !P.game.ship.event && !P.game.ship.court && (P.game.ship.trip || !isBerthed(P.game.ship.loc))) {
     const b = springBase(P.game, hereOf(P.universe!, P.game));
-    if (b?.fight) { const { seed, ...how } = b.fight; keep(P, miningStopped(P.game, startFight(b.g, P.crew, P.universe!, seed, { ...how, group: "force" }))); on.fight(); return; }
+    if (b?.fight) { const { seed, ...how } = b.fight; keep(P, miningStopped(P.game, startFight(b.g, P.crew, P.universe!, seed, { ...how, group: "force", strike: true }))); on.fight(); return; }
     if (b) { keep(P, b.g); }
     // Whoever is waiting for the ship in our charge (escort.ts): they see what they are up against first.
     const w = springAmbush(P.game);
     if (w) {
-      keep(P, miningStopped(P.game, startFight(w.g, P.crew, P.universe!, w.seed, { cause: w.cause, atH: w.atH, wary: true, ...(w.raiders ? { foe: "raiders" as const, orders: true } : {}) })));
+      keep(P, miningStopped(P.game, startFight(w.g, P.crew, P.universe!, w.seed, { cause: w.cause, atH: w.atH, wary: true, strike: true, ...(w.raiders ? { foe: "raiders" as const, orders: true } : {}) })));
       if (P.game.ship.combat) { on.fight(); return; }
     }
   }

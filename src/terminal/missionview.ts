@@ -13,13 +13,14 @@
  * The right panel adds the briefing, the goals with their pay, and the kind's own section (the search, the target
  * ship, the area).
  */
+import { isBerthed } from "../shared/travel";
 import { tonsOf } from "../shared/trade/cargo";
 import { missionShipId } from "../shared/contactid";
 import { cap, cr, andList, possessive, plural } from "../shared/text";
 import { type GameState } from "../shared/game";
-import { dayOf, clockHours } from "../shared/calendar";
+import { dayOf, clockHours, dateAtHour } from "../shared/calendar";
 import { missionText, crimeOf, lateDelivery, reportsAt, regularOf, type Patron } from "../shared/patrons";
-import { SALVAGE_SHARE, salvageOf, goalsPay, goalsEarned, hourText, contractWith, cargoWorth, cargoInHer, whenOf as missionWhen, type Goal } from "../shared/missions";
+import { SALVAGE_SHARE, salvageOf, goalsPay, goalsEarned, hourText, contractWith, cargoWorth, cargoInHer, type Goal } from "../shared/missions";
 import { goalsOf, handInOf, heldFor, missionComplete, reportHere, reportLate, reportPay, captivesOf, rescuedOf, uncovered, fitToMove, besideBlock, wreckOf, neverMoved, TOO_FAR, HER_FAULT, targetWhere, scoutWord } from "../shared/missionplay";
 import { letterCoversStop, prizeCrewFrom } from "../shared/marque";
 import { authorityOf, honourTitle, lawNow, officialName } from "../shared/law";
@@ -28,7 +29,7 @@ import { isGone } from "../shared/traffic";
 import type { CrewMember } from "../shared/crew";
 import { escortHeld } from "../shared/escort";
 import { actButton, type Act } from "./html";
-import { basesAt, BASE_MARK, type Station } from "../shared/bases";
+import { basesAt, BASE_MARK, servesIn, type Station } from "../shared/bases";
 import type { Universe, World } from "../shared/universe";
 import { S } from "./session";
 import { inspectionBlock } from "../shared/tasks";
@@ -37,9 +38,10 @@ import { inspectionBlock } from "../shared/tasks";
  * A contact met at a naval, scout or corsair base: the base's mark from the star map after their name, its kind on
  * hover; one more for each honours level their jobs have brought us (honours.ts; the user's, 19 December 2026).
  */
-export const baseMark = (station: Station | undefined, done = 0): string => {
-  const b = station ? BASE_MARK[station] : undefined, level = station === "naval" || station === "scout" ? honourOf(done) : 0;
-  return b ? ` <span class="base-mark" style="color:${b.ink}" title="Met at a ${b.name}${level ? `; ${honourTitle(station as "naval" | "scout", level).toLowerCase()} for their jobs` : ""}">${b.glyph.repeat(1 + level)}</span>` : "";
+export const baseMark = (x: { station?: Station; service?: "scout" }, done = 0): string => {
+  const service = servesIn(x), b = service ? BASE_MARK[service] : x.station ? BASE_MARK[x.station] : undefined, level = service ? honourOf(done) : 0;
+  const met = x.station ? BASE_MARK[x.station].name : "";
+  return b ? ` <span class="base-mark" style="color:${b.ink}" title="${x.service ? `A scout, met at a ${met}` : `Met at a ${met}`}${level ? `; ${honourTitle(service!, level).toLowerCase()} for their jobs` : ""}">${b.glyph.repeat(1 + level)}</span>` : "";
 };
 
 export interface MissionContext {
@@ -119,7 +121,7 @@ export function missionViews(c: MissionContext) {
     const w = c.world?.(p.at), base = w ? basesAt(w).find((b) => b.kind === p.station) : undefined;
     return `the ${p.where} ${base?.title ?? (p.station === "naval" ? "Naval Base" : "Scout Base")}`;
   };
-  const head = (p: Patron) => `<b>${esc(p.who)}${baseMark(p.station, regularOf(g.ship.regulars, p)?.done)}</b><span class="m">${esc(p.title)}${p.mission.official && !p.station ? `, an official of ${esc(officialName(p.mission.official, p.where))}` : ""}${p.regular ? `, a regular${p.rate ? ` (${p.rate} times the pay)` : ""}` : ""}; ${p.regular ? "called on" : "met"} at ${esc(metAt(p))} on ${p.met}</span>`;
+  const head = (p: Patron) => `<b>${esc(p.who)}${baseMark(p, regularOf(g.ship.regulars, p)?.done)}</b><span class="m">${esc(p.title)}${p.mission.official && !p.station ? `, an official of ${esc(officialName(p.mission.official, p.where))}` : ""}${p.regular ? `, a regular${p.rate ? ` (${p.rate} times the pay)` : ""}` : ""}; ${p.regular ? "called on" : "met"} at ${esc(metAt(p))} on ${p.met}</span>`;
   /** What its crime means, for the mark's hover and the right panel. */
   const crimeText = (p: Patron) => {
     const m = p.mission, k = crimeOf(m);
@@ -131,7 +133,7 @@ export function missionViews(c: MissionContext) {
     return `${what}${letter}${m.pardon && m.official ? ` ${cap(officialName(m.official, p.where))} offers a pardon for it on success.` : ""}`;
   };
   /** Whether our letter of marque covers the target at a stop (marque.ts letterCoversStop): null with no letter. */
-  const covers = (s: { at: string; arrive: number }) => { const w = c.world?.(s.at); return w ? letterCoversStop(g, w, missionWhen(g, s.arrive).date) : null; };
+  const covers = (s: { at: string; arrive: number }) => { const w = c.world?.(s.at); return w ? letterCoversStop(g, w, dateAtHour(g, s.arrive).date) : null; };
   const coveredStops = (p: Patron) => (p.mission.target?.route ?? []).filter((s) => covers(s) === "covers").map((s) => s.name);
   /** A job that is a crime: a skull and crossbones before its name, red (the user's, 6 December 2026). */
   const crimeMark = (p: Patron) => (crimeOf(p.mission) ? `<span class="crime-mark" title="${esc(crimeText(p))}" aria-label="${esc(crimeText(p))}">\u2620\ufe0e</span> ` : "");
@@ -175,7 +177,7 @@ export function missionViews(c: MissionContext) {
       m.kind === "secret" ? "don't ask what it is: it would not pass a search" : m.kind === "dangerous" ? "hazardous: it may damage the ship" : m.kind === "person" ? "a stateroom for the passenger" : "",
       salvageNote(p),
       // The service's time (patrons.ts timed): said, so the longer days read as theirs.
-      p.span ? `${p.station === "naval" ? "the Navy's" : "the Scouts'"} time: ${p.noLimit ? "no time limit" : `${m.days} days`}, not the usual ${p.span} days` : "",
+      p.span ? `${servesIn(p) === "naval" ? "the Navy's" : "the Scouts'"} time: ${p.noLimit ? "no time limit" : `${m.days} days`}, not the usual ${p.span} days` : "",
       m.pardon ? `a pardon offered from ${officialName(m.official ?? "", p.where)} for any success` : "",
       live && m.official && contractWith(g, m.official) ? `safe conduct at ${p.station ? `the ${p.station} base at ` : ""}${p.where} while it runs` : "",
       live && m.to === g.at && !m.goals && inspectionBlock(g) ? "here: it comes off once the inspection is done" : "",
@@ -188,7 +190,7 @@ export function missionViews(c: MissionContext) {
     // In the right system but berthed at the wrong place (a base, not the starport, or the other way round): said so.
     // A base's job counts any base of its kind and power as the right system.
     const hereW = c.world?.(g.at), rightSystem = g.at === h.at || (!!h.station && !!hereW && reportsAt(p, hereW, h.station, c.world));
-    const berth = !g.ship.trip && !g.ship.jump && rightSystem && (g.ship.loc.mode === "docked" || g.ship.loc.mode === "landed");
+    const berth = !g.ship.trip && !g.ship.jump && rightSystem && isBerthed(g.ship.loc);
     const wrong = berth && !h.onArrival ? ` <span class="loss">Not from this berth: ${h.station === "corsair" ? "land at the corsair base" : h.station ? `dock at the ${h.station} base` : "dock or land at the starport"}.</span>` : "";
     // A world that has exiled us turns us away: said wherever the job has to go (the corners run, 18 December 2026).
     const shut = (to: string) => ((g.ship.exiled ?? []).includes(to) ? " (it has exiled us, and will turn us away)" : "");
@@ -209,7 +211,7 @@ export function missionViews(c: MissionContext) {
     const h = clockHours(g), i = t.route.findIndex((s) => s.leave > h), s = t.route[i];
     if (!s) return `The ${t.name} has left the last stop we know of.`;
     if (s.arrive <= h && s.at === g.at && isGone(g, missionShipId(p.id, "target"))) return `The ${t.name} slipped away from us, and is off our sensors.`;
-    return `The ${t.name} is ${s.arrive <= h ? "in" : `due ${i ? "next" : "first"} in`} the ${s.name} system${s.arrive <= h ? " now" : `, ${t.exact ? hourText(g, s.arrive) : `about ${missionWhen(g, s.arrive).date}`}`}.`;
+    return `The ${t.name} is ${s.arrive <= h ? "in" : `due ${i ? "next" : "first"} in`} the ${s.name} system${s.arrive <= h ? " now" : `, ${t.exact ? hourText(g, s.arrive) : `about ${dateAtHour(g, s.arrive).date}`}`}.`;
   };
   /** Where the work is, for the kinds whose goals don't say: the lost ship's system, the target's first stop, the area. */
   const whereLine = (p: Patron) => {
@@ -298,7 +300,7 @@ export function missionViews(c: MissionContext) {
       return `${esc(a.name)}${p.mission.pardon && p.mission.official && a.id !== p.mission.official ? ` <span class="loss">no pardon here</span>` : ""}`; };
     return `<h3>The ${esc(t.name)}</h3><p>${t.kind === "Unknown" ? "A pirate, running dark" : `${esc(t.kind)}, ${t.tons} t`}${t.claimed ? `, with ${plural(t.claimed, "escort")}, the patron says` : ""}.${t.person ? ` Aboard her: ${esc(t.person)}.` : ""}${t.cargo ? ` Her cargo: ${esc(t.cargo.name)}${t.cargo.tons ? `, ${t.cargo.tons} t` : ""}.` : ""}</p>
       ${p.taken ? `<p>${esc(targetWhere(g, p))}</p>${scoutsWord(p)}` : ""}
-      <table class="trade"><tr><th>Her route</th><th>Arrives</th><th>Leaves</th><th>Whose law</th>${lettered ? "<th>Our letter</th>" : ""}</tr>${t.route.map((s) => `<tr><td>${place(s.at, s.name)}</td><td>${t.exact ? hourText(g, s.arrive) : missionWhen(g, s.arrive).date}</td><td>${t.exact ? hourText(g, s.leave) : "?"}</td><td>${lawAt(s.at)}</td>${lettered ? `<td>${covers(s) === "covers" ? `<span class="gain">covers her</span>` : covers(s) === "lapsed" ? `<span class="m">lapsed by then</span>` : `<span class="m">not here</span>`}</td>` : ""}</tr>`).join("")}</table>
+      <table class="trade"><tr><th>Her route</th><th>Arrives</th><th>Leaves</th><th>Whose law</th>${lettered ? "<th>Our letter</th>" : ""}</tr>${t.route.map((s) => `<tr><td>${place(s.at, s.name)}</td><td>${t.exact ? hourText(g, s.arrive) : dateAtHour(g, s.arrive).date}</td><td>${t.exact ? hourText(g, s.leave) : "?"}</td><td>${lawAt(s.at)}</td>${lettered ? `<td>${covers(s) === "covers" ? `<span class="gain">covers her</span>` : covers(s) === "lapsed" ? `<span class="m">lapsed by then</span>` : `<span class="m">not here</span>`}</td>` : ""}</tr>`).join("")}</table>
       <p class="m">${t.exact ? "The patron gave her times to the hour." : "The patron knows only the days she arrives."} She shows in the mission colour on Piloting and Sensors once she is in the system.</p>
       ${t.deliver ? `<p>Deliver to ${possessive(place(t.deliver.at, t.deliver.name))} starport.</p>` : ""}`;
   };

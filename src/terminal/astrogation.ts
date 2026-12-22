@@ -1,10 +1,13 @@
 /**
  * Astrogation: the star map, the course, and plotting and making the jump.
  */
+import { viewAndSide } from "./html";
+import { findBox, wireFind } from "./findworld";
+import { isBerthed } from "../shared/travel";
 import { kmBetween } from "../shared/distance";
-import { signed, esc, cr, possessive } from "../shared/text";
-import { systemOfWorld, subsectorOfWorld, unpublishedOf, parsecs, type Universe, type World, worldNamed } from "../shared/universe";
-import { jobWorlds } from "../shared/patrons";
+import { signed, esc, cr, plural, possessive } from "../shared/text";
+import { lanesAlong } from "../shared/lanes";
+import { systemOfWorld, subsectorOfWorld, unpublishedOf, parsecs, type Universe, type World } from "../shared/universe";
 import { escortHeld, escortJob } from "../shared/escort";
 import { S } from "./session";
 import { planetDetail } from "@planethex/gen/detail";
@@ -101,31 +104,21 @@ const lastArrival = (g: GameState) => { const a = g.ship.arrivals?.[0]; return a
 
 export function astrogation(): () => void {
   const u = S.universe!, here = hereOf(u, S.game!);
-  const view = document.createElement("section");
-  view.className = "view";
-  const side = document.createElement("aside");
-  side.className = "side";
-  content.append(view, side);
+  const { view, side } = viewAndSide(content);
 
   const g0 = S.game!;
   const isClear = shipClear(g0, u) && !g0.ship.trip, depth = isClear ? 0 : shipShadow(g0, u);
-  const grounded = g0.ship.loc.mode === "docked" || g0.ship.loc.mode === "landed";
+  const grounded = isBerthed(g0.ship.loc);
   // Where in the next system the jump is aimed (set for each course drawn, below): the main world unless chosen otherwise.
   const running = plottingNow(g0)?.plot;
   let aim = "main";
 
   const aimName = (w: World, key: string, date: string): string => aimNameOf(u, w, key, date);
 
-  // The find box's suggestions, made once and kept out of the side panel. Rebuilt with the panel, as they were, every
-  // pick tore down thousands of options under the open dropdown, and Chromium took half a minute over it (the whole
-  // galaxy has thousands of worlds): the terminal hung on clicking a suggestion.
-  const worldList = document.createElement("datalist");
-  worldList.id = "worlds";
-  worldList.innerHTML = [...u.worlds].sort((a, b) => a.name.localeCompare(b.name)).map((w) => `<option value="${esc(w.name)}">${w.at}</option>`).join("");
-  view.append(worldList);
-
   const range = jumpRange(S.game!), charge = escortJob(S.game!)?.mission.escort;
   const herLimit = charge && range < SHIP.jump ? `<p class="note">No jump longer than the ${esc(charge.name)} can make while she is in our charge: Jump-${range}.</p>` : "";
+  /** Whether a jump goes along a trade lane, and how busy (lanes.ts): the course planner keeps to them where it can. */
+  const laneNote = (from: World, to: World) => { const n = lanesAlong(u, from, to); return n ? ` · on a trade lane, ${n < 1 ? "under one ship" : plural(Math.round(n), "ship")} a day` : ""; };
   const render = (target: World | null, course: World[] | null) => {
     astroTarget = target?.at ?? null;
     // Shared with the bridge, for the rumours on the route (route.ts routeStopsOf).
@@ -164,7 +157,7 @@ export function astrogation(): () => void {
             <dt>Jumps</dt><dd>${legs.length}, about ${legs.length} week${legs.length > 1 ? "s" : ""}</dd></dl>${herLimit}`;
         // Each stop on the way, the destination last: opened, the system's details and its map; the next one open.
         stops = `<h3>Stops</h3><ol class="stops">${legs.map((l, i) => `<li><details${i === 0 ? " open" : ""}>
-            <summary><b>${esc(l.to.name)}</b>${l.to === target ? " (destination)" : ""} <span class="m">J-${l.pc} · ${jumpFuel(l.pc)} t · refuel: ${refuel(l.to, "main")}</span></summary>
+            <summary><b>${esc(l.to.name)}</b>${l.to === target ? " (destination)" : ""} <span class="m">J-${l.pc} · ${jumpFuel(l.pc)} t · refuel: ${refuel(l.to, "main")}${laneNote(course[i]!, l.to)}</span></summary>
             ${worldInfo(u, l.to)}
             <button type="button" class="small viewstop" data-at="${l.to.at}">View ${possessive(esc(l.to.name))} system map</button>
           </details></li>`).join("")}</ol>`;
@@ -243,7 +236,7 @@ export function astrogation(): () => void {
         <dt>Credits</dt><dd>${cr(S.game!.ship.credits)}</dd></dl>
       <p class="note">Buy fuel at Engineering, docked or landed at a starport; skim a gas giant or take on water in the wilds at Piloting.</p>${card ? "</details>" : ""}`;
     const courseHtml = `<h3>Course</h3>
-      <input type="search" id="find" class="find" list="worlds" placeholder="Find a system by name or hex" autocomplete="off">
+      ${findBox("find", "Find a system by name or hex")}
       ${target ? missionWorlds(S.game!, u).filter((m) => m.at === target.at).map((m) => `<p class="mission-note">Mission: ${esc(m.why)}</p>`).join("") : ""}${target ? (() => { const why = wantedMarks(S.game!, u)(target); return why ? `<p class="wanted-note">⚠ Wanted here: ${esc(why)}. Its ports will try to arrest us.</p>` : ""; })() : ""}${plot}${stops}`;
     side.innerHTML = `
       <h2>Astrogation</h2>
@@ -254,15 +247,7 @@ export function astrogation(): () => void {
       ${card ? `${courseHtml}${currentHtml}`
         : target ? `<h3>Destination</h3>${worldInfo(u, target)}<button type="button" class="small" id="viewsys">View its system map</button>${courseHtml}${currentHtml}` : `${courseHtml}${currentHtml}`}
       <p class="note">${esc(u.name)}, read from ${esc(file)}. No hex grid is drawn; jumps are still counted in hexes.</p>`;
-    const find = side.querySelector<HTMLInputElement>("#find")!;
-    const go = () => {
-      if (!find.value.trim()) return;
-      const w = worldNamed(u, find.value, jobWorlds(S.game!));
-      if (w) map.select(w, true);
-      else { find.setCustomValidity("No system by that name"); find.reportValidity(); }
-    };
-    find.addEventListener("change", go);
-    find.addEventListener("keydown", (e) => { find.setCustomValidity(""); if (e.key === "Enter") go(); });
+    wireFind(side.querySelector<HTMLInputElement>("#find"), (w) => map.select(w, true));
     side.querySelector<HTMLButtonElement>("#viewsys")?.addEventListener("click", () => { if (target) { V.pilotView = target.at === S.game!.at ? null : target.at; switchTo("piloting"); } });
     // A stop on the course: its system map, at Piloting.
     for (const b of side.querySelectorAll<HTMLButtonElement>(".viewstop")) b.addEventListener("click", () => {

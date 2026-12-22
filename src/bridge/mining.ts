@@ -1,5 +1,6 @@
 import { ease } from "../shared/easing";
 import * as B from "@babylonjs/core";
+import { glowMat } from "./make";
 import { rockMesh } from "./belt";
 import { flareTexture } from "./blasts";
 import { mulberry32 } from "../shared/seeded";
@@ -45,13 +46,7 @@ export function buildMining(scene: B.Scene, addOutside: (m: B.AbstractMesh) => v
   const flare = flareTexture(scene);
   const root = new B.TransformNode("mining", scene);
   root.setEnabled(false);
-  const glow = (name: string, c: B.Color3) => {
-    const m = new B.StandardMaterial(name, scene);
-    m.disableLighting = true;
-    m.diffuseColor = B.Color3.Black();
-    m.emissiveColor = c;
-    return m;
-  };
+  const glow = (name: string, c: B.Color3) => glowMat(scene, name, c);
 
   // The rock, darker than the field's: dusty grey-brown, scarred.
   const rockMat = new B.PBRMaterial("miningRock", scene);

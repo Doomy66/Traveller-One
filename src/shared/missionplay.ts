@@ -11,6 +11,8 @@
  * - Reported where the patron was met: paid for the goals met by the due date, however late the report (a goal met
  *   after it, nothing; a trap, nothing), a pardon given for any success, the patron becoming a regular; complete failure, a Naval patron's bar once the ship has left.
  */
+import { patronOf, withPatron } from "./byid";
+import { keepingStation } from "./chase";
 import { atSensors } from "./scan";
 import { missionShipId, missionShipOf } from "./contactid";
 import { andList, possessive, cr, plural } from "./text";
@@ -27,7 +29,7 @@ import { handDMs, bestHand } from "./skills";
 import { check, describeCheck, spanD, hoursText, d6 } from "./rules";
 import { repairerFor, repairDM, repairDMs, sparesFree, mendChance, mendSpares } from "./upkeep";
 import { moraleDM } from "./payroll";
-import { stationHere, type BaseKind, type Station } from "./bases";
+import { servesIn, stationHere, type BaseKind, type Station } from "./bases";
 import { aboutAboard, wreckFind, beatenFind, damaged, salvageFind, salvageHours, withFind } from "./encounters";
 import { takePrize, type PrizeOffer } from "./marque";
 import { BAND_KM, kmText, kmBetween } from "./distance";
@@ -37,7 +39,7 @@ import { isHeavyPirate } from "./combat/foes";
 import { reportedAt, sailedOn, stillAbout, herGone, herWreck, cargoInHer, goalsEarned, successOf, targetAt, cargoWorth, type HerFault, type Rescue, type TargetShip, type Goal, goalMet, areaRel, navysJob, baseSold, salvageOf, hourText } from "./missions";
 import { now } from "./gameclock";
 import { escortAfter, escortHeld, escortJob, herAway, herFaults, lostInFight, retaken, withEscort, type Escort } from "./escort";
-import { befriend, payTimes, dropRegular, lateDelivery, letDown, lotMission, markDropped, serviceLetDown, nearestReportBase, regularOf, reportPolity, reportsAt, NOTHING_ABOARD, surveyName, patronOf, heroDM, stretchJobs, type Patron, type MissionKind } from "./patrons";
+import { befriend, payTimes, dropRegular, lateDelivery, letDown, lotMission, markDropped, serviceLetDown, nearestReportBase, regularOf, reportPolity, reportsAt, NOTHING_ABOARD, surveyName, heroDM, stretchJobs, type Patron, type MissionKind } from "./patrons";
 import { scoutIntelIn } from "./honours";
 import { scoutIntel } from "./corsair";
 import type { CrewMember } from "./crew";
@@ -50,7 +52,7 @@ import { logDate, loggedInOrder } from "./shiplog";
 import { booked } from "./books";
 import { hereOf, systemNow } from "./whereabouts";
 import { stopFastForward } from "./fastforward";
-import { shipPlace } from "./travel";
+import { shipPlace, isBerthed } from "./travel";
 
 /** Mission targets and places, wherever they show (the user's choice, 4 December 2026). */
 export const MISSION_COLOUR = "#ffa040";
@@ -61,6 +63,8 @@ const SEARCHING = "Searching the area";
 
 /** A patron whose mission was done (in full or in part): called on directly at their world or base. */
 export interface Regular { id: string; who: string; title: string; roll: number; at: string; where: string; station?: Station; done: number;
+  /** A scout met at a naval base (bases.ts servesIn). */
+  service?: "scout";
   /** The day last called on (saves from before kept the 28-day period: oldsaves.ts converts it). */
   calledOn?: string; since: string;
   /** A job done for them since we last called (the user's, 18 December 2026): they may be called on again at once. */
@@ -98,8 +102,6 @@ export function targetsArrived(g: GameState, n: GameState): GameState | null {
   return withHud({ ...g, ship }, lines.map((l) => ({ alert: l })));
 }
 
-const withPatron = (g: GameState, id: string, f: (p: Patron) => Patron): GameState =>
-  ({ ...g, ship: { ...g.ship, patrons: (g.ship.patrons ?? []).map((p) => (p.id === id ? f(p) : p)) } });
 /** A job's search, or its target ship, with a change to it. */
 const withRescue = (g: GameState, id: string, patch: Partial<Rescue>): GameState =>
   withPatron(g, id, (p) => (p.mission.rescue ? { ...p, mission: { ...p.mission, rescue: { ...p.mission.rescue, ...patch } } } : p));
@@ -196,7 +198,7 @@ export function sweepBlock(g: GameState, p: Patron, inArea: boolean): string | n
   if (g.ship.jump) return "In Jump Space";
   if (g.at !== r.at) return `Only in the ${r.atName} system`;
   if (g.ship.trip) return "Under way";
-  if (g.ship.loc.mode === "docked" || g.ship.loc.mode === "landed") return "Must be out in space";
+  if (isBerthed(g.ship.loc)) return "Must be out in space";
   if (!inArea) return "Fly to the search area first";
   if (doing(g, "sweep")) return "Already searching";
   return null;
@@ -397,10 +399,9 @@ export function besideBlock(g: GameState, p: Patron, km?: number): string | null
   if (held) return held;
   if (g.ship.trip) {
     if (g.ship.target?.id !== missionShipId(p.id, "lost")) return "Under way";
-    const stage = g.ship.chase?.stage;
-    return g.ship.trip.escort && (stage === "alongside" || stage === "closing" || stage === "close" || stage === "hailed") ? null : "Not beside her yet: the intercept is under way";
+    return keepingStation(g) ? null : "Not beside her yet: the intercept is under way";
   }
-  if (g.ship.loc.mode === "docked" || g.ship.loc.mode === "landed") return where;
+  if (isBerthed(g.ship.loc)) return where;
   return km !== undefined && km > BESIDE_KM ? `${TOO_FAR}, ${kmText(km)}: stop within ${kmText(BESIDE_KM)} of her, or intercept her` : null;
 }
 
@@ -969,7 +970,7 @@ export function handInOf(p: Patron, worldOf?: (at: string) => World | undefined)
     const polity = reportPolity(p, worldOf);
     return { at: p.at, name: p.where, ...(p.station ? { station: p.station } : {}), who: p.who, onArrival: !m.goals, ...(polity ? { polity } : {}) };
   }
-  return { at: m.to, name: m.toName, ...(m.kind === "courier" ? { station: "naval" as BaseKind } : {}), onArrival: true };
+  return { at: m.to, name: m.toName, ...(m.kind === "courier" ? { station: p.station ?? "naval" as BaseKind } : {}), onArrival: true };
 }
 
 /**
@@ -977,7 +978,7 @@ export function handInOf(p: Patron, worldOf?: (at: string) => World | undefined)
  * hijacked ship handed in at its starport under her prize crew. At that world's starport. Null if none.
  */
 export function deliveriesHere(g: GameState, here: World): { g: GameState; lines: string[]; back: string[] } | null {
-  if (g.ship.trip || g.ship.jump || !(g.ship.loc.mode === "docked" || g.ship.loc.mode === "landed") || stationHere(g)) return null;
+  if (g.ship.trip || g.ship.jump || !isBerthed(g.ship.loc) || stationHere(g)) return null;
   // Under arrest, nothing changes hands before the court has sat: it takes a hijacked ship back (contraband.ts reclaim).
   if (g.ship.court) return null;
   const lines: string[] = [], back: string[] = [];
@@ -1012,7 +1013,8 @@ export function deliveriesHere(g: GameState, here: World): { g: GameState; lines
     if (prize) { q = tick(q, "ship", g.date); back.push(...prize.crew); lines.push(`The ${prize.name} handed in at ${here.name}: ${possessive(p.who)} people take her over, and her prize crew come back aboard.${share ? ` They pay ${cr(share)} for the ${tenths(prize.cargo.reduce((s, x) => s + x.tons, 0))} t of cargo still aboard her.` : ""}`); }
     if (q === p) continue;
     const done = { ...q, mission: { ...q.mission, target: { ...t, packetAboard: false } } };
-    g = { ...g, ship: { ...g.ship, patrons: (g.ship.patrons ?? []).map((x) => (x.id === p.id ? done : x)),
+    g = withPatron(g, p.id, () => done);
+    g = { ...g, ship: { ...g.ship,
       hold: g.ship.hold.filter((l) => !(l.kind === "goods" && l.mission === p.id)), passengers: (g.ship.passengers ?? []).filter((x) => x.mission !== p.id),
       prizes: (g.ship.prizes ?? []).filter((x) => x.mission !== p.id) } };
   }
@@ -1143,7 +1145,7 @@ export function reportMission(g: GameState, id: string, worldOf?: (at: string) =
   }
   // Complete failure, for the Navy: remembered on Naval Intelligence's table (patrons.ts navyLetDown). Already, if it
   // fell due with nothing done (overdueJobs).
-  if (how === "none" && !late && !m.trap && (navysJob(p) || p.station === "scout") && m.official && !p.lateBarred) {
+  if (how === "none" && !late && !m.trap && (navysJob(p) || servesIn(p) === "scout") && m.official && !p.lateBarred) {
     const d = serviceLetDown(next, p);
     next = d.g;
     lines.push(d.line);
@@ -1178,7 +1180,7 @@ export function overdueJobs(g: GameState): { g: GameState; lines: string[]; back
   for (const p of g.ship.patrons ?? []) {
     if (!p.taken || p.done || !p.due || dayOf(p.due) >= today) continue;
     const m = p.mission;
-    const auth = m.goals ? ((navysJob(p) || p.station === "scout") && m.official && successOf(inTime(g, deliveredNow(g, p, false))) === "none" ? m.official : null) : p.navy ?? (p.station === "scout" ? p.polity ?? null : null);
+    const auth = m.goals ? ((navysJob(p) || servesIn(p) === "scout") && m.official && successOf(inTime(g, deliveredNow(g, p, false))) === "none" ? m.official : null) : p.navy ?? (servesIn(p) === "scout" ? p.polity ?? null : null);
     if (!auth) {
       if (today - dayOf(p.due) < GIVEN_UP_DAYS || !nothingInIt(g, p)) continue;
       closed.set(p.id, "failed");

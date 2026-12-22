@@ -7,7 +7,7 @@
  */
 import { plural } from "./text";
 import { type GameState } from "./game";
-import { dayOf, addDays, clockHours } from "./calendar";
+import { dayOf, addDays, clockHours, hhmm } from "./calendar";
 import { fastForwardTrip, progress } from "./travel";
 import { gameNow } from "./clock";
 import { paceMs } from "./settings";
@@ -27,7 +27,7 @@ const waitMs = () => paceMs(4000);
 export function whenText(g: GameState, h: number): string {
   const day = Math.floor(h / 24), mins = Math.round((h - day * 24) * 60);
   const d = addDays(g.date, day - dayOf(g.date) + Math.floor(mins / 1440)), m = mins % 1440;
-  return `${d} ${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+  return `${d} ${hhmm(m)}`;
 }
 
 /** "1 day 4 h 10 min". */

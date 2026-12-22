@@ -1,3 +1,4 @@
+import { ringMesh } from "./make";
 import * as B from "@babylonjs/core";
 import { mergeByMaterial } from "./merge";
 import type { Highport, StationSpec } from "./highport";
@@ -79,7 +80,7 @@ export function buildBaseStation(scene: B.Scene, model: BaseModel, addOutside: (
       }
       // The docking ring, lit, on struts; warships berthed along its outside.
       const ringD = keepD * (2.2 + r() * 0.5), ringY = (r() - 0.5) * keepH * 0.3;
-      lit((g) => { const t = B.MeshBuilder.CreateTorus("bsRing", { diameter: ringD, thickness: (36 + r() * 14) * scale + g, tessellation: 96 }, scene); t.position.y = ringY; return t; });
+      lit((g) => { const t = ringMesh(scene, "bsRing", ringD, (36 + r() * 14) * scale + g, 96); t.position.y = ringY; return t; });
       const struts = 6;
       for (let i = 0; i < struts; i++) {
         const a = (i / struts) * Math.PI * 2 + Math.PI / 6;

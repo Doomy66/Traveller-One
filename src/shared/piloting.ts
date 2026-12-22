@@ -23,7 +23,7 @@ export interface PilotResult {
 }
 
 /** The checks' targets (Core pp152, 157). */
-export const LANDING = 6, DOCKING = 6, SKIMMING = 10, WILD_LANDING = 8;
+export const LANDING = 6, DOCKING = 6, WILD_LANDING = 8;
 /** Taking 1D minutes over a landing at a starport, as most pilots do (Core p152). */
 export const UNHURRIED: DM = { label: "taking 1D minutes", dm: 2 };
 

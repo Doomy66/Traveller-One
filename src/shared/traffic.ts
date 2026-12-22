@@ -34,11 +34,10 @@ import { pirateName, shipName, uniqueName } from "./shipnames";
 import { bodiesFor, hasNavalBase, hasScoutBase, portSecurityOf } from "./bases";
 import { AU_KM } from "@planethex/gen/jump";
 import { starShadowAu } from "@planethex/gen/system";
-import { formatImperialDate, parseImperialDate, DAYS_IN_YEAR } from "@planethex/traveller";
 import { type Universe, type World, systemOfWorld } from "./universe";
 import { type Body, portOf, bodyByKey } from "./bodies";
 import { starportOf } from "./starport";
-import { clearOf, along, LOCAL_KM, ORBIT_KM, type Location } from "./travel";
+import { clearOf, along, LOCAL_KM, ORBIT_KM, placeRunHours, placeRunShare, runHours, type Location } from "./travel";
 import { lanesOf, otherEnd, shipsForBtn, type Lane } from "./lanes";
 import { sensorPost, type CrewMember } from "./crew";
 import { canAct, handOf } from "./skills";
@@ -47,10 +46,10 @@ import { trackEnd, trackState, type Track } from "./track";
 import { targetContact } from "./chase";
 import { hiddenBaseBody, hiddenBasesNear, pirateDanger } from "./corsair";
 import { contactShipOf } from "./combat/targets";
-import { KIND, type ContactKind } from "./kinds";
+import { KIND, ROAM_POD_SHARE, ROAM_POD_TONS, SWAN_SHARE, type ContactKind } from "./kinds";
 import { targetAt, stillAbout, areaRel, onSensors, herWreck } from "./missions";
 import { rng, dice } from "./seeded";
-import { clockHours, dayOf } from "./calendar";
+import { clockHours, dayOf, dateAtHour } from "./calendar";
 import { spanD, hoursText } from "./rules";
 import { priorityDocking, renownAt } from "./honours";
 import { authorityOf } from "./law";
@@ -153,15 +152,6 @@ export interface Contact {
 /** The system as it was at the start of a six-hour watch (contactsIn): its jump limits, kept by watch. */
 const watchSystems = new Map<string, { ws: import("@planethex/gen/system").StarSystem; wb: Body[] }>();
 
-/** The date and hour `hours` from the epoch, given today's date and its day number. */
-function dateAt(today: string, todayDay: number, hours: number): { date: string; hour: number } {
-  const d = parseImperialDate(today) ?? { day: 1, year: 1105 };
-  let day = d.day + (Math.floor(hours / 24) - todayDay), year = d.year;
-  while (day > DAYS_IN_YEAR) { day -= DAYS_IN_YEAR; year++; }
-  while (day < 1) { day += DAYS_IN_YEAR; year--; }
-  return { date: formatImperialDate({ day, year }), hour: ((hours % 24) + 24) % 24 };
-}
-
 /** How far out a point is, km. */
 const outKm = (a: { x: number; y: number }): number => Math.hypot(a.x, a.y) * AU_KM;
 
@@ -198,12 +188,11 @@ export function contactsIn(u: Universe, w: World, bodies: readonly Body[], g: Ga
   // A jump limit, for ships keeping station at one or running to or from it: where it was at the start of the watch
   // the ship's stay began in, kept as an offset from its body for the whole stay. (Where the limit is the star's
   // shadow it swings round with the world's orbit, hundreds of thousands of km an hour; ships waiting there don't.)
-  const today = dayOf(g.date);
   const limitOf = (key: string, at: number) => {
     const watchStart = Math.floor(at / 6) * 6, wkey = `${w.at}|${watchStart}`;
     let held = watchSystems.get(wkey);
     if (!held) {
-      const when = dateAt(g.date, today, watchStart), s = systemOfWorld(u, w, when.date, when.hour);
+      const when = dateAtHour(g, watchStart), s = systemOfWorld(u, w, when.date, when.hour);
       held = { ws: s.system, wb: bodiesFor(s.system, s.names, w) };
       if (watchSystems.size > 24) watchSystems.delete(watchSystems.keys().next().value!);
       watchSystems.set(wkey, held);
@@ -258,7 +247,7 @@ export function contactsIn(u: Universe, w: World, bodies: readonly Body[], g: Ga
     }
     // A merchant is now and then the Swan, the user's 800-ton jump-3 merchant (12 December 2026): her own dice, so
     // the rest of the rolls stay as they were.
-    if (kind === "Subsidised Merchant" && rng(w.at, i, stay, "swan")() < 0.2) kind = "Swan";
+    if (kind === "Subsidised Merchant" && rng(w.at, i, stay, "swan")() < SWAN_SHARE) kind = "Swan";
     // A tanker skimming the gas giant is a 300-ton Fuel Skimmer; now and then, where the Navy has a base, a fleet
     // tanker fills her tanks there (the user's pick 1c, 14 December 2026). Her own dice, so the rest stay as they were.
     if (kind === "Fuel Tanker" && naval && rng(w.at, i, stay, "fleet")() < 0.15) kind = "Fleet Tanker";
@@ -266,7 +255,7 @@ export function contactsIn(u: Universe, w: World, bodies: readonly Body[], g: Ga
     let tons = spec.tons;
     // A yacht is now and then the smaller Roam Pod, 50 tons (the user's, 12 December 2026): its own dice, so the
     // rest of her rolls stay as they were.
-    if (kind === "Yacht" && rng(w.at, i, stay, "design")() < 0.35) tons = 50;
+    if (kind === "Yacht" && rng(w.at, i, stay, "design")() < ROAM_POD_SHARE) tons = ROAM_POD_TONS;
     // Where, and doing what.
     const p = r();
     let place: Contact["place"], mission: string, thrust = 0, runAt: number | undefined;
@@ -431,8 +420,6 @@ function shipBehind(c: Contact): { tons: number; design: string } {
   }
   return t;
 }
-/** How far apart two bodies are, km. */
-
 /**
  * Pirate ships' stays in a system, each rolled from her slot's own dice: how long, which one it is, and when it began. In
  * her base's own system (`base`: the body it is on) she is coming or going between there and the jump limit at 1 G
@@ -450,6 +437,18 @@ const staysIn = (u: Universe, w: World, main: Body, hours: number) => (d: () => 
   } : null;
   return { life, stay, start, ship };
 };
+
+/**
+ * Where a corsair is in her stay (staysIn): in her base's own system, to or from the body it is on; elsewhere waiting at
+ * the jump limit, or going home out to it, bound for her base's system (follow her, and her destination shows). `r`:
+ * her own dice, rolled only where she waits.
+ */
+function corsairPlace(r: () => number, main: Body, stay: ReturnType<ReturnType<typeof staysIn>>, o: { toBase: boolean; waits: boolean; limit: { body: string; mode: Location["mode"] }; limitKm: number; baseKm: number; home: string }): { place: Contact["place"]; mission: string; thrust: number } {
+  if (stay.ship) return stay.ship(o.toBase, o.limit, o.limitKm + o.baseKm);
+  if (o.waits) return { place: { body: main.key, mode: "clear", km: 3_000 + r() * 20_000, bearing: r() * Math.PI * 2 }, mission: "waiting at the jump limit", thrust: 0 };
+  const run = runHours(o.limitKm, 1, true), t0 = stay.start + stay.life - run;
+  return { place: { from: { body: main.key, mode: "orbit" }, to: o.limit, along: 0, period: 30, phase: -t0 / run, once: true, t0 }, mission: `outbound for ${o.home}`, thrust: 1 };
+}
 
 const trueSize = (cs: Contact[], here: 0 | 1): Contact[] => cs.map((c) => { if (c.kind !== "Unknown" || c.derelict) return c; const x = { ...c, danger: c.danger ?? here }; return { ...x, ...shipBehind(x) }; });
 
@@ -473,23 +472,13 @@ function baseShips(u: Universe, g: GameState, w: World, bodies: readonly Body[],
     const home = base.at === w.at;
     const baseBody = home ? hiddenBaseBody(w, bodies) : null;
     if (home && !baseBody) continue;
-    const { life, stay, start, ship } = stayOf(rng("corsair", base.at, w.at, "stay"), baseBody);
+    const whole = stayOf(rng("corsair", base.at, w.at, "stay"), baseBody), { stay, start } = whole;
     const r = rng("corsair", base.at, w.at, stay), phase = r();
     // Mostly nobody: a ship about a third of the time in the base's own system, a tenth in one near it.
     if (phase >= (home ? 0.3 : 0.1)) continue;
     const name = pirateName(r, w.allegiance), limit = kept({ body: main.key, mode: "clear" as Location["mode"] }, start, `${base.at}|${stay}`);
-    let place: Contact["place"], mission: string, thrust = 1;
-    if (ship) {
-      // The base may be on a body far from the main world: the way there as well (the second naval run: AUs in hours).
-      ({ place, mission, thrust } = ship(phase < 0.15, limit, limitKm(start) + kmBetween(main, baseBody!)));
-    } else if (phase < 0.05) {
-      place = { body: main.key, mode: "clear", km: 3_000 + r() * 20_000, bearing: r() * Math.PI * 2 }; mission = "waiting at the jump limit"; thrust = 0;
-    } else {
-      const orbit = { body: main.key, mode: "orbit" as Location["mode"] };
-      place = { from: orbit, to: limit, along: 0, period: 30, phase: 0, once: true }; mission = `outbound for ${base.name}`;
-      const run = runHours(limitKm(start), 1, true);
-      place.t0 = start + life - run; place.phase = -place.t0 / run;
-    }
+    // The base may be on a body far from the main world: the way there as well (the second naval run: AUs in hours).
+    const { place, mission, thrust } = corsairPlace(r, main, whole, { toBase: phase < 0.15, waits: phase < 0.05, limit, limitKm: limitKm(start), baseKm: baseBody ? kmBetween(main, baseBody) : 0, home: base.name });
     out.push({ id: `cb|${base.at}|${w.at}|${stay}`, name, kind: "Unknown", tons: 100, mission, thrust, transponder: false, place: lifted(place), tl: w.profile.tech });
   }
   return out;
@@ -544,25 +533,13 @@ function missionShips(u: Universe, g: GameState, w: World, bodies: readonly Body
       const home = a.base === w.at, n = home ? 3 : 1;
       const baseBody = home ? hiddenBaseBody(w, bodies) ?? main : main;
       for (let k = 0; k < n; k++) {
-        const { life, stay, start, ship } = staysIn(u, w, main, hours)(rng(p.id, w.at, k, "pirate stay"), home ? baseBody : null);
+        const whole = staysIn(u, w, main, hours)(rng(p.id, w.at, k, "pirate stay"), home ? baseBody : null), { stay, start } = whole;
         const r = rng(p.id, w.at, k, stay, "pirate"), phase = r();
         // Some stays the place is empty: a low number in the area (the user's), more in the base's own system.
         if (!home && phase < 0.35) continue;
         const name = pirateName(r, w.allegiance);
-        let place: Contact["place"], mission: string, thrust = 1;
         const limit = kept({ body: main.key, mode: "clear" as Location["mode"] }, start, `${p.id}|${k}|${stay}`);
-        if (ship) {
-          // In the base's system: between the jump limit and the body the base is on.
-          ({ place, mission, thrust } = ship(phase < 0.5, limit, limitKm(start) + kmBetween(main, baseBody)));
-        } else if (phase < 0.6) {
-          place = { body: main.key, mode: "clear", km: 3_000 + r() * 20_000, bearing: r() * Math.PI * 2 }; mission = "waiting at the jump limit"; thrust = 0;
-        } else {
-          // Going home: out to the limit, bound for the base's system (follow her, and her destination shows).
-          const orbit = { body: main.key, mode: "orbit" as Location["mode"] };
-          place = { from: orbit, to: limit, along: 0, period: 30, phase: 0, once: true }; mission = `outbound for ${a.baseName}`;
-          const run = runHours(limitKm(start), 1, true);
-          place.t0 = start + life - run; place.phase = -place.t0 / run;
-        }
+        const { place, mission, thrust } = corsairPlace(r, main, whole, { toBase: phase < 0.5, waits: phase < 0.6, limit, limitKm: limitKm(start), baseKm: kmBetween(main, baseBody), home: a.baseName });
         out.push({ id: areaPirateId(p.id, k, stay), name, kind: "Unknown", tons: 100, mission, thrust, transponder: false, ...(home && k === 0 && a.flagship ? { danger: 2 as const } : {}), place: lifted(place), tl: w.profile.tech, job: p.id });
       }
     }
@@ -597,15 +574,6 @@ function missionShips(u: Universe, g: GameState, w: World, bodies: readonly Body
 
 /** The farthest a shuttle works from the main world, km. */
 const SHUTTLE_KM = 5_000_000;
-
-/** km/h² for each G of Thrust. */
-const KMH2_PER_G = 9.81e-3 * 3600 * 3600;
-
-/** How long a run of `km` takes at a Thrust: from rest to rest, or burning all the way out to jump. */
-function runHours(km: number, thrust: number, out: boolean): number {
-  const acc = Math.max(0.5, thrust || 1) * KMH2_PER_G;
-  return out ? Math.sqrt((2 * km) / acc) : 2 * Math.sqrt(km / acc);
-}
 
 // ---- The lanes' own traders ----------------------------------------------------------
 
@@ -663,19 +631,6 @@ function fleetAt(u: Universe, w: World, hours: number, runFor: (thrust: number, 
 }
 
 /**
- * A ship's run between two places, as ships fly (as ours does: travel.ts): from rest at her own Thrust, turning
- * over halfway to arrive at rest, or out to the jump limit burning all the way. How long it takes (hours), and
- * how far along it she is (0-1) for a share of that time. A short hop (a shuttle to the downport) keeps its own time.
- */
-function runOf(c: Contact, a: { x: number; y: number }, b: { x: number; y: number }): { hours: number; out: boolean; s: (f: number) => number } {
-  const p = c.place as Extract<Contact["place"], { from: unknown }>;
-  const km = kmBetween(a, b), out = p.to.mode === "clear";
-  const acc = Math.max(0.5, c.thrust || 1) * KMH2_PER_G;
-  const hours = km < LOCAL_KM ? p.period ?? 3 : out ? Math.sqrt((2 * km) / acc) : 2 * Math.sqrt(km / acc);
-  return { hours, out, s: (f) => (out ? f * f : along(f)) };
-}
-
-/**
  * Where a contact is. Given the game hour (from the epoch, as the game clock has it now, fast-forwards included),
  * ships under way move along their runs, speeding up and slowing down, and ships in orbit go round; without it,
  * where it was placed for the watch. (A run starts over once done: the traffic keeps coming.)
@@ -689,9 +644,8 @@ export function contactPosition(c: Contact, positionOf: (l: Location) => { x: nu
   if ("from" in c.place) {
     const p = c.place;
     const a = positionOf(p.from as Location), b = positionOf(p.to as Location);
-    const run = runOf(c, a, b);
-    const f = p.once ? Math.max(0, Math.min(1, p.t0 !== undefined ? ((hours ?? 0) - p.t0) / run.hours : (hours ?? 0) / run.hours + (p.phase ?? 0))) : (((((hours ?? 0) / run.hours + (p.phase ?? 0)) % 1) + 1) % 1);
-    const s = hours !== undefined && p.period ? run.s(f) : p.along;
+    const R = placeRunHours(p, kmBetween(a, b), c.thrust), f = placeRunShare(p, hours ?? 0, R);
+    const s = hours !== undefined && p.period ? (p.to.mode === "clear" ? f * f : along(f)) : p.along;
     return { x: a.x + (b.x - a.x) * s, y: a.y + (b.y - a.y) * s };
   }
   const base = positionOf({ mode: c.place.mode === "skim" ? "orbit" : c.place.mode, body: c.place.body, ...(c.place.rel ? { rel: c.place.rel } : {}) } as Location);

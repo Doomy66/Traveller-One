@@ -3,6 +3,7 @@
  * and the law coming for us, our own attacks and hails, warning a rival off, and standing down: the dead and wounded,
  * who saw it, the missions it met, and a jump out of it.
  */
+import { withPatron, derelictById } from "./byid";
 import { dice } from "./rules";
 import { tonsOf } from "./trade/cargo";
 import { findOf, missionShipOf } from "./contactid";
@@ -43,11 +44,12 @@ import { mortgageState } from "./mortgage";
 import { applyWounds, firstAid, withDeaths, deathOf, deathLine } from "./injury";
 import { moraleDM } from "./payroll";
 import { starportOf } from "./starport";
-import { positionOf, shipAt, tripHours, type Location } from "./travel";
+import { positionOf, shipAt, tripHours, type Location, isBerthed } from "./travel";
 import { AU_KM } from "@planethex/gen/jump";
 import { shuffled } from "./seeded";
 import { now, later } from "./gameclock";
 import { loggedInOrder, loggedOn, logged, logDate } from "./shiplog";
+import { servesIn } from "./bases";
 
 /** What every fight starts from, here and now: whether we can jump out and the fuel it takes, whose law it is, and what it wants us for. */
 function fightContext(g: GameState, u: Universe): { canJump: boolean; jumpFuel?: number; law?: PirateStart["law"] } {
@@ -59,7 +61,7 @@ function fightContext(g: GameState, u: Universe): { canJump: boolean; jumpFuel?:
 /** A contact with nobody aboard to tell of anything: a find adrift (not a prize whose crew struck to us), a mission's empty ship, or a crew we have silenced. */
 function tellsNothing(g: GameState, id: string): boolean {
   if (nobodyAboard(g, id) || g.ship.hushed?.includes(id)) return true;
-  const find = findOf(id), d = find ? (g.ship.derelicts ?? []).find((x) => x.id === find) : undefined;
+  const find = findOf(id), d = derelictById(g, find);
   return !!d && !d.beaten?.prizeOffer;
 }
 
@@ -92,7 +94,7 @@ export function startFight(g: GameState, crew: readonly CrewMember[], u: Univers
 function allyNear(g: GameState, crew: readonly CrewMember[], u: Universe, how: PirateStart): Pick<PirateStart, "ally"> {
   const foe = how.foe ?? "pirates", here = hereOf(u, g);
   if ((foe !== "pirates" && foe !== "raiders") || how.these || wardShip(g) || navyEscort(g) || !friendlyTransponder(g, u, here)) return {};
-  const navy = (b: Bystander) => roleOf(b.c.kind) === "patrol" && b.c.kind !== "Police Cutter" && !KIND[b.c.kind].working && ("from" in b.c.place || (b.c.place.mode !== "docked" && b.c.place.mode !== "landed"));
+  const navy = (b: Bystander) => roleOf(b.c.kind) === "patrol" && b.c.kind !== "Police Cutter" && !KIND[b.c.kind].working && ("from" in b.c.place || !isBerthed(b.c.place));
   const b = bystanders(g, crew, u).filter((x) => navy(x) && Math.hypot(x.dx, x.dy) <= VERY_LONG_KM).sort((x, y) => Math.hypot(x.dx, x.dy) - Math.hypot(y.dx, y.dy))[0];
   if (!b) return {};
   const ship = contactShip(b.c, mulberry32(hashByChar(b.id)), "her").ship;
@@ -108,7 +110,7 @@ export function attackBlocked(g: GameState, c: Contact, km: number): string | nu
   const court = courtFirst(g);
   if (court) return court;
   if (g.ship.event) return "Deal with the encounter first";
-  if (!g.ship.trip && (g.ship.loc.mode === "docked" || g.ship.loc.mode === "landed")) return "Not from a berth: lift off or undock first";
+  if (!g.ship.trip && isBerthed(g.ship.loc)) return "Not from a berth: lift off or undock first";
   if ((!("from" in c.place) && c.place.mode === "docked") || (g.ship.target?.id === c.id && g.ship.target.docked)) return "She's docked at the highport, under the starport's guns";
   // A mission's lost ship with nobody aboard to answer (a wreck, her crew frozen or taken off), or a find to salvage:
   // nobody to heave to or to fight (the user's, 12 December 2026: a dead wreck "heaved to" and could report us).
@@ -130,7 +132,7 @@ export function attackShip(g: GameState, crew: readonly CrewMember[], u: Univers
   return startAttack(g, crew, c, bandAt(km), how, { ...fightContext(g, u), bearing,
     ...((() => { const m = coverOf(g, u, here, c); return m ? { marque: m } : {}; })()),
     ...(isTarget && job!.mission.official ? { orderedBy: job!.mission.official } : {}),
-    ...(isTarget && t!.escort ? { escort: Array.from({ length: t!.escort }, (_, i) => (t!.goal === "pirate" ? "Unknown" : i ? "Police Cutter" : t!.guard ?? (job!.station === "naval" || job!.mission.official ? "Patrol Corvette" : "Police Cutter")) as Contact["kind"]) } : {}),
+    ...(isTarget && t!.escort ? { escort: Array.from({ length: t!.escort }, (_, i) => (t!.goal === "pirate" ? "Unknown" : i ? "Police Cutter" : t!.guard ?? (servesIn(job!) === "naval" || job!.mission.official ? "Patrol Corvette" : "Police Cutter")) as Contact["kind"]) } : {}),
     ...(isTarget && t!.goal === "pirate" ? { group: true } : {}), ...(isTarget && t!.goal === "ship" ? { hijack: true } : {}) });
 }
 
@@ -359,7 +361,7 @@ export function standDown(g0: GameState, crew0: CrewMember[], u: Universe): { g:
  * port, which sees nothing of a fight out in space (the user's, 18 December 2026).
  */
 function tellsLaw(g: GameState, b: Bystander): boolean {
-  const berthed = !("from" in b.c.place) && (b.c.place.mode === "docked" || b.c.place.mode === "landed");
+  const berthed = !("from" in b.c.place) && isBerthed(b.c.place);
   return !berthed && roleOf(b.c.kind) !== "pirate" && !tellsNothing(g, b.id);
 }
 
@@ -382,9 +384,8 @@ function escortsLost(g: GameState, c: CombatState): GameState {
   if (!gone.length) return g;
   // The first escort is her guard and the rest Police Cutters (attackOn): with the guard gone, a cutter leads.
   const guardGone = gone.some((x) => /\bescort( 1)?$/.test(x.ship.name));
-  return { ...g, ship: { ...g.ship, patrons: (g.ship.patrons ?? []).map((p) => (p.id === m!.job && p.mission.target
-    ? { ...p, mission: { ...p.mission, target: { ...p.mission.target, escort: Math.max(0, p.mission.target.escort - gone.length),
-      ...(guardGone ? { guard: "Police Cutter" } : {}) } } } : p)) } };
+  return withPatron(g, m!.job, (p) => (p.mission.target ? { ...p, mission: { ...p.mission, target: { ...p.mission.target, escort: Math.max(0, p.mission.target.escort - gone.length),
+    ...(guardGone ? { guard: "Police Cutter" } : {}) } } } : p));
 }
 
 /** The system's traffic from our ship (km east and north), for the fight's plot: the ship we're fighting left out. Kept for the watch. */

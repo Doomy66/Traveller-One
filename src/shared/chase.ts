@@ -21,7 +21,7 @@ import type { StarSystem } from "@planethex/gen/system";
 import { AU_KM } from "@planethex/gen/jump";
 import { bodyByKey, type Body } from "./bodies";
 import { SHIP } from "./ship";
-import { LOCAL_KM, pathState, positionOf, type Location, type Path } from "./travel";
+import { KMH2_PER_G, pathState, placeRunHours, placeRunShare, positionOf, type Location, type Path } from "./travel";
 import { trackEnd, trackState, type Leg, type Track, type Vec } from "./track";
 import type { Contact } from "./traffic";
 import { VERY_LONG_KM } from "./distance";
@@ -32,9 +32,6 @@ export const CHASE_RANGE_KM = VERY_LONG_KM;
 export const STANDOFF_KM = 5_000;
 /** Closed in: a kilometre off her (Adjacent). */
 export const CLOSE_KM = 1;
-
-/** km/h² for each G of Thrust. */
-export const KMH2_PER_G = 9.81e-3 * 3600 * 3600;
 
 /** A targeted ship: who she is, and her course, fixed when she was targeted (the system she is in, by hex). */
 export interface Target {
@@ -102,9 +99,7 @@ export function trackOf(c: Contact, system: StarSystem, bodies: readonly Body[],
     const a: Vec = [(at(p.from as Location).x - F.x) * AU_KM, (at(p.from as Location).y - F.y) * AU_KM];
     const b: Vec = [(at(p.to as Location).x - F.x) * AU_KM, (at(p.to as Location).y - F.y) * AU_KM];
     const km = len(sub(b, a)), out = p.to.mode === "clear";
-    const acc = Math.max(0.5, c.thrust || 1) * KMH2_PER_G;
-    const R = km < LOCAL_KM ? p.period ?? 3 : out ? Math.sqrt((2 * km) / acc) : 2 * Math.sqrt(km / acc);
-    const f = p.once ? Math.max(0, Math.min(1, p.t0 !== undefined ? (hour - p.t0) / R : hour / R + (p.phase ?? 0))) : ((((hour / R + (p.phase ?? 0)) % 1) + 1) % 1);
+    const R = placeRunHours(p, km, c.thrust), f = placeRunShare(p, hour, R);
     const Ts = hour - f * R, d = sub(b, a), legs: Leg[] = [];
     if (out) legs.push({ t0: Ts, t1: Ts + R, p0: a, v0: [0, 0], a: [(2 * d[0]) / (R * R), (2 * d[1]) / (R * R)] });
     else {
@@ -130,6 +125,10 @@ export function trackOf(c: Contact, system: StarSystem, bodies: readonly Body[],
   const frame = pl.mode === "docked" ? "main" : pl.body, F = framePos(frame, system, bodies), here = where(c, hour);
   return { frame, legs: [{ t0: hour, t1: Infinity, p0: [(here.x - F.x) * AU_KM, (here.y - F.y) * AU_KM], v0: [0, 0], a: [0, 0] }], end: { kind: "stay", at: Infinity } };
 }
+
+/** Whether we are keeping station on the ship we intercepted (or nearer still), so that she can be worked on. */
+export const keepingStation = (g: { ship: { trip?: { escort?: unknown } | null; chase?: { stage: string } | null } }): boolean =>
+  !!g.ship.trip?.escort && ["alongside", "closing", "close", "hailed"].includes(g.ship.chase?.stage ?? "");
 
 /** The target as a contact in the traffic (traffic.ts contactsIn puts her there, in place of the traffic's own). */
 export function targetContact(t: Target, hour: number): Contact {

@@ -2,6 +2,7 @@ import { ease } from "../shared/easing";
 import * as B from "@babylonjs/core";
 import "@babylonjs/loaders/glTF";
 import type { Look, Shape } from "../shared/looks";
+import { clothNormals, drape, paintTrim, partOf } from "./coverall";
 
 /**
  * Crew figures from Quaternius's Universal Base Characters and Universal
@@ -122,20 +123,25 @@ function reshape(mesh: B.Mesh, skeleton: B.Skeleton, shape: Shape): void {
  */
 function slimNeck(c: B.AssetContainer): void {
   const base = 0.0, mid = 0.1, jaw = 0.17, centreZ = 0.05, most = 0.4, foot = 0.2;
+  moveVertices(c, (x, y, z) => {
+    if (y >= jaw) return null;
+    // How much narrower: the foot's amount up to the neck's base, rising to the most under the jaw, then nothing at it.
+    const amount = y >= mid ? most * ease((jaw - y) / (jaw - mid))
+      : y > base ? foot + (most - foot) * ease((y - base) / (mid - base)) : foot;
+    // The lower jaw reaches down into the neck's height, further forward: left as it is.
+    const k = amount * Math.min(1, Math.max(0, (0.24 - z) / 0.08));
+    return [x * (1 - k), y, centreZ + (z - centreZ) * (1 - 0.3 * k)];
+  });
+}
+
+/** A loaded model's shape changed: `move` gives where each point goes, or null to leave it. */
+function moveVertices(c: B.AssetContainer, move: (x: number, y: number, z: number) => [number, number, number] | null): void {
   for (const m of c.meshes) {
     const pos = m.getVerticesData(B.VertexBuffer.PositionKind);
     if (!pos || !(m instanceof B.Mesh)) continue;
     for (let i = 0; i < pos.length; i += 3) {
-      const y = pos[i + 1]!;
-      if (y >= jaw) continue;
-      // How much narrower: the foot's amount up to the neck's base, rising to the most under the jaw, then nothing at it.
-      const amount = y >= mid ? most * ease((jaw - y) / (jaw - mid))
-        : y > base ? foot + (most - foot) * ease((y - base) / (mid - base)) : foot;
-      // The lower jaw reaches down into the neck's height, further forward: left as it is.
-      const forward = Math.min(1, Math.max(0, (0.24 - pos[i + 2]!) / 0.08));
-      const k = amount * forward;
-      pos[i] = pos[i]! * (1 - k);
-      pos[i + 2] = centreZ + (pos[i + 2]! - centreZ) * (1 - 0.3 * k);
+      const to = move(pos[i]!, pos[i + 1]!, pos[i + 2]!);
+      if (to) for (let k = 0; k < 3; k++) pos[i + k] = to[k]!;
     }
     // Set afresh: the model's buffer can't be updated in place (it would change here and not on the screen).
     m.setVerticesData(B.VertexBuffer.PositionKind, pos);
@@ -152,18 +158,7 @@ function slimNeck(c: B.AssetContainer): void {
  */
 function tuckRuff(c: B.AssetContainer): void {
   const top = -0.1, depth = 0.12, most = 0.65;
-  for (const m of c.meshes) {
-    const pos = m.getVerticesData(B.VertexBuffer.PositionKind);
-    if (!pos || !(m instanceof B.Mesh)) continue;
-    for (let i = 0; i < pos.length; i += 3) {
-      const y = pos[i + 1]!, z = pos[i + 2]!;
-      if (y >= top || z <= 0) continue;
-      pos[i + 2] = z * (1 - most * Math.min(1, (top - y) / depth));
-    }
-    // Set afresh, as slimNeck does: the model's buffer can't be updated in place.
-    m.setVerticesData(B.VertexBuffer.PositionKind, pos);
-    m.refreshBoundingInfo();
-  }
+  moveVertices(c, (x, y, z) => (y >= top || z <= 0 ? null : [x, y, z * (1 - most * Math.min(1, (top - y) / depth))]));
 }
 
 /**
@@ -333,13 +328,6 @@ function closeMane(c: B.AssetContainer): void {
   }
 }
 
-/** Which part of the body a vertex is, by the bone that moves it most. */
-function partOf(bone: string): "skin" | "boots" | "uniform" {
-  if (/^(Head|neck_01)$/.test(bone) || /hand|thumb|index|middle|ring|pinky/.test(bone)) return "skin";
-  if (/foot|ball/.test(bone)) return "boots";
-  return "uniform";
-}
-
 export class Figures {
   private bodies = new Map<string, B.AssetContainer>();
   private hairs = new Map<string, B.AssetContainer>();
@@ -351,6 +339,9 @@ export class Figures {
 
   constructor(private scene: B.Scene) {}
 
+  /** Each body's normal map, flat under the suit (coverall.ts), shared by everyone with that body. */
+  private normals = new Map<string, B.Texture>();
+
   load(): Promise<void> {
     this.loaded ??= (async () => {
       const load = (f: string) => B.LoadAssetContainerAsync(DIR + f, this.scene);
@@ -360,6 +351,12 @@ export class Figures {
       this.bodies.set("Male", male!);
       this.bodies.set("Female", female!);
       this.anims = anims!;
+      // Their coveralls (coverall.ts): the body under the suit draped, and its muscles taken out of the normal map.
+      await Promise.all((["Male", "Female"] as const).map(async (which) => {
+        const c = this.bodies.get(which)!, mesh = c.meshes.find((m): m is B.Mesh => m instanceof B.Mesh && /Superhero/.test(m.material?.name ?? ""))!;
+        drape(mesh, c.skeletons[0]!);
+        this.normals.set(which, clothNormals(this.scene, await loadImage(`${DIR}T_Superhero_${which}_Normal.png`), mesh, c.skeletons[0]!));
+      }));
       HAIRS.forEach((h, i) => this.hairs.set(h, hairs[i]!));
     })();
     return this.loaded;
@@ -465,6 +462,7 @@ export class Figures {
       ctx.filter = "blur(1.2px)";
       ctx.drawImage(layer, 0, 0);
       ctx.filter = "none";
+      paintTrim(ctx, size, mesh, skeleton, look.uniform);
       t.update(false);
       t.wrapU = t.wrapV = B.Texture.CLAMP_ADDRESSMODE;
       return t as B.Texture;
@@ -524,6 +522,8 @@ export class Figures {
         texKey = u.key;
         mat.albedoTexture?.dispose();
         mat.albedoTexture = await u.tex;
+        mat.bumpTexture?.dispose();
+        mat.bumpTexture = this.normals.get(look.body)!;
         painted.push(mat);
         // Their build: broader or slighter in the torso, arms and legs.
         if (look.shape && m instanceof B.Mesh) reshape(m, skeleton, look.shape);
@@ -595,7 +595,7 @@ export class Figures {
         pose.stop(); pose.dispose();
         // The cloned materials go with the meshes, and their cloned textures (normal, roughness...) with them; the
         // painted texture is taken off first and goes only when no one else wears it. Each material once: meshes share.
-        for (const mat of painted) mat.albedoTexture = null;
+        for (const mat of painted) mat.albedoTexture = mat.bumpTexture = null;
         for (const mat of new Set(meshes.map((m) => m.material))) mat?.dispose(false, true);
         root.dispose(false);
         skeleton.dispose();

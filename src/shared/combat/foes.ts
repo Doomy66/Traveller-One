@@ -20,6 +20,7 @@
  * The first ship always comes, as she always has; only those with her are held back. Pirates and raiders met by chance
  * size us up as well, and most leave a much stronger ship alone (combat/game.ts sizedUp).
  */
+import { cap } from "../text";
 
 export type FoeId = "pirates" | "vargr" | "raiders" | "zhodani" | "swordWorlds" | "rebels" | "terrorists" | "merchant" | "patrol" | "hunters" | "inspectors";
 
@@ -97,8 +98,17 @@ const HEAVY_PIRATES = [{ name: "Gazelle Close Escort", weight: 3 }, { name: "Pat
 /** Those who come as a pack instead, three or four together with no bigger ship among them (the user's, 17 December 2026). */
 export const PACK_SHIPS = [{ name: "Corsair", weight: 1 }, { name: "Patrol Corvette", weight: 1 }];
 
-/** Whether a pirate's design is one of HEAVY_PIRATES. */
-export const isHeavyPirate = (design: string): boolean => HEAVY_PIRATES.some((s) => s.name === design);
+/**
+ * The Gremlin Strike Boat (the user's own warship; the user's, 22 December 2026), who may come in place of the rest where the
+ * worst is to be expected: after a ship in our charge, or out of a corsair base roused against us. She overpowers most
+ * ships, so only when we (and any ship flying with us) are near her match: her strength (ships.ts strengthOf) at most
+ * `match` times ours. Then she comes as often as `chance` says. Claude's figures, from a hundred fights each: at 1.25 a
+ * Broadsword with a ship in her charge is boarded one time in 25; at 1.3, alone, one in four.
+ */
+export const STRIKE_BOAT = { name: "Gremlin Strike Boat", match: 1.25, chance: 0.5 };
+
+/** Whether a pirate's design is one of HEAVY_PIRATES, or the Gremlin. */
+export const isHeavyPirate = (design: string): boolean => design === STRIKE_BOAT.name || HEAVY_PIRATES.some((s) => s.name === design);
 
 /**
  * How dangerous the pirates are (the user's, 17 December 2026: they were too easy, with few Corsairs): 0 as they come, 1
@@ -264,7 +274,7 @@ export const foeOf = (id: string | undefined): Foe => FOES[(id ?? "pirates") as 
 
 /** An outcome's text (combat/engine.ts OUTCOME_TEXT), worded for who it was. */
 export function outcomeWords(text: string, foe: Foe): string {
-  return text.replace(/the pirates/g, foe.they).replace(/The pirates/g, foe.they[0]!.toUpperCase() + foe.they.slice(1))
-    .replace(/the pirate ship/g, foe.craft).replace(/The pirate ship/g, foe.craft[0]!.toUpperCase() + foe.craft.slice(1))
+  return text.replace(/the pirates/g, foe.they).replace(/The pirates/g, cap(foe.they))
+    .replace(/the pirate ship/g, foe.craft).replace(/The pirate ship/g, cap(foe.craft))
     .replace(/the pirates' sensors/g, `${foe.they}' sensors`);
 }

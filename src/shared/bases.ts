@@ -12,15 +12,15 @@
  * rumours. Companion p139: naval bases are usually apart from the starport, in a region of restricted space; p140:
  * scout bases are often at small starports. Where they sit and that they are stations are house rules.
  */
-import type { World } from "./universe";
+import type { Universe, World } from "./universe";
 import type { CrewMember } from "./crew";
 import type { GameState } from "./game";
 import type { Location } from "./travel";
-import { PORT_FORCE_DM, lawless } from "./law";
+import { PORT_FORCE_DM, authorityOf, lawless } from "./law";
 import { bodiesOf, type Body } from "./bodies";
 import { starportOf } from "./starport";
 import type { StarSystem, SystemNames } from "@planethex/gen/system";
-import { rng, dieOf } from "./seeded";
+import { rng, twoDice } from "./seeded";
 
 export type BaseKind = "naval" | "scout";
 export const BASE_KINDS: readonly BaseKind[] = ["naval", "scout"];
@@ -60,6 +60,24 @@ export function basesAt(w: World): Base[] {
 
 export const hasNavalBase = (w: World): boolean => basesAt(w).some((b) => b.kind === "naval");
 export const hasScoutBase = (w: World): boolean => basesAt(w).some((b) => b.kind === "scout");
+
+/**
+ * Which service a contact or their job is of: the one whose base they were met at, but for a scout met at a naval base
+ * (`service`), where their polity has no scout bases of its own (scoutsAtNaval).
+ */
+export const servesIn = (x: { station?: string; service?: "scout" }): BaseKind | null =>
+  x.service ?? (x.station === "naval" || x.station === "scout" ? x.station : null);
+
+/**
+ * Whether the scouts of the power here work out of its naval bases: it has one here, and no scout base anywhere on the
+ * charts (the Zhodani, the Sword Worlds, the Darrians). A contact found at one is either Naval Intelligence's or a
+ * scout's, each with their own table (the user's, 22 December 2026).
+ */
+export function scoutsAtNaval(u: Universe, here: World): boolean {
+  if (!hasNavalBase(here)) return false;
+  const power = authorityOf(here).id;
+  return !u.worlds.some((w) => hasScoutBase(w) && authorityOf(w).id === power);
+}
 
 /** Whether a published corsair base (C) is listed at the world. */
 export const publishedCorsairBase = (w: World): boolean =>
@@ -151,7 +169,7 @@ export function portSecurityOf(w: World): { roll: number; name: string; force: b
   if (dm === undefined) return { roll: 0, name: "no starport", force: false, searchDM: 0 };
   if (lawless(w)) return { roll: 0, name: "nobody to keep the law", force: false, searchDM: 0 };
   // A naval or military base in the system +4, a naval depot +8 (p141, bases.ts).
-  const r = rng(w.seed, "port enforcement"), roll = dieOf(r) + dieOf(r) + dm + baseSecurityDM(w);
+  const r = rng(w.seed, "port enforcement"), roll = twoDice(r) + dm + baseSecurityDM(w);
   const [name, searchDM]: [string, number] = roll <= 0 ? ["but nobody at the port to keep it: lawless and violent", 0] : roll <= 2 ? ["but nobody at the port to keep it: lawless, if harmonious", 0] : roll <= 4 ? ["a minimal security force", -2]
     : roll <= 6 ? ["a small security force", -1] : roll <= 8 ? ["an average security force", 0] : roll <= 10 ? ["a well-equipped security force", 1]
     : roll <= 12 ? ["a paramilitary security service", 2] : roll <= 14 ? ["a military security service", 3] : ["a private army", 4];

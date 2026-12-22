@@ -8,7 +8,7 @@
  * well away from the port: world.worker.ts). A detailed scan of that body (scan.ts) finds it on Effect 4+ (house
  * rule), and once found it is known for good (ship.corsairs).
  */
-import { publishedCorsairBase, bodiesFor } from "./bases";
+import { publishedCorsairBase, bodiesFor, servesIn } from "./bases";
 import { parsecs, systemOfWorld, type Universe, type World } from "./universe";
 import type { Body } from "./bodies";
 import type { GameState } from "./game";
@@ -164,7 +164,7 @@ function baseBodyOf(u: Universe, g: GameState, w: World): Body | null {
 export function scoutIntel(g: GameState, u: Universe): GameState | null {
   const told = g.ship.scoutIntel ?? [], polities = new Map<string, string>();
   for (const r of g.ship.regulars ?? []) {
-    const w = r.station === "scout" ? u.byHex.get(r.at) : undefined, a = w ? authorityOf(w, u) : null;
+    const w = servesIn(r) === "scout" ? u.byHex.get(r.at) : undefined, a = w ? authorityOf(w, u) : null;
     if (a && !told.includes(a.id) && !polities.has(a.id) && scoutIntelIn(g, u, a.id)) polities.set(a.id, a.name);
   }
   if (!polities.size) return null;

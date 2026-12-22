@@ -5,7 +5,8 @@ import { type GameState } from "./game";
 import type { CrewMember } from "./crew";
 import type { Universe, World } from "./universe";
 import { workHand, workTries, WORK_TARGET, rumourAt, navalPatronAt, servicePatronAt, corsairPatronAt, patronAt, workKey, rumourHud } from "./patrons";
-import { baseWorkDM, stationHere } from "./bases";
+import { baseWorkDM, scoutsAtNaval, stationHere } from "./bases";
+import { dice } from "./seeded";
 import { check, describeCheck, spanD } from "./rules";
 import { handDMs } from "./skills";
 import { moraleDM } from "./payroll";
@@ -35,8 +36,10 @@ export function askRound(g0: GameState, crew: readonly CrewMember[], u: Universe
   // outside the law; else the startown's patrons.
   // Half their jobs go somewhere on the route plotted, if there is one (patrons.ts onRoute).
   const route = c.success && c.effect >= 2 ? routeStopsOf(u, g0, picked) : [];
-  const p0 = !(c.success && c.effect >= 2) ? null : station === "naval" ? navalPatronAt(u, g0, here, seed, crew, route, undefined, c.effect)
-    : station === "scout" ? servicePatronAt("scout", u, g0, here, seed, crew, route, undefined, c.effect)
+  // At a naval base of a power with no scout bases, one or the other, evenly (bases.ts scoutsAtNaval).
+  const scout = station === "scout" || (station === "naval" && scoutsAtNaval(u, here) && dice(seed, "which service").d6() <= 3);
+  const p0 = !(c.success && c.effect >= 2) ? null : scout ? servicePatronAt("scout", u, g0, here, seed, crew, route, undefined, c.effect)
+    : station === "naval" ? navalPatronAt(u, g0, here, seed, crew, route, undefined, c.effect)
     : station === "corsair" ? corsairPatronAt(u, g0, here, seed, route) : patronAt(u, g0, here, seed, false, route);
   // Naval Intelligence's officer may have a job we're not up to (patrons.ts navalPatronAt): said, but no job.
   const p = typeof p0 === "string" ? null : p0;

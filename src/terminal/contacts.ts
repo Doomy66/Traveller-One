@@ -2,6 +2,7 @@
  * The ships round us and what is done about them, as both Piloting and Sensors have it: the chase, hailing, finds,
  * prizes and a mission's ships.
  */
+import { derelictById } from "../shared/byid";
 import { tonsOf } from "../shared/trade/cargo";
 import { missionShipOf } from "../shared/contactid";
 import { roleOf } from "../shared/combat/targets";
@@ -20,7 +21,7 @@ import { switchTo, showMessage, did, written } from "./shell";
 import { V } from "./view";
 import { missionViews } from "./missionview";
 import { actButton, confirmSink, type Act } from "./html";
-import { esc, signed, andList, possessive, cr, plural } from "../shared/text";
+import { esc, signed, andList, possessive, cr, plural, cap } from "../shared/text";
 import { herKm, besideFind, stopByFind, interceptHer, stopBeside, chaseBlocked, targetHer, interceptTarget, closeIn, breakOffChase, dropTarget, answerHer, letHerGo, meetHer } from "../shared/pursuit";
 import type { CrewMember } from "../shared/crew";
 import { claimWorth, findName, pickOne, salvageHours, salvageDM, asEvent, ignoreEvent, salvageDerelict, leaveFind, claimFind } from "../shared/encounters";
@@ -169,7 +170,7 @@ export function prizeNote(o: PrizeOffer, party: readonly CrewMember[]): string {
   const bounty = (o.pirates ?? 0) - (o.held ?? 0) - (S.game ? captivesIn(S.game, o) : 0);
   const share = o.outlaw ? OUTLAW_SHARE : PRIZE_SHARE, near = o.outlaw && S.game && S.universe ? nearestBase(S.game, S.universe) : null;
   const where = !o.outlaw ? "" : near ? `<p class="m">The nearest corsair base we know of is at ${esc(near.w.name)}, ${plural(near.pc, "parsec")} away.</p>` : `<p class="loss">We know of no corsair base to sell her at: a rumour or a Detailed Scan finds one.</p>`;
-  return `${where}<p class="m">Prize crew: ${esc(party.map((m) => m.name).join(" and "))}. She's worth about ${cr(prizeWorth(o.value, o.condition, share))} to a ${o.outlaw ? "corsair base" : "prize court"}, and her cargo (${tons} t) about ${cr(base * share)} (${Math.round(share * 100)}% of its ${cr(base)} at base prices)${o.purse ? `; her safe's ${cr(o.purse)} is ours now` : ""}${o.pirates ? `; ${bounty ? `${bounty === 1 ? "one of her crew goes" : `${bounty} of her crew go`} for the bounty now, and ` : ""}she can go to any starport` : ""}.</p>`;
+  return `${where}<p class="m">Prize crew: ${esc(andList(party.map((m) => m.name)))}. She's worth about ${cr(prizeWorth(o.value, o.condition, share))} to a ${o.outlaw ? "corsair base" : "prize court"}, and her cargo (${tons} t) about ${cr(base * share)} (${Math.round(share * 100)}% of its ${cr(base)} at base prices)${o.purse ? `; her safe's ${cr(o.purse)} is ours now` : ""}${o.pirates ? `; ${bounty ? `${bounty === 1 ? "one of her crew goes" : `${bounty} of her crew go`} for the bounty now, and ` : ""}she can go to any starport` : ""}.</p>`;
 }
 
 /** Things that can be done with a ship, under a heading: the buttons, and what to know before pressing one. */
@@ -177,7 +178,7 @@ export interface ActGroup { title: string; acts: Act[]; note?: string }
 
 /** A find picked at Sensors (encounters.ts Derelict; the user's, 12 December 2026): salvage her, or leave her be; and what she is. */
 export function findOf(g: GameState, c: Contact, km: number): { group: ActGroup; html: string } | null {
-  const d = c.derelict ? (g.ship.derelicts ?? []).find((x) => x.id === c.derelict) : undefined;
+  const d = derelictById(g, c.derelict);
   if (!d) return null;
   const why = besideFind(g, c.id, km), id = esc(d.id);
   // A ship that struck to us in a fight: a prize to take, or to loot.
@@ -198,13 +199,13 @@ export function findOf(g: GameState, c: Contact, km: number): { group: ActGroup;
     const crewWhy = why ?? prizeBar(g, S.crew), party = prizeCrewFrom(S.crew);
     return { html: `${title}
       <p class="m">She can be repaired: crew her home and sell her at a starport (about ${cr(prizeWorth(d.value, 1 + d.dm / 10))}), or claim her, ${cr(claimWorth(d))} paid once the claim is registered at the starport here.</p>
-      ${!crewWhy && party ? `<p class="m">Prize crew: ${esc(party.map((m) => m.name).join(" and "))}.</p>` : ""}`,
+      ${!crewWhy && party ? `<p class="m">Prize crew: ${esc(andList(party.map((m) => m.name)))}.</p>` : ""}`,
       group: { title: "Salvage", note: crewWhy ?? undefined, acts: [
         { label: "Crew her home", data: `data-findcrew="${id}"`, why: crewWhy }, { label: "Claim her", data: `data-findclaim="${id}"` }, leave] } };
   }
   const dm = salvageDM(d);
   return { html: `${title}
-    <p class="m">${esc(d.what.charAt(0).toUpperCase() + d.what.slice(1))}, ${esc(d.hurt)}.${d.pod ? "" : ` Her tanks hold up to ${d.fuel} t and her hold ${d.hold} t: the most the Salvage table's fuel and cargo can come to.`}</p>
+    <p class="m">${esc(cap(d.what))}, ${esc(d.hurt)}.${d.pod ? "" : ` Her tanks hold up to ${d.fuel} t and her hold ${d.hold} t: the most the Salvage table's fuel and cargo can come to.`}</p>
     <p class="note">The Salvage table (Core p156): once, 2D DM${signed(dm)}${dm > 0 ? ", at least 5" : ""}, D3 rolls on 8+; a Hazard ends the work and damages us. A 12 on a ship: she can be repaired.</p>`,
     group: { title: "Salvage", note: why ?? undefined, acts: [
       { label: d.pod ? "Take it aboard · 1 hour" : `Salvage her · ${hoursText(salvageHours(d))}`, data: `data-findwork="${id}"`, why }, leave] } };

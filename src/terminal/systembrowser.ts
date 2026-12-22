@@ -1,12 +1,13 @@
 /**
  * Another system's map, looked at from afar, and the box to find one by name.
  */
+import { viewAndSide } from "./html";
+import { findBox, wireFind } from "./findworld";
 import { esc } from "../shared/text";
 import { S } from "./session";
 import { V } from "./view";
 import { show, content } from "./shell";
-import { systemOfWorld, subsectorOfWorld, parsecs, type World, worldNamed } from "../shared/universe";
-import { jobWorlds } from "../shared/patrons";
+import { systemOfWorld, subsectorOfWorld, parsecs, type World } from "../shared/universe";
 import { hereOf } from "../shared/whereabouts";
 import { starportOf } from "../shared/starport";
 import { bodiesFor } from "../shared/bases";
@@ -17,23 +18,13 @@ import { knownMarks, corsairRow } from "./pilotmap";
 import { bodyHead, bodyRows, systemRows } from "./bodyrows";
 
 /** The find-a-system box on Piloting: view another system's map, or come back. */
-export function systemFinder(): string {
-  return `<p class="finder"><input type="search" id="sysfind" class="find" list="sysworlds" placeholder="View another system's map" autocomplete="off">
-    <datalist id="sysworlds">${[...S.universe!.worlds].sort((a, b) => a.name.localeCompare(b.name)).map((w) => `<option value="${esc(w.name)}">${w.at}</option>`).join("")}</datalist></p>`;
-}
+export const systemFinder = (): string => `<p class="finder">${findBox("sysfind", "View another system's map")}</p>`;
 
 export function wireSystemFinder(root: HTMLElement): void {
-  const find = root.querySelector<HTMLInputElement>("#sysfind");
-  if (!find) return;
-  const go = () => {
-    if (!find.value.trim()) return;
-    const w = worldNamed(S.universe!, find.value, jobWorlds(S.game!));
-    if (!w) { find.setCustomValidity("No system by that name"); find.reportValidity(); return; }
+  wireFind(root.querySelector<HTMLInputElement>("#sysfind"), (w) => {
     V.pilotView = w.at === S.game!.at ? null : w.at;
     show("piloting");
-  };
-  find.addEventListener("change", go);
-  find.addEventListener("keydown", (e) => { find.setCustomValidity(""); if (e.key === "Enter") go(); });
+  });
 }
 
 /**
@@ -44,11 +35,7 @@ export function wireSystemFinder(root: HTMLElement): void {
 export function systemBrowser(w: World): () => void {
   const u = S.universe!, g = S.game!, here = hereOf(u, g);
   const { system, names } = systemOfWorld(u, w, g.date, g.hour);
-  const view = document.createElement("section");
-  view.className = "view";
-  const side = document.createElement("aside");
-  side.className = "side";
-  content.append(view, side);
+  const { view, side } = viewAndSide(content);
   const port = starportOf(w.uwp, w.seed);
   const bodies = bodiesFor(system, names, w);
   const render = (sel: Body | null) => {

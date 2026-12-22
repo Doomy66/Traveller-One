@@ -14,13 +14,13 @@ import { andList, plural } from "./text";
 import { type Dice, dice, pickOf } from "./seeded";
 import { shipName, pirateName } from "./shipnames";
 import { parsecs, systemOfWorld, type Universe, type World } from "./universe";
-import { dayOf, addDays, clockHours } from "./calendar";
+import { dayOf, addDays, clockHours, dateAtHour, hhmm } from "./calendar";
 import { type GameState } from "./game";
 import { GOODS, randomCargo } from "./trade/tables";
 import { canTrade, tradesWithUs } from "./trade/market";
 import { hasHiddenBase } from "./corsair";
 import { authorityOf, officialName } from "./law";
-import { basesAt, bodiesFor } from "./bases";
+import { basesAt, bodiesFor, servesIn } from "./bases";
 import { clearOf } from "./travel";
 import { AU_KM } from "@planethex/gen/jump";
 import { SHIP } from "./ship";
@@ -234,7 +234,7 @@ export function goalsEarned(m: { goals?: Goal[]; rescue?: Rescue; anti?: AntiPir
 export const goalMet = (x: Goal | undefined): boolean => !!x && (!!x.done || (x.need ? (x.have ?? 0) >= x.need : false));
 
 /** A job of the Navy's: one from a base of its own, or row 53 of the patrons' table, a Naval Officer (Core p93). */
-export const navysJob = (p: { station?: string; roll?: number }): boolean => p.station === "naval" || p.roll === 53;
+export const navysJob = (p: { station?: string; service?: "scout"; roll?: number }): boolean => servesIn(p) === "naval" || p.roll === 53;
 
 /** How far a mission has got: everything met, something met, or nothing. */
 export function successOf(m: { goals?: Goal[]; rescue?: Rescue }): "full" | "partial" | "none" {
@@ -265,6 +265,8 @@ export interface Offerer {
   /** The authority whose official they are (a pardon, safe conduct), if official. */
   official?: string;
   station?: "naval" | "scout" | "corsair";
+  /** The kind of base they are met at, where it isn't their service's own: a scout at a naval base (bases.ts scoutsAtNaval). */
+  berth?: "naval";
   trap: boolean;
 }
 
@@ -287,16 +289,10 @@ export interface NewMission {
   trap?: boolean;
 }
 
-/** A date and hour from an hour from the epoch, given the game now. */
-export function whenOf(g: GameState, h: number): { date: string; hour: number } {
-  const day = Math.floor(h / 24);
-  return { date: addDays(g.date, day - dayOf(g.date)), hour: h - day * 24 };
-}
-
-/** "045 hours, 12 March": a game hour for the briefing. */
+/** "045-1105 at 14:30": a game hour for the briefing. */
 export function hourText(g: GameState, h: number): string {
-  const w = whenOf(g, h);
-  return `${w.date} at ${String(Math.floor(w.hour)).padStart(2, "0")}:${String(Math.floor((w.hour % 1) * 60)).padStart(2, "0")}`;
+  const w = dateAtHour(g, h);
+  return `${w.date} at ${hhmm(Math.floor(w.hour) * 60 + Math.floor((w.hour % 1) * 60))}`;
 }
 
 /**
@@ -390,7 +386,7 @@ const within = (u: Universe, g: GameState, here: World, jumps: number, f: (w: Wo
 export const reportedAt = (station: string | undefined, pol: string | null, where: string): string =>
   pol && (station === "naval" || station === "scout") ? `any ${station} base of ${officialName(pol, where)}` : station ? `the ${station} base at ${where}` : where;
 /** Who the patron is to the report: where it is reported. */
-const backText = (here: World, who: Offerer) => { const pol = authorityOf(here).id; return reportedAt(who.station, pol.startsWith("@") ? null : pol, here.name); };
+const backText = (here: World, who: Offerer) => { const pol = authorityOf(here).id; return reportedAt(who.berth ?? who.station, pol.startsWith("@") ? null : pol, here.name); };
 
 /** People's names, for patrons, officers and those a job is after (one pool: N1's playtest met the same agent twice). */
 export const FIRST = ["Ana", "Bren", "Cass", "Dov", "Elin", "Fenn", "Gael", "Hana", "Ivo", "Jarl", "Kesi", "Lio", "Mara", "Nils", "Oran", "Pell",
@@ -438,7 +434,7 @@ function rescueMission(u: Universe, g: GameState, here: World, d: Dice, want: Wa
       after: d.d6(), covered: [] as number[] };
   })() : undefined;
   // A base of the job's own kind and power in her system takes her in there (patrons.ts reportsAt does the same).
-  const homeHere = !!who.station && who.station !== "corsair" && basesAt(w).some((b) => b.kind === who.station) && authorityOf(w).id === authorityOf(here).id;
+  const homeHere = !!who.station && who.station !== "corsair" && basesAt(w).some((b) => b.kind === (who.berth ?? who.station)) && authorityOf(w).id === authorityOf(here).id;
   const rescue: Rescue = { want, at: w.at, atName: w.name, ...(homeHere ? { home: w.at } : {}), body, mode, ...(to ? { to } : {}), where, lost, patches, her, covered: [], sweeps: 0, find,
     ship: { name, kind, tons, value, crew, cargo }, life: d.roll(2) + 7, ...(rival ? { rival } : {}) };
   const goals: Goal[] = [{ id: "found", text: `her position found and reported at ${backText(here, who)}`, pay: round100(d.roll(2) * 5_000), part: true }];
@@ -554,7 +550,7 @@ function targetMission(u: Universe, g: GameState, here: World, d: Dice, goal: Ta
   if (goal === "person") goals.push({ id: "person", text: `${person} taken off her and brought to ${dest}`, pay: round100(d.roll(3) * 10_000) });
   if (escort > 0 || claimed > 0) for (const x of goals) x.pay *= 2;
   const first = route[0]!, exact = target.exact;
-  const whenText = exact ? `in the ${first.name} system from ${hourText(g, first.arrive)}, and jumping out at ${hourText(g, first.leave)}` : `due in the ${first.name} system about ${whenOf(g, first.arrive).date}, for a few days`;
+  const whenText = exact ? `in the ${first.name} system from ${hourText(g, first.arrive)}, and jumping out at ${hourText(g, first.leave)}` : `due in the ${first.name} system about ${dateAtHour(g, first.arrive).date}, for a few days`;
   const spyWord = SPY.has(who.roll) ? "espionage" as const : (COUNTER.has(who.roll) || who.station === "naval") && (goal === "data" || goal === "person" || goal === "destroy") ? "counter" as const : undefined;
   const why = goal === "pirate" ? `The pirate ${name} has been preying on shipping here; she runs dark, and keeps company.${target.heavy ? " She flies a warship: go well armed." : ""}`
     : hit ? `${person} travels aboard the ${kind} ${name}, and is not to arrive: destroy her.`

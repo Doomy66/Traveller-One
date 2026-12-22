@@ -22,6 +22,7 @@
 import { type GameState } from "./game";
 import { type Universe, type World } from "./universe";
 import { authorityOf, powerName } from "./law";
+import { servesIn } from "./bases";
 import { logged, loggedInOrder } from "./shiplog";
 import { dayOf } from "./calendar";
 import type { Regular } from "./missionplay";
@@ -46,14 +47,12 @@ export const HONOUR_AT = [10, 20, 30] as const;
 /** A contact's level for so many jobs done: 0 to 3. */
 export const honourOf = (done: number): number => HONOUR_AT.filter((n) => done >= n).length;
 
-/** The service a regular serves, if a naval or scout base's. */
-const serviceOf = (r: Regular): Service | null => (r.station === "naval" || r.station === "scout" ? r.station : null);
 /** The authority (law.ts) of a regular's world, if the charts have it. */
 const authOf = (u: Universe, r: Regular): string | null => { const w = u.byHex.get(r.at); return w ? authorityOf(w, u).id : null; };
 
 /** Our level with a service in a polity: our best contact of that service there. */
 export function levelIn(g: GameState, u: Universe, auth: string, service: Service): number {
-  return Math.max(0, ...(g.ship.regulars ?? []).filter((r) => serviceOf(r) === service && authOf(u, r) === auth).map((r) => honourOf(r.done)));
+  return Math.max(0, ...(g.ship.regulars ?? []).filter((r) => servesIn(r) === service && authOf(u, r) === auth).map((r) => honourOf(r.done)));
 }
 /** Our level in a polity with either service: the best of the two (they don't add). */
 export const bestIn = (g: GameState, u: Universe, auth: string): number => Math.max(levelIn(g, u, auth, "naval"), levelIn(g, u, auth, "scout"));
@@ -113,7 +112,7 @@ const TITLE = ["", "a friend of", "honoured by", "a hero to"];
 export function levelsNow(g: GameState, u: Universe): GameState | null {
   const was = g.ship.levels ?? {}, now: Record<string, number> = {};
   for (const r of g.ship.regulars ?? []) {
-    const s = serviceOf(r), a = authOf(u, r), n = s && a ? levelIn(g, u, a, s) : 0;
+    const s = servesIn(r), a = authOf(u, r), n = s && a ? levelIn(g, u, a, s) : 0;
     if (n) now[`${a}|${s}`] = n;
   }
   const keys = new Set([...Object.keys(was), ...Object.keys(now)]);
@@ -131,12 +130,12 @@ export function levelsNow(g: GameState, u: Universe): GameState | null {
  * (Regular.honoured). Null if nothing is new.
  */
 export function honoursDue(g: GameState, u: Universe): GameState | null {
-  const due = (g.ship.regulars ?? []).filter((r) => serviceOf(r) && honourOf(r.done) > (r.honoured ?? 0) && authOf(u, r));
+  const due = (g.ship.regulars ?? []).filter((r) => servesIn(r) && honourOf(r.done) > (r.honoured ?? 0) && authOf(u, r));
   if (!due.length) return null;
   const favours = { ...g.ship.favours }, kitGiven = [...(g.ship.kitGiven ?? g.ship.kitOwed?.map((k) => k.what) ?? [])], kitOwed = [...(g.ship.kitOwed ?? [])], medalsOwed = [...(g.ship.medalsOwed ?? [])], trainingOwed = [...(g.ship.trainingOwed ?? [])];
   const lines: string[] = [];
   for (const r of due) {
-    const service = serviceOf(r)!, auth = authOf(u, r)!, w = u.byHex.get(r.at)!, name = authorityOf(w, u).name;
+    const service = servesIn(r)!, auth = authOf(u, r)!, w = u.byHex.get(r.at)!, name = authorityOf(w, u).name;
     for (let level = (r.honoured ?? 0) + 1; level <= honourOf(r.done); level++) {
       favours[auth] = (favours[auth] ?? 0) + 1;
       const given = ["an Admiral's favour"];
@@ -157,10 +156,10 @@ export function honoursDue(g: GameState, u: Universe): GameState | null {
  * level falls to the next. What they gave is kept. Their jobs still count with the Navy (marque.ts navalMissions).
  */
 export function loseTopContact(g: GameState, u: Universe, auth: string): { g: GameState; line: string } | null {
-  const top = (g.ship.regulars ?? []).filter((r) => serviceOf(r) && authOf(u, r) === auth).sort((a, b) => b.done - a.done)[0];
+  const top = (g.ship.regulars ?? []).filter((r) => servesIn(r) && authOf(u, r) === auth).sort((a, b) => b.done - a.done)[0];
   if (!top) return null;
   const regulars = (g.ship.regulars ?? []).filter((r) => r !== top);
-  const navyServed = serviceOf(top) === "naval" ? { ...g.ship.navyServed, [auth]: (g.ship.navyServed?.[auth] ?? 0) + top.done } : g.ship.navyServed;
+  const navyServed = servesIn(top) === "naval" ? { ...g.ship.navyServed, [auth]: (g.ship.navyServed?.[auth] ?? 0) + top.done } : g.ship.navyServed;
   const line = `${top.who} at ${top.where} will have nothing more to do with us after the conviction.`;
   return { g: { ...g, ship: { ...g.ship, regulars, ...(navyServed ? { navyServed } : {}), log: logged(g, line) } }, line };
 }

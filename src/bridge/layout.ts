@@ -37,13 +37,6 @@ export interface BridgeLayout {
    * measured, so every bridge is lit by its own lamps alone.
    */
   sunlight?: boolean;
-  /**
-   * The glow layer's size against the screen and its blur, if not the usual 0.25 and 24.
-   * Every bridge had 0.5 and 48 at first: halving both gives the same spread of glow for
-   * about a quarter of the work (8 to 12% of the frame rate on the T600), a little coarser
-   * on thin light lines.
-   */
-  glow?: { ratio: number; kernel: number };
 }
 
 export type V3 = [number, number, number];
@@ -76,6 +69,12 @@ export interface ConsoleSpec {
    * whose operator sits beyond it from the player).
    */
   led?: "end" | "back";
+}
+
+/** Where a console stands on an arc round (cx, cz), `d` degrees to starboard of ahead, its screen facing back to the middle (`turn` 1) or straight aft (0), or between. */
+export function onArc(cx: number, cz: number, r: number, d: number, turn = 1): Pick<ConsoleSpec, "x" | "z" | "faceX" | "faceZ"> {
+  const a = (d * Math.PI) / 180;
+  return { x: cx + r * Math.sin(a), z: cz + r * Math.cos(a), faceX: -Math.sin(a * turn), faceZ: -Math.cos(a * turn) };
 }
 
 /** A console no station uses: where it stands and which way its operator would face it from, as a ConsoleSpec. */

@@ -115,5 +115,26 @@ export const lanesOf = (u: Universe, w: World): readonly Lane[] => lanes(u).byWo
 /** The world at the other end of a lane. */
 export const otherEnd = (l: Lane, w: World): World => (l.a === w ? l.b : l.a);
 
+/**
+ * The ships a day going our way on a jump from one world to another: the lane between them, or, for a jump that passes
+ * over the worlds between, the quietest of the lanes on the way (the best such way, no more than a parsec longer than
+ * the jump). 0 off the lanes. For the course planner (route.ts), which keeps to the busiest where courses tie.
+ */
+export function lanesAlong(u: Universe, a: World, b: World): number {
+  const reach = parsecs(a, b) + 1;
+  let best = 0;
+  const go = (w: World, gone: number, ships: number, seen: readonly World[]) => {
+    for (const l of lanesOf(u, w)) {
+      const n = otherEnd(l, w), least = Math.min(ships, l.ships), pc = gone + l.parsecs;
+      // Busiest first: none after this one can better what is found.
+      if (least <= best) break;
+      if (n === b) { if (pc <= reach) best = least; continue; }
+      if (pc + parsecs(n, b) <= reach && !seen.includes(n)) go(n, pc, least, [...seen, n]);
+    }
+  };
+  go(a, 0, Infinity, [a]);
+  return best;
+}
+
 /** Ships a day arriving at a world on all its lanes. */
 export const arrivalsAt = (u: Universe, w: World): number => lanesOf(u, w).reduce((t, l) => t + l.ships, 0);

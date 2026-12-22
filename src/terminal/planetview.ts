@@ -14,7 +14,7 @@ import { worldSettings, type StarSystem } from "@planethex/gen/system";
 import { starsLabel } from "@planethex/gen/star";
 import { ICO_EDGE_ANGLE, niceDistance } from "@planethex/ui/scale";
 import { latticeRefPosition } from "@planethex/grid/coord";
-import { faceWeights, ICO_FACES } from "@planethex/grid/icosahedron";
+import { NET_H, NET_W, netTriangle, onNet } from "../shared/icosanet";
 import type { Planet } from "@planethex/planet";
 import type { Place, PlateDone, PlateJob } from "../ui/world.worker";
 import { type Body, centreOf, isStation, portOf } from "../shared/bodies";
@@ -30,15 +30,7 @@ import { groundText, TARGET_NAME, type LandingMark, type SpotTerrain } from "../
 import { portFuelOf } from "../shared/route";
 
 
-/** The net's corners, as PlanetHex lays them out (grid.ts netTriangle): 5.5 face edges wide, three rows of triangles. */
-const SQ = Math.sqrt(3) / 2;
-const NET: readonly (readonly [number, number])[][] = Array.from({ length: 20 }, (_, f) => {
-  const k = f % 5, row = Math.floor(f / 5);
-  return row === 0 ? [[k + 0.5, 0], [k, SQ], [k + 1, SQ]]
-    : row === 1 ? [[k, SQ], [k + 0.5, 2 * SQ], [k + 1, SQ]]
-    : row === 2 ? [[k + 0.5, 2 * SQ], [k + 1.5, 2 * SQ], [k + 1, SQ]]
-    : [[k + 1, 3 * SQ], [k + 1.5, 2 * SQ], [k + 0.5, 2 * SQ]];
-});
+const NET = Array.from({ length: 20 }, (_, f) => netTriangle(f));
 
 /** The body the ship is at: what it is docked, landed, in orbit or holding near (the highport's world for the highport). */
 export function planetHere(g: GameState, bodies: readonly Body[]): Body {
@@ -115,7 +107,6 @@ function idleWorker(): { w: Worker; busy: boolean } | null {
 
 /** A view of the net: net units at the picture's top left corner, and pixels to a net unit (a face edge). */
 interface NetView { x: number; y: number; px: number }
-const NET_W = 5.5, NET_H = 3 * SQ;
 /** The zoom levels, times the fitted view: PlanetHex's round figures, 1, 2 and 5 times a power of ten. */
 const ZOOMS = [1, 2, 5, 10, 20, 50, 100, 200] as const;
 /** Each world's view, by seed, kept for the session: its zoom level and the net point at the middle of the picture. */
@@ -281,6 +272,8 @@ export function drawPlanetMap(root: HTMLElement, g: GameState, system: StarSyste
     }
     busy.hidden = missing === 0 || !revealed;
     const to = (x: number, y: number): [number, number] => [(x - v.x) * v.px, (y - v.y) * v.px];
+    /** Words on the map, edged in black so they read over any ground. */
+    const outlined = (text: string, x: number, y: number) => { ctx.lineWidth = 3; ctx.strokeStyle = "rgba(0,0,0,0.8)"; ctx.strokeText(text, x, y); ctx.fillText(text, x, y); };
     // The faces' edges, faint, as PlanetHex draws them over its map.
     ctx.strokeStyle = "rgba(255,255,255,0.18)";
     ctx.lineWidth = Math.max(1, dpr());
@@ -298,8 +291,8 @@ export function drawPlanetMap(root: HTMLElement, g: GameState, system: StarSyste
         ctx.beginPath(); ctx.moveTo(bx, by - t); ctx.lineTo(bx, by); ctx.lineTo(bx + len, by); ctx.lineTo(bx + len, by - t); ctx.stroke();
       }
       ctx.font = `600 ${Math.round(12 * dpr())}px Segoe UI, sans-serif`;
-      ctx.lineWidth = 3; ctx.strokeStyle = "rgba(0,0,0,0.8)"; ctx.fillStyle = "#e8f0f8";
-      ctx.strokeText(text, bx, by - t - 4 * dpr()); ctx.fillText(text, bx, by - t - 4 * dpr());
+      ctx.fillStyle = "#e8f0f8";
+      outlined(text, bx, by - t - 4 * dpr());
     }
     // Its settlements, once a detailed scan has found them: a square and a name each (the starport has its own ring).
     if (scanned.has(seed)) {
@@ -312,9 +305,7 @@ export function drawPlanetMap(root: HTMLElement, g: GameState, system: StarSyste
           if (x < -50 || y < -20 || x > w + 50 || y > h + 20) continue;
           ctx.fillStyle = "#000"; ctx.fillRect(x - s - 1, y - s - 1, 2 * s + 2, 2 * s + 2);
           ctx.fillStyle = POI_COLOUR.city; ctx.fillRect(x - s, y - s, 2 * s, 2 * s);
-          ctx.lineWidth = 3; ctx.strokeStyle = "rgba(0,0,0,0.8)";
-          ctx.strokeText(p.name, x + s * 2, y + s);
-          ctx.fillText(p.name, x + s * 2, y + s);
+          outlined(p.name, x + s * 2, y + s);
         }
       }
     }
@@ -329,9 +320,7 @@ export function drawPlanetMap(root: HTMLElement, g: GameState, system: StarSyste
           ctx.beginPath(); ctx.arc(x, y, s, 0, Math.PI * 2);
           ctx.fillStyle = POI_COLOUR.comment; ctx.fill();
           ctx.lineWidth = 1.5 * dpr(); ctx.strokeStyle = "#000"; ctx.stroke();
-          ctx.lineWidth = 3; ctx.strokeStyle = "rgba(0,0,0,0.8)";
-          ctx.strokeText(n.name, x + s * 2, y + s * 0.8);
-          ctx.fillText(n.name, x + s * 2, y + s * 0.8);
+          outlined(n.name, x + s * 2, y + s * 0.8);
         }
       }
     }
@@ -344,9 +333,7 @@ export function drawPlanetMap(root: HTMLElement, g: GameState, system: StarSyste
       ctx.strokeStyle = POI_COLOUR.starport; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();
       ctx.fillStyle = POI_COLOUR.starport; ctx.beginPath(); ctx.arc(x, y, r / 3, 0, Math.PI * 2); ctx.fill();
       ctx.font = `600 ${Math.round(12 * dpr())}px Segoe UI, sans-serif`;
-      ctx.lineWidth = 3; ctx.strokeStyle = "rgba(0,0,0,0.8)";
-      ctx.strokeText(label, x + r * 1.6, y + r * 0.6);
-      ctx.fillText(label, x + r * 1.6, y + r * 0.6);
+      outlined(label, x + r * 1.6, y + r * 0.6);
     }
     // A hidden corsair base, once a scan has found it (corsair.ts): a diamond and its name.
     if (foundBases.has(seed)) {
@@ -356,8 +343,8 @@ export function drawPlanetMap(root: HTMLElement, g: GameState, system: StarSyste
         const [x, y] = to(nx, ny);
         ctx.beginPath(); ctx.moveTo(x, y - s); ctx.lineTo(x + s, y); ctx.lineTo(x, y + s); ctx.lineTo(x - s, y); ctx.closePath();
         ctx.fillStyle = BASE_COLOUR; ctx.fill(); ctx.lineWidth = 2 * dpr(); ctx.strokeStyle = "#000"; ctx.stroke();
-        ctx.lineWidth = 3; ctx.strokeStyle = "rgba(0,0,0,0.8)"; ctx.fillStyle = BASE_COLOUR;
-        ctx.strokeText("Corsair base", x + s * 1.6, y + s * 0.5); ctx.fillText("Corsair base", x + s * 1.6, y + s * 0.5);
+        ctx.fillStyle = BASE_COLOUR;
+        outlined("Corsair base", x + s * 1.6, y + s * 0.5);
       }
     }
     // The landing site marked for the pilot (landing.ts): a ring with cross hairs and its name.
@@ -372,8 +359,8 @@ export function drawPlanetMap(root: HTMLElement, g: GameState, system: StarSyste
         ctx.stroke();
       }
       ctx.font = `600 ${Math.round(12 * dpr())}px Segoe UI, sans-serif`;
-      ctx.lineWidth = 3; ctx.strokeStyle = "rgba(0,0,0,0.8)"; ctx.fillStyle = MARK_COLOUR;
-      ctx.strokeText("Landing site", x + r * 1.9, y - r * 0.6); ctx.fillText("Landing site", x + r * 1.9, y - r * 0.6);
+      ctx.fillStyle = MARK_COLOUR;
+      outlined("Landing site", x + r * 1.9, y - r * 0.6);
     }
     // The ship, landed here: an arrowhead and her name, at the spot she came down on or at the starport.
     const shipAt = landing.ship === "port" ? ports.get(seed)?.[0] : landing.ship ? [landing.ship.x, landing.ship.y] as const : undefined;
@@ -382,9 +369,9 @@ export function drawPlanetMap(root: HTMLElement, g: GameState, system: StarSyste
       ctx.beginPath(); ctx.moveTo(x, y - s); ctx.lineTo(x + s * 0.75, y + s * 0.7); ctx.lineTo(x, y + s * 0.3); ctx.lineTo(x - s * 0.75, y + s * 0.7); ctx.closePath();
       ctx.fillStyle = SHIP_COLOUR; ctx.fill(); ctx.lineWidth = 2 * dpr(); ctx.strokeStyle = "#000"; ctx.stroke();
       ctx.font = `600 ${Math.round(12 * dpr())}px Segoe UI, sans-serif`;
-      ctx.lineWidth = 3; ctx.strokeStyle = "rgba(0,0,0,0.8)"; ctx.fillStyle = SHIP_COLOUR;
+      ctx.fillStyle = SHIP_COLOUR;
       const name = SHIP.name;
-      ctx.strokeText(name, x - s * 1.4 - ctx.measureText(name).width, y + s * 0.5); ctx.fillText(name, x - s * 1.4 - ctx.measureText(name).width, y + s * 0.5);
+      outlined(name, x - s * 1.4 - ctx.measureText(name).width, y + s * 0.5);
     }
     // A place just picked from the list (panTo): a ring round it that fades.
     const left = flash ? flash.until - performance.now() : 0;
@@ -528,27 +515,10 @@ const POI_COLOUR = { starport: "#ff4d47", city: "#4fd1c5", comment: "#d7dde6" } 
 /** A note somebody put on the world in PlanetHex (a "comment" point of interest), and where it falls on the net. */
 export interface Note { name: string; text: string; at: [number, number][] }
 
-/** A face's corners on the net, by its place on the icosahedron (PlanetHex grid.ts netTriangle). */
-function netCorners(f: number): readonly (readonly [number, number])[] {
-  const { group, column: k } = ICO_FACES[f]!;
-  return group === "north-cap" ? [[k + 0.5, 0], [k, SQ], [k + 1, SQ]]
-    : group === "north-band" ? [[k, SQ], [k + 0.5, 2 * SQ], [k + 1, SQ]]
-    : group === "south-band" ? [[k + 0.5, 2 * SQ], [k + 1.5, 2 * SQ], [k + 1, SQ]]
-    : [[k + 1, 3 * SQ], [k + 1.5, 2 * SQ], [k + 0.5, 2 * SQ]];
-}
-
 /** The notes on a world saved in PlanetHex: its "comment" points of interest, placed on the net (twice on a seam). */
 export function notesOf(saved: Planet | undefined): Note[] {
-  return (saved?.pois ?? []).filter((p) => p.kind === "comment").map((p) => {
-    const v = latticeRefPosition(p.ref), at: [number, number][] = [];
-    for (let f = 0; f < 20; f++) {
-      const w = faceWeights(f, v);
-      if (!w || w.some((x) => x < -1e-6)) continue;
-      const [a, b, c] = netCorners(f);
-      at.push([w[0] * a![0] + w[1] * b![0] + w[2] * c![0], w[0] * a![1] + w[1] * b![1] + w[2] * c![1]]);
-    }
-    return { name: p.name, text: p.narrative, at };
-  });
+  return (saved?.pois ?? []).filter((p) => p.kind === "comment")
+    .map((p) => ({ name: p.name, text: p.narrative, at: onNet(latticeRefPosition(p.ref)) }));
 }
 
 

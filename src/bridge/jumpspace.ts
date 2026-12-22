@@ -1,3 +1,4 @@
+import { NOISE, noiseBlock } from "./noise3";
 import * as B from "@babylonjs/core";
 
 /**
@@ -48,23 +49,14 @@ uniform vec4 seed;   // x: offset, y: spin sign/speed, z: twist, w: hue shift
 uniform float fade;  // 0 black .. 1 full
 uniform float flash; // 0 .. 1 white
 
-// --- noise ----------------------------------------------------------------
-vec3 hash3(vec3 p) {
-  p = vec3(dot(p, vec3(127.1, 311.7, 74.7)), dot(p, vec3(269.5, 183.3, 246.1)), dot(p, vec3(113.5, 271.9, 124.6)));
-  return -1.0 + 2.0 * fract(sin(p) * 43758.5453123);
-}
-float noise(vec3 p) {
-  vec3 i = floor(p), f = fract(p);
-  vec3 u = f * f * (3.0 - 2.0 * f);
-  return mix(mix(mix(dot(hash3(i + vec3(0,0,0)), f - vec3(0,0,0)), dot(hash3(i + vec3(1,0,0)), f - vec3(1,0,0)), u.x),
-                 mix(dot(hash3(i + vec3(0,1,0)), f - vec3(0,1,0)), dot(hash3(i + vec3(1,1,0)), f - vec3(1,1,0)), u.x), u.y),
-             mix(mix(dot(hash3(i + vec3(0,0,1)), f - vec3(0,0,1)), dot(hash3(i + vec3(1,0,1)), f - vec3(1,0,1)), u.x),
-                 mix(dot(hash3(i + vec3(0,1,1)), f - vec3(0,1,1)), dot(hash3(i + vec3(1,1,1)), f - vec3(1,1,1)), u.x), u.y), u.z) * 0.5 + 0.5;
-}
-float fbm(vec3 p) {
-  float s = 0.0, a = 0.5;
-  for (int i = 0; i < 5; i++) { s += a * noise(p); p = p * 2.03 + 11.7; a *= 0.5; }
-  return s;
+${NOISE}
+// A cell's own three numbers, from 0 to 1, from whole-number sums (sines cost several times as much).
+vec3 cellOf(ivec3 c) {
+  uvec3 v = uvec3(c) * 1664525u + 1013904223u;
+  v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+  v ^= v >> 16u;
+  v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+  return vec3(v & 0xffffu) / 65535.0;
 }
 vec3 hueShift(vec3 c, float h) {
   const vec3 k = vec3(0.57735);
@@ -138,14 +130,16 @@ vec3 membrane(vec3 d) {
   vec3 t = tunnel(d, seed.z * 0.5, seed.y * 0.6, 1.2);
   vec3 p = vec3(t.xy * 2.4, t.z * 2.6);
   vec3 i = floor(p), f = fract(p);
-  float f1 = 8.0, f2 = 8.0;
+  float f1 = 64.0, f2 = 64.0;
   for (int z = -1; z <= 1; z++) for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
     vec3 g = vec3(float(x), float(y), float(z));
-    vec3 h = hash3(i + g);
-    vec3 o = 0.5 + 0.42 * sin(time * 0.6 + 6.2831 * h + seed.x);
-    float dd = length(g + o - f);
+    // Each wanders to and fro in its own time: a smoothed zigzag, for a sine.
+    vec3 w = abs(fract(time * 0.0955 + cellOf(ivec3(i + g)) + seed.x) * 2.0 - 1.0);
+    vec3 q = g + 0.08 + 0.84 * w * w * (3.0 - 2.0 * w) - f;
+    float dd = dot(q, q);
     if (dd < f1) { f2 = f1; f1 = dd; } else if (dd < f2) { f2 = dd; }
   }
+  f1 = sqrt(f1); f2 = sqrt(f2);
   float edge = f2 - f1;
   float pulse = 0.6 + 0.4 * sin(time * 1.7 + t.z * 0.8 + seed.x);
   float n = fbm(p * 0.5 + time * 0.1 + seed.x);
@@ -168,8 +162,9 @@ void main() {
 export function buildJumpSpace(scene: B.Scene): JumpSpace {
   const mat = new B.ShaderMaterial("jumpSpace", scene, { vertex: "jump", fragment: "jump" }, {
     attributes: ["position"],
-    uniforms: ["worldViewProjection", "time", "mode", "seed", "fade", "flash"],
+    uniforms: ["worldViewProjection", "time", "mode", "seed", "fade", "flash"], samplers: ["noiseMap"],
   });
+  mat.setTexture("noiseMap", noiseBlock(scene));
   mat.backFaceCulling = false;
   const mesh = B.MeshBuilder.CreateSphere("jumpSpace", { diameter: 9000, segments: 48, sideOrientation: B.Mesh.BACKSIDE }, scene);
   mesh.material = mat;

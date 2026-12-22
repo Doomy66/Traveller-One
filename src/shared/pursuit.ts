@@ -2,12 +2,13 @@
  * The chase as it is flown (chase.ts has its sums): a ship or a find targeted, intercepted and closed in on, and what
  * that comes to as time passes (chaseStep). Each takes the game and gives the game back, or says why it can't be done.
  */
+import { derelictById } from "./byid";
 import { findContactId, findOf, missionShipId, missionShipOf } from "./contactid";
 import { kmText, VERY_LONG_KM, kmBetween } from "./distance";
 import { spanD } from "./rules";
-import { type Path, type Trip, pathTrip, pathState, escortState, nearestBody, positionOf, LOCAL_KM, shipAt, clearKept } from "./travel";
+import { type Path, type Trip, pathTrip, pathState, escortState, nearestBody, positionOf, LOCAL_KM, shipAt, clearKept, isBerthed } from "./travel";
 import { spot, stopHere, systemNow, hereOf, ourState, contactNow } from "./whereabouts";
-import { type Target, type Chase, closeHours, CLOSE_KM, undockedTarget, trackOf, intercept, nervousHail } from "./chase";
+import { type Target, type Chase, closeHours, CLOSE_KM, undockedTarget, trackOf, intercept, nervousHail, keepingStation } from "./chase";
 import { type Vec, trackEnd, trackState } from "./track";
 import { gameNow } from "./clock";
 import { type GameState } from "./game";
@@ -64,10 +65,9 @@ export function besideFind(g: GameState, id: string, km: number): string | null 
   if (g.ship.combat) return "Not in a fight";
   if (g.ship.trip) {
     if (g.ship.target?.id !== id) return "Under way: stop beside her, or intercept her";
-    const st = g.ship.chase?.stage;
-    return g.ship.trip.escort && (st === "alongside" || st === "closing" || st === "close" || st === "hailed") ? null : "Not beside her yet: the intercept is under way";
+    return keepingStation(g) ? null : "Not beside her yet: the intercept is under way";
   }
-  if (g.ship.loc.mode === "docked" || g.ship.loc.mode === "landed") return "Out in space, alongside her";
+  if (isBerthed(g.ship.loc)) return "Out in space, alongside her";
   return km > BESIDE_KM ? `${TOO_FAR}, ${kmText(km)}: within ${kmText(BESIDE_KM)}, or intercept her` : null;
 }
 
@@ -80,7 +80,7 @@ export function stopByFind(g: GameState, u: Universe): GameState {
 
 /** A ship beaten in a fight, on the sensors (encounters.ts beatenFind): the encounter she is, or undefined. */
 export function beatenOf(g: GameState, c: Contact): PendingEvent | undefined {
-  return c.derelict ? (g.ship.derelicts ?? []).find((x) => x.id === c.derelict)?.beaten : undefined;
+  return derelictById(g, c.derelict)?.beaten;
 }
 
 /** Our place clear of the jump shadows fixed, the first moment we are there (travel.ts clearKept). Null: nothing to fix. */
@@ -371,7 +371,7 @@ export function chaseBlocked(g: GameState): string | null {
   return g.ship.combat ? "In a fight: the ship manoeuvres at Sensors"
     : carried(g) ?? (!t ? courtFirst(g) : null) ?? (!t && holdsShip(g) ? `Busy: ${busyText(g)}`
     : t && t.km < LOCAL_KM && !t.escort && !t.path ? "Docking or landing: wait until it's done"
-    : !t && (loc.mode === "docked" || loc.mode === "landed") ? "From a berth: lift off or undock first"
+    : !t && isBerthed(loc) ? "From a berth: lift off or undock first"
     : null);
 }
 

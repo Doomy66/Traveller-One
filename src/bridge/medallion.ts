@@ -1,5 +1,6 @@
 import { scattered } from "../shared/seeded";
 import * as B from "@babylonjs/core";
+import { stillMesh } from "./make";
 import { SHIP } from "../shared/ship";
 
 /**
@@ -168,19 +169,8 @@ function discs(scene: B.Scene, name: string, mat: B.Material, ats: ((dx: number,
       if (i < segs) indices.push(base, base + i + 2, base + i + 1);
     }
   }
-  const mesh = new B.Mesh(name, scene);
-  const data = new B.VertexData();
-  data.positions = positions;
-  data.normals = normals;
-  data.uvs = uvs;
-  data.indices = indices;
-  data.applyToMesh(mesh);
-  mesh.material = mat;
+  const mesh = stillMesh(scene, name, { positions, normals, uvs, indices }, mat);
   mesh.receiveShadows = true;
-  mesh.isPickable = false;
-  // It never moves.
-  mesh.freezeWorldMatrix();
-  mesh.doNotSyncBoundingInfo = true;
   return mesh;
 }
 

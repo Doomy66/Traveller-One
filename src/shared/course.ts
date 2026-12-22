@@ -6,7 +6,7 @@ import { findOf } from "./contactid";
 import { type GameState } from "./game";
 import { atStarport, atBaseStation } from "./bases";
 import type { CrewMember } from "./crew";
-import { LOCAL_KM, LANDING_HOURS, DOCKING_HOURS, bodyAt, changeCourse, startTrip, positionOf, destination, fastForwardTrip, type Location, type Trip, progress, isPort } from "./travel";
+import { LOCAL_KM, LANDING_HOURS, DOCKING_HOURS, bodyAt, changeCourse, startTrip, positionOf, destination, fastForwardTrip, type Location, type Trip, progress, isPort, isBerthed } from "./travel";
 import { type World, type Universe } from "./universe";
 import { type Body } from "./bodies";
 import { SHIP, hullAirDMs, hullAir } from "./ship";
@@ -159,7 +159,7 @@ export function courseTo(g0: GameState, crew: readonly CrewMember[], u: Universe
   const next = tNow ? newCourse(gNow, trip) : setOff(gNow, trip);
   // Another course gives up on any ship we had targeted: the chase and the target both end. Not leaving a berth, the
   // start of going after her (N1's playtest: undocking gave up on the target).
-  const berth = !tNow && (loc.mode === "docked" || loc.mode === "landed");
+  const berth = !tNow && isBerthed(loc);
   const { chase: _ended, target: aimed, ...rest } = next.ship, dropped = berth ? undefined : aimed, ship = berth && aimed ? { ...rest, target: aimed } : rest;
   // Nothing to give up on, where she was a wreck, or there's nobody aboard her (playtest, 16 December 2026: stripped, and "Gave up on" her).
   const over = !!dropped && (findOf(dropped.id) !== null || !!nobodyAboard(gNow, dropped.id));

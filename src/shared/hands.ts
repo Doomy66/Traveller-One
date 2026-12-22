@@ -13,7 +13,7 @@
 
 import type { World } from "./universe";
 import { type GameState } from "./game";
-import { addDays, dayOf } from "./calendar";
+import { addDays, dayOf, dateAfter } from "./calendar";
 import { dice } from "./seeded";
 import { spanD, hoursText } from "./rules";
 import { bestHand, chance, handDMs, canAct, type Hand, type Way } from "./skills";
@@ -90,7 +90,7 @@ export function lookForHand(g: GameState, w: World, crew: readonly CrewMember[],
     return { a, m: m!, s, total, effect, days, people };
   });
   const days = Math.max(...tries.map((t) => t.days));
-  const end = addDays(g.date, Math.floor(g.hour / 24 + days)), until = addDays(end, KEEP_DAYS);
+  const end = dateAfter(g, days), until = addDays(end, KEEP_DAYS);
   const batch = Math.max(0, ...allFound(g).map((f) => f.batch), g.ship.handsAsking?.batch ?? 0) + 1;
   const found: FoundHand[] = tries.flatMap((t) => t.people.map((m) => ({ at: w.at, skill: t.a.skill, until, batch, m })));
   const each = tries.map((t) => {

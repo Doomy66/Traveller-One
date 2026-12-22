@@ -138,12 +138,6 @@ export function powerTick(g: GameState, crew: CrewMember[], u: Universe): Both |
   return { crew: c, g: killed.length || paxDied ? stopFastForward(withHud(next, hud)) : withHud(next, hud) };
 }
 
-/** Crew back aboard from a prize or a ship brought in (missionplay.ts): no longer away. */
-export function backAboard(crew: CrewMember[], names: readonly string[]): CrewMember[] {
-  if (!names.length) return crew;
-  return crew.map((m) => (names.includes(m.name) && m.away ? (({ away: _a, ...rest }) => rest)(m) as CrewMember : m));
-}
-
 /** Why a stakeholder can't be let go or replaced: their shares, and what the account holds. */
 export const cantGo = (g: GameState, m: CrewMember) => {
   const n = stakeOf(g, m);

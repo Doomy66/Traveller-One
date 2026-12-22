@@ -427,9 +427,7 @@ async function sectorText(sector: ChartedSector, say: (text: string) => void): P
   const kept = await keptSector(sector.abbreviation);
   if (kept) return kept;
   say(`Fetching ${sector.name} from travellermap.com…`);
-  const [table, meta] = await Promise.all([fetchSectorTable(sector.abbreviation), fetchMetadata(sector.abbreviation)]);
-  const { doc } = importSector(table.rows, { origin: "travellermap", sector: sector.name, abbreviation: sector.abbreviation, x: sector.x, y: sector.y, milieu: MILIEU }, meta);
-  const text = JSON.stringify(doc);
+  const text = await fetchSectorAgain(sector);
   await tx("readwrite", (s) => s.put(text, sectorKey(sector.abbreviation)));
   return text;
 }
@@ -599,7 +597,7 @@ export async function joinKeptSectors(u: Universe): Promise<string[]> {
   return doc.level === "galaxy" ? joinSectors(u, doc.sectors) : [];
 }
 
-/** A sector fetched from travellermap.com afresh, made into a sector document as before (sectorText), its text. */
+/** A sector fetched from travellermap.com, made into a sector document (sectorText keeps it): its text. */
 async function fetchSectorAgain(sector: ChartedSector): Promise<string> {
   const [table, meta] = await Promise.all([fetchSectorTable(sector.abbreviation), fetchMetadata(sector.abbreviation)]);
   const { doc } = importSector(table.rows, { origin: "travellermap", sector: sector.name, abbreviation: sector.abbreviation, x: sector.x, y: sector.y, milieu: MILIEU }, meta);

@@ -62,6 +62,9 @@ export interface Location {
     town?: { name: string; people: number; km: number } };
 }
 
+/** In a berth or down on the ground, anywhere: a starport, a base or the wilds. (At a starport: bases.ts atStarport. Berthed with nothing under way: gameclock.ts berthed.) */
+export const isBerthed = (l: { mode: string }): boolean => l.mode === "docked" || l.mode === "landed";
+
 /** A trip shorter than this goes nowhere on the map: docking, landing and the like. */
 export const LOCAL_KM = 1000;
 
@@ -161,19 +164,18 @@ export function clearKept(loc: Location, system: StarSystem, bodies: readonly Bo
   return { ...loc, rel: { x: c.x - b.x, y: c.y - b.y } };
 }
 
-/** Whether a point (AU) is inside any jump shadow: the star's or a body's (100 diameters). */
-export function inShadow(x: number, y: number, system: StarSystem, bodies: readonly Body[]): boolean {
-  const px = x * AU_KM, py = y * AU_KM, starR = starShadowAu(system) * AU_KM;
+/** Whether a point (AU) is within `share` of a jump shadow's radius of the star or a body. */
+function withinShadow(x: number, y: number, system: StarSystem, bodies: readonly Body[], share: number): boolean {
+  const px = x * AU_KM, py = y * AU_KM, starR = starShadowAu(system) * AU_KM * share;
   if (px * px + py * py < starR * starR) return true;
-  return bodies.some((b) => b.shadowKm > 0 && (px - b.x * AU_KM) ** 2 + (py - b.y * AU_KM) ** 2 < b.shadowKm * b.shadowKm);
+  return bodies.some((b) => b.shadowKm > 0 && (px - b.x * AU_KM) ** 2 + (py - b.y * AU_KM) ** 2 < (b.shadowKm * share) ** 2);
 }
 
+/** Whether a point (AU) is inside any jump shadow: the star's or a body's (100 diameters). */
+export const inShadow = (x: number, y: number, system: StarSystem, bodies: readonly Body[]): boolean => withinShadow(x, y, system, bodies, 1);
+
 /** Whether a point (AU) is within 10 diameters of the star or a body: DM-8 to jump from, not 100 diameters' DM-4 (Companion p149). */
-export function inDeepShadow(x: number, y: number, system: StarSystem, bodies: readonly Body[]): boolean {
-  const px = x * AU_KM, py = y * AU_KM, starR = starShadowAu(system) * AU_KM / 10;
-  if (px * px + py * py < starR * starR) return true;
-  return bodies.some((b) => b.shadowKm > 0 && (px - b.x * AU_KM) ** 2 + (py - b.y * AU_KM) ** 2 < (b.shadowKm / 10) ** 2);
-}
+export const inDeepShadow = (x: number, y: number, system: StarSystem, bodies: readonly Body[]): boolean => withinShadow(x, y, system, bodies, 0.1);
 
 /**
  * How deep in the jump shadows the ship is (Companion p149): 0 clear of them; 1 inside 100 diameters, DM-4 to jump;
@@ -573,6 +575,28 @@ export function progress(trip: Trip, now = gameNow()): number {
 export function along(p: number): number {
   return p < 0.5 ? 2 * p * p : 1 - 2 * (1 - p) * (1 - p);
 }
+
+/** km/h² for each G of Thrust. */
+export const KMH2_PER_G = 9.81e-3 * 3600 * 3600;
+
+/** How long a run of `km` takes another ship at her Thrust: from rest to rest, or burning all the way out to jump. */
+export function runHours(km: number, thrust: number, out: boolean): number {
+  const acc = Math.max(0.5, thrust || 1) * KMH2_PER_G;
+  return out ? Math.sqrt((2 * km) / acc) : 2 * Math.sqrt(km / acc);
+}
+
+/** A run between two places as the traffic has it (traffic.ts Contact.place). */
+interface Run { to: { mode: Mode }; period?: number; phase?: number; once?: boolean; t0?: number }
+
+/** How long a contact's run of `km` takes her; a short hop (a shuttle to the downport) keeps its own time. The traffic and a targeted ship's fixed course (chase.ts) both go by it, or she would jump when targeted. */
+export const placeRunHours = (p: Run, km: number, thrust: number): number =>
+  km < LOCAL_KM ? p.period ?? 3 : runHours(km, thrust, p.to.mode === "clear");
+
+/** How much of that time (`R` hours) is gone at a game hour, 0 to 1: once only, or over and over. */
+export const placeRunShare = (p: Run, hour: number, R: number): number => {
+  if (p.once) return Math.max(0, Math.min(1, p.t0 !== undefined ? (hour - p.t0) / R : hour / R + (p.phase ?? 0)));
+  return (((hour / R + (p.phase ?? 0)) % 1) + 1) % 1;
+};
 
 /** Speed as a share of the top speed at turnover, 0 to 1. */
 export function speedShare(p: number): number {

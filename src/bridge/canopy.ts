@@ -1,4 +1,5 @@
 import * as B from "@babylonjs/core";
+import { Frames } from "./frames";
 
 /**
  * The forward canopy: tall glass from a low sill to the old ceiling line, then
@@ -87,6 +88,8 @@ export function buildCanopy(scene: B.Scene, o: CanopyOptions = FLIGHT_DECK_CANOP
   accentMat.disableLighting = true;
   const pts = o.outline;
   const n = pts.length;
+  // A curve is drawn as many short straight runs: its rails and sill are left plain, and their ends square, or every join would show as a bead.
+  const curved = n > 12;
 
   // The roof's edge: the outline moved in by INSET, mitred at the corners.
   const inner: V2[] = pts.map((p, i) => {
@@ -114,22 +117,8 @@ export function buildCanopy(scene: B.Scene, o: CanopyOptions = FLIGHT_DECK_CANOP
     }
   }
 
-  const frame: B.Mesh[] = [];
-  const beam = (name: string, p: B.Vector3, q: B.Vector3, w: number, d: number, mat: B.Material = frameMat, up = B.Axis.Y) => {
-    const m = B.MeshBuilder.CreateBox(name, { width: w, height: d, depth: B.Vector3.Distance(p, q) }, scene);
-    m.position = B.Vector3.Center(p, q);
-    const fwd = q.subtract(p).normalize();
-    // Orient local z along the beam with local y as close to `up` as possible.
-    const right = B.Vector3.Cross(up, fwd);
-    if (right.lengthSquared() < 1e-6) right.copyFrom(B.Axis.X);
-    right.normalize();
-    const yAxis = B.Vector3.Cross(fwd, right).normalize();
-    m.rotationQuaternion = B.Quaternion.FromRotationMatrix(B.Matrix.FromXYZAxesToRef(right, yAxis, fwd, new B.Matrix()));
-    m.material = mat;
-    m.receiveShadows = true;
-    frame.push(m);
-    return m;
-  };
+  const made = new Frames(scene, frameMat), frame = made.parts;
+  const beam = (p: B.Vector3, q: B.Vector3, w: number, d: number, mat: B.Material = frameMat, up: B.Vector3 = B.Axis.Y) => { made.block(p, q, w, d, up, mat, 0, curved ? 0 : undefined); };
   const v3 = (p: V2, y: number) => new B.Vector3(p[0], y, p[1]);
 
   // Sill: a low wall along each edge, and a ledge on top.
@@ -137,10 +126,11 @@ export function buildCanopy(scene: B.Scene, o: CanopyOptions = FLIGHT_DECK_CANOP
     const a = pts[i], b = pts[i + 1];
     const nn = inward(a, b);
     const off = (p: V2, d: number): V2 => [p[0] + nn[0] * d, p[1] + nn[1] * d];
-    beam(`sill${i}`, v3(off(a, 0.12), SILL / 2), v3(off(b, 0.12), SILL / 2), 0.24, SILL, sillMat);
-    beam(`ledge${i}`, v3(off(a, 0.16), SILL + 0.025), v3(off(b, 0.16), SILL + 0.025), 0.34, 0.05);
+    beam(v3(off(a, 0.12), SILL / 2), v3(off(b, 0.12), SILL / 2), 0.24, SILL, sillMat);
+    beam(v3(off(a, 0.16), SILL + 0.025), v3(off(b, 0.16), SILL + 0.025), 0.34, 0.05);
+    if (!curved) made.sillPanels(v3(a, 0), v3(b, 0), new B.Vector3(nn[0], 0, nn[1]), 0.24, SILL, sillMat);
     // A thin light line under the ledge.
-    beam(`ledgeLight${i}`, v3(off(a, 0.335), SILL - 0.03), v3(off(b, 0.335), SILL - 0.03), 0.012, 0.012, accentMat);
+    beam(v3(off(a, 0.335), SILL - 0.03), v3(off(b, 0.335), SILL - 0.03), 0.012, 0.012, accentMat);
   }
   // Fill the chamfered corners outside the glass so no floor shows beyond it.
   for (const [a, b, c] of o.fills as V2[][]) {
@@ -150,16 +140,25 @@ export function buildCanopy(scene: B.Scene, o: CanopyOptions = FLIGHT_DECK_CANOP
   }
 
   // Mullions: upright from sill to eave, then leaning in to the roof.
-  if (o.mullions !== false) posts.forEach((p, i) => {
-    beam(`post${i}`, v3(p.out, SILL), v3(p.out, EAVE), o.post, o.post * 1.375, frameMat, p.up);
-    beam(`rib${i}`, v3(p.out, EAVE), v3(p.in, ROOF), o.post, o.post * 1.375);
+  if (o.mullions !== false) posts.forEach((p) => {
+    const foot = v3(p.out, SILL), head = v3(p.out, EAVE), top = v3(p.in, ROOF), under = p.up.subtract(B.Axis.Y), d = o.post * 1.375;
+    made.member(foot, head, o.post, d, p.up);
+    if (B.Vector3.DistanceSquared(head, top) > 0.01) made.member(head, top, o.post, d, under);
+    made.plate(foot.add(new B.Vector3(0, 0.09, 0)), B.Axis.Y, p.up, o.post * 2.2, 0.16, d);
+    made.plate(head.subtract(new B.Vector3(0, 0.08, 0)), B.Axis.Y, p.up, o.post * 2.2, 0.2, d);
   });
   // Rails along the eave and the roof edge.
   for (let i = 0; i < n - 1; i++) {
-    beam(`eave${i}`, v3(pts[i], EAVE), v3(pts[i + 1], EAVE), 0.12, 0.12);
-    beam(`roofEdge${i}`, v3(inner[i], ROOF), v3(inner[i + 1], ROOF), 0.16, 0.14);
-    const [cx, cz] = inward(inner[i], inner[i + 1]);
-    beam(`roofLight${i}`, v3([inner[i][0] + cx * 0.1, inner[i][1] + cz * 0.1], ROOF - 0.075),
+    const [ex, ez] = inward(pts[i]!, pts[i + 1]!), into = new B.Vector3(ex, 0, ez);
+    if (curved) {
+      beam(v3(pts[i], EAVE), v3(pts[i + 1], EAVE), 0.12, 0.12);
+      beam(v3(inner[i], ROOF), v3(inner[i + 1], ROOF), 0.16, 0.14);
+    } else {
+      made.member(v3(pts[i], EAVE), v3(pts[i + 1], EAVE), 0.12, 0.12, into);
+      made.member(v3(inner[i], ROOF), v3(inner[i + 1], ROOF), 0.14, 0.16, into.subtract(B.Axis.Y));
+    }
+    const [cx, cz] = [ex, ez];
+    beam(v3([inner[i][0] + cx * 0.1, inner[i][1] + cz * 0.1], ROOF - 0.075),
       v3([inner[i + 1][0] + cx * 0.1, inner[i + 1][1] + cz * 0.1], ROOF - 0.075), 0.015, 0.015, accentMat);
   }
 
@@ -178,7 +177,7 @@ export function buildCanopy(scene: B.Scene, o: CanopyOptions = FLIGHT_DECK_CANOP
     bulkhead.material = panelMat;
     bulkhead.receiveShadows = true;
     frame.push(bulkhead);
-    beam("bulkheadLight", v3([pts[0][0] + 0.3, pts[0][1] + 0.02], EAVE + 0.02), v3([pts[n - 1][0] - 0.3, pts[n - 1][1] + 0.02], EAVE + 0.02), 0.015, 0.015, accentMat);
+    beam(v3([pts[0][0] + 0.3, pts[0][1] + 0.02], EAVE + 0.02), v3([pts[n - 1][0] - 0.3, pts[n - 1][1] + 0.02], EAVE + 0.02), 0.015, 0.015, accentMat);
   }
 
   // Glass: one mesh of quads, upright panes and sloping panes per edge.
@@ -200,15 +199,7 @@ export function buildCanopy(scene: B.Scene, o: CanopyOptions = FLIGHT_DECK_CANOP
   }
   const glass = quadMesh(scene, "canopyGlass", quads);
   glass.material = makeGlass(scene);
-  // One mesh per material: dozens of beams as separate meshes cost a draw call each,
-  // in every pass (the view, shadows, glow).
-  const byMat = new Map<B.Material, B.Mesh[]>();
-  for (const m of frame) { const list = byMat.get(m.material!) ?? []; list.push(m); byMat.set(m.material!, list); }
-  const merged = [...byMat.values()].map((list) => {
-    const m = list.length > 1 ? B.Mesh.MergeMeshes(list, true, true)! : list[0]!;
-    m.receiveShadows = true;
-    return m;
-  });
+  const merged = made.finish();
   return { frame: merged, glass };
 }
 
@@ -250,7 +241,7 @@ export function metal(scene: B.Scene, name: string, shade: number, roughness: nu
 }
 
 /** Nearly invisible glass: a faint tint and a weak reflection, so you know it is there. */
-function makeGlass(scene: B.Scene): B.PBRMaterial {
+export function makeGlass(scene: B.Scene): B.PBRMaterial {
   const m = new B.PBRMaterial("canopyGlass", scene);
   m.albedoColor = new B.Color3(0.02, 0.03, 0.04);
   m.metallic = 0;

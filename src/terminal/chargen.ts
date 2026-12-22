@@ -8,7 +8,7 @@ import { galaxyHome } from "../shared/universe";
 import { S } from "./session";
 import { memberKey, rekeyMember } from "../shared/funds";
 import { showMessage, current, show } from "./shell";
-import { downloadText } from "./html";
+import { downloadText, appError } from "./html";
 import { poolFunds } from "../shared/tick";
 import { CHARGEN_PREF } from "../shared/keys";
 import { logged } from "../shared/shiplog";
@@ -28,10 +28,20 @@ export async function editInCharGen(m: CrewMember): Promise<void> {
     charGenCash.set(memberKey(m), fileCash(f.text));
     showMessage(`${m.name} is open in Char-Gen. Save them there (its Save button) and their record here is updated; save as often as you like.`);
   } catch (err) {
-    showMessage(/No handler registered/.test(String(err))
-      ? "Could not open Char-Gen: restart TravellerOne (this window predates it) and try again."
-      : `Could not open Char-Gen: ${errText(err)}`, true);
+    showMessage(appError("open Char-Gen", err), true);
   }
+}
+
+/** A crew member's record brought up to date from a file: their money and stake kept with them (funds.ts rekeyMember), and logged. */
+export function recordUpdated(j: number, now: CrewMember, line: string): void {
+  const was = S.crew[j]!;
+  S.crew = S.crew.map((x, k) => (k === j ? now : x));
+  if (S.game) {
+    const moved = rekeyMember(S.game, memberKey(was), memberKey(now));
+    S.game = { ...moved, ship: { ...moved.ship, log: logged(moved, line) } };
+    writeGame(S.game, S.crew);
+  }
+  poolFunds(S);
 }
 
 /** Who a crew member sent to Char-Gen is now, their record updated since (name, UPP or age changed): old key to new. */
@@ -55,7 +65,6 @@ export function charGenReturned(r: { key: string; text: string }): void {
   try {
     const cash = fileCash(r.text), sent = charGenCash.get(key) ?? cash;
     const was = S.crew[j]!, now = updatedFrom(was, r.text, was.post, { cashChange: cash - sent });
-    S.crew = S.crew.map((x, k) => (k === j ? now : x));
     if (memberKey(now) !== key) { charGenKeys.set(key, memberKey(now)); charGenCash.delete(key); }
     charGenCash.set(memberKey(now), cash);
     const got = now.benefits.possessions.filter((p) => !was.benefits.possessions.includes(p));
@@ -63,10 +72,7 @@ export function charGenReturned(r: { key: string; text: string }): void {
     const spent = was.benefits.cash - now.benefits.cash;
     const kit = [got.length ? `bought ${got.join(", ")}` : "", gone.length ? `gave up ${gone.join(", ")}` : "", spent ? `${spent > 0 ? "spent" : "got back"} Cr${Math.abs(spent).toLocaleString("en-GB")} of their own cash` : ""].filter(Boolean).join("; ");
     const line = `${possessive(now.name)} record was updated from Char-Gen${changedText(was, now)}${now.name !== was.name ? `, once ${was.name}` : ""}${kit ? `: ${kit}` : ""}. Their roles stay as they were.`;
-    const moved = rekeyMember(S.game, memberKey(was), memberKey(now));
-    S.game = { ...moved, ship: { ...moved.ship, log: logged(moved, line) } };
-    writeGame(S.game, S.crew);
-    poolFunds(S);
+    recordUpdated(j, now, line);
     if (current) show(current);
     showMessage(line);
   } catch (err) {
@@ -83,8 +89,6 @@ export async function saveCharacter(m: CrewMember): Promise<void> {
     const at = await window.traveller.saveCharacter(f.text, f.name);
     if (at) showMessage(`Saved ${m.name} to ${at}.`);
   } catch (err) {
-    showMessage(/No handler registered/.test(String(err))
-      ? "Could not save: restart TravellerOne (this window predates saving characters) and try again."
-      : `Could not save ${m.name}: ${errText(err)}`, true);
+    showMessage(appError(`save ${m.name}`, err, "saving characters"), true);
   }
 }

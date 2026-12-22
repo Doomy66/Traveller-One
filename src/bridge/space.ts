@@ -1,3 +1,5 @@
+import { scattered } from "../shared/seeded";
+import { buildStars, STARS_M } from "./stars";
 import { easeBetween } from "../shared/easing";
 import * as B from "@babylonjs/core";
 import { starColour, type WorldLook } from "./world";
@@ -5,10 +7,9 @@ import type { NearStar } from "../shared/sky";
 import { mergeFixed } from "./merge";
 import { buildLanded, groundSkyOf, seaAlbedoOf, EYE as LANDED_EYE, GROUND_Y, PAD, type Hover } from "./landed";
 import { spinAxis, subsolar } from "./daylight";
-import { airMaterial, plainMap, ringMaterial, worldMaterial } from "./planetshade";
+import { airMaterial, plainMap, ringMaterial, worldMaterial, toneOf } from "./planetshade";
 import { bakedSky } from "./skybake";
 import type { PortGround } from "../ui/portground";
-import { mulberry32, hashOf, scattered } from "../shared/seeded";
 
 /**
  * Everything outside the windows: stars, a nebula haze, the sun and the world
@@ -19,7 +20,6 @@ export interface Space {
   sun: B.DirectionalLight;
   sky: B.Mesh;
   planet: B.Mesh;
-  excludeFromGlow: B.Mesh[];
   /** Show a world, and light the scene with its star. */
   setWorld(look: WorldLook): void;
   /** How big the body looks for how near it is: 1 in orbit, falling away with distance. */
@@ -53,6 +53,8 @@ export interface Space {
   setDescent(alt: number, ahead: number, pitch: number, haze: number, clear?: number): void;
   /** In the wilds, how the site shown is come down to and lifted off from (landed.ts hoverOf); null at a port. */
   hover(glide: (ahead: number) => number, climb: number): Hover | null;
+  /** How far over the ground (or the sea) shown a point of the scene is, m; Infinity with no ground shown (landed.ts). */
+  over(p: B.Vector3): number;
   /**
    * Which way the ship is facing, as a turn of everything outside about the
    * vertical: the sky, the stars and the sun swing round as the ship turns.
@@ -104,8 +106,7 @@ export async function buildSpace(scene: B.Scene): Promise<Space> {
   const sunDir = new B.Vector3(0.74, -0.52, -0.42).normalize();
   const skyPainter = buildSky(scene, sunDir);
   const sky = skyPainter.mesh;
-  const starField = await buildStars(scene);
-  const stars = starField.meshes;
+  const starField = buildStars(scene), stars = starField.mesh;
   // Two suns along the same line. "sun" lights the bridge and casts its
   // shadows; "sunOutside" lights what is outside (the station, ships, the
   // ground). The world has a third, "sunWorld", below. The bridge's sun only comes in through the canopy, so it fades
@@ -123,7 +124,7 @@ export async function buildSpace(scene: B.Scene): Promise<Space> {
   sun.specular = sun.diffuse;
   sun.position = sunDir.scale(-30).add(new B.Vector3(3.2, 1, 1.6));
 
-  const sunDisc = buildSunDisc(scene, sunDir);
+  const { mesh: sunDisc, tint: tintSun } = buildSunDisc(scene, sunDir);
   const world = buildPlanet(scene);
   // Everything far away turns together when the ship turns. Each is turned
   // itself rather than hung off a parent: the sky and stars are drawn at
@@ -136,9 +137,9 @@ export async function buildSpace(scene: B.Scene): Promise<Space> {
     heading = theta;
     // The sky sphere has its own tilt; turn it about the world's vertical.
     sky.rotationQuaternion = B.Quaternion.RotationAxis(B.Axis.Y, theta).multiply(B.Quaternion.FromEulerVector(skyBase));
-    for (const m of stars) m.rotation.y = theta;
+    stars.rotation.y = theta;
     // Drawn further out closing on a world to land (showNightSky), as the stars are.
-    const k = farOut ? LANDED_STARS_M / 7000 : 1;
+    const k = farOut ? LANDED_STARS_M / STARS_M : 1;
     sunDisc.position.copyFrom(B.Vector3.TransformCoordinates(sunDiscBase, B.Matrix.RotationY(theta)).scale(k));
     sunDisc.scaling.setAll(k);
     applyLandedSun();
@@ -165,7 +166,7 @@ export async function buildSpace(scene: B.Scene): Promise<Space> {
     sun.intensity = 4.2 * inside * landedSun.day;
     sun.shadowEnabled = shadowsAllowed && inside * landedSun.day > 0.05;
     sunDisc.position.copyFrom(toSun.scale(LANDED_STARS_M));
-    sunDisc.scaling.setAll(LANDED_STARS_M / 7000);
+    sunDisc.scaling.setAll(LANDED_STARS_M / STARS_M);
     sunDisc.setEnabled(!inJump && landedSun.toSun.y > -0.03);
   };
   const turnSun = (theta: number) => {
@@ -233,6 +234,8 @@ export async function buildSpace(scene: B.Scene): Promise<Space> {
     sunOutside.specular = c;
     sunWorld.diffuse = c;
     sunWorld.specular = c;
+    tintSun(c);
+    landed.setStar(c);
   };
   const port = buildDownport(scene, world);
   /** Landed: the look and the sun's height, for whether the stars and space's own sky show. */
@@ -243,29 +246,29 @@ export async function buildSpace(scene: B.Scene): Promise<Space> {
     // air only at night (by day the sky is opaque and would only show through the haze).
     // Climbing out after lifting off, the air thins to space: the stars come out.
     const night = landedAlt < -0.09 || clearing > 0.3;
-    for (const s of stars) s.setEnabled(!inJump && (!landedLook || landedLook.atmosphere < 2 || night));
+    stars.setEnabled(!inJump && (!landedLook || landedLook.atmosphere < 2 || night));
     sky.setEnabled(!inJump && (!landedLook || landedLook.atmosphere < 6 || night));
     // Over the ground, or closing on the world to land, drawn out past its far edge (LANDED_STARS_M), or they stood
     // in front of it.
     const out = !!landedLook || approaching;
-    for (const s of stars) s.scaling.setAll(out ? LANDED_STARS_M / 7000 : 1);
+    stars.scaling.setAll(out ? LANDED_STARS_M / STARS_M : 1);
     sky.scaling.setAll(out ? LANDED_SKY_M / SKY_REACH : 1);
     if (out !== farOut) { farOut = out; if (!landedSun) turnFar(heading); }
   };
   // On the ground at a starport (landed.ts): the world's own ground from PlanetHex, the port and its town.
-  const landed = buildLanded(scene, addOutside);
+  const landed = buildLanded(scene, addOutside, sunOutside);
   // The landed view's haze is scene fog: nothing in space is to be fogged.
-  for (const m of [sky, sunDisc, ...stars]) m.applyFog = false;
+  for (const m of [sky, sunDisc, stars]) m.applyFog = false;
   for (const m of landed.meshes) addOutside(m);
   // Nearest first: the room and everything in it, then what is close outside, the world, the
   // stars, and the sky last of all, so nothing hidden behind something nearer is shaded.
   for (const m of worldMeshes) drawAfter(m, DRAW_WORLD);
-  for (const m of stars) drawAfter(m, DRAW_STARS);
+  drawAfter(stars, DRAW_STARS);
   drawAfter(sky, DRAW_SKY);
   drawAfter(landed.dome, DRAW_SKY);
   scene.setRenderingOrder(0, nearestFirst);
   return {
-    sun, sky, planet: world.mesh, excludeFromGlow: [sky, sunDisc, ...stars, landed.dome, ...(world.mesh.getChildMeshes() as B.Mesh[])], setWorld,
+    sun, sky, planet: world.mesh, setWorld,
     surface: world.surface, setSelfLit: world.setSelfLit,
     setNear: world.setNear, setTime: world.setTime,
     setApproach(a) {
@@ -280,6 +283,7 @@ export async function buildSpace(scene: B.Scene): Promise<Space> {
       if (clear !== clearing) { clearing = clear; showNightSky(); }
     },
     hover: landed.hover,
+    over: landed.over,
     setPort: port.setOn,
     prepareLanded: landed.prepare,
     setLanded(look) {
@@ -302,7 +306,7 @@ export async function buildSpace(scene: B.Scene): Promise<Space> {
       landedSun = { toSun: toSun.normalizeToNew(), day: Math.max(0, Math.min(1, (alt + 0.05) / 0.19)) };
       landedAlt = alt;
       applyLandedSun();
-      landed.setSun(alt);
+      landed.setSun(alt, landedSun.toSun);
       showNightSky();
     },
     setHeading(theta) { if (theta !== heading) turnFar(theta); turnSun(theta); },
@@ -312,11 +316,11 @@ export async function buildSpace(scene: B.Scene): Promise<Space> {
       insideLights.push(light);
       light.excludedMeshes.push(...worldMeshes, ...outsideMeshes);
     },
-    setShadowsAllowed(on) { shadowsAllowed = on; lastTheta = NaN; turnSun(heading); },
+    setShadowsAllowed(on) { shadowsAllowed = on; landed.setShadows(on); lastTheta = NaN; turnSun(heading); },
     setInJump(on) {
       if (on === inJump) return;
       inJump = on;
-      for (const m of [sky, sunDisc, ...stars]) m.setEnabled(!on);
+      for (const m of [sky, sunDisc, stars]) m.setEnabled(!on);
       sunOutside.setEnabled(!on);
       sunWorld.setEnabled(!on);
       sun.setEnabled(!on && interiorSun);
@@ -335,9 +339,10 @@ export async function buildSpace(scene: B.Scene): Promise<Space> {
  * the floor or a console was shaded and then covered. Drawn nearest first, the depth test throws
  * those pixels away before any work is done on them. The picture is the same either way.
  */
-const DRAW_OUTSIDE = 1, DRAW_WORLD = 2, DRAW_STARS = 3, DRAW_SKY = 4;
+const DRAW_OUTSIDE = 1, DRAW_WORLD = 2, DRAW_STARS = 3;
+export const DRAW_SKY = 4;
 const drawOrder = new WeakMap<B.AbstractMesh, number>();
-const drawAfter = (m: B.AbstractMesh, order: number) => { drawOrder.set(m, order); };
+export const drawAfter = (m: B.AbstractMesh, order: number) => { drawOrder.set(m, order); };
 /** Sorts solid sub-meshes by that order; within one, as they were made (the sort is stable). */
 export const nearestFirst = (a: B.SubMesh, b: B.SubMesh): number =>
   (drawOrder.get(a.getMesh()) ?? 0) - (drawOrder.get(b.getMesh()) ?? 0);
@@ -449,52 +454,6 @@ const landPlace = (to: LandingTo): B.Vector3 =>
 
 
 /**
- * Sharp point stars in three magnitudes; the brightest are bright enough to
- * bloom. Random, not on the map, spread evenly over the whole sky, and drawn
- * afresh for each system (reseed) so every system has its own sky.
- */
-async function buildStars(scene: B.Scene): Promise<{ meshes: B.Mesh[]; reseed(seed: string): void }> {
-  const layers = [
-    { count: 6000, size: 1.5, lo: 0.25, hi: 1.0 },
-    { count: 500, size: 2.5, lo: 0.9, hi: 2.2 },
-    { count: 50, size: 3.5, lo: 2.0, hi: 4.0 },
-  ];
-  const place = (rnd: () => number, l: (typeof layers)[number], p: B.CloudPoint) => {
-    const u = rnd() * 2 - 1, th = rnd() * Math.PI * 2, r = Math.sqrt(1 - u * u);
-    p.position = new B.Vector3(r * Math.cos(th), u, r * Math.sin(th)).scaleInPlace(7000);
-    const b = l.lo + Math.pow(rnd(), 3) * (l.hi - l.lo);
-    const t = rnd();
-    const [cr, cg, cb] = t < 0.15 ? [1, 0.8, 0.62] : t < 0.3 ? [0.72, 0.82, 1] : [0.96, 0.97, 1];
-    p.color = new B.Color4(cr * b, cg * b, cb * b, 1);
-  };
-  const meshes: B.Mesh[] = [];
-  const systems: B.PointsCloudSystem[] = [];
-  for (const [k, l] of layers.entries()) {
-    const rnd = mulberry32(2024 + k);
-    const pcs = new B.PointsCloudSystem(`stars${l.size}`, l.size, scene, { updatable: true });
-    pcs.addPoints(l.count, (p: B.CloudPoint) => place(rnd, l, p));
-    const mesh = await pcs.buildMeshAsync();
-    mesh.infiniteDistance = true;
-    mesh.isPickable = false;
-    const mat = mesh.material as B.StandardMaterial;
-    mat.disableLighting = true;
-    mat.emissiveColor = B.Color3.White();
-    meshes.push(mesh);
-    systems.push(pcs);
-  }
-  return {
-    meshes,
-    reseed(seed) {
-      systems.forEach((pcs, k) => {
-        const rnd = mulberry32(hashOf(`${seed}:${k}`));
-        for (const p of pcs.particles) place(rnd, layers[k]!, p);
-        pcs.setParticles();
-      });
-    },
-  };
-}
-
-/**
  * The sky sphere: the galactic band, the system's nebulae and the faint unresolved
  * stars, drawn by the graphics card into one texture that wraps the whole sky
  * (skybake.ts). Drawn again on arriving in a system (paint), with that system's
@@ -526,20 +485,27 @@ function buildSky(scene: B.Scene, sunDir: B.Vector3): { mesh: B.Mesh; paint(seed
   return { mesh: sky, paint };
 }
 
-function buildSunDisc(scene: B.Scene, sunDir: B.Vector3): B.Mesh {
+/** The sun and the glow round it; `tint` gives it its star's colour (starColour), the middle all but white whatever the star. */
+function buildSunDisc(scene: B.Scene, sunDir: B.Vector3): { mesh: B.Mesh; tint(c: B.Color3): void } {
   const size = 512;
   const tex = new B.DynamicTexture("sunTex", { width: size, height: size }, scene, true);
   const ctx = tex.getContext() as unknown as CanvasRenderingContext2D;
-  const g = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
-  g.addColorStop(0, "rgba(255,255,250,1)");
-  g.addColorStop(0.07, "rgba(255,250,235,1)");
-  g.addColorStop(0.12, "rgba(255,225,170,0.55)");
-  g.addColorStop(0.35, "rgba(255,190,120,0.12)");
-  g.addColorStop(1, "rgba(255,170,90,0)");
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, size, size);
+  const tint = (c: B.Color3) => {
+    // The star's colour, this much of it (the rest white), this solid.
+    const at = (k: number, a: number) => `rgba(${[c.r, c.g, c.b].map((v) => Math.round(255 * (1 - k + k * v * v))).join(",")},${a})`;
+    const g = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+    g.addColorStop(0, at(0.1, 1));
+    g.addColorStop(0.07, at(0.3, 1));
+    g.addColorStop(0.12, at(1, 0.55));
+    g.addColorStop(0.35, at(1.1, 0.12));
+    g.addColorStop(1, at(1.2, 0));
+    ctx.clearRect(0, 0, size, size);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, size, size);
+    tex.update();
+  };
   tex.hasAlpha = true;
-  tex.update();
+  tint(new B.Color3(1, 0.95, 0.86));
 
   const disc = B.MeshBuilder.CreatePlane("sunDisc", { size: 1400 }, scene);
   const mat = new B.StandardMaterial("sunMat", scene);
@@ -550,13 +516,13 @@ function buildSunDisc(scene: B.Scene, sunDir: B.Vector3): B.Mesh {
   mat.disableLighting = true;
   mat.alphaMode = B.Constants.ALPHA_ADD;
   disc.material = mat;
-  disc.position = sunDir.scale(-7000);
+  disc.position = sunDir.scale(-STARS_M);
   disc.billboardMode = B.Mesh.BILLBOARDMODE_ALL;
   disc.isPickable = false;
   // The furthest thing there is, so the first of the see-through things drawn: last (the default), it was added over
   // everything in front of it, the skim's murk included, and shone through it (skim.ts).
   disc.alphaIndex = -1;
-  return disc;
+  return { mesh: disc, tint };
 }
 
 /**
@@ -755,7 +721,7 @@ function buildPlanet(scene: B.Scene): {
     if (!shown || !planet.isEnabled()) return;
     const radius = (BASE / 2) * planet.scaling.x, secs = (performance.now() - began) / 1000;
     // Where no pass after the scene maps the colours to the screen (port.ts), the shaders do it themselves.
-    const ip = scene.imageProcessingConfiguration, tone = ip.applyByPostProcess ? 0 : ip.exposure;
+    const tone = toneOf(scene);
     if (planet.rotationQuaternion) B.Axis.Y.rotateByQuaternionToRef(planet.rotationQuaternion, spin);
     const ringed = shown.giant?.ring ?? null;
     for (const m of [pm, am, rm]) {

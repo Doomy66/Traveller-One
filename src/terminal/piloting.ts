@@ -1,6 +1,7 @@
 /**
  * Piloting: the system map, where the ship is, and where she can go.
  */
+import { viewAndSide } from "./html";
 import { identified } from "../shared/sensing";
 import { inCompany } from "../shared/escort";
 import { signed, esc, cr, possessive } from "../shared/text";
@@ -166,11 +167,7 @@ export function piloting(): () => void {
   V.pilotView = null;
   const c = chartOf(S.universe!), q = coursesFrom(c);
   const { g, loc, round, trip, clear, shadowNames, fuel, here, system, names, bodies } = c;
-  const view = document.createElement("section");
-  view.className = "view";
-  const side = document.createElement("aside");
-  side.className = "side";
-  content.append(view, side);
+  const { view, side } = viewAndSide(content);
 
   const actions = actionsHere(c, q);
   const showEta = () => {

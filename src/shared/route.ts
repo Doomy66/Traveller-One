@@ -11,6 +11,7 @@ import { SHIP } from "./ship";
 import type { GameState } from "./game";
 import { withLack, portFuel, portFuelReachable, wildWater } from "./refuel";
 import { exiledFrom, portFeature } from "./ports";
+import { lanesAlong } from "./lanes";
 
 /** What a course must allow for fuel: the tanks, what each parsec burns, and where the ship can fill up. */
 export interface FuelPlan {
@@ -79,68 +80,63 @@ function neighbours(u: Universe, jump: number): Map<World, World[]> {
   return near;
 }
 
+/** What a jump along a trade lane counts for, over any number of ships on the lanes: keeping to them comes first. */
+const ON_LANE = 1e6;
+
 /**
  * Fewest jumps from a to b that the fuel allows: each jump within `jump`
  * parsecs and no more than is in the tanks, filling up wherever the system
  * can refuel (and before setting out, if here can). A system that can't
  * refuel the ship is only a stop if the tanks hold enough to go on from it.
+ *
+ * Of the courses that take the fewest, the one with the most of its jumps along trade lanes, then the one whose lanes
+ * carry the most ships (lanes.ts lanesAlong; the user's, 22 December 2026); never a jump more for it.
  */
 export function plotFuelledCourse(u: Universe, a: World, b: World, jump: number, fuel: FuelPlan): World[] | null {
   if (a === b) return [a];
-  type Step = { w: World; f: number; prev: Step | null };
+  type Step = { w: World; f: number; lanes: number; prev: Step | null };
   const full = (w: World, f: number) => (fuel.canRefuel(w) ? fuel.capacity : f);
-  let frontier: Step[] = [{ w: a, f: full(a, fuel.start), prev: null }];
-  // The most fuel the ship has had on reaching each system: arriving again with no more is no better.
+  const lanesTo = (s: Step, n: World) => { const ships = lanesAlong(u, s.w, n); return s.lanes + (ships > 0 ? ON_LANE + ships : 0); };
+  let frontier: Step[] = [{ w: a, f: full(a, fuel.start), lanes: 0, prev: null }];
+  // The most fuel the ship has had on reaching each system in fewer jumps: arriving later with no more is no better.
   const best = new Map<World, number>([[a, frontier[0]!.f]]);
   const near = neighbours(u, jump);
   while (frontier.length) {
-    const next: Step[] = [];
+    // There in one more jump: from whichever of these has the best of the lanes behind it and ahead.
+    let last: Step | null = null, most = -1;
+    for (const s of frontier) {
+      const d = parsecs(s.w, b);
+      if (d > jump || s.f - fuel.burn(d) < -1e-6) continue;
+      const lanes = lanesTo(s, b);
+      if (lanes > most) { most = lanes; last = s; }
+    }
+    if (last) {
+      const path = [b];
+      for (let x: Step | null = last; x; x = x.prev) path.unshift(x.w);
+      return path;
+    }
+    // Each system reached in this many jumps: every arrival that has more fuel, or better lanes, than the others there.
+    const next = new Map<World, Step[]>();
     for (const s of frontier) {
       for (const n of near.get(s.w) ?? []) {
-        const d = parsecs(s.w, n);
-        const left = s.f - fuel.burn(d);
+        const left = s.f - fuel.burn(parsecs(s.w, n));
         if (left < -1e-6) continue;
-        if (n === b) {
-          const path = [b];
-          for (let x: Step | null = s; x; x = x.prev) path.unshift(x.w);
-          return path;
-        }
         const f = full(n, left);
         if ((best.get(n) ?? -1) >= f) continue;
-        best.set(n, f);
-        next.push({ w: n, f, prev: s });
+        const lanes = lanesTo(s, n), there = next.get(n) ?? [];
+        if (there.some((x) => x.f >= f && x.lanes >= lanes)) continue;
+        next.set(n, [...there.filter((x) => x.f > f || x.lanes > lanes), { w: n, f, lanes, prev: s }]);
       }
     }
-    frontier = next;
+    frontier = [...next.values()].flat();
+    for (const s of frontier) best.set(s.w, Math.max(best.get(s.w) ?? -1, s.f));
   }
   return null;
 }
 
-/** Fewest jumps from a to b, each within `jump` parsecs, or null. */
-export function plotCourse(u: Universe, a: World, b: World, jump: number): World[] | null {
-  if (a === b) return [a];
-  const prev = new Map<World, World>([[a, a]]);
-  let frontier = [a];
-  const near = neighbours(u, jump);
-  while (frontier.length) {
-    const next: World[] = [];
-    for (const w of frontier) {
-      for (const n of near.get(w) ?? []) {
-        if (prev.has(n)) continue;
-        prev.set(n, w);
-        if (n === b) {
-          const path = [b];
-          for (let p = w; p !== a; p = prev.get(p)!) path.unshift(p);
-          path.unshift(a);
-          return path;
-        }
-        next.push(n);
-      }
-    }
-    frontier = next;
-  }
-  return null;
-}
+/** Fewest jumps from a to b, each within `jump` parsecs, whatever the fuel, or null. */
+export const plotCourse = (u: Universe, a: World, b: World, jump: number): World[] | null =>
+  plotFuelledCourse(u, a, b, jump, { capacity: Infinity, start: Infinity, burn: () => 0, canRefuel: () => false });
 
 /**
  * The worlds a course reaches from `a` in at most `jumps` jumps of `jump` parsecs, each with the fewest jumps it

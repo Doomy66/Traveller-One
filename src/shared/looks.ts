@@ -126,7 +126,7 @@ const SKIN_TONES: readonly { tone: string; weight: number }[] = [
 export const UNIFORM_BY_POST: Readonly<Record<string, string>> = {
   captain: "#1f2d4d", "captain-pilot": "#1f2d4d", officer: "#1f2d4d", administrator: "#2a3442",
   pilot: "#2f4a6e", "small-craft-pilot": "#2f4a6e", astrogator: "#2f4a6e", "pilot-astrogator": "#2f4a6e",
-  engineer: "#6a4a2a", maintenance: "#6a4a2a", "astrogator-engineer": "#6a4a2a",
+  engineer: "#a84f16", maintenance: "#a84f16", "astrogator-engineer": "#a84f16",
   gunner: "#6b2f35", marine: "#4d5b33",
   "sensor-operator": "#24585a",
   steward: "#3c3f46", medic: "#e4e6ea", scientist: "#5a4a6e", "small-craft-crew": "#3c3f46",

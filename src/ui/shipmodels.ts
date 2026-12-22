@@ -1,6 +1,7 @@
 import * as B from "@babylonjs/core";
 import "@babylonjs/loaders/glTF";
 import { KIND, kindAt, type ContactKind } from "../shared/kinds";
+import { PlanHulls, planned } from "./planhull";
 
 /**
  * Other ships' hulls (public/assets/ships). The Traveller classes are our own, built in Blender from each class's
@@ -16,6 +17,9 @@ import { KIND, kindAt, type ContactKind } from "../shared/kinds";
  * look, scripts/ships/convert.mjs) are left, for a design with no model of its own: Striker and Spitfire. A ship
  * running dark wears her real ship (traffic.ts shipBehind). Each model
  * loads once and is copied for every ship that wears it (the geometry and material shared).
+ *
+ * A design with a style chosen in the Ship Designer, or with no model here, wears a hull made from her floor plan
+ * instead (planhull.ts).
  */
 const DIR = "assets/ships/";
 export const MODELS = [
@@ -28,7 +32,7 @@ export type Model = (typeof MODELS)[number];
 
 const isModel = (m: string): m is Model => (MODELS as readonly string[]).includes(m);
 
-/** The hull for a ship of this kind (any, for a parked ship whose kind isn't known): the kind's, by her size (kinds.ts). */
+/** The hull for a ship of this kind (any, for one whose kind isn't known): the kind's, by her size (kinds.ts). */
 export function modelFor(kind: ContactKind | null, seed: number, tons = 0): Model {
   if (kind === "Unknown" && tons === 300) return "FOO3";  // the only 300-ton ship running dark (combat/targets.ts)
   const sized = kind ? kindAt(kind, tons).model : undefined;
@@ -56,6 +60,7 @@ export function modelOfDesign(type: string): Model | null {
   if (t.includes("musuna")) return "Musuna";
   if (t.includes("shibash")) return "Shibash";
   if (t.includes("x-boat") || t.includes("express boat")) return "XBoat";
+  if (t.includes("farstrider")) return null; // 400 tons, and no Scout/Courier: her floor plan makes her hull (planhull.ts)
   if (t.includes("scout") || t.includes("courier")) return "Scout";
   if (t.includes("safari")) return "SafariShip";
   if (t.includes("yacht")) return "Yacht";
@@ -81,6 +86,12 @@ export function modelOfDesign(type: string): Model | null {
   return null;
 }
 
+/** What a ship of this design wears: her own model, if she has one, and the design whose floor plan makes her hull instead (planhull.ts), or neither. `text`: her design where it is to hand. */
+export function hullOf(type: string, text?: string): { model: Model | null; plan: string | null } {
+  const model = modelOfDesign(type);
+  return { model, plan: planned(type, !!model, text) };
+}
+
 /** A ship's length (m) for its tonnage: roughly what the deck plans give (100 t about 30 m, 200 t about 38 m). */
 export const lengthFor = (tons: number) => 6.5 * Math.cbrt(Math.max(10, tons));
 
@@ -95,7 +106,8 @@ export interface ShipBody {
 
 export class ShipModels {
   private loads = new Map<Model, Promise<B.AssetContainer>>();
-  constructor(private scene: B.Scene) {}
+  private plans: PlanHulls;
+  constructor(private scene: B.Scene) { this.plans = new PlanHulls(scene); }
 
   /** The scene's one set: the traffic and the ships in a fight share each model's load. */
   private static shared = new WeakMap<B.Scene, ShipModels>();
@@ -111,16 +123,27 @@ export class ShipModels {
     return p;
   }
 
-  /** A ship of this hull, `len` metres long. */
-  async make(model: Model, len: number, name: string): Promise<ShipBody> {
+  /**
+   * A ship of this hull, `len` metres long; or, given a design (planhull.ts planned), the hull her floor plan makes, as
+   * big as it is drawn. The model is her fallback if that can't be made; with none (null) it rejects.
+   */
+  async make(model: Model | null, len: number, name: string, plan: string | null = null): Promise<ShipBody> {
+    if (plan) {
+      try { return this.body(await this.plans.make(plan, name), null, name); } catch (err) { console.warn("[ships] hull from her floor plan", err); }
+    }
+    if (!model) throw new Error("no hull for her");
     const c = await this.load(model);
     const inst = c.instantiateModelsToScene((n) => `${n}-${name}`, false, { doNotInstantiate: true });
-    const inner = inst.rootNodes[0] as B.TransformNode;
+    return this.body(inst.rootNodes[0] as B.TransformNode, len, name);
+  }
+
+  /** The hull under a node of its own, scaled to `len` metres (null: as it is) and set down on it. */
+  private body(inner: B.TransformNode, len: number | null, name: string): ShipBody {
     const root = new B.TransformNode(name, this.scene);
     inner.parent = root;
     inner.computeWorldMatrix(true);
     let { min, max } = inner.getHierarchyBoundingVectors(true);
-    const s = len / Math.max(1e-3, max.z - min.z);
+    const s = len === null ? 1 : len / Math.max(1e-3, max.z - min.z);
     inner.scaling.scaleInPlace(s);
     inner.computeWorldMatrix(true);
     ({ min, max } = inner.getHierarchyBoundingVectors(true));

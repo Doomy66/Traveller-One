@@ -6,15 +6,14 @@
  * air to match the profile. A gas giant is banded, painted from its name
  * (giantplate.ts), and may have rings.
  */
+import { cloudMap, worldSurface } from "../ui/surface";
 import { errText } from "../shared/text";
 import * as B from "@babylonjs/core";
 import { type StarSystem, worldSettings } from "@planethex/gen/system";
 import type { Body } from "../shared/bodies";
-import { planetDetail } from "@planethex/gen/detail";
-import { newPlanet, parseUwp } from "@planethex/planet";
-import { buildSurface, shaderFor } from "@planethex/surface";
+import { parseUwp } from "@planethex/planet";
+import { shaderFor } from "@planethex/surface";
 import { renderPlates } from "@planethex/io/export/plate";
-import { cloudAt } from "@planethex/gen/cloud";
 import type { Star } from "@planethex/gen/star";
 import type { PlateDone, PlateJob } from "../ui/world.worker";
 import { portGround, type PortGround } from "../ui/portground";
@@ -142,11 +141,7 @@ function platesOffThread(): Worker | null {
 
 /** A world's surface, drawn here on the main thread by PlanetHex's own plate: the fallback, and the reference. */
 async function plateHere(w: Body, settings: { orbitAu: number; luminosity: number }, port = false): Promise<Plate> {
-  const detail = planetDetail(w.seed!, w.uwp!, settings);
-  const planet = Object.assign(newPlanet(w.seed!), { name: w.name, uwp: w.uwp! }, settings);
-  // The surface only needs PlanetHex's height field; a coarse grid is enough
-  // because the plate samples the field itself.
-  const surf = buildSurface(planet, detail, 12);
+  const { detail, surface: surf } = worldSurface(w.seed!, w.uwp!, w.name, settings);
   const { colour } = await renderPlates(surf, shaderFor(surf, "orbital"), { width: PLATE });
   const bitmap = await createImageBitmap(colour);
   const canvas = document.createElement("canvas");
@@ -154,20 +149,7 @@ async function plateHere(w: Body, settings: { orbitAu: number; luminosity: numbe
   const cctx = canvas.getContext("2d", { willReadFrequently: true })!;
   cctx.drawImage(bitmap, 0, 0, PLATE, PLATE / 2);
   bitmap.close();
-  let cloud: Uint8ClampedArray<ArrayBuffer> | null = null;
-  if (surf.clouds.cover > 0.01) {
-    const cw = CLOUDS, ch = CLOUDS / 2;
-    cloud = new Uint8ClampedArray(new ArrayBuffer(cw * ch));
-    for (let y = 0; y < ch; y++) {
-      const lat = (0.5 - (y + 0.5) / ch) * Math.PI;
-      const cl = Math.cos(lat), sl = Math.sin(lat);
-      for (let x = 0; x < cw; x++) {
-        const lon = ((x + 0.5) / cw - 0.5) * 2 * Math.PI;
-        const c = cloudAt(surf.clouds, [cl * Math.cos(lon), sl, cl * Math.sin(lon)]);
-        cloud[y * cw + x] = Math.round(Math.max(0, Math.min(1, c)) * 220);
-      }
-    }
-  }
+  const cloud = cloudMap(surf.clouds, CLOUDS);
   const data = cctx.getImageData(0, 0, PLATE, PLATE / 2).data;
   return { colour: new Uint8ClampedArray(data.buffer.slice(0) as ArrayBuffer), cloud, detail: null, lights: null, diameterKm: detail.diameterKm, rotationHours: detail.rotationHours,
     port: port ? portGround(w.seed!, w.uwp!, w.name, settings, surf) : null };

@@ -28,6 +28,7 @@
  *   a world (a Detailed Scan), or finding a corsair base they suspect. Its jobs are taken and reported at the base,
  *   never a trap; one let down (late, or the cargo lost) closes that power's naval bases to the ship for 84 days.
  */
+import { patronOf } from "./byid";
 import { signed, possessive, cr } from "./text";
 import { type GameState } from "./game";
 import { rumourLine } from "./hudlines";
@@ -39,7 +40,7 @@ import { dice, times31, type Dice, pickOf } from "./seeded";
 import { portEvent, type PortEvent } from "./ports";
 import { hasGround, hasHiddenBase } from "./corsair";
 import { authorityOf, lawNow } from "./law";
-import { basesAt, hasNavalBase, hasScoutBase, bodiesFor, stationHere, type BaseKind, type Station } from "./bases";
+import { basesAt, hasNavalBase, hasScoutBase, bodiesFor, servesIn, stationHere, type BaseKind, type Station } from "./bases";
 import { SHIP } from "./ship";
 import { marqueNow, navalMissions } from "./marque";
 import { fuelPlanFor, jobDays, jumpsFrom, reachOf } from "./route";
@@ -150,6 +151,8 @@ export interface Patron {
   done?: "paid" | "late" | "betrayed" | "lost" | "partial" | "failed";
   /** Met at a base (bases.ts): taken there, and a survey or hunt reported back there. */
   station?: Station;
+  /** A scout's job, met at a naval base (bases.ts servesIn). */
+  service?: "scout";
   /** Naval Intelligence's: the power (authority id) whose naval bases close to us if the job is let down. */
   navy?: string;
   /** A naval or scout base's job: the power (authority id) any of whose bases of that kind takes its report, not only
@@ -430,39 +433,32 @@ function transportMission(u: Universe, g: GameState, here: World, d: Dice, m: { 
 }
 
 /** A patron with one of the fuller missions (missions.ts). */
-function patronFor(nm: NewMission, o: { seed: string; here: World; g: GameState; who: string; title: string; roll: number; station?: Station; regular?: boolean }): Patron {
+function patronFor(nm: NewMission, o: { seed: string; here: World; g: GameState; who: string; title: string; roll: number; station?: Station; service?: "scout"; regular?: boolean }): Patron {
   const { kind, text, to, toName, days, pay, goals, brief, rescue, target, anti, official, pardon, spy, trap } = nm;
   const mission: Mission = { kind, text, to, toName, days, pay, goals, brief, ...(rescue ? { rescue } : {}), ...(target ? { target } : {}), ...(anti ? { anti } : {}),
     ...(official ? { official } : {}), ...(pardon ? { pardon } : {}), ...(spy ? { spy } : {}), ...(trap ? { trap } : {}) };
   return { id: `${o.seed}|${o.station === "naval" ? "n" : o.station === "corsair" ? "c" : "p"}`, at: o.here.at, where: o.here.name, who: o.who, title: o.title, met: o.g.date, until: addDays(o.g.date, CONTACT_DAYS),
-    mission, roll: o.roll, ...(o.station ? { station: o.station } : {}), ...(o.station === "naval" ? { navy: authorityOf(o.here).id } : {}),
+    mission, roll: o.roll, ...(o.station ? { station: o.station } : {}), ...(o.service ? { service: o.service } : {}), ...(servesIn(o) === "naval" ? { navy: authorityOf(o.here).id } : {}),
     ...(o.station === "naval" || o.station === "scout" ? { polity: authorityOf(o.here).id } : {}), ...(o.regular ? { regular: true } : {}) };
 }
 
-/** How long a Navy job let down counts against us (patrons.ts navalStanding): 42 days, then 42 more at its own base. */
+/** How long a Navy job let down counts against us (patrons.ts serviceStanding): 42 days, then 42 more at its own base. */
 export const NAVY_FAIL_DAYS = 84;
 
 /**
- * Our standing with a power's Naval Intelligence here (the user's, 16 December 2026): the DMs on its table, each small
+ * Our standing with a service's officers here. A power's Naval Intelligence (the user's, 16 December 2026): the DMs on its table, each small
  * and none capped overall. Missions done for the power +1 at 3, +2 at 8; for this officer (a regular called on) +1 at 2,
  * +2 at 4; asking round, its Effect +1 at 4+, +2 at 6+ (a regular called on +1); the ship armed +1, a military hull +1;
  * the crew's best service in the Navy, the Marines or the Scouts +1, an officer +2; a letter of marque from this power
  * +2, one against it -2; each job let down -4 at its own base for 42 days, -2 for 42 more, and -2 at the power's other
  * bases for the first 42. `effect`: the asking-round roll's; `regular`: the officer called on.
- */
-export function navalStanding(u: Universe, g: GameState, here: World, crew: readonly CrewMember[], o: { effect?: number; regular?: { done: number } } = {}): { label: string; dm: number }[] {
-  return serviceStanding("naval", u, g, here, crew, o);
-}
-
-/**
- * Our standing with a service's officers here: the Navy's (navalStanding), or the Scouts' (the user's, 18 December
- * 2026), whose table counts the same jobs done, the officer called on, the asking round and a hero, and a Scout who
- * served aboard; the Navy's alone count an armed ship, a letter of marque and its jobs let down.
+ * The Scouts' (18 December 2026) counts the same jobs done, the officer called on, the asking round and a hero, and a
+ * Scout who served aboard; the Navy's alone count an armed ship, a letter of marque and its jobs let down.
  */
 export function serviceStanding(service: Service, u: Universe, g: GameState, here: World, crew: readonly CrewMember[], o: { effect?: number; regular?: { done: number } } = {}): { label: string; dm: number }[] {
   const navy = authorityOf(here, u).id, naval = service === "naval", out: { label: string; dm: number }[] = [];
   const add = (label: string, dm: number) => { if (dm) out.push({ label, dm }); };
-  const done = naval ? navalMissions(g, navy, u) : (g.ship.regulars ?? []).filter((r) => r.station === "scout" && (() => { const w = u.byHex.get(r.at); return !!w && authorityOf(w, u).id === navy; })()).reduce((t, r) => t + r.done, 0);
+  const done = naval ? navalMissions(g, navy, u) : (g.ship.regulars ?? []).filter((r) => servesIn(r) === "scout" && (() => { const w = u.byHex.get(r.at); return !!w && authorityOf(w, u).id === navy; })()).reduce((t, r) => t + r.done, 0);
   add(`${done} missions for the ${naval ? "Navy" : "Scouts"}`, done >= 8 ? 2 : done >= 3 ? 1 : 0);
   add(`a hero to the ${levelAt(g, u, here, "naval") >= 3 ? "Navy" : "Scouts"}`, heroDM(g, u, here));
   if (o.regular) add(`${o.regular.done} for this officer`, o.regular.done >= 4 ? 2 : o.regular.done >= 2 ? 1 : 0);
@@ -502,7 +498,7 @@ function serviceOf(crew: readonly CrewMember[], only: "Scout" | null = null): { 
 }
 
 /**
- * Naval Intelligence's table (the user's, 16 December 2026): 2D plus our standing (navalStanding), the jobs in order of
+ * Naval Intelligence's table (the user's, 16 December 2026): 2D plus our standing (serviceStanding), the jobs in order of
  * what they pay, the hostile ones and the escorts repeated at the top for a ship it trusts most. A row that can't be played from here,
  * or whose objective is one the power has already offered or given us (the same pirate base), gives the row below.
  */
@@ -572,6 +568,9 @@ export function servicePatronAt(service: Service, u: Universe, g: GameState, her
 function serviceRolled(service: Service, u: Universe, g: GameState, here: World, seed: string, crew: readonly CrewMember[], route: readonly World[],
   regular: { who: string; done: number } | undefined, effect: number): Patron | string | null {
   const sv = SERVICE[service];
+  // Where they are berthed: their service's own base, but for scouts working out of the navy's (bases.ts scoutsAtNaval).
+  const berth: BaseKind = service === "scout" && !hasScoutBase(here) ? "naval" : service, lent = berth !== service;
+  const baseHere = lent ? (w: World) => hasNavalBase(w) && authorityOf(w).id === authorityOf(here).id : sv.base;
   const d = dice(seed, service === "naval" ? "naval patron" : "scout patron");
   const navy = authorityOf(here).id, reach = reachOf(g);
   if (underWarning(g, navy)) return `${sv.name} has no work for a ship with a Warning out on her`;
@@ -588,14 +587,14 @@ function serviceRolled(service: Service, u: Universe, g: GameState, here: World,
   let farMemo: Map<World, number> | null = null;
   const farOff = () => (farMemo ??= new Map([...jumpsFrom(u, here, reach, FAR_JUMPS, plan)].filter(([, n]) => n > 2)));
   const ours = (m: Mission): Patron => ({ id: `${seed}|${service === "naval" ? "n" : "s"}`, at: here.at, where: here.name, who, title, met: g.date,
-    until: addDays(g.date, CONTACT_DAYS), mission: m, station: service, ...(service === "naval" ? { navy } : {}), polity: navy, ...(regular ? { regular: true } : {}) });
+    until: addDays(g.date, CONTACT_DAYS), mission: m, station: berth, ...(lent ? { service: "scout" as const } : {}), ...(service === "naval" ? { navy } : {}), polity: navy, ...(regular ? { regular: true } : {}) });
   const job = (row: Row): Patron | null => {
     if (row === "courier" || row === "farCourier") {
       const long = row === "farCourier", pool = long ? farOff() : twoJumps;
-      const bases = u.worlds.filter((w) => w !== here && sv.base(w) && pool.has(w));
+      const bases = u.worlds.filter((w) => w !== here && baseHere(w) && pool.has(w));
       if (!bases.length) return null;
       const mine = bases.filter((w) => authorityOf(w).id === navy);
-      const routed = long ? null : onRoute(d, here, route, (w) => w !== here && sv.base(w));
+      const routed = long ? null : onRoute(d, here, route, (w) => w !== here && baseHere(w));
       const to = routed?.w ?? pickOf(d, mine.length ? mine : bases), pc = Math.max(1, parsecs(here, to));
       return ours({ kind: "courier", text: long ? `${sv.dispatch} a long way` : sv.dispatch, to: to.at, toName: to.name, toPower: authorityOf(to).id, days: jobDays(7 + pc * 7, routed?.jumps ?? pool.get(to) ?? 1, 1),
         pay: Math.round((d.roll(2) * 5_000 + pc * 5_000) * 1.5 * (long ? FAR_PAY : 1) / 100) * 100 });
@@ -661,9 +660,9 @@ function serviceRolled(service: Service, u: Universe, g: GameState, here: World,
       const to = pickOf(d, suspects);
       return ours({ kind: "hunt", text: "Find a suspected corsair base", to: to.at, toName: to.name, days: jobDays(42, twoJumps.get(to) ?? 2, 5, true), pay: Math.round(d.roll(4) * 20_000 / 100) * 100 });
     }
-    const nm = navalMission(u, g, here, d, row, { roll: 0, title, official: navy, station: service, trap: false });
+    const nm = navalMission(u, g, here, d, row, { roll: 0, title, official: navy, station: service, ...(lent ? { berth: "naval" as const } : {}), trap: false });
     if (!nm || (nm.anti && hunted.has(nm.anti.base))) return null;
-    return patronFor(nm, { seed, here, g, who, title, roll: 0, station: service, regular: !!regular });
+    return patronFor(nm, { seed, here, g, who, title, roll: 0, station: berth, ...(lent ? { service: "scout" as const } : {}), regular: !!regular });
   };
   // The job on the table at a total; a row with nothing round here falls to the next row down.
   const pick = (t: number): Patron | null => {
@@ -679,7 +678,7 @@ function serviceRolled(service: Service, u: Universe, g: GameState, here: World,
   // The Navy's by what it is (a hijack, a ship destroyed, a pirate hunted are all targets), the Scouts' by kind (any
   // rescue).
   const sort = (x: Patron) => (service === "naval" ? x.mission.text : x.mission.kind);
-  const last = (g.ship.patrons ?? []).filter((x) => x.station === service && x.at === here.at).reduce<Patron | null>((a, x) => (!a || dayOf(x.met) >= dayOf(a.met) ? x : a), null);
+  const last = (g.ship.patrons ?? []).filter((x) => servesIn(x) === service && x.at === here.at).reduce<Patron | null>((a, x) => (!a || dayOf(x.met) >= dayOf(a.met) ? x : a), null);
   if (p && last && sort(p) === sort(last)) p = pick(d.roll(2) + rowDm) ?? p;
   return p && dm > rowDm ? payTimes(p, 1 + (dm - rowDm) / 10) : p;
 }
@@ -715,7 +714,7 @@ export function corsairPatronAt(u: Universe, g: GameState, here: World, seed: st
 }
 
 /**
- * A Navy job let down (the user's, 16 December 2026): a DM on Naval Intelligence's table (navalStanding), not a base
+ * A Navy job let down (the user's, 16 December 2026): a DM on Naval Intelligence's table (serviceStanding), not a base
  * closed to us, and the contact who gave it never offers work again (the base's others still do). Old failures, past
  * counting, are dropped. The line says so.
  */
@@ -723,7 +722,7 @@ export function navyLetDown(g: GameState, p: Patron): { g: GameState; line: stri
   const regulars = dropRegular(g.ship.regulars, p);
   // What was done for them still counts with the Navy, though this officer is gone (marque.ts navalMissions).
   const gone = (g.ship.regulars ?? []).find((x) => !regulars.includes(x)), power = p.navy ?? p.mission.official;
-  const navyServed = gone?.station === "naval" && power ? { ...g.ship.navyServed, [power]: (g.ship.navyServed?.[power] ?? 0) + gone.done } : g.ship.navyServed;
+  const navyServed = gone && servesIn(gone) === "naval" && power ? { ...g.ship.navyServed, [power]: (g.ship.navyServed?.[power] ?? 0) + gone.done } : g.ship.navyServed;
   const today = dayOf(g.date);
   const navyFails = [...(g.ship.navyFails ?? []).filter((f) => today - dayOf(f.date) < NAVY_FAIL_DAYS),
     { base: p.at, date: g.date, ...(p.navy ?? p.mission.official ? { auth: (p.navy ?? p.mission.official)! } : {}) }];
@@ -733,7 +732,7 @@ export function navyLetDown(g: GameState, p: Patron): { g: GameState; line: stri
 
 /** A job let down: Naval Intelligence's remembered (navyLetDown); anyone else's just over. */
 export function letDown(g: GameState, p: Patron): { g: GameState; line: string } {
-  return p.navy || p.station === "scout" ? serviceLetDown(g, p) : { g, line: "" };
+  return p.navy || servesIn(p) === "scout" ? serviceLetDown(g, p) : { g, line: "" };
 }
 
 /** Their other jobs still open, once a contact has dropped us: done, they make them no regular again (playtest, 18 December 2026). */
@@ -742,7 +741,7 @@ export const markDropped = (ps: readonly Patron[], p: Patron): Patron[] => ps.ma
 /** A service's job let down: the Navy's on its table (navyLetDown); the Scouts' ends that contact (the user's, 18 December 2026). */
 export function serviceLetDown(g0: GameState, p: Patron): { g: GameState; line: string } {
   const g = { ...g0, ship: { ...g0.ship, patrons: markDropped(g0.ship.patrons ?? [], p) } };
-  if (p.station !== "scout") return navyLetDown(g, p);
+  if (servesIn(p) !== "scout") return navyLetDown(g, p);
   return { g: { ...g, ship: { ...g.ship, regulars: dropRegular(g.ship.regulars, p) } }, line: `The Scouts won't forget it: ${p.who} won't offer us work again.` };
 }
 
@@ -820,11 +819,6 @@ function withPatrons(g: GameState, list: Patron[]): GameState {
 }
 
 
-/** The patron a job is for. */
-export function patronOf(g: GameState, id: string): Patron | undefined {
-  return (g.ship.patrons ?? []).find((p) => p.id === id);
-}
-
 /** The jobs whose cargo or passenger is aboard. */
 const jobsAboard = (g: GameState): Set<string | undefined> => new Set([...g.ship.hold.map(lotMission), ...(g.ship.passengers ?? []).map((x) => x.mission)]);
 
@@ -881,8 +875,8 @@ export function takeJob(g: GameState, id: string): GameState {
 
 /** How much longer a naval or scout base's job has to run (honours.ts jobTime): 1 for anyone else's. */
 export function jobTimeOf(u: Universe, g: GameState, p: Patron): number {
-  const w = p.station === "naval" || p.station === "scout" ? u.byHex.get(p.at) : undefined;
-  return w ? jobTime(g, u, authorityOf(w, u).id, p.station as Service) : 1;
+  const service = servesIn(p), w = service ? u.byHex.get(p.at) : undefined;
+  return service && w ? jobTime(g, u, authorityOf(w, u).id, service) : 1;
 }
 
 /**
@@ -1060,7 +1054,7 @@ export function befriend(regs: readonly Regular[], p: Patron, date: string): { r
   const mine = regularOf(regs, p);
   // A job done: they may be called on again at once (missionplay.ts callBlock; the user's, 18 December 2026).
   const reg: Regular = mine ? { ...mine, done: mine.done + 1, again: true }
-    : { id: `reg|${p.id}`, who: p.who, title: p.title, roll: p.roll ?? 0, at: p.at, where: p.where, ...(p.station ? { station: p.station } : {}), done: 1, since: date };
+    : { id: `reg|${p.id}`, who: p.who, title: p.title, roll: p.roll ?? 0, at: p.at, where: p.where, ...(p.station ? { station: p.station } : {}), ...(p.service ? { service: p.service } : {}), done: 1, since: date };
   return { regulars: [...regs.filter((x) => x !== mine), reg],
     line: mine ? null : `${p.who} will call on us again: a regular at ${p.station ? `the ${p.station} base at ` : ""}${p.where} (Comms, Contacts).` };
 }

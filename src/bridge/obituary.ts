@@ -3,7 +3,7 @@
  * just the ping (the user's, 28 November and 16 December 2026): who, at what post, how, when and where, what they were, and what followed (first aid for the others, their
  * shares and pooled credits, funds.ts estateOfTheDead). What followed is the rest of the log written with it.
  */
-import { esc } from "../shared/text";
+import { esc, cap } from "../shared/text";
 import type { GameState } from "../shared/game";
 import { deathLine, type Death } from "../shared/injury";
 
@@ -37,8 +37,8 @@ export function showDeaths(deaths: readonly Death[], after: readonly string[], k
   const who = deaths.map((d) => {
     const k = known.get(d.name);
     // Char-Gen keeps careers by id ("navy (line) 3 terms"): capitalised to read.
-    const careers = (k?.careers ?? "").split(";").map((c) => c.trim()).filter(Boolean).map((c) => c[0]!.toUpperCase() + c.slice(1)).join("; ");
-    const species = k?.species && k.species.toLowerCase() !== "human" ? k.species[0]!.toUpperCase() + k.species.slice(1) : "";
+    const careers = (k?.careers ?? "").split(";").map((c) => c.trim()).filter(Boolean).map(cap).join("; ");
+    const species = k?.species && k.species.toLowerCase() !== "human" ? cap(k.species) : "";
     const what = [k?.age ? `Age ${k.age}` : "", species, careers].filter(Boolean).join(" · ");
     return `<div class="dead"><h3>${esc(d.name)}</h3><p class="post">${esc(d.post)}</p>
       <p>${FATE[d.fate ?? "killed"]} ${esc(d.how)}, ${esc(d.date)}.${where ? ` ${esc(where)}.` : ""}</p>${what ? `<p class="m">${esc(what)}</p>` : ""}</div>`;

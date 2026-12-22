@@ -43,7 +43,7 @@ interface Parts {
 
 /** Developing: every 10 s, the frame rate and what the frame is spent on, to the dev server's console (electron/main.cjs). */
 export function reportPerf({ scene, engine, camera, layout, space, shell, consoles, lights, people, env, picture, fps: { gl, gpuName }, crewMode, look }: Parts): void {
-  const { glow, pipeline } = picture;
+  const { pipeline } = picture;
   const inst = new B.SceneInstrumentation(scene);
   inst.captureFrameTime = true;
   inst.captureRenderTime = true;
@@ -145,14 +145,10 @@ export function reportPerf({ scene, engine, camera, layout, space, shell, consol
         ["traffic, belt and sun disc", () => hide(named(/^(traffic|belt|sun)/))],
         ["the room and window frame", () => hide(shell.casters)],
         ["crew figures", () => hide(people.meshes())],
-        ["glow layer", flag(glow, "isEnabled", false)],
         ["lamps", () => { for (const l of lights) l.setEnabled(false); return () => { for (const l of lights) l.setEnabled(true); }; }],
         ["three quarters of the pixels (half resolution)", () => { const was = engine.getHardwareScalingLevel(); engine.setHardwareScalingLevel(was * 2); return () => engine.setHardwareScalingLevel(was); }],
       ],
       glow: [
-        ["glow layer", flag(glow, "isEnabled", false)],
-        ["the glow's blur (kernel 1)", () => { const was = glow.blurKernelSize; glow.blurKernelSize = 1; return () => { glow.blurKernelSize = was; }; }],
-        ["the glow's own drawing of the scene (one LED bar only)", () => { const m = consoles[0]!.meshes.find((x) => x.name === "led")!; glow.addIncludedOnlyMesh(m); return () => glow.removeIncludedOnlyMesh(m); }],
         ["bloom", toggle(pipeline as unknown as { [k: string]: unknown }, "bloomEnabled")],
         ["bloom at a quarter size, kernel 32", () => { const was = [pipeline.bloomScale, pipeline.bloomKernel] as const; pipeline.bloomScale = 0.25; pipeline.bloomKernel = 32; return () => { [pipeline.bloomScale, pipeline.bloomKernel] = was; }; }],
       ],
@@ -167,15 +163,14 @@ export function reportPerf({ scene, engine, camera, layout, space, shell, consol
         ["crew figures", () => hide(people.meshes())],
       ],
       post: [
-        ["glow layer", flag(glow, "isEnabled", false)],
         ["bloom", toggle(pipeline as unknown as { [k: string]: unknown }, "bloomEnabled")],
         ["chromatic aberration", toggle(pipeline as unknown as { [k: string]: unknown }, "chromaticAberrationEnabled")],
         ["grain", toggle(pipeline as unknown as { [k: string]: unknown }, "grainEnabled")],
         ["FXAA", toggle(pipeline as unknown as { [k: string]: unknown }, "fxaaEnabled")],
         ["every pass after the scene but tone mapping", () => {
-          const was = [pipeline.bloomEnabled, pipeline.chromaticAberrationEnabled, pipeline.grainEnabled, pipeline.fxaaEnabled, glow.isEnabled] as const;
-          pipeline.bloomEnabled = pipeline.chromaticAberrationEnabled = pipeline.grainEnabled = pipeline.fxaaEnabled = glow.isEnabled = false;
-          return () => { [pipeline.bloomEnabled, pipeline.chromaticAberrationEnabled, pipeline.grainEnabled, pipeline.fxaaEnabled, glow.isEnabled] = was; };
+          const was = [pipeline.bloomEnabled, pipeline.chromaticAberrationEnabled, pipeline.grainEnabled, pipeline.fxaaEnabled] as const;
+          pipeline.bloomEnabled = pipeline.chromaticAberrationEnabled = pipeline.grainEnabled = pipeline.fxaaEnabled = false;
+          return () => { [pipeline.bloomEnabled, pipeline.chromaticAberrationEnabled, pipeline.grainEnabled, pipeline.fxaaEnabled] = was; };
         }],
         ["three quarters of the pixels (half resolution)", () => { const was = engine.getHardwareScalingLevel(); engine.setHardwareScalingLevel(was * 2); return () => engine.setHardwareScalingLevel(was); }],
       ],

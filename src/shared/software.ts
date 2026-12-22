@@ -102,11 +102,6 @@ export function runningSoftware(g: GameState): Partial<Record<ForSale, number>> 
   return running(g);
 }
 
-/** A package's level running now, or 0 (Fire Control and Evade, whose first level is 1). */
-export function levelOf(g: GameState, p: ForSale): number {
-  return running(g)[p] ?? 0;
-}
-
 /** The bandwidth the software running takes (Jump Control apart), or with a package at a given level. */
 export function bandwidthUsed(g: GameState, swap?: { pkg: ForSale; level: number }): number {
   const r = running(g, swap);

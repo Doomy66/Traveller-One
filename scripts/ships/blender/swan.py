@@ -1,4 +1,4 @@
-# The Swan (800 tons), our own merchant, after her overhauled floor plan (src/shared/designs/Swan.ship, 13 December
+# The Swan (800 tons), our own merchant, after her overhauled floor plan (Traveller-Ship-Design's catalogue/Swan.ship, 13 December
 # 2026). Plan columns 4 to 47 (1.5 m squares, the nose at column 4), 37 squares across at the wings. Deck 1, above:
 # the bridge out in front on its own (columns 4 to 12, nothing beneath it), the staterooms behind it in a neck seven
 # squares wide, then the fuel in a broad delta. Deck 2, below: the hold, from a door in the neck's front face (column

@@ -1,4 +1,5 @@
 import * as B from "@babylonjs/core";
+import { glowMat, softDot } from "./make";
 
 /**
  * A fight's fire, seen: explosions (a flash, a fireball and flying debris) and weapon beams, wherever in the scene
@@ -21,35 +22,18 @@ const flares = new WeakMap<B.Scene, B.DynamicTexture>();
 export function flareTexture(scene: B.Scene): B.DynamicTexture {
   let t = flares.get(scene);
   if (t) return t;
-  t = new B.DynamicTexture("fightFlare", { width: 64, height: 64 }, scene, true);
-  const c = t.getContext() as unknown as CanvasRenderingContext2D;
-  const g = c.createRadialGradient(32, 32, 0, 32, 32, 32);
-  g.addColorStop(0, "rgba(255,255,255,1)");
-  g.addColorStop(0.3, "rgba(255,255,255,0.7)");
-  g.addColorStop(1, "rgba(255,255,255,0)");
-  c.fillStyle = g;
-  c.fillRect(0, 0, 64, 64);
-  t.hasAlpha = true;
-  t.update();
+  t = softDot(scene, "fightFlare", 64, [[0, 1], [0.3, 0.7], [1, 0]]);
   flares.set(scene, t);
   return t;
 }
 
 export function buildBlasts(scene: B.Scene, addOutside: (m: B.AbstractMesh) => void): Blasts {
   const flare = flareTexture(scene);
-  const glowMat = (name: string, c: B.Color3) => {
-    const m = new B.StandardMaterial(name, scene);
-    m.disableLighting = true;
-    m.diffuseColor = B.Color3.Black();
-    m.emissiveColor = c.clone();
-    m.alpha = 1;
-    return m;
-  };
 
   // Each explosion: a flash (a ball of light swelling and fading), the fireball, and debris flung out burning.
   const slots = Array.from({ length: SLOTS }, (_, i) => {
     const at = new B.TransformNode(`blastAt${i}`, scene);
-    const flashMat = glowMat(`blastFlash${i}`, new B.Color3(1, 0.85, 0.6));
+    const flashMat = glowMat(scene, `blastFlash${i}`, new B.Color3(1, 0.85, 0.6));
     const flash = B.MeshBuilder.CreateSphere(`blastFlash${i}`, { diameter: 1, segments: 8 }, scene);
     flash.material = flashMat;
     flash.isPickable = false;
@@ -89,7 +73,7 @@ export function buildBlasts(scene: B.Scene, addOutside: (m: B.AbstractMesh) => v
 
   // The beams: a long thin cone each, from a stretched unit cylinder (its height along +y), faded out over its time.
   const beams = Array.from({ length: BEAMS }, (_, i) => {
-    const mat = glowMat(`beam${i}`, new B.Color3(1, 1, 1));
+    const mat = glowMat(scene, `beam${i}`, new B.Color3(1, 1, 1));
     const m = B.MeshBuilder.CreateCylinder(`beam${i}`, { height: 1, diameterTop: 1, diameterBottom: 0.15, tessellation: 6 }, scene);
     m.material = mat;
     m.isPickable = false;

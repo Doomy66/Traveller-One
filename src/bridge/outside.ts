@@ -10,9 +10,9 @@ import { buildMining, type Mining } from "./mining";
 import { buildSkim, type Skim } from "./skim";
 import { buildStreaks, type Streaks } from "./streaks";
 import { buildCargo, type Cargo } from "./cargo";
-import { buildEntry, entryAir, type Entry } from "./entry";
+import { buildEntry, airShake, type Entry } from "./entry";
 import { lookOf, wildLookOf, portSeedOf, type WorldLook } from "./world";
-import { bodyAt, clearOf, progress, tripAlong, speedKms, positionOf, roundRing, LOCAL_KM, LANDING_HOURS, type Location, shipAt } from "../shared/travel";
+import { bodyAt, clearOf, progress, tripAlong, speedKms, positionOf, roundRing, LOCAL_KM, LANDING_HOURS, type Location, shipAt, isBerthed } from "../shared/travel";
 import { centreOf, portOf, type Body } from "../shared/bodies";
 import { netDirection } from "../shared/landing";
 import { contactsIn, contactPosition, type Contact } from "../shared/traffic";
@@ -50,7 +50,7 @@ export interface OutsideParts {
   pirateOut: PirateOut;
   /** Grav pallets plying between the ship and the port while cargo is loaded or sold, landed at a starport (cargo.ts). */
   cargo: Cargo;
-  /** Coming down into a world's air: the heat glow and the buffeting (entry.ts). */
+  /** Coming down into a world's air: the buffeting (entry.ts). */
   entry: Entry;
 }
 
@@ -506,7 +506,7 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
     // At a site along the belt (shared/prospect.ts), out in the field too, with the site's rock ahead, and mining
     // there, the drill and the drones at work (mining.ts).
     const atSite = !g.ship.trip && g.ship.loc.mode === "space" && (!!g.ship.loc.rock || !!g.ship.loc.field);
-    const inBelt = (!g.ship.trip && (g.ship.loc.mode === "orbit" || g.ship.loc.mode === "docked" || g.ship.loc.mode === "landed")) || atSite;
+    const inBelt = (!g.ship.trip && (g.ship.loc.mode === "orbit" || isBerthed(g.ship.loc))) || atSite;
     belt.set(v.body.kind === "belt" && inBelt ? 1 : 0, !atSite && !!portOf(v.body), g.ship.loc.mode === "landed");
     // The site's rock only at a site: a field is open belt.
     mining.set(atSite && !!g.ship.loc.rock && v.body.kind === "belt", atSite ? miningNow(g) : null);
@@ -521,14 +521,14 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
     const airOf = (parseUwp(v.body.uwp ?? "")?.atmosphere ?? 0) > 1 ? 1 - easeBetween(0.35, 0.75, approach) : 1;
     const inSpace = fall === null ? 1 : fall >= ground ? 0 : airOf;
     streaks.setSpeed(kms <= 0 || rising !== null || g.ship.combat ? 0 : Math.min(1, Math.log10(1 + kms * 10) / Math.log10(1 + 2000 * 10)), inSpace);
-    // Into the air (the user's design, 13 December 2026): the heat glow and the buffeting, building over the last of the
-    // closing on the world, at their worst at the handover, and gone by about 55 km up; as fierce as the world's air is thick.
+    // Into the air (the user's design, 13 December 2026): the buffeting, building over the last of the closing on the
+    // world, at its worst at the handover, and gone by about 55 km up; as hard as the world's air is thick.
     {
-      let heat = 0;
+      let shake = 0;
       if (t && fall !== null && fallsDown(t) && !t.beltPort && !g.ship.combat && v.body.kind !== "giant") {
-        heat = fall < ground ? easeBetween(0.55, 0.95, approach) : fall < low ? 1 - easeBetween(0.04, 0.15, (fall - ground) / (low - ground)) : 0;
+        shake = fall < ground ? easeBetween(0.55, 0.95, approach) : fall < low ? 1 - easeBetween(0.04, 0.15, (fall - ground) / (low - ground)) : 0;
       }
-      entry.set(heat, entryAir(parseUwp(v.body.uwp ?? "")?.atmosphere ?? 0));
+      entry.set(shake, airShake(parseUwp(v.body.uwp ?? "")?.atmosphere ?? 0));
     }
     const f = t ? tripAlong(t, p) : 0;
     const docked = t ? (t.from.mode === "docked" && f < 0.002) || (t.to.mode === "docked" && f > 0.998) : g.ship.loc.mode === "docked";

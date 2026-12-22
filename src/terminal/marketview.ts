@@ -1,6 +1,7 @@
 /**
  * Comms' market and the hold: buying and selling, the goods' guides, stowing and dumping.
  */
+import { patronOf } from "../shared/byid";
 import { tonsOf } from "../shared/trade/cargo";
 import { cr, esc, signed, possessive, plural } from "../shared/text";
 import { dayOf, PERIOD_DAYS } from "../shared/calendar";
@@ -9,9 +10,9 @@ import { S } from "./session";
 import { canTrade, marketOf, tipDM, purchasePct, expectedSpoil, prospects, PERISHABLE, resaleBlock, stolenBlock, saleValue, sellAllValue, spoiledPct, inSpace, dumpCost, dumpBlock, dump, buy, sell, sellAll, LANES, goodGuide } from "../shared/trade/market";
 import { SHIP } from "../shared/ship";
 import { GOODS, CODE_NAMES, type Good } from "../shared/trade/tables";
-import { tonsSlider, buyLabel, perTonFor, updateBuyLabel } from "./html";
+import { tonsSlider, buyLabel, perTonFor, onButton, wireSliders } from "./html";
 import { nexusBulkDM, NEXUS_BULK_TONS } from "../shared/ports";
-import { cargoFor, patronOf } from "../shared/patrons";
+import { cargoFor } from "../shared/patrons";
 import { LUGGAGE_TONS } from "../shared/trade/passengers";
 import { written } from "./shell";
 import { STOLEN_ICON, stolenButtons } from "./stolenview";
@@ -183,11 +184,8 @@ export function wireGuides(b: HTMLElement, d: Dealings): void {
 export function wireMarket(b: HTMLElement, d: Dealings): void {
   const { u, here } = d;
   // A goods slider: its Buy button says how much and what it costs.
-  b.addEventListener("input", (e) => { const el = e.target as HTMLInputElement; if (el.dataset.price) updateBuyLabel(el); });
-  b.addEventListener("click", (e) => {
-    const el = (e.target as HTMLElement).closest("button") as HTMLButtonElement | null;
-    if (!el || el.disabled) return;
-    const set = el.dataset;
+  wireSliders(b);
+  onButton(b, (_el, set) => {
     if (set.dump) {
       const l = S.game!.ship.hold[Number(set.dump)];
       if (l && confirm(`Dump ${l.kind === "mail" ? "the mail" : l.kind === "goods" ? `${l.tons} t of ${l.name}` : `${l.tons} t of freight`}?\n\n${dumpCost(l).text}`)) written(dump(S.game!, u, Number(set.dump)));

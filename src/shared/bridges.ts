@@ -4,7 +4,7 @@
  */
 import type { Ship } from "./ship";
 
-export type BridgeId = "cockpit" | "flightDeck" | "panorama" | "command";
+export type BridgeId = "cockpit" | "flightDeck" | "panorama" | "command" | "battle" | "explorer";
 export type BridgeChoice = "auto" | BridgeId;
 
 export const BRIDGES: readonly { id: BridgeId; label: string; note: string }[] = [
@@ -12,6 +12,8 @@ export const BRIDGES: readonly { id: BridgeId; label: string; note: string }[] =
   { id: "flightDeck", label: "Flight deck", note: "three desks under a glass canopy" },
   { id: "panorama", label: "Panorama bridge", note: "bright and clean, a separate console for each station before a wide window" },
   { id: "command", label: "Command deck", note: "the captain's chair raised in the middle, stations round the walls" },
+  { id: "battle", label: "Battle bridge", note: "gunmetal and red like the command deck, but in two rows that all face the window" },
+  { id: "explorer", label: "Explorer bridge", note: "deep framed windows in two tiers, brass and green, the stations in a chevron" },
 ];
 
 /**
@@ -24,6 +26,8 @@ export const SPARE_SEATS: Readonly<Record<BridgeId, readonly string[]>> = {
   flightDeck: [],
   panorama: ["Spare console, port end", "Spare console, starboard end"],
   command: [1, 2, 3, 4].flatMap((n) => [`Spare console, port ${n}`, `Spare console, starboard ${n}`]),
+  battle: [],
+  explorer: [],
 };
 
 /** Under this many tons, the cockpit. */

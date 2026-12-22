@@ -525,7 +525,7 @@ function ofHer(s: CombatState, text: string): string {
   return text.replace(/\b(?:[Ww]e can't|[Ww]e (\w+)|[Oo]ur|us)\b/g, (w, does?: string) => {
     const said = /can't$/.test(w) ? `${first(name, "she")} can't` : does ? `${first(name, "she")} ${/(s|sh|ch)$/.test(does) ? `${does}es` : does.replace(/([^aeiou])y$/, "$1ie") + "s"}`
       : w === "us" ? first(name, "her") : first(possessive(name), "her");
-    return /^[A-Z]/.test(w) ? said[0]!.toUpperCase() + said.slice(1) : said;
+    return /^[A-Z]/.test(w) ? cap(said) : said;
   });
 }
 
@@ -2091,14 +2091,18 @@ function damage(s: CombatState, side: Side, dmg: number, severity: number, calle
  */
 function hurtPeople(s: CombatState, sh: CombatShip, n: number, dice: number | "1Dx1D"): string {
   if (!sh.people?.length || n <= 0) return "";
-  const pool = [...sh.people], hit: string[] = [];
+  return wound(s, sh, sh.people, n, () => (dice === "1Dx1D" ? d6(s) * d6(s) : sum(roll(s, dice)))).join(", ");
+}
+
+/** n of these people picked at random and wounded, by what `dmg` rolls for each: "Name (7)". */
+function wound(s: CombatState, sh: CombatShip, names: readonly string[], n: number, dmg: () => number): string[] {
+  const pool = [...names], hit: string[] = [];
   for (let k = 0; k < n && pool.length; k++) {
-    const who = pool.splice(pick(s, pool.length), 1)[0]!;
-    const dmg = dice === "1Dx1D" ? d6(s) * d6(s) : sum(roll(s, dice));
-    (sh.injuries ??= []).push({ name: who, dmg });
-    hit.push(`${who} (${dmg})`);
+    const name = pool.splice(pick(s, pool.length), 1)[0]!, d = dmg();
+    (sh.injuries ??= []).push({ name, dmg: d });
+    hit.push(`${name} (${d})`);
   }
-  return hit.join(", ");
+  return hit;
 }
 
 const NOBODY: Hand = { name: "nobody", dm: -3, skill: -3 };
@@ -2825,12 +2829,7 @@ export function fightersAtHome(s: CombatState): number {
 
 /** n of them wounded (3D each, landed after the fight like any other wound); those it drops are out at once. */
 function woundOurs(s: CombatState, names: readonly string[], n: number, what: string): void {
-  const sh = s.ships.player, pool = [...names], hit: string[] = [];
-  for (let k = 0; k < n && pool.length; k++) {
-    const who = pool.splice(pick(s, pool.length), 1)[0]!, dmg = sum(roll(s, BOARD_WOUND_DICE));
-    (sh.injuries ??= []).push({ name: who, dmg });
-    hit.push(`${who} (${dmg})`);
-  }
+  const hit = wound(s, s.ships.player, names, n, () => sum(roll(s, BOARD_WOUND_DICE)));
   if (!hit.length) return;
   say(s, "player", `${what}: ${andList(hit)} ${hit.length === 1 ? "is" : "are"} hurt.`, undefined, "crit");
   knockOut(s, "player");
