@@ -1,5 +1,66 @@
 # Changelog
 
+## 2.2.1, 2026-12-22
+
+**The big changes, in brief**
+
+- **Better looking and faster**: a quarter more frames a second, up to nearly double in places.
+- **Two new bridges**, Battle and Explorer, to choose in Settings.
+- **The Ship Designer** opens your own ship from Engineering and brings her back as a refit.
+- **Ships from floor plans** look in the game as they do in the Ship Designer.
+- **More varied Scout and Navy jobs.**
+- **The observation port** shows your ship from above and behind.
+
+Games saved in earlier versions still load.
+
+### Bridges and graphics
+
+- **Battle bridge** and **Explorer bridge**: every console faces the window. Pick
+  them in Settings.
+- **Every bridge** has new consoles, chairs and window frames, and the crew wear
+  coveralls. Engineers wear orange.
+- **Landed**: a new sky with drifting cloud, a sun with its glow, dawn and dusk,
+  and shadows over the port. No tank, hangar or crane stands on a landing pad.
+- **Coming in to land** has no glow of heat any more.
+- **Parked ships** are their true size, and more kinds of them turn up.
+
+### Ships
+
+- **Ship Designer**: Engineering, Refits opens your ship in it. Change what the
+  rules allow, save, and the yard prices the work.
+- **Hulls from floor plans**: your ship, the traffic, ships in a fight and ships
+  parked at a port wear the style and colours chosen in the Ship Designer.
+- **New designs** from the Ship Designer, the Farstrider Scout among them.
+- **The observation port** at Sensors: drag to go round your ship, the wheel
+  zooms, a double-click goes back behind and above.
+
+### Jobs
+
+- **Scouts**: six more kinds of job, some of them three or four jumps away. High
+  standing brings better pay in place of rescue after rescue.
+- **Scouts and Navy**: the same job twice running from one base is much rarer.
+- **Navy bases without a scout base**: a contact there may be Naval Intelligence
+  or a scout, each with their own jobs.
+- **The prize court** is quicker the better your standing with the world's power.
+- **Gremlins**: a strong ship may meet one on an escort job or at a roused corsair
+  base. Weaker ships won't.
+
+### Travel and the maps
+
+- **Courses** keep to the trade lanes where that costs no extra jump.
+- **Wild refuelling** can start straight from the starport.
+- **The Planet tab** marks which bodies have been scanned; clicking one picks it
+  for Piloting too.
+- **The Astro map**: marks grow with the zoom, the same at every world, and each
+  law level has a colour of its own.
+- **Wait until** has a clock for its button.
+- **Skills aboard** folds to one row a skill; click one to see everyone.
+
+### Rules put right
+
+- **A concealed manoeuvre drive's** Thrust is halved in a fight as well as under way.
+- **A jump failed by 2** never comes out inside a star's jump shadow.
+
 ## 2.2.0, 2026-12-20
 
 **The big changes, in brief**
