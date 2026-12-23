@@ -1,5 +1,47 @@
 # Changelog
 
+## 2.2.2, 2026-12-23
+
+**The big changes, in brief**
+
+- **Prepare for Take Off**: one button fuels the ship and waits out whatever is holding her.
+- **Landings** stay clear of the mountains.
+- **Better paid Scout jobs**: watches and distant surveys.
+
+Games saved in earlier versions still load.
+
+### Piloting
+
+- **Prepare for Take Off**, at the top of Piloting when docked or landed. If there
+  isn't enough fuel for the next jump marked in Astrogation, it buys unrefined
+  fuel, pumps water or melts ice. With no jump marked, it fuels for the ship's
+  longest. Then it fast-forwards past whatever is holding her. With nothing to
+  do it is greyed out, and says why.
+- **Coming in to land**, the ship clears every ridge on the way to the pad. At
+  some small worlds she flew through the mountains.
+- **The Planet tab** at Sensors always shows the world you picked at Piloting, or
+  the one you set a course for.
+- **The rings on the system map** and in its key turn all the time.
+
+### Jobs
+
+- **A Scout watch** lasts 2D days at Cr75,000 a day. It was 1D weeks at Cr30,000
+  a week.
+- **A distant planet's survey** pays three times the usual, not twice. Surveys
+  already taken in a saved game go up too.
+
+### Put right
+
+- **Asking round** for a hand, a black market or an official during a long job no
+  longer finds the same person twice.
+- **Skills aboard** leaves out the dead, and names as best only someone who can do
+  the job now.
+
+### Ships
+
+- **The Corsair and the Donosev Survey Scout** have their latest looks and floor
+  plans from the Ship Designer.
+
 ## 2.2.1, 2026-12-22
 
 **The big changes, in brief**
