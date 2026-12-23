@@ -89,9 +89,9 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         your standing with the Scouts, and pays half as much again: an express dispatch to another scout base, near
         or three to four jumps away, a surveyor or contact specialist carried, a hazard beacon at a system's jump limit
         to service, a planet or a whole system to survey (every world and moon in it), near or three to four jumps
-        out, a watch of 1D weeks kept on an unusual world from orbit, a lost crew, cargo or ship to find, a suspected
+        out, a watch of 2D days kept on an unusual world from orbit, a lost crew, cargo or ship to find, a suspected
         corsair base to find, and at the top a lost scout ship to bring back whole with her crew. Jobs three or four
-        jumps out pay twice as much. The beacon and the watch are worked at Piloting once there: the beacon from clear
+        jumps out pay twice as much (a planet's survey, three times). The beacon and the watch are worked at Piloting once there: the beacon from clear
         of the jump shadows (1D hours, Electronics or Mechanic 8+, tried again if it fails), the watch from orbit round
         the world. Its standing counts the
         jobs done for the Scouts, the surveyor you know, the asking round, a hero, and anyone aboard who served in the

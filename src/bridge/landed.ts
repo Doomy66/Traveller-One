@@ -112,7 +112,7 @@ function planetoidGround(seed: number, tint: B.Color3): PortGround {
   return { rings, segments, radiiKm, heightM, colour, seaM: null, seaColour: [0, 0, 0], faceBearing: 0, radiusKm, lat: 0, lon: 0 };
 }
 
-/** Ground height (m, above the port) at a point from the port's centre (m: x to starboard, z ahead), from the rings. */
+/** Ground height (m, above the port) at a point from the port's centre (m: x to starboard, z ahead), on the triangles groundMeshes draws. */
 function groundAt(g: PortGround, xM: number, zM: number): number {
   const km = Math.hypot(xM, zM) / 1000;
   if (km <= g.radiiKm[1]!) return g.heightM[0]!;
@@ -122,9 +122,10 @@ function groundAt(g: PortGround, xM: number, zM: number): number {
   const s0 = Math.floor(b) % g.segments, s1 = (s0 + 1) % g.segments, fs = b - Math.floor(b);
   const idx = (kk: number, s: number) => 1 + (Math.min(g.rings, kk) - 1) * g.segments + s;
   const rk = Math.min(1, (km - g.radiiKm[k]!) / Math.max(1e-6, g.radiiKm[Math.min(g.rings, k + 1)]! - g.radiiKm[k]!));
-  const h0 = g.heightM[idx(k, s0)]! * (1 - fs) + g.heightM[idx(k, s1)]! * fs;
-  const h1 = g.heightM[idx(k + 1, s0)]! * (1 - fs) + g.heightM[idx(k + 1, s1)]! * fs;
-  return h0 * (1 - rk) + h1 * rk;
+  const b0 = g.heightM[idx(k, s1)]!, a1 = g.heightM[idx(k + 1, s0)]!;
+  if (fs + rk <= 1) { const a0 = g.heightM[idx(k, s0)]!; return a0 + (b0 - a0) * fs + (a1 - a0) * rk; }
+  const b1 = g.heightM[idx(k + 1, s1)]!;
+  return b1 + (a1 - b1) * (1 - fs) + (b0 - b1) * (1 - rk);
 }
 
 /** The ground's height where the bridge draws it, apron and curve included (m, bridge y). */
@@ -136,29 +137,57 @@ function drawnY(g: PortGround, xM: number, zM: number): number {
 
 /**
  * How high the eye must be (m above where it sits landed) at each point of the track the ship flies in and out along
- * (x = the eye's, z from CLEAR_SPAN behind to CLEAR_SPAN ahead): the ground in a corridor about her plus CLEAR_M where
- * it stands above the pad, with ramps no steeper than CLEAR_SLOPE either side, so she climbs before a ridge and comes
- * down after it, the same whichever way she flies (the user's, 6 December 2026: coming in to land at a world such as
- * Biter she flew through its mountains). Flat ground, the pad's apron included, asks nothing.
+ * (x = the eye's, z behind and ahead, out as far as the ground runs): the ground in a corridor about her plus CLEAR_M
+ * where it stands above the pad (the user's, 6 December 2026: coming in to land at a world such as Biter she flew
+ * through its mountains). Coming in, she is above every ridge between her and the pad all the way, so she never has to
+ * climb over one; past each, down a ramp no steeper than CLEAR_DOWN. Going out, the same the other way. Flat ground, the
+ * pad's apron included, asks nothing. It ran only 9 km out: a small world's mountains stand above the way in much
+ * further off (the user's, 23 December 2026: Shotkaha, size 1, 6.9 km high 18 km out, where the way in is at 6.3).
+ *
+ * Points CLEAR_STEP apart near the port, then CLEAR_GROW of the way out: the ground's own rings spread as they go.
  */
-const CLEAR_M = 90, CLEAR_SLOPE = 0.35, CLEAR_STEP = 25, CLEAR_SPAN = 9000;
+const CLEAR_M = 90, CLEAR_DOWN = 0.6, CLEAR_STEP = 25, CLEAR_GROW = 0.01;
 function clearanceOf(g: PortGround): (z: number) => number {
-  const n = Math.round((2 * CLEAR_SPAN) / CLEAR_STEP) + 1, need = new Float32Array(n), sit = EYE.y - GROUND_Y;
-  for (let i = 0; i < n; i++) {
-    const z = -CLEAR_SPAN + i * CLEAR_STEP;
-    let top = -Infinity;
-    for (const dx of [-90, -45, 0, 45, 90]) for (const dz of [-120, -60, 0, 60, 120]) top = Math.max(top, drawnY(g, EYE.x + dx, z + dz));
-    const rise = top - GROUND_Y;
-    need[i] = Math.max(0, rise + CLEAR_M * easeBetween(5, 40, rise) - sit);
-  }
-  // The ramps: forwards, then backwards, each point at least what a neighbour needs less the slope between them.
-  const drop = CLEAR_STEP * CLEAR_SLOPE;
-  for (let i = 1; i < n; i++) need[i] = Math.max(need[i]!, need[i - 1]! - drop);
-  for (let i = n - 2; i >= 0; i--) need[i] = Math.max(need[i]!, need[i + 1]! - drop);
-  return (z) => {
-    const f = (Math.max(-CLEAR_SPAN, Math.min(CLEAR_SPAN, z)) + CLEAR_SPAN) / CLEAR_STEP, i = Math.min(n - 2, Math.floor(f)), t = f - i;
-    return need[i]! * (1 - t) + need[i + 1]! * t;
+  const far = g.radiiKm[g.rings]! * 1000 * 0.98, sit = EYE.y - GROUND_Y, out: number[] = [0];
+  while (out.at(-1)! < far) out.push(Math.min(far, out.at(-1)! + Math.max(CLEAR_STEP, out.at(-1)! * CLEAR_GROW)));
+  const side = (way: 1 | -1): Float32Array => {
+    // The highest across the corridor at each point, then the highest of those a ship's length or so either way.
+    const across = out.map((d) => Math.max(...[-90, -45, 0, 45, 90].map((dx) => drawnY(g, EYE.x + dx, EYE.z + way * d))));
+    const need = Float32Array.from(out, (d, i) => {
+      const span = Math.max(120, d * CLEAR_GROW * 1.5);
+      let top = across[i]!;
+      for (let j = i - 1; j >= 0 && d - out[j]! <= span; j--) top = Math.max(top, across[j]!);
+      for (let j = i + 1; j < out.length && out[j]! - d <= span; j++) top = Math.max(top, across[j]!);
+      const rise = top - GROUND_Y;
+      return Math.max(0, rise + CLEAR_M * easeBetween(5, 40, rise) - sit);
+    });
+    // The ramps down to the port, then no lower further out than nearer in.
+    for (let i = need.length - 2; i >= 0; i--) need[i] = Math.max(need[i]!, need[i + 1]! - (out[i + 1]! - out[i]!) * CLEAR_DOWN);
+    for (let i = 1; i < need.length; i++) need[i] = Math.max(need[i]!, need[i - 1]!);
+    return need;
   };
+  const ahead = side(1), astern = side(-1);
+  return (z) => {
+    const need = z < EYE.z ? astern : ahead, d = Math.abs(z - EYE.z);
+    if (d >= out.at(-1)!) return need.at(-1)!;
+    let lo = 0, hi = out.length - 1;
+    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (out[m]! <= d) lo = m; else hi = m; }
+    const f = (d - out[lo]!) / (out[hi]! - out[lo]!);
+    return need[lo]! * (1 - f) + need[hi]! * f;
+  };
+}
+
+const clearances = new WeakMap<PortGround, (z: number) => number>();
+/**
+ * Where she is over the ground `ahead` metres short of the pad (past it, less than 0), held clear of it (clearanceOf):
+ * her height and how far her nose is down. All the way to the last few hundred metres, where the ground is the pad's own
+ * and level. Coming down, the nose stays on the pad as she rides higher.
+ */
+export function heldClear(g: PortGround, alt: number, ahead: number, pitch: number): { alt: number; pitch: number } {
+  let clear = clearances.get(g);
+  if (!clear) clearances.set(g, clear = clearanceOf(g));
+  const lift = clear(EYE.z - ahead) * easeBetween(0, 400, Math.abs(ahead));
+  return lift <= alt ? { alt, pitch } : { alt: lift, pitch: ahead > 0 ? pitch + Math.atan2(lift, ahead + 150) - Math.atan2(alt, ahead + 150) : pitch };
 }
 
 /**
@@ -879,8 +908,6 @@ export function buildLanded(scene: B.Scene, addOutside: (m: B.AbstractMesh) => v
     sunlight.position.copyFrom(mid.subtract(sunlight.direction.normalizeToNew().scale(2000)));
     map.resetRefreshCounter();
   });
-  /** How high the eye must be along the track over the ground shown (clearanceOf); null until there is ground. */
-  let clearAt: ((z: number) => number) | null = null;
   /** The ground shown, and how its wild site is come down to (hoverOf), worked out when first asked for. */
   let groundShown: PortGround | null = null, hoverFor: PortGround | null = null, hovering: Hover | null = null;
   // The parked ships, whole: their meshes are in `built` too, but their roots (and the model's own root) go only with these.
@@ -991,7 +1018,6 @@ export function buildLanded(scene: B.Scene, addOutside: (m: B.AbstractMesh) => v
     const seed = look.portSeed || Math.round((look.diameterKm * 1000 + look.population * 7 + look.portClass.charCodeAt(0)) % 2147483647);
     tintPort(mats, seed, look.tl);
     const ground = look.port ?? planetoidGround(seed, look.belt ? new B.Color3(0.55, 0.5, 0.46) : look.ground);
-    clearAt = clearanceOf(ground);
     groundShown = ground;
     // Beside a settlement in the wilds (look.town): its size from its people, as a population digit (at least 2).
     const pop = look.town ? Math.max(2, Math.min(10, Math.floor(Math.log10(Math.max(1, look.town.people))))) : look.population;
@@ -1026,15 +1052,8 @@ export function buildLanded(scene: B.Scene, addOutside: (m: B.AbstractMesh) => v
     dome,
     meshes: [dome],
     setDescent(alt, ahead, pitch, h, c = 0) {
-      // Kept clear of the ground under and about her (clearanceOf), all the way down to the last few hundred metres,
-      // where the ground is the pad's own and level. Coming down, the nose stays on the pad as she rides higher.
-      if (clearAt && (alt > 0 || ahead !== 0)) {
-        const lift = clearAt(EYE.z - ahead) * easeBetween(0, 400, Math.abs(ahead));
-        if (lift > alt) {
-          if (ahead > 0) pitch += Math.atan2(lift, ahead + 150) - Math.atan2(alt, ahead + 150);
-          alt = lift;
-        }
-      }
+      // Kept clear of the ground under and about her.
+      if (groundShown && (alt > 0 || ahead !== 0)) ({ alt, pitch } = heldClear(groundShown, alt, ahead, pitch));
       // The ground moved and tipped round the eye rather than the ship flown: the nose down tips the ground up into
       // the window. (The sky dome is drawn round the eye wherever it is hung.)
       // A point p of the ground is drawn at R(p + off - EYE) + EYE: R the tip, about the eye.

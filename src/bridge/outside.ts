@@ -24,6 +24,7 @@ import { type GameState } from "../shared/game";
 import { parseUwp } from "@planethex/planet";
 import { sunAt } from "./daylight";
 import { handoverKm } from "../ui/portground";
+import { heldClear } from "./landed";
 import { VERY_LONG_KM, kmBetween } from "../shared/distance";
 import { tasksLeft, busyHours } from "../shared/tasks";
 import { now } from "../shared/gameclock";
@@ -489,8 +490,9 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
       const t = g.ship.trip, pg = t && fall !== null && fallsDown(t) ? landingGround(g, v.s.system, v.body) : undefined;
       let to: LandingTo | null = null;
       if (pg && low > ground) {
-        const top = Math.max(DESCENT_ALT, handoverKm(pg.radiusKm) * 1000);
-        to = { lat: pg.lat, lon: pg.lon, faceBearing: pg.faceBearing, radiusM: pg.radiusKm * 1000, alt: top, ahead: top / Math.tan(GLIDE) - 150, pitch: GLIDE };
+        // Higher where a small world's peak stands there, as the ground's own view will have her (landed.ts heldClear).
+        const top = Math.max(DESCENT_ALT, handoverKm(pg.radiusKm) * 1000), ahead = top / Math.tan(GLIDE) - 150;
+        to = { lat: pg.lat, lon: pg.lon, faceBearing: pg.faceBearing, radiusM: pg.radiusKm * 1000, ahead, ...heldClear(pg, top, ahead, GLIDE) };
         catchUp = easeBetween(0, 1, approach);
       }
       space.setLanding(to);

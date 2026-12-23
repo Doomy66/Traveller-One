@@ -239,16 +239,17 @@ export function lookForSupplier(g: GameState, w: World, crew: readonly CrewMembe
   if (finding(g)) return "Someone is already finding one.";
   const party = searchParty(g, w, crew, names);
   if (!party.length) return "Nobody to send.";
-  const d = dice(w.at, g.date, g.hour.toFixed(3), "streetwise");
+  // By the clock as it runs: a long job holds the game's own date still, and a second search rolled the first's dice.
+  const t0 = now(g), d = dice(w.at, t0.date, t0.hour.toFixed(3), "streetwise");
   // 1D days each, as a span (rules.ts spanD).
   const tries = party.map((p) => { const roll = d.roll(2), days = spanD(1, d.random); return { ...p, total: roll + p.dm, days, found: roll + p.dm >= 8 }; });
   const finder = tries.filter((t) => t.found).sort((a, b) => a.days - b.days)[0];
   const days = finder ? finder.days : Math.max(...tries.map((t) => t.days));
-  const end = dateAfter(g, days), names2 = tries.map((t) => t.m.name);
+  const end = dateAfter(t0, days), names2 = tries.map((t) => t.m.name);
   const who = finder ? finder.m.name : andList(names2);
   const rolls = tries.map((t) => `${tries.length > 1 ? `${t.m.name} ` : ""}${t.total}`).join(", ");
   const kept = { ...(g.ship.supplierTries ?? {}), [triesKey(g, w)]: supplierTries(g, w) + tries.length };
-  return addTask({ ...g, ship: { ...g.ship, supplierTries: kept, blackMarket: { at: w.at, via: "crew", found: !!finder, who, ...(finder ? { until: addDays(g.date, 28) } : {}) } } }, {
+  return addTask({ ...g, ship: { ...g.ship, supplierTries: kept, blackMarket: { at: w.at, via: "crew", found: !!finder, who, ...(finder ? { until: addDays(t0.date, 28) } : {}) } } }, {
     kind: "blackMarket", label: LOOKING, hours: days * 24,
     log: finder ? `${end} ${who} found a black-market supplier at ${w.name} after ${hoursText(days * 24)} asking around (Streetwise ${rolls}; 8 needed).`
       : `${end} ${who} asked around ${w.name} for ${hoursText(days * 24)} and found no black market (Streetwise ${rolls}; 8 needed).`,
@@ -266,7 +267,7 @@ export function hireFixer(g: GameState, w: World): GameState | string {
   if (!hasBlackMarket(w)) return `${w.name} has no black market.`;
   if (finding(g)) return "Someone is already finding one.";
   const f = fixerAt(w, periodOf(g.date));
-  return addTask({ ...g, ship: { ...g.ship, blackMarket: { at: w.at, via: "fixer", found: true, who: "the fixer", skill: f.skill, until: addDays(g.date, 28), ...(f.informer ? { informer: true } : {}) } } },
+  return addTask({ ...g, ship: { ...g.ship, blackMarket: { at: w.at, via: "fixer", found: true, who: "the fixer", skill: f.skill, until: addDays(now(g).date, 28), ...(f.informer ? { informer: true } : {}) } } },
     { kind: "fixer", label: MEETING, hours: spanD(1), log: `${logDate(g)} Hired a fixer at ${w.name} (Streetwise ${f.skill}): the black market is open to us, at 20% of every deal.` });
 }
 
@@ -916,8 +917,8 @@ export function doctorLists(g: GameState, w: World, crew: readonly CrewMember[],
   const b = talker(g, w, crew, viaFixer), entry = { ...found, cost: Math.round(found.cost * (1 + b.cut)) };
   const short = cantAfford(g, entry.cost);
   if (short) return short;
-  const d = dice(w.at, g.date, g.hour.toFixed(3), "doctor", what);
-  const roll = d.roll(2), total = roll + b.dm + entry.dm, effect = total - 8, days = spanD(1, d.random), end = dateAfter(g, days);
+  const t0 = now(g), d = dice(w.at, t0.date, t0.hour.toFixed(3), "doctor", what);
+  const roll = d.roll(2), total = roll + b.dm + entry.dm, effect = total - 8, days = spanD(1, d.random), end = dateAfter(t0, days);
   const auth = authorityOf(w), law = lawNow(g, auth);
   let next: GameState, line: string;
   if (effect >= 0) {
@@ -1000,8 +1001,8 @@ export function doctorAtBase(g: GameState, w: World, authId: string, u: Universe
   if (!d) return "There is nothing on that record for the forger here to doctor.";
   const short = cantAfford(g, d.cost);
   if (short) return short;
-  const hours = 24 * spanD(1, dice(w.at, g.date, g.hour.toFixed(3), "basedoctor", authId).random), done = later(g, hours);
-  const forging: Forging = { auth: d.auth, dueH: clockHours(g) + hours, due: done.date, cost: d.cost, clears: d.clears, covers: (lawNow(g, d.auth).offences ?? []).map(offenceKey) };
+  const t0 = now(g), hours = 24 * spanD(1, dice(w.at, t0.date, t0.hour.toFixed(3), "basedoctor", authId).random), done = later(t0, hours);
+  const forging: Forging = { auth: d.auth, dueH: clockHours(t0) + hours, due: done.date, cost: d.cost, clears: d.clears, covers: (lawNow(g, d.auth).offences ?? []).map(offenceKey) };
   const line = `Paid the corsair base's forger ${cr(d.cost)} to make ${andList(d.clears)} go missing from ${possessive(d.auth.name)} records: done by ${done.date}. We needn't wait, but any attack on ${possessive(d.auth.name)} record meanwhile undoes it.`;
   return { ...g, ship: { ...g.ship, credits: g.ship.credits - d.cost, books: booked(g.ship, "law", -d.cost), forging: [...(g.ship.forging ?? []), forging], log: logged(g, line) } };
 }

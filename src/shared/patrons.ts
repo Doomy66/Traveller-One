@@ -526,8 +526,15 @@ const SCOUT_ROWS: readonly Row[] = [
   /* 9 */ "farSurvey", /* 10 */ "monitor", /* 11 */ "crew", /* 12 */ "cargo", /* 13 */ "vessel", /* 14 */ "hunt",
   /* 15 */ "farSystem", /* 16 or more */ "whole",
 ];
-/** Long-range Scout jobs (the user's pick 2c, 21 December 2026): three or four jumps out, at twice the pay. */
-const FAR_JUMPS = 4, FAR_PAY = 2;
+/**
+ * Long-range Scout jobs (the user's pick 2c, 21 December 2026): three or four jumps out, at twice the pay; a planet's
+ * survey at three times (the user's, 23 December 2026: twice was no better by the jump than one near by).
+ */
+const FAR_JUMPS = 4, FAR_PAY = 2, FAR_SURVEY_PAY = 3;
+/** A distant planet's survey, as it is offered: startfixes.ts knows by it the jobs made at twice the pay. */
+export const FAR_SURVEY = "Survey a distant planet", FAR_SURVEY_RAISE = FAR_SURVEY_PAY / FAR_PAY;
+/** What the Scouts pay for each day of a watch (the user's, 23 December 2026: it was Cr30,000 a week, for 1D weeks). */
+export const WATCH_DAY_CR = 75_000;
 /**
  * The most of our standing that picks a Scout job; each point over it adds a tenth to the pay instead (the user's pick
  * 1a, 21 December 2026: at DM+7 a regular's jobs were four in five rescues, the rows at the top of the table).
@@ -610,7 +617,7 @@ function serviceRolled(service: Service, u: Universe, g: GameState, here: World,
     }
     // A planet's survey; a whole system's, every world and moon in it, the planet's pay for the main world and half as
     // much again for each of the others (the user's pick 2a, 21 December 2026); either three or four jumps out, the
-    // frontier first (class E or X ports), at twice the pay.
+    // frontier first (class E or X ports), at twice the pay (a planet, three times).
     if (row === "survey" || row === "system" || row === "farSurvey" || row === "farSystem") {
       const long = row === "farSurvey" || row === "farSystem", whole = row === "system" || row === "farSystem", pool = long ? farOff() : twoJumps;
       const all = u.worlds.filter((w) => w !== here && pool.has(w));
@@ -620,8 +627,8 @@ function serviceRolled(service: Service, u: Universe, g: GameState, here: World,
       const to = routed?.w ?? pickOf(d, edge.length ? edge : all);
       const seeds = whole ? systemSeeds(u, to, g.date) : [];
       if (whole && seeds.length < 2) return null;
-      const pay = d.roll(3) * 15_000 * (1 + Math.max(0, seeds.length - 1) / 2) * (long ? FAR_PAY : 1);
-      const text = service === "naval" ? "Reconnaissance" : `Survey ${long ? "a distant" : "a"} ${whole ? "system" : "planet"}`;
+      const pay = d.roll(3) * 15_000 * (1 + Math.max(0, seeds.length - 1) / 2) * (!long ? 1 : whole ? FAR_PAY : FAR_SURVEY_PAY);
+      const text = service === "naval" ? "Reconnaissance" : long && !whole ? FAR_SURVEY : `Survey ${long ? "a distant" : "a"} ${whole ? "system" : "planet"}`;
       return ours({ kind: "survey", text, to: to.at, toName: to.name, days: jobDays(42, routed?.jumps ?? pool.get(to) ?? 2, 5 + seeds.length, true),
         ...(whole ? { seeds } : { seed: to.seed }), pay: Math.round(pay / 100) * 100 });
     }
@@ -634,16 +641,16 @@ function serviceRolled(service: Service, u: Universe, g: GameState, here: World,
       const to = routed?.w ?? pickOf(d, all);
       return ours({ kind: "beacon", text: "Service a hazard beacon", to: to.at, toName: to.name, days: jobDays(21, routed?.jumps ?? twoJumps.get(to) ?? 1, 2, true), pay: Math.round(d.roll(2) * 10_000 * 1.5 / 100) * 100 });
     }
-    // A watch kept on an unusual world (the Companion: scout bases monitor one), 1D weeks in orbit round it (the user's
+    // A watch kept on an unusual world (the Companion: scout bases monitor one), 2D days in orbit round it (the user's
     // pick 1d, 21 December 2026): an Amber or Red Zone, or exotic, corrosive or insidious air (A to C), where there is one.
-    // Pay 3D x Cr10,000 and Cr20,000 a week, at the Scouts' half as much again.
+    // Pay 3D x Cr10,000, at the Scouts' half as much again, and WATCH_DAY_CR a day.
     if (row === "monitor") {
       const all = u.worlds.filter((w) => w !== here && twoJumps.has(w));
       if (!all.length) return null;
       const odd = all.filter((w) => w.zone === "A" || w.zone === "R" || (w.profile.atmosphere >= 10 && w.profile.atmosphere <= 12));
-      const to = pickOf(d, odd.length ? odd : all), weeks = d.roll(1), watch = weeks * 7;
+      const to = pickOf(d, odd.length ? odd : all), watch = d.roll(2);
       return ours({ kind: "monitor", text: "Keep watch on a world", to: to.at, toName: to.name, watch, days: jobDays(21 + watch, twoJumps.get(to) ?? 1, watch + 2, true),
-        pay: Math.round((d.roll(3) * 10_000 + weeks * 20_000) * 1.5 / 100) * 100 });
+        pay: d.roll(3) * 15_000 + watch * WATCH_DAY_CR });
     }
     // Munitions to an outpost, an agent put in or a defector brought out: the book's transport jobs, at the services'
     // half as much again.

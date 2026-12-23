@@ -200,17 +200,18 @@ export function marqueHand(g: GameState, crew: readonly CrewMember[]): { who?: C
 export function applyForMarque(g: GameState, w: World, crew: readonly CrewMember[], u?: Universe): GameState | string {
   const h = marqueHere(g, w, u);
   if (!h || h.why) return h?.why ?? `${possessive(w.name)} government grants no letters of marque.`;
-  const d = dice(w.at, g.date, g.hour.toFixed(3), "marque"), hand = marqueHand(g, crew);
+  // By the clock as it runs: a long job holds the game's own date still, and the answer came that much early.
+  const t0 = now(g), d = dice(w.at, t0.date, t0.hour.toFixed(3), "marque"), hand = marqueHand(g, crew);
   const standing = standingDM(h.missions), dm = hand.dm + standing;
-  const a = d(), b = d(), total = a + b + dm, days = spanD(1, rng(w.at, g.date, g.hour.toFixed(3), "marque days"));
+  const a = d(), b = d(), total = a + b + dm, days = spanD(1, rng(w.at, t0.date, t0.hour.toFixed(3), "marque days"));
   const against = h.against.map(powerName).join(" and ");
   const ok = total >= 8;
   const line = ok
     ? `${cap(h.name)} granted us a letter of marque against ${against}, for a year (${possessive(hand.who?.name ?? "the captain")} ${hand.skill} ${signed(hand.dm)}, standing with the Navy ${signed(standing)} for ${plural(h.missions, "naval mission")}: 2D ${a + b} = ${total} vs 8+).`
     : `${cap(h.name)} refused us a letter of marque (${possessive(hand.who?.name ?? "the captain")} ${hand.skill} ${signed(hand.dm)}, standing with the Navy ${signed(standing)} for ${plural(h.missions, "naval mission")}: 2D ${a + b} = ${total} vs 8+): we may ask again in four weeks.`;
-  const dueH = clockHours(g) + days * 24, due = dateAfter(g, days);
+  const dueH = clockHours(t0) + days * 24, due = dateAfter(t0, days);
   const asked = `${hand.who?.name ?? "The captain"} asked ${h.name} for a letter of marque against ${against}, ${cr(MARQUE_FEE)} paid: the answer comes in ${hoursText(days * 24)}, by ${due}, wherever we are.`;
-  const marqueAsked: MarqueAsk = { issuer: h.issuer, name: h.name, against: h.against, at: w.at, asked: g.date, due, dueH, ok, line };
+  const marqueAsked: MarqueAsk = { issuer: h.issuer, name: h.name, against: h.against, at: w.at, asked: t0.date, due, dueH, ok, line };
   return withHud({ ...g, ship: { ...g.ship, credits: g.ship.credits - MARQUE_FEE, books: booked(g.ship, "law", -MARQUE_FEE), marqueAsked, log: logged(g, asked) } }, [asked], true);
 }
 

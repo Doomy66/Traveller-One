@@ -18,6 +18,7 @@ import { withLaw, authorityOf, stored, powerName } from "./law";
 import { tasksLeft } from "./tasks";
 import { cancelTasks } from "./fastforward";
 import { type MarqueAsk, ENEMIES } from "./marque";
+import { timed, payTimes, FAR_SURVEY, FAR_SURVEY_RAISE, WATCH_DAY_CR, type Patron } from "./patrons";
 
 /** The game put right with the charts to hand, before anything reads where she is. */
 export function gameFixes(P: Play, u: Universe): void {
@@ -27,6 +28,11 @@ export function gameFixes(P: Play, u: Universe): void {
   // A letter of marque asked for before 0.1.10 (oldMarqueAsk).
   const asked = oldMarqueAsk(P.game!);
   if (asked) keep(asked);
+  // A watch on offer from when they were 1D weeks for Cr30,000 each (oldWatch).
+  const offers = P.game!.ship.patrons;
+  if (offers?.some((p) => oldWatch(p))) keep({ ...P.game!, ship: { ...P.game!.ship, patrons: offers.map((p) => (oldWatch(p) ? timed(u, P.game!, oldWatch(p)!) : p)) } });
+  // Distant planets' surveys from when they paid twice, not three times: offers and jobs taken alike, once.
+  if (!P.game!.ship.repaired?.includes(FAR_SURVEYS_RAISED)) keep(farSurveysRaised(P.game!));
   // A find waited on the captain as an encounter; now she is on the sensors (encounters.ts Derelict), and targeted.
   const ev = P.game!.ship.event;
   if (ev?.kind === "salvage" && !ev.prizeOffer) {
@@ -41,6 +47,17 @@ export function gameFixes(P: Play, u: Universe): void {
   if (P.game!.ship.target && !P.game!.ship.chase && berthed(P.game!)) { const { target: _t, ...ship } = P.game!.ship; keep({ ...P.game!, ship }); }
   // A chase from before targets were kept (chase.ts): dropped; any course it set is flown to its end.
   if (P.game!.ship.chase && !("stage" in P.game!.ship.chase)) { const { chase: _old, ...ship } = P.game!.ship; keep({ ...P.game!, ship }); }
+}
+
+/** In ship.repaired once a game's distant surveys have had their pay raised (farSurveysRaised). */
+const FAR_SURVEYS_RAISED = "distant survey pay";
+
+/** The distant planets' surveys on offer or taken, at today's pay (the user's, 23 December 2026), the log saying so for those taken. */
+export function farSurveysRaised(g: GameState): GameState {
+  const old = (p: Patron) => p.mission.text === FAR_SURVEY && !p.done;
+  const patrons = g.ship.patrons?.map((p) => (old(p) ? payTimes(p, FAR_SURVEY_RAISE) : p));
+  const log = (patrons ?? []).filter((p) => old(p) && p.taken).reduce((l, p) => logWith(l, `${now(g).date} ${p.who} raised the pay for the survey of ${p.mission.toName} to ${cr(p.mission.pay)}.`), g.ship.log);
+  return { ...g, ship: { ...g.ship, ...(patrons ? { patrons } : {}), ...(log ? { log } : {}), repaired: [...(g.ship.repaired ?? []), FAR_SURVEYS_RAISED] } };
 }
 
 /** In ship.repaired once a game from before pay was put by (payroll.ts PUT_BY) has had it for the pay days already paid. */
@@ -75,6 +92,18 @@ export function crewFixes(P: Play, stored: boolean): void {
     P.game = r.g;
     writeGame(P.game, crew);
   }
+}
+
+/**
+ * A watch still on offer from before they were 2D days at WATCH_DAY_CR each (the user's, 23 December 2026: 35 days and
+ * four jumps for Cr285,000), on the new terms: two days for each of its weeks, paid as those days are now, and the time
+ * allowed shorter by as much. None for any other job, or one already taken. Told by its pay: any on the new terms has more.
+ */
+export function oldWatch(p: Patron): Patron | undefined {
+  const m = p.mission;
+  if (m.kind !== "monitor" || !m.watch || p.taken || p.done || m.pay >= m.watch * WATCH_DAY_CR) return undefined;
+  const weeks = m.watch / 7, watch = weeks * 2, { span, ...rest } = p;
+  return { ...rest, mission: { ...m, watch, days: (span ?? m.days) - (m.watch - watch), pay: m.pay + watch * WATCH_DAY_CR - weeks * 30_000 } };
 }
 
 /**

@@ -20,6 +20,7 @@ import { bestHand, chance, handDMs, canAct, type Hand, type Way } from "./skills
 import type { CrewMember } from "./crew";
 import { moraleDM } from "./payroll";
 import { addTask, doing } from "./tasks";
+import { now } from "./gameclock";
 
 const LOOKING_HAND = "Asking round for a hand";
 const WAYS: readonly Way[] = [{ skill: "Admin", stats: ["EDU"] }, { skill: "Streetwise", stats: ["INT", "SOC"] }];
@@ -62,12 +63,14 @@ const allFound = (g: GameState): FoundHand[] => g.ship.handsFound ?? [];
 /** The ones found here and still looking for a berth: earlier finds while the crew are out asking again, the new ones once they are back. */
 export function handsHere(g: GameState, w: World): FoundHand[] {
   const asking = askingRound(g) ? g.ship.handsAsking?.batch : undefined;
-  return allFound(g).filter((f) => f.at === w.at && dayOf(g.date) <= dayOf(f.until) && f.batch !== asking);
+  // The same name is the same person: two searches during one long job once found them twice (lookForHand).
+  const here = allFound(g).filter((f) => f.at === w.at && dayOf(g.date) <= dayOf(f.until) && f.batch !== asking);
+  return here.filter((f, i) => here.findIndex((x) => x.m.name === f.m.name) === i);
 }
 
 /** The state with one found hand taken off the list (hired). */
 export function withoutFound(g: GameState, f: FoundHand): GameState {
-  return { ...g, ship: { ...g.ship, handsFound: allFound(g).filter((x) => x !== f && x.m !== f.m) } };
+  return { ...g, ship: { ...g.ship, handsFound: allFound(g).filter((x) => x.at !== f.at || x.m.name !== f.m.name) } };
 }
 
 /** One crew member sent asking: who, the skill they ask for, and two people rolled leaning to it (crew.ts rollLeaning). */
@@ -82,15 +85,18 @@ export function lookForHand(g: GameState, w: World, crew: readonly CrewMember[],
   if (askingRound(g)) return "Someone is already asking round.";
   const going = asks.map((a) => ({ a, m: able(crew).find((m) => m.name === a.who) })).filter((x) => x.m);
   if (!going.length) return "Nobody to send.";
+  // By the clock as it runs (gameclock.ts now): during a long job the game's own date stands still until it is done, and
+  // a second search then rolled the same dice as the first and found the same person (the user's, 23 December 2026).
+  const t0 = now(g);
   const tries = going.map(({ a, m }) => {
     const s = handSearchBy(w, m!, [m!], moraleDM(g));
-    const d = dice(w.at, g.date, g.hour.toFixed(3), "hand", a.skill, m!.name);
+    const d = dice(w.at, t0.date, t0.hour.toFixed(3), "hand", a.skill, m!.name);
     const roll = d.roll(2), total = roll + s.dm, effect = total - TARGET, days = spanD(1, d.random);
     const people = effect < 0 ? [] : a.pool.slice(0, effect >= TWO_AT ? 2 : 1);
     return { a, m: m!, s, total, effect, days, people };
   });
   const days = Math.max(...tries.map((t) => t.days));
-  const end = dateAfter(g, days), until = addDays(end, KEEP_DAYS);
+  const end = dateAfter(t0, days), until = addDays(end, KEEP_DAYS);
   const batch = Math.max(0, ...allFound(g).map((f) => f.batch), g.ship.handsAsking?.batch ?? 0) + 1;
   const found: FoundHand[] = tries.flatMap((t) => t.people.map((m) => ({ at: w.at, skill: t.a.skill, until, batch, m })));
   const each = tries.map((t) => {

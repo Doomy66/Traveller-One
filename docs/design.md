@@ -715,13 +715,14 @@ is the better of the two (bestIn).
     the planet's pay (3D x Cr15,000) for the main world and half that again for each of the others; a day more for
     each body. Not offered for a system of one.
   - Long-range (house rule): three or four jumps out by the fuelled course, worlds with a class E or X port first, at
-    twice the pay; the job's days count the jumps as any job's do.
+    twice the pay, a planet's survey at three times (the user's, 2026-12-23); the job's days count the jumps as any job's do.
   - A hazard beacon (High Guard: survey scouts maintain beacons and markers; house rule): at the system's jump
     limit, worked from clear of the jump shadows, 1D hours and an Average (8+) Electronics or Mechanic check, EDU, by
     the best aboard; a failure costs the hours and can be tried again. 2D x Cr10,000, the Scouts' half as much again.
   - A watch (the Companion: scout bases monitor an unusual world; house rule): an Amber or Red Zone world, or one with
-    air A to C, within two jumps where there is one; 1D weeks in orbit round it as one task, the ship held there.
-    3D x Cr10,000 and Cr20,000 a week, the Scouts' half as much again.
+    air A to C, within two jumps where there is one; 2D days in orbit round it as one task, the ship held there.
+    3D x Cr15,000 and Cr75,000 a day (the user's, 2026-12-23: it was 1D weeks at Cr30,000 each, less than trading by
+    far). One on offer from before goes to two days for each week, on the new pay (startfixes.ts oldWatch).
   - Both are reported at a scout base of the power, as a survey is (Patron.worked, scoutjobs.ts).
 - Losing a contact: a let-down Navy or Scout job (patrons.ts serviceLetDown), or a murder or mass murder conviction (contraband.ts
   serve, murderous; honours.ts loseTopContact). Favours, kit and medals stay.

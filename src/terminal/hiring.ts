@@ -14,6 +14,7 @@ import { rolesOf } from "../shared/looks";
 import { moraleDM } from "../shared/payroll";
 import { show, showMessage, written } from "./shell";
 import { dayOf } from "../shared/calendar";
+import { now } from "../shared/gameclock";
 import { poolFunds } from "../shared/tick";
 import { handSearchers, handsHere, askingRound, withoutFound, lookForHand, type HandAsk } from "../shared/hands";
 import { sineSeed } from "../shared/seeded";
@@ -176,11 +177,11 @@ export async function showApplicants(side: HTMLElement, g: GameState, post: stri
     if (!handPicked.size) { showMessage("Tick at least one of the crew to go asking."); return; }
     btn.disabled = true; btn.textContent = "Asking…";
     try {
-      const asks: HandAsk[] = [];
+      const asks: HandAsk[] = [], t0 = now(S.game!);
       for (const [who, skill] of handPicked) {
         const [, name, spec] = /^(.+?)(?: \((.+)\))?$/.exec(skill)!;
         const salt = [...who].reduce((h, c) => h * 31 + c.charCodeAt(0), 0) % 9973;
-        const seed = sineSeed(g.ship.crewSeed + dayOf(g.date) * 17 + g.hour + skill.length * 131 + salt);
+        const seed = sineSeed(g.ship.crewSeed + dayOf(t0.date) * 17 + t0.hour + skill.length * 131 + salt);
         asks.push({ who, skill, pool: await rollLeaning(post, leanFor(name!, spec), seed, peoplesAt(S.universe!, here), 2, hireDM(here.profile.population, here.profile.starport)) });
       }
       if (written(lookForHand(S.game!, here, S.crew, asks))) return;
