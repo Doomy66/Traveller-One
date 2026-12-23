@@ -35,6 +35,8 @@ import { atStation } from "./atstation";
 import { busyText, holdsShip, doing } from "../shared/tasks";
 import { whenOf, later, now } from "../shared/gameclock";
 import { writeGame } from "../shared/store";
+import { preparation, prepareForTakeOff, type Preparation } from "../shared/takeoff";
+import { ROUTE_TARGET_KEY } from "../shared/keys";
 import { type Chart, chartOf, type Courses, coursesFrom, wireCourses } from "./courses";
 import { sosHtml, eventsHtml, wireEvents } from "./pilotevents";
 import { mapOptions, corsairRow } from "./pilotmap";
@@ -83,6 +85,21 @@ function portInfo(c: Chart): string {
       <dt>Law Level</dt><dd>${here.profile.law}${exiledFrom(g, here) ? ` <span class="loss">we are exiled from ${esc(here.name)}</span>` : ""}</dd>
       ${"ABCDE".includes(here.uwp.charAt(0)) ? `<dt>Port law</dt><dd>Law Level ${portLawOf(here)}, ${esc(portSecurityOf(here).name)}${checkChance(g, here, u) > 0 ? ` <span class="m">police check ${Math.round(checkChance(g, here, u) * 100)}% of ships on their first approach</span>` : ""}</dd>` : ""}
     </dl>`;
+}
+
+/** What there is to do before she leaves (takeoff.ts), for the next jump marked in Astrogation. */
+const readying = (c: Chart): Preparation | null => {
+  let picked: string | null = null;
+  try { picked = localStorage.getItem(ROUTE_TARGET_KEY); } catch { /* no storage */ }
+  return preparation(S.game!, c.u, c.here, c.at, c.main, picked);
+};
+
+/** Prepare for Take Off, docked or landed: what it will do on the button, and why in its tooltip; disabled with nothing to do. */
+function readyHtml(p: Preparation | null): string {
+  if (!p) return "";
+  const does = p.why ? "" : [p.fuel ? ` · ${p.fuel.label} · ${p.fuel.timeText}` : "", p.held.length ? ` · fast-forward ${travelLabel(p.hours)}` : ""].join("");
+  const title = p.why ?? [p.fuel ? `Fill the tanks: ${p.to ? `the jump to ${p.to.name}` : `a jump-${p.pc} (no jump marked in Astrogation)`} takes ${p.need} t` : "", p.held.length ? `Wait for: ${p.held.join(", ")}` : ""].filter(Boolean).join(". ");
+  return `<button type="button" class="act" id="prepare" ${p.why ? "disabled " : ""}title="${esc(title)}">Prepare for Take Off${esc(does)}</button>`;
 }
 
 /** What can be done from where the ship is now. */
@@ -179,6 +196,7 @@ export function piloting(): () => void {
     const picked = sel ? bodyInfo(c, q, sel) : V.pilotContact ? contactInfo(c, V.pilotContact) : null;
     side.innerHTML = `
       <h2>Piloting</h2>
+      ${readyHtml(readying(c))}
       ${atStation("piloting")}
       ${sosHtml(S.game!)}
       ${hailHtml(S.game!)}
@@ -211,6 +229,7 @@ export function piloting(): () => void {
       frameCourse(positionOf(spot(tg.track.frame, pathState({ ...ch.path!, t0: 0 }, ch.hours!, ch.hours!).p), system, bodies));
     }, () => switchTo("sensors"));
     wireFuel(side, fuel);
+    side.querySelector("#prepare")?.addEventListener("click", () => { const p = readying(c); if (p) written(prepareForTakeOff(S.game!, S.crew, p)); });
     wireSystemFinder(side);
     wireEvents(side, c);
     // Dig a stuck ship free (landing.ts, house rule): 2D days of digging and shoring, a task the HUD can fast-forward.

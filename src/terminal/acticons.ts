@@ -14,6 +14,7 @@ const ICONS: [RegExp, string][] = [
   [/^Dock at .*\b(Scout Base|Way Station|Exploration Base)\b/, "🔺"],
   [/^Dock\b/, "⚓"],
   [/^(Undock|Lift off)\b/, "🛫"],
+  [/^Prepare for Take Off/, "✅"],
   [/^Land at .* starport/, "🛬"],
   [/^Wild refuelling\b.*\bice\b|^Melt ice/, "❄️"],
   [/^Wild refuelling\b|^Pump water/, "💧"],

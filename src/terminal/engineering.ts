@@ -8,14 +8,13 @@ import { body, buyLabel, updateBuyLabel, sidePanel, onButton } from "./html";
 import { chance, maintState, hullLost, upkeepCost, maintenanceCost, overhaulCost, lifeSupportCost, jumpDriveWorks, powerNow, jumpPowerNeed, jumpPowerShort, unpowered, replaceCost, replaceDays, repairerText, repairChance, repairerFor, hullTeam, hullHours, repairDM, sparesFree, yardRepairQuote, SPARES_PRICE, SPARES_RESALE, payMaintenance, overhaul, sellSpares, buySpares, yardRepair, replaceAtYard, repair, repairHull } from "../shared/upkeep";
 import { S } from "./session";
 import { hereOf } from "../shared/whereabouts";
-import { servicesHere } from "../shared/services";
+import { fuelHere, servicesHere } from "../shared/services";
 import { cargoTons } from "../shared/trade/market";
 import { SHIP } from "../shared/ship";
 import { systemOfWorld } from "../shared/universe";
 import { bodiesFor, atStarport } from "../shared/bases";
 import { bodyAt } from "../shared/travel";
 import { surchargeAt, mortgageState } from "../shared/mortgage";
-import { fuelOptions } from "../shared/refuel";
 import { travelLabel } from "@planethex/gen/travel";
 import { fuelButtons, portPricesNote, wireFuel } from "./fuelview";
 import { worldTL, softwareOffers, softwareAboard, bandwidthUsed, SOFTWARE_DOES, runSoftwareAt, setSoftwareOn, buySoftware, type ForSale, stoppedBy } from "../shared/software";
@@ -103,7 +102,7 @@ const oddsText = (g: GameState, chance: number): string => `, ${Math.round(chanc
 export function engineering(): () => void {
   const g = S.game!, u = S.universe!, here = hereOf(u, g);
   const ms = maintState(g);
-  const { atPort, atBase, fx, yard, fixes, spares, freeFuel, freeYard } = servicesHere(g, u, here);
+  const { atPort, atBase, fx, yard, fixes, spares, freeYard } = servicesHere(g, u, here);
   const yardName = atBase ? "the corsair base's yard" : "the starport's yard";
   const faults = g.ship.faults ?? [];
   const lost = hullLost(g);
@@ -118,11 +117,9 @@ export function engineering(): () => void {
   // Flagged by the bank, services at Imperial A and B starports cost 10% more (not at a corsair base).
   const sur = atBase ? 1 : surchargeAt(g, here);
   // Stores (fuel, spare parts) and the yard (repairs, refits, the overhaul, spare parts) at the port's prices (ports.ts).
-  const surStores = sur * (fx?.stores ?? 1), surYard = sur * (fx?.yard ?? 1), surSpares = sur * (fx?.stores ?? 1) * (fx?.yard ?? 1);
-  // Engineering buys fuel at the port, and pumps water or melts ice once landed in the wilds (also at Piloting);
-  // skimming a gas giant is flown, at Piloting only. A port short of fuel (ports.ts) sells none, or no refined.
-  const fuel = g.ship.trip || g.ship.jump ? [] : fuelOptions(g, g.ship.loc, at, bodies.find((x) => x.main), surStores, freeFuel).filter((o) => !o.layer && o.task !== "")
-    .filter((o) => o.task !== "Refuelling" || !(fx?.lacks === "fuel" || (fx?.lacks === "refined" && o.unrefined < o.fuel)));
+  const surYard = sur * (fx?.yard ?? 1), surSpares = sur * (fx?.stores ?? 1) * (fx?.yard ?? 1);
+  // Engineering buys fuel at the port, and pumps water or melts ice once landed in the wilds (also at Piloting).
+  const fuel = fuelHere(g, u, here, at, bodies.find((x) => x.main));
   // Fuel only: what is on its way into the tanks and when, and when the processor will have refined it all.
   const unref = Math.min(g.ship.fuel, g.ship.unrefined ?? 0);
   const incoming = g.ship.busy ? tasksLeft(g.ship.busy).filter((t) => (t.fuel ?? 0) > 0) : [];

@@ -219,11 +219,11 @@ export const plottingNow = (g: GameState): Task | undefined => (g.ship.busy?.tas
 export const carried = (g: GameState): string | null =>
   g.ship.sos?.aboard ? `Aboard the ${g.ship.sos.rescuer}, being carried to ${g.ship.sos.port} (due ${g.ship.sos.due})` : null;
 
-/** Whether something the ship is busy with keeps it where it is (plotting a jump doesn't). */
-export function holdsShip(g: GameState): boolean {
-  // Nor does waiting for the fuel to refine: setting off ends the wait, and the processor refines on the way.
-  return (g.ship.busy?.tasks ?? []).some((t) => !t.onTheWay && t.kind !== "plot" && t.kind !== "background" && t.kind !== "refine");
-}
+/** Whether a task keeps the ship where it is: plotting a jump doesn't, nor waiting for the fuel to refine (setting off ends the wait, and the processor refines on the way). */
+export const holds = (t: Task): boolean => !t.onTheWay && t.kind !== "plot" && t.kind !== "background" && t.kind !== "refine";
+
+/** Whether something the ship is busy with keeps it where it is. */
+export const holdsShip = (g: GameState): boolean => (g.ship.busy?.tasks ?? []).some(holds);
 
 /** What the ship is busy with, soonest done first: "refuelling (1:20 to go), dealing (0:40)". */
 export function busyText(g: GameState): string {

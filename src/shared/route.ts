@@ -210,6 +210,12 @@ export function routeStopsOf(u: Universe, g: GameState, picked: string | null): 
   return stopsMemo.stops;
 }
 
+/** The next jump's system: where the plot made (or being made) goes, else the first stop to the system picked. Null if none is marked. */
+export function nextStopOf(u: Universe, g: GameState, picked: string | null): World | null {
+  const plot = plottingNow(g)?.plot ?? g.ship.plot;
+  return (plot ? u.byHex.get(plot.to) : routeStopsOf(u, g, picked)[0]) ?? null;
+}
+
 /**
  * Whether any world or moon in a world's system has water or ice to take on in the wilds (refuel.ts wildWater), for the
  * course planner: its other bodies too, not the main world alone (the user's, 20 December 2026: Enos's second world has

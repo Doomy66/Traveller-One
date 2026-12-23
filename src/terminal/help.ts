@@ -59,6 +59,11 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
       The wheel or the Zoom slider at the top right zooms the map.</p>
       <ul>
         <li><b>Before a jump</b>, travel clear of the jump shadows: the button says how far out that is. Docked or landed there is no jump. Out in space, a jump from inside a shadow is a last resort, tucked under "Jump from here anyway": DM−4 to the engineer's check inside 100 diameters, DM−8 inside 10 (in orbit, say), as the Companion has it.</li>
+        <li><b>Prepare for Take Off</b>, at the top of Piloting when docked or landed, fills the tanks if there isn't enough
+        fuel for the next jump of the course picked in Astrogation (none picked: for the ship's longest jump), and
+        fast-forwards past whatever is holding her. It buys unrefined fuel (refined if the ship has no fuel processor, or
+        that is all there is), or in the wilds pumps water or melts ice. Greyed out, there is nothing to do, or it can't
+        be done: its tooltip says which.</li>
         <li><b>Coming in to a starport</b>, traffic control may hold you off or call a customs inspection. Until the
         search is over the ship can't leave and nothing comes off her: no goods sold, no freight, mail or passengers
         delivered, nothing moved in or out of hidden compartments. Refuelling, hiring and asking round carry on. A

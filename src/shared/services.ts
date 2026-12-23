@@ -10,6 +10,9 @@ import { atCorsairBase } from "./corsair";
 import { atBaseStation } from "./bases";
 import { periodOf } from "./calendar";
 import { freeFuelBy, honouredHere } from "./honoured";
+import { fuelOptions, type FuelOption } from "./refuel";
+import { surchargeAt } from "./mortgage";
+import type { Body } from "./bodies";
 
 /** The services where the ship is. */
 export interface Services {
@@ -40,6 +43,17 @@ export function servicesHere(g: GameState, u: Universe, here: World): Services {
   const fixes = atBase ? "full" : fx?.lacks === "repairs" ? (classFixes === "full" ? "hull" : null) : classFixes;
   return { atPort, atBase, fx, yard, fixes, spares: atPort || atBase || (!g.ship.trip && !g.ship.jump && atBaseStation(g.ship.loc)),
     freeFuel: g.ship.trip || g.ship.jump || atBase ? null : freeFuelBy(g, u, here), freeYard: atBase ? null : honouredHere(g) };
+}
+
+/**
+ * The fuel to be had where the ship is berthed or landed, at the port's prices: bought, pumped or melted (skimming a gas
+ * giant is flown, at Piloting). A port short of fuel (ports.ts) sells none, or no refined.
+ */
+export function fuelHere(g: GameState, u: Universe, here: World, at: Body, main: Body | undefined): FuelOption[] {
+  if (g.ship.trip || g.ship.jump) return [];
+  const { atBase, fx, freeFuel } = servicesHere(g, u, here);
+  return fuelOptions(g, g.ship.loc, at, main, (atBase ? 1 : surchargeAt(g, here)) * (fx?.stores ?? 1), freeFuel).filter((o) => !o.layer && o.task !== "")
+    .filter((o) => o.task !== "Refuelling" || !(fx?.lacks === "fuel" || (fx?.lacks === "refined" && o.unrefined < o.fuel)));
 }
 
 /** A class A or B starport has a shipyard. */

@@ -122,7 +122,7 @@ function soldAt(loc: Location, at: Body, main: Body | undefined): ("refined" | "
 }
 
 /** Fuel already on its way into the tanks from tasks under way. */
-function pending(g: GameState): number {
+export function fuelComing(g: GameState): number {
   return (g.ship.busy?.tasks ?? []).reduce((s, t) => s + (t.fuel ?? 0), 0);
 }
 
@@ -131,7 +131,7 @@ function pending(g: GameState): number {
  * free (honoured.ts freeFuelBy; the user's, 18 December 2026), and then only its best grade is offered.
  */
 export function fuelOptions(g: GameState, loc: Location, at: Body, main: Body | undefined, surcharge = 1, free?: string | null): FuelOption[] {
-  const room = Math.max(0, Math.round((SHIP.fuelCapacity - g.ship.fuel - pending(g)) * 10) / 10);
+  const room = Math.max(0, Math.round((SHIP.fuelCapacity - g.ship.fuel - fuelComing(g)) * 10) / 10);
   const out: FuelOption[] = [];
   const sold = soldAt(loc, at, main).slice(0, free ? 1 : undefined);
   if (sold.length && room > 0.5) {
