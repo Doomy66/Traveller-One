@@ -82,6 +82,9 @@ export function spaceOf(w: World): { label: string; dm: number } {
   return { label: "Border system", dm: 0 };
 }
 
+/** A Red Zone a power holds, and so watches. */
+const closedOff = (w: World): boolean => w.zone === "R" && !authorityOf(w).id.startsWith("@");
+
 const cache = new Map<string, Traffic>();
 
 export function trafficOf(u: Universe, w: World): Traffic {
@@ -95,7 +98,8 @@ export function trafficOf(u: Universe, w: World): Traffic {
   const arrivals = Math.round(routes.reduce((s, r) => s + r.ships, 0) * 10) / 10;
   const pop = w.profile.population;
   // Patrols watch busy lanes: one more for every ten ships a day, where there is a port to send them (house rule).
-  const patrols = "ABC".includes(w.profile.starport) ? Math.round(arrivals / 10) : 0;
+  // A Red Zone has no lanes (lanes.ts), but the power that closed it keeps one there.
+  const patrols = closedOff(w) ? 1 : "ABC".includes(w.profile.starport) ? Math.round(arrivals / 10) : 0;
   const local = Math.max(0, pop - 4) * 2 + ("AB".includes(w.profile.starport) ? 2 : 0) + (hasNavalBase(w) ? 3 : 0) + (hasScoutBase(w) ? 1 : 0) + patrols;
   const t = { arrivals, routes, local, patrols, space: spaceOf(w) };
   cache.set(key, t);
@@ -111,6 +115,9 @@ const KINDS = KIND;
 
 /** A ship's name (shipnames.ts): traffic's, and ships at the yard. */
 export { shipName } from "./shipnames";
+
+/** Dark ships a Red Zone has at the most, each there half the time. */
+const RED_ZONE_DARK = 2;
 
 /** Where a contact is, and what it is doing. */
 export interface Contact {
@@ -166,7 +173,8 @@ export function contactsIn(u: Universe, w: World, bodies: readonly Body[], g: Ga
   const hours = clockHours(g);
   // At random this watch: the world's own craft, and visitors off the lanes (scouts, yachts, a lab ship, now and
   // then something running dark). The traders are the lanes' own (fleetAt below), the same ships from system to system.
-  const visitors = Math.round(t.arrivals * 1.5 * 0.34);
+  // A Red Zone's are ships with something to hide, one or two and often none (house rule; the user's pick 1a, 23 December 2026).
+  const red = w.zone === "R", visitors = red ? RED_ZONE_DARK : Math.round(t.arrivals * 1.5 * 0.34);
   const traders: Trader[] = [];
   const keepLocal = Math.min(t.local, Math.max(6, Math.round(max / 3)));
   const keepVisitors = Math.min(visitors, Math.max(2, Math.round(max / 6)));
@@ -229,14 +237,17 @@ export function contactsIn(u: Universe, w: World, bodies: readonly Body[], g: Ga
     const stay = Math.floor((hours + start0) / life), start = stay * life - start0, end = start + life;
     r = rng(w.at, i, stay, "traffic");
     // What it is: the patrols the lanes call for, the world's own craft, then visitors.
-    const local = i < keepLocal;
+    const local = i < keepLocal, lurks = red && !local;
+    if (lurks && rng(w.at, i, stay, "red zone")() < 0.5) continue;
     let kind: ContactKind;
     const k0 = r(), k = local ? k0 : 0.66 + k0 * 0.34;
     if (local && i < Math.min(t.patrols, keepLocal)) {
-      kind = naval ? (k0 < 0.4 ? "Patrol Corvette" : k0 < 0.6 ? "System Defence Boat" : "Police Cutter") : "Police Cutter";
+      kind = red ? "Patrol Corvette" : naval ? (k0 < 0.4 ? "Patrol Corvette" : k0 < 0.6 ? "System Defence Boat" : "Police Cutter") : "Police Cutter";
     } else if (local) {
       kind = naval && k < 0.25 ? "System Defence Boat" : k < 0.45 ? "Shuttle" : k < 0.6 && belts.length ? "Mining Ship"
         : k < 0.72 && giants.length ? "Fuel Tanker" : k < 0.85 ? "Police Cutter" : scout && k < 0.95 ? "Scout" : "Shuttle";
+    } else if (lurks) {
+      kind = "Unknown";
     } else {
       const busy = space >= 2 || t.arrivals >= 20;
       kind = k < 0.22 ? "Free Trader" : k < 0.38 ? "Far Trader" : k < 0.5 ? "Subsidised Merchant"
@@ -257,7 +268,8 @@ export function contactsIn(u: Universe, w: World, bodies: readonly Body[], g: Ga
     // rest of her rolls stay as they were.
     if (kind === "Yacht" && rng(w.at, i, stay, "design")() < ROAM_POD_SHARE) tons = ROAM_POD_TONS;
     // Where, and doing what.
-    const p = r();
+    // A Red Zone's dark ships keep to a gas giant or the jump limit.
+    const p = lurks ? 0.8 + r() * 0.2 : r();
     let place: Contact["place"], mission: string, thrust = 0, runAt: number | undefined;
     const offset = () => 2_000 + r() * 40_000, bearing = () => r() * Math.PI * 2;
     if (kind === "Mining Ship" && belts.length) {

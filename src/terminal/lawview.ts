@@ -68,7 +68,7 @@ function prizesSection(g: GameState, u: Universe, here: World): string {
 }
 
 /** How much longer a service's jobs have to run: "half as long again", "twice as long", "no time limit". */
-const timeText = (t: number): string => (t === Infinity ? "no time limit" : t === 1.25 ? "a quarter as long again" : t === 1.5 ? "half as long again" : t === 2 ? "twice as long" : t === 2.5 ? "two and a half times as long" : t === 3 ? "three times as long" : `${t} times as long`);
+const timeText = (t: number): string => (t === Infinity ? "no time limit" : t === 1.5 ? "half as long again" : t === 2 ? "twice as long" : t === 2.5 ? "two and a half times as long" : `${t} times as long`);
 
 /**
  * Our honours with the services (honours.ts; the user's, 18 December 2026), polity by polity: our Navy and Scout levels,

@@ -96,7 +96,9 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         to service, a planet or a whole system to survey (every world and moon in it), near or three to four jumps
         out, a watch of 2D days kept on an unusual world from orbit, a lost crew, cargo or ship to find, a suspected
         corsair base to find, and at the top a lost scout ship to bring back whole with her crew. Jobs three or four
-        jumps out pay twice as much (a planet's survey, three times). The beacon and the watch are worked at Piloting once there: the beacon from clear
+        jumps out pay twice as much (a planet's survey, three times). Jobs are found, timed and paid for as for a
+        Jump-2, Thrust-2 ship, whatever yours is (a Jump-1 ship's by her own jump), so a better drive finishes them early;
+        a base's have a tenth longer than anyone else's. The beacon and the watch are worked at Piloting once there: the beacon from clear
         of the jump shadows (1D hours, Electronics or Mechanic 8+, tried again if it fails), the watch from orbit round
         the world. Its standing counts the
         jobs done for the Scouts, the surveyor you know, the asking round, a hero, and anyone aboard who served in the
@@ -144,8 +146,8 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
     id: "jump", title: "Jumping: Astrogation", html: `
       <p>Astrogation shows the sector. Click a system, or find one by name, and the course appears: the fewest jumps
       the drive and the fuel allow, refuelling on the way where it can. Where several courses take as few, it keeps to the
-      trade lanes (the Trade view draws them), the busiest of them. Each stop opens to show its world and what fuel
-      there is. The buttons at the top right colour the map by star, population, trade or Law Level; Political colours
+      trade lanes (the Trade view draws them), the busiest of them. A Red Zone is closed to travel, so no lanes run there. Turn off <b>Trade lanes</b>, beside the zoom, for the
+      shortest of them instead, which burns the least fuel. Each stop opens to show its world and what fuel there is. The buttons at the top right colour the map by star, population, trade or Law Level; Political colours
       each system by who holds it. A red ⚠ at a system's bottom right means its ports will try to arrest us: a Warning
       out on us from whoever holds it, or another world's extradition request reaching it. Hover the system, or pick
       it, for whose and until when.</p>
@@ -440,8 +442,8 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         <li><b>Medals:</b> the polity's Navy Star or Scout Service Star at 20, its Starburst or Scout Starburst at 30. A
           ceremony card on Comms asks who wears it: +1 SOC, to 15 at most (anyone at 15 may still wear it, for no
           gain). Nobody wears the same medal twice. Medals worn are on the crew member's record.</li>
-        <li><b>Job time:</b> jobs from the service's bases in the polity have longer to run. The Navy's: +50%, +100%,
-          +150% at the three levels. The Scouts': +25% as standard, then double, triple, and at 30 no time limit at all.
+        <li><b>Job time:</b> jobs from the service's bases in the polity have longer to run: a tenth more
+          as standard. The Navy's: +50%, +100%, +150% at the three levels. The Scouts': +50%, +100%, and at 30 no time limit at all.
           A level reached while jobs are out stretches them too; a level lost never shortens one.</li>
         <li><b>Losing a contact:</b> a job let down, or a murder or mass murder conviction in the polity (your top
           naval or scout contact there), loses that contact for good. You fall to the level of your next best contact.

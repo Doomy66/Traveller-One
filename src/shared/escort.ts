@@ -27,7 +27,7 @@ import { now } from "./gameclock";
 import type { ContactKind } from "./kinds";
 import type { HerFault } from "./missions";
 import type { Mission, Patron } from "./patrons";
-import { fuelPlanFor, jobDays, jumpsFrom } from "./route";
+import { jobDays, jobSystems } from "./route";
 import { dice, hashByChar, mulberry32, pickOf, type Dice } from "./seeded";
 import { SHIP } from "./ship";
 import { shipName } from "./shipnames";
@@ -83,7 +83,7 @@ export function escortMission(u: Universe, g: GameState, here: World, d: Dice, n
   const kind = pickOf(d, navy ? NAVY_SHIPS : PATRONS_SHIPS), name = shipName(d.random), ship = built({ name, kind });
   const range = ship.jump ?? 0, reach = Math.min(SHIP.jump, range), want = Math.ceil(d.d6() / 2);
   // Where she is for: one to three jumps off, as near to what the die says as there is; the Navy's to a naval base if one is.
-  const all = [...jumpsFrom(u, here, reach, 3, fuelPlanFor(g, u))].filter(([w]) => w !== here && tradesWithUs(g, w));
+  const all = [...jobSystems(u, g, here, 3, reach)].filter(([w]) => w !== here && tradesWithUs(g, w));
   for (let jumps = want; jumps > 0; jumps--) {
     const at = all.filter(([, n]) => n === jumps).map(([w]) => w), bases = navy ? at.filter((w) => hasNavalBase(w)) : [];
     if (!at.length) continue;

@@ -13,8 +13,8 @@
  * - Privileges, while the contact stands: free fuel at the service's bases and priority docking (10), free berthing,
  *   fuel and yard work at the polity's starports (20), and at 30 hero in the news, and the Navy's friendly transponder
  *   and escort, or the Scouts' intelligence.
- * - Jobs from the service's bases in the polity have longer to run: the Navy's +50%, +100%, +150%; the Scouts' +25%
- *   as standard, then double, triple and no limit.
+ * - Jobs from the service's bases in the polity have longer to run: a tenth more as standard, then the Navy's +50%,
+ *   +100%, +150%; the Scouts' +50%, +100% and no limit.
  *
  * What was given (favours, kit, medals) stays when a contact is lost (a murder or mass murder conviction in the polity,
  * or a job let down); the privileges and renown fall to the next contact's level.
@@ -74,8 +74,11 @@ export const heroAt = (g: GameState, u: Universe, w: World): boolean => bestAt(g
 export const friendlyTransponder = (g: GameState, u: Universe, w: World): boolean => levelAt(g, u, w, "naval") >= 3;
 export const scoutIntelIn = (g: GameState, u: Universe, auth: string): boolean => levelIn(g, u, auth, "scout") >= 3;
 
-/** How much longer a job from a service's base in a polity has to run: Infinity is no limit. */
-const TIME: Readonly<Record<Service, readonly number[]>> = { naval: [1, 1.5, 2, 2.5], scout: [1.25, 2, 3, Infinity] };
+/**
+ * How much longer a job from a service's base in a polity has to run: Infinity is no limit. A tenth more from the first,
+ * with no honours yet (the user's, 23 December 2026: something to say for a base, which has no market).
+ */
+const TIME: Readonly<Record<Service, readonly number[]>> = { naval: [1.1, 1.5, 2, 2.5], scout: [1.1, 1.5, 2, Infinity] };
 export const jobTime = (g: GameState, u: Universe, auth: string, service: Service): number => TIME[service][levelIn(g, u, auth, service)]!;
 
 /** Admiral's favours held in a polity. */

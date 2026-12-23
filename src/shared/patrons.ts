@@ -43,7 +43,9 @@ import { authorityOf, lawNow } from "./law";
 import { basesAt, hasNavalBase, hasScoutBase, bodiesFor, servesIn, stationHere, type BaseKind, type Station } from "./bases";
 import { SHIP } from "./ship";
 import { marqueNow, navalMissions } from "./marque";
-import { fuelPlanFor, jobDays, jumpsFrom, reachOf } from "./route";
+import { JOB_JUMP, JOB_THRUST, jobCourse, jobDays, jobSystems, reachOf } from "./route";
+import { clearOf, runHours } from "./travel";
+import { kmBetween } from "./distance";
 import { bestHand, type Hand } from "./skills";
 import type { CrewMember } from "./crew";
 import type { Regular } from "./missionplay";
@@ -329,15 +331,14 @@ export const rumourHud = (r: Rumour) => rumourLine(r.where, r.text);
  * is no route, nothing on it suits, or the dice say a job off the route. No die is rolled without a route, so jobs
  * rolled without one come out as they always did. `rate` is freight's a ton for every jump on the way (house rule):
  * a job several jumps off pays as freight carried a jump at a time, not the rate for the whole distance in one jump.
+ * With a longer jump than JOB_JUMP the jumps, and so the rate, are a JOB_JUMP ship's there (route.ts jobCourse), not ours.
  */
-function onRoute(d: Dice, here: World, route: readonly World[], fits: (w: World) => boolean): { w: World; jumps: number; rate: number } | null {
-  let rate = 0;
-  const on = route.map((w, i) => {
-    rate += FREIGHT_RATE[Math.min(6, Math.max(1, parsecs(i ? route[i - 1]! : here, w)))]!;
-    return { w, jumps: i + 1, rate };
-  }).filter((x) => fits(x.w));
+function onRoute(u: Universe, g: GameState, d: Dice, here: World, route: readonly World[], fits: (w: World) => boolean): { w: World; jumps: number; rate: number } | null {
+  const on = route.filter(fits);
   if (!on.length || d.d6() > 3) return null;
-  return pickOf(d, on);
+  const w = pickOf(d, on), ours = route.slice(0, route.indexOf(w) + 1);
+  const legs = (reachOf(g) > JOB_JUMP && jobCourse(u, g, here, w)?.slice(1)) || ours;
+  return { w, jumps: legs.length, rate: legs.reduce((t, x, i) => t + FREIGHT_RATE[Math.min(6, Math.max(1, parsecs(i ? legs[i - 1]! : here, x)))]!, 0) };
 }
 
 /** Whether this government holds a Warning on us now (law.ts lawNow keeps only live ones): its officials offer us no work. */
@@ -407,13 +408,12 @@ function rolledPatron(u: Universe, g: GameState, here: World, seed: string, scou
 
 /** A transport job or a survey from the book's table (CRB p93): where to, the pay and the days. Null if nowhere fits. */
 function transportMission(u: Universe, g: GameState, here: World, d: Dice, m: { kind: MissionKind; text: string }, route: readonly World[], trap: boolean): Mission | null {
-  const reach = reachOf(g);
-  // By the fuelled course, not a straight line: two jump-3s on the map can be four jumps with nothing between, or
-  // nowhere to refuel (route.ts jumpsFrom).
-  const inReach = jumpsFrom(u, here, reach, m.kind === "survey" ? 2 : 1, fuelPlanFor(g, u));
+  // By the fuelled course, not a straight line: two jump-2s on the map can be four jumps with nothing between, or
+  // nowhere to refuel (route.ts jobSystems).
+  const inReach = jobSystems(u, g, here, m.kind === "survey" ? 2 : 1);
   const dests = u.worlds.filter((w) => w !== here && inReach.has(w) && (m.kind === "survey" || tradesWithUs(g, w)));
   if (!dests.length) return null;
-  const routed = onRoute(d, here, route, (w) => w !== here && (m.kind === "survey" || tradesWithUs(g, w)));
+  const routed = onRoute(u, g, d, here, route, (w) => w !== here && (m.kind === "survey" || tradesWithUs(g, w)));
   const to = routed?.w ?? pickOf(d, dests), pc = Math.max(1, parsecs(here, to));
   const rate = routed?.rate ?? FREIGHT_RATE[Math.min(6, pc)]!;
   const k = m.kind;
@@ -579,7 +579,7 @@ function serviceRolled(service: Service, u: Universe, g: GameState, here: World,
   const berth: BaseKind = service === "scout" && !hasScoutBase(here) ? "naval" : service, lent = berth !== service;
   const baseHere = lent ? (w: World) => hasNavalBase(w) && authorityOf(w).id === authorityOf(here).id : sv.base;
   const d = dice(seed, service === "naval" ? "naval patron" : "scout patron");
-  const navy = authorityOf(here).id, reach = reachOf(g);
+  const navy = authorityOf(here).id;
   if (underWarning(g, navy)) return `${sv.name} has no work for a ship with a Warning out on her`;
   // A regular called on (missionplay.ts callOn) is the officer we know, not a stranger (the user's, 6 December 2026).
   const who = regular?.who ?? strangerAt(g, d, seed), title = sv.title;
@@ -589,10 +589,10 @@ function serviceRolled(service: Service, u: Universe, g: GameState, here: World,
   // Pirate bases the power has already offered or given us a job against: not offered again until that one is over.
   const today = dayOf(g.date);
   const hunted = new Set((g.ship.patrons ?? []).filter((p) => p.navy === navy && !p.done && (p.taken || dayOf(p.until) >= today) && p.mission.anti).map((p) => p.mission.anti!.base));
-  const plan = fuelPlanFor(g, u), twoJumps = jumpsFrom(u, here, reach, 2, plan);
+  const twoJumps = jobSystems(u, g, here, 2);
   // Three or four jumps out, for the long-range jobs; worked out only when one is rolled.
   let farMemo: Map<World, number> | null = null;
-  const farOff = () => (farMemo ??= new Map([...jumpsFrom(u, here, reach, FAR_JUMPS, plan)].filter(([, n]) => n > 2)));
+  const farOff = () => (farMemo ??= new Map([...jobSystems(u, g, here, FAR_JUMPS)].filter(([, n]) => n > 2)));
   const ours = (m: Mission): Patron => ({ id: `${seed}|${service === "naval" ? "n" : "s"}`, at: here.at, where: here.name, who, title, met: g.date,
     until: addDays(g.date, CONTACT_DAYS), mission: m, station: berth, ...(lent ? { service: "scout" as const } : {}), ...(service === "naval" ? { navy } : {}), polity: navy, ...(regular ? { regular: true } : {}) });
   const job = (row: Row): Patron | null => {
@@ -601,15 +601,15 @@ function serviceRolled(service: Service, u: Universe, g: GameState, here: World,
       const bases = u.worlds.filter((w) => w !== here && baseHere(w) && pool.has(w));
       if (!bases.length) return null;
       const mine = bases.filter((w) => authorityOf(w).id === navy);
-      const routed = long ? null : onRoute(d, here, route, (w) => w !== here && baseHere(w));
+      const routed = long ? null : onRoute(u, g, d, here, route, (w) => w !== here && baseHere(w));
       const to = routed?.w ?? pickOf(d, mine.length ? mine : bases), pc = Math.max(1, parsecs(here, to));
       return ours({ kind: "courier", text: long ? `${sv.dispatch} a long way` : sv.dispatch, to: to.at, toName: to.name, toPower: authorityOf(to).id, days: jobDays(7 + pc * 7, routed?.jumps ?? pool.get(to) ?? 1, 1),
         pay: Math.round((d.roll(2) * 5_000 + pc * 5_000) * 1.5 * (long ? FAR_PAY : 1) / 100) * 100 });
     }
     if (row === "secret") {
-      const dests = u.worlds.filter((w) => w !== here && parsecs(here, w) <= reach && tradesWithUs(g, w));
+      const dests = u.worlds.filter((w) => w !== here && twoJumps.get(w) === 1 && tradesWithUs(g, w));
       if (!dests.length) return null;
-      const routed = onRoute(d, here, route, (w) => w !== here && tradesWithUs(g, w));
+      const routed = onRoute(u, g, d, here, route, (w) => w !== here && tradesWithUs(g, w));
       const to = routed?.w ?? pickOf(d, dests), pc = Math.max(1, parsecs(here, to)), tons = d.roll(1) * 2;
       const good = GOODS.filter((x) => x.illegal)[d.roll(1) % 5]!;
       return ours({ kind: "secret", text: "Carry a quiet cargo", to: to.at, toName: to.name, days: jobDays(21, routed?.jumps ?? 1, 2), tons, d66: good.d66,
@@ -623,13 +623,13 @@ function serviceRolled(service: Service, u: Universe, g: GameState, here: World,
       const all = u.worlds.filter((w) => w !== here && pool.has(w));
       if (!all.length) return null;
       const edge = long ? all.filter((w) => "EX".includes(w.uwp.charAt(0).toUpperCase())) : [];
-      const routed = long ? null : onRoute(d, here, route, (w) => w !== here);
+      const routed = long ? null : onRoute(u, g, d, here, route, (w) => w !== here);
       const to = routed?.w ?? pickOf(d, edge.length ? edge : all);
-      const seeds = whole ? systemSeeds(u, to, g.date) : [];
+      const { seeds, days: round } = whole ? systemSurvey(u, to, g.date) : { seeds: [], days: 0 };
       if (whole && seeds.length < 2) return null;
       const pay = d.roll(3) * 15_000 * (1 + Math.max(0, seeds.length - 1) / 2) * (!long ? 1 : whole ? FAR_PAY : FAR_SURVEY_PAY);
       const text = service === "naval" ? "Reconnaissance" : long && !whole ? FAR_SURVEY : `Survey ${long ? "a distant" : "a"} ${whole ? "system" : "planet"}`;
-      return ours({ kind: "survey", text, to: to.at, toName: to.name, days: jobDays(42, routed?.jumps ?? pool.get(to) ?? 2, 5 + seeds.length, true),
+      return ours({ kind: "survey", text, to: to.at, toName: to.name, days: jobDays(42, routed?.jumps ?? pool.get(to) ?? 2, 5 + round, true),
         ...(whole ? { seeds } : { seed: to.seed }), pay: Math.round(pay / 100) * 100 });
     }
     // A hazard beacon at a system's jump limit (High Guard: survey scouts maintain beacons and markers), serviced and
@@ -637,7 +637,7 @@ function serviceRolled(service: Service, u: Universe, g: GameState, here: World,
     if (row === "beacon") {
       const all = u.worlds.filter((w) => w !== here && twoJumps.has(w));
       if (!all.length) return null;
-      const routed = onRoute(d, here, route, (w) => w !== here);
+      const routed = onRoute(u, g, d, here, route, (w) => w !== here);
       const to = routed?.w ?? pickOf(d, all);
       return ours({ kind: "beacon", text: "Service a hazard beacon", to: to.at, toName: to.name, days: jobDays(21, routed?.jumps ?? twoJumps.get(to) ?? 1, 2, true), pay: Math.round(d.roll(2) * 10_000 * 1.5 / 100) * 100 });
     }
@@ -793,12 +793,24 @@ const within = (p: Patron): string => (p.noLimit ? "with no time limit" : `withi
 /** Whether a job taken is past its due date by `today` (a day number): never with no time limit. */
 export const pastDue = (p: Patron, today: number): boolean => !!p.due && dayOf(p.due) < today;
 
-/** Every world and moon of a system with ground to scan (corsair.ts hasGround), for a system survey. */
-function systemSeeds(u: Universe, w: World, date: string): string[] {
+/**
+ * A system survey: every world and moon with ground to scan (corsair.ts hasGround), and the days a JOB_THRUST ship takes
+ * to go round them, in from the main world's jump limit, on to the nearest left each time, and out to a jump limit.
+ */
+function systemSurvey(u: Universe, w: World, date: string): { seeds: string[]; days: number } {
   try {
-    const { system, names } = systemOfWorld(u, w, date);
-    return bodiesFor(system, names, w).filter(hasGround).map((b) => b.seed!);
-  } catch { return []; }
+    const { system, names } = systemOfWorld(u, w, date), all = bodiesFor(system, names, w), left = all.filter(hasGround), seeds = left.map((b) => b.seed!);
+    const main = all.find((b) => b.main);
+    if (!left.length || !main) return { seeds, days: 0 };
+    let at: { x: number; y: number } = clearOf(system, all, main), last = main, hours = 0;
+    while (left.length) {
+      const next = left.reduce((a, b) => (kmBetween(at, b) < kmBetween(at, a) ? b : a));
+      hours += runHours(kmBetween(at, next), JOB_THRUST, false);
+      left.splice(left.indexOf(next), 1);
+      at = last = next;
+    }
+    return { seeds, days: Math.ceil((hours + runHours(kmBetween(at, clearOf(system, all, last)), JOB_THRUST, true)) / 24) };
+  } catch { return { seeds: [], days: 0 }; }
 }
 
 /** The body a survey is of: the main world one time in three, else another world or moon there with a profile. */
@@ -888,7 +900,7 @@ export function jobTimeOf(u: Universe, g: GameState, p: Patron): number {
 
 /**
  * A naval or scout base's job given its service's time in the polity (the user's, 18 December 2026): the normal span
- * times jobTime (the Scouts' +25% as standard), or no time limit; never shorter than it is, so a level lost later takes
+ * times jobTime (a tenth more as standard), or no time limit; never shorter than it is, so a level lost later takes
  * nothing back. Taken, its due date goes with it. The patron itself if nothing changes.
  */
 export function timed(u: Universe, g: GameState, p: Patron): Patron {

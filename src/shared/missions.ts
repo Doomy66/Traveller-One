@@ -24,7 +24,7 @@ import { basesAt, bodiesFor, servesIn } from "./bases";
 import { clearOf } from "./travel";
 import { AU_KM } from "@planethex/gen/jump";
 import { SHIP } from "./ship";
-import { courseJumps, fuelPlanFor, jobDays, jumpsFrom, reachOf } from "./route";
+import { jobCourse, jobDays, jobSystems, reachOf } from "./route";
 import type { ContactKind } from "./traffic";
 import { kindValue, kindTons, kindStats } from "./combat/targets";
 
@@ -374,9 +374,9 @@ function cargoOf(d: Dice, tons: number, illegal: boolean): Cargo[] {
 /** Cr at base prices. */
 export const cargoWorth = (c: readonly Cargo[]) => c.reduce((t, x) => t + (GOODS.find((y) => y.d66 === x.d66)?.base ?? 0) * x.tons, 0);
 
-/** Worlds the fuelled course reaches in `jumps` of the ship's jump (here first), by the fewest jumps, not a straight line. */
+/** Worlds a job can be for within `jumps` jumps (route.ts jobSystems; here first), by the fewest jumps, not a straight line. */
 const within = (u: Universe, g: GameState, here: World, jumps: number, f: (w: World) => boolean = () => true) =>
-  [...jumpsFrom(u, here, reachOf(g), jumps, fuelPlanFor(g, u)).keys()].filter(f).sort((a, b) => parsecs(here, a) - parsecs(here, b));
+  [...jobSystems(u, g, here, jumps).keys()].filter(f).sort((a, b) => parsecs(here, a) - parsecs(here, b));
 
 /**
  * Where a job is reported: a naval or scout base's at any base of its kind and power (patrons.ts reportsAt), whose
@@ -442,7 +442,7 @@ function rescueMission(u: Universe, g: GameState, here: World, d: Dice, want: Wa
   if (want === "cargo") goals.push({ id: "cargo", text: `her cargo (${tonsOf(cargo)} t) brought back to ${backText(here, who)}`, pay: round100(worth / 4), tons: tonsOf(cargo) });
   if (want === "vessel") goals.push({ id: "vessel", text: `the ${name} brought in to ${backText(here, who)}`, pay: salvageOf(value) });
   // There and back by the fuelled course, and two weeks to search.
-  const jumps = jumpsFrom(u, here, reachOf(g), 2, fuelPlanFor(g, u)).get(w) ?? 2;
+  const jumps = jobSystems(u, g, here, 2).get(w) ?? 2;
   const days = jobDays(21, jumps, 14, true);
   const whose = whole ? "Her crew and the ship herself are what matter" : want === "crew" ? "Her crew are what matter" : want === "cargo" ? "Her cargo is what matters" : "The ship herself is what matters";
   const brief = `The ${kind} ${name} went missing on ${lost} in the ${w.name} system, last heard ${where}. ${whose}. ${rival ? "Others may be looking for her too. " : ""}Search the area (Piloting) once there.`;
@@ -566,7 +566,7 @@ function targetMission(u: Universe, g: GameState, here: World, d: Dice, goal: Ta
   // Until she leaves her last stop, then the fuelled course from there to where it is delivered, and a little.
   const last = route[route.length - 1]!, lastLeave = last.leave;
   const fromW = u.byHex.get(last.at), toW = u.byHex.get(deliver?.at ?? here.at);
-  const onward = fromW && toW ? courseJumps(u, fromW, toW, reachOf(g), fuelPlanFor(g, u)) ?? 2 : 2;
+  const course = fromW && toW ? jobCourse(u, g, fromW, toW) : null, onward = course ? course.length - 1 : 2;
   const days = Math.ceil((lastLeave - clockHours(g)) / 24) + (onward ? jobDays(14, onward, 2) : 14);
   return { kind: "target", text, to: deliver?.at ?? here.at, toName: deliver?.name ?? here.name, days, pay: 0, goals, brief, target, ...(spyWord ? { spy: spyWord } : {}) };
 }

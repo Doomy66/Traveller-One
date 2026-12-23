@@ -22,6 +22,8 @@ export interface FuelPlan {
   burn: (pc: number) => number;
   /** Whether the ship can refuel in a system: a port that sells fuel, or a gas giant it can skim. */
   canRefuel: (w: World) => boolean;
+  /** Take the shortest way of the fewest jumps, not the trade lanes (Astrogation's switch, ShipState.directCourses). */
+  direct?: boolean;
 }
 
 
@@ -35,7 +37,7 @@ export const jumpFuel = (pc: number, tons = SHIP.tons): number => Math.round(0.1
  */
 export function fuelPlanFor(g: GameState, u: Universe): FuelPlan {
   return {
-    capacity: SHIP.fuelCapacity, start: SHIP.fuelCapacity, burn: (pc) => jumpFuel(pc),
+    capacity: SHIP.fuelCapacity, start: SHIP.fuelCapacity, burn: (pc) => jumpFuel(pc), direct: !!g.ship.directCourses,
     // Starport fuel (none at a port short of it: ports.ts), a gas giant to skim, or water to take on in the wilds of
     // the main world (refuel.ts; allowed beside a port that sells none).
     // A world that has exiled us: only its gas giants (playtest, 18 December 2026: an escort's course ran through one).
@@ -90,20 +92,22 @@ const ON_LANE = 1e6;
  * refuel the ship is only a stop if the tanks hold enough to go on from it.
  *
  * Of the courses that take the fewest, the one with the most of its jumps along trade lanes, then the one whose lanes
- * carry the most ships (lanes.ts lanesAlong; the user's, 22 December 2026); never a jump more for it.
+ * carry the most ships (lanes.ts lanesAlong; the user's, 22 December 2026); never a jump more for it. With the plan's
+ * `direct` (the user's, 23 December 2026: for when not trading), the one of the fewest parsecs, so the least fuel.
  */
 export function plotFuelledCourse(u: Universe, a: World, b: World, jump: number, fuel: FuelPlan): World[] | null {
   if (a === b) return [a];
+  // `lanes` is how good the way there is, more being better: its trade lanes, or for a direct course the parsecs, less.
   type Step = { w: World; f: number; lanes: number; prev: Step | null };
   const full = (w: World, f: number) => (fuel.canRefuel(w) ? fuel.capacity : f);
-  const lanesTo = (s: Step, n: World) => { const ships = lanesAlong(u, s.w, n); return s.lanes + (ships > 0 ? ON_LANE + ships : 0); };
+  const lanesTo = (s: Step, n: World) => { if (fuel.direct) return s.lanes - parsecs(s.w, n); const ships = lanesAlong(u, s.w, n); return s.lanes + (ships > 0 ? ON_LANE + ships : 0); };
   let frontier: Step[] = [{ w: a, f: full(a, fuel.start), lanes: 0, prev: null }];
   // The most fuel the ship has had on reaching each system in fewer jumps: arriving later with no more is no better.
   const best = new Map<World, number>([[a, frontier[0]!.f]]);
   const near = neighbours(u, jump);
   while (frontier.length) {
     // There in one more jump: from whichever of these has the best of the lanes behind it and ahead.
-    let last: Step | null = null, most = -1;
+    let last: Step | null = null, most = -Infinity;
     for (const s of frontier) {
       const d = parsecs(s.w, b);
       if (d > jump || s.f - fuel.burn(d) < -1e-6) continue;
@@ -168,12 +172,6 @@ export function jumpsFrom(u: Universe, a: World, jump: number, jumps: number, fu
   return hops;
 }
 
-/** Jumps on the fuelled course from a to b (plotFuelledCourse), or null where there is none. */
-export function courseJumps(u: Universe, a: World, b: World, jump: number, fuel: FuelPlan): number | null {
-  const c = plotFuelledCourse(u, a, b, jump, fuel);
-  return c ? c.length - 1 : null;
-}
-
 /**
  * Days a job allows (the user's, 5 December 2026): nine a jump (a week in jump, getting to and from the jump points,
  * refuelling), there and, for one reported back where it was given, back again; and some for the work there. No fewer
@@ -190,6 +188,31 @@ export function jobDays(least: number, jumps: number, work: number, back = false
 /** Our jump as a reach to look round in: a parsec at least. */
 export const reachOf = (g: GameState): number => Math.max(1, jumpRange(g));
 
+/**
+ * The ship jobs are picked, timed and paid for, whatever we fly (the user's, 23 December 2026): Jump-2, and Thrust 2
+ * where the flying counts (a system survey, patrons.ts systemSurvey). A better drive finishes early, for more jobs a
+ * year; before, it was only sent further in the same time. A shorter jump goes by its own.
+ */
+export const JOB_JUMP = 2, JOB_THRUST = 2;
+
+/** The jump a job's worlds are looked for with, on our fuel: ours (`ours`), to JOB_JUMP; all of ours where that reaches nothing. */
+function jobJump(u: Universe, from: World, ours: number, fuel: FuelPlan): number {
+  const yard = Math.min(ours, JOB_JUMP);
+  return yard === ours || jumpsFrom(u, from, yard, 1, fuel).size > 1 ? yard : ours;
+}
+
+/** The worlds a job from here can be for, `from` with them, each with the jumps it counts as (jobJump). */
+export function jobSystems(u: Universe, g: GameState, from: World, jumps: number, ours = reachOf(g)): Map<World, number> {
+  const fuel = fuelPlanFor(g, u);
+  return jumpsFrom(u, from, jobJump(u, from, ours, fuel), jumps, fuel);
+}
+
+/** The course a job between two worlds is timed and paid by: a JOB_JUMP ship's (jobJump), else our own; null with neither. Never Astrogation's direct one, so its switch changes no job. */
+export function jobCourse(u: Universe, g: GameState, a: World, b: World): World[] | null {
+  const fuel = { ...fuelPlanFor(g, u), direct: false }, ours = reachOf(g), yard = jobJump(u, a, ours, fuel);
+  return plotFuelledCourse(u, a, b, yard, fuel) ?? (yard < ours ? plotFuelledCourse(u, a, b, ours, fuel) : null);
+}
+
 /** The longest jump we can make (parsecs): no longer than that of a ship in our charge (escort.ts), who comes with us. */
 export const jumpRange = (g: GameState): number =>
   Math.min(SHIP.jump, ...(g.ship.patrons ?? []).map((p) => (p.taken && !p.done && p.mission.escort ? p.mission.escort.jump : SHIP.jump)));
@@ -205,7 +228,7 @@ export function routeStopsOf(u: Universe, g: GameState, picked: string | null): 
   const dest = plot ? plot.dest ?? plot.to : picked;
   const here = u.byHex.get(g.at), to = dest ? u.byHex.get(dest) : undefined;
   if (!here || !to || to === here) return [];
-  const jump = jumpRange(g), key = `${here.at}|${to.at}|${jump}|${SHIP.fuelCapacity}|${u.worlds.length}|${(g.ship.exiled ?? []).join()}`;
+  const jump = jumpRange(g), key = `${here.at}|${to.at}|${jump}|${SHIP.fuelCapacity}|${g.ship.directCourses ? "direct" : "lanes"}|${u.worlds.length}|${(g.ship.exiled ?? []).join()}`;
   if (stopsMemo.key !== key) stopsMemo = { key, stops: (plotFuelledCourse(u, here, to, jump, fuelPlanFor(g, u)) ?? []).slice(1) };
   return stopsMemo.stops;
 }

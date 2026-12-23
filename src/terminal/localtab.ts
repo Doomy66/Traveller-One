@@ -132,7 +132,7 @@ export function trafficSide(d: Desk, id: string | null): void {
   const pickT = !S.game!.ship.jump ? d.contacts().find((x) => x.c.id === id) : undefined;
   if (writeLive(side, `<h2>Sensors</h2>${!S.game!.ship.jump ? shipActsHtml(S.game!, S.crew, pickT) : ""}${atStation("sensors")}<h3>Traffic at ${esc(here.name)}</h3>
     <p>About <b>${t.arrivals}</b> ship${t.arrivals === 1 ? "" : "s"} a day arrive on the trade routes, and ${t.local} local craft work the system.</p>
-    ${t.routes.length ? `<dl>${t.routes.map((r) => `<dt>${esc(r.world.name)}</dt><dd>${esc(r.label)}</dd>`).join("")}</dl>` : `<p class="note">No regular trade routes.</p>`}
+    ${t.routes.length ? `<dl>${t.routes.map((r) => `<dt>${esc(r.world.name)}</dt><dd>${esc(r.label)}</dd>`).join("")}</dl>` : `<p class="note">No regular trade routes${here.zone === "R" ? ": a Red Zone is closed to travel" : ""}.</p>`}
     <p>${esc(t.space.label)}.</p>
     ${inCompany(S.game!) ? `<p>${esc(inCompany(S.game!)!)}</p>` : ""}
     <p class="m">Sensors: ${esc(op?.name ?? "nobody")}, Electronics (sensors) ${Math.max(-3, skillOf(op, "Electronics", "sensors"))}. Ships with their transponders on name themselves; the rest have to be made out, within 50,000 km, by an Average (8+) Electronics (sensors) check or a detailed scan.</p>`)) wireOrders(d, side);

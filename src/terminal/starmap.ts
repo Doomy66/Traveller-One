@@ -32,6 +32,8 @@ export interface StarMapOptions {
   corsairs?: () => readonly { at: string }[];
   /** Why the ship is wanted at a world (law.ts wantedLookup), or null: a red warning sign bottom right. */
   wanted?: () => (w: World) => string | null;
+  /** The Trade lanes switch, left of the zoom: whether courses keep to them, and what turning it does. */
+  lanes?: { on: boolean; set: (on: boolean) => void };
 }
 
 export interface StarMap {
@@ -331,8 +333,24 @@ export function mountStarMap(host: HTMLElement, u: Universe, start: World, opts:
   // The zoom slider, under the view buttons: as far out and in as the wheel goes, evenly in log space, about the middle
   // of the map. The times shown are against a subsector across the map.
   const MIN_SCALE = 5, MAX_SCALE = 140;
-  const { box: zoomBox, slider: zoomIn, times: zoomOut } = zoomSlider(host, " star-zoom");
-  for (const ev of ["pointerdown", "pointerup", "wheel"]) zoomBox.addEventListener(ev, (e) => e.stopPropagation());
+  const tools = document.createElement("div");
+  tools.className = "star-tools";
+  host.append(tools);
+  const lanes = opts.lanes;
+  if (lanes) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "map-switch";
+    b.setAttribute("role", "switch");
+    b.setAttribute("aria-checked", String(lanes.on));
+    b.title = lanes.on ? "Courses take the fewest jumps, along the busiest trade lanes. Turn off for the shortest way, which burns the least fuel."
+      : "Courses take the fewest jumps, by the shortest way. Turn on to keep to the busiest trade lanes.";
+    b.textContent = "Trade lanes";
+    b.addEventListener("click", () => lanes.set(!lanes.on));
+    tools.append(b);
+  }
+  const { slider: zoomIn, times: zoomOut } = zoomSlider(tools, " star-zoom");
+  for (const ev of ["pointerdown", "pointerup", "wheel"]) tools.addEventListener(ev, (e) => e.stopPropagation());
   const LO = Math.log(MIN_SCALE), HI = Math.log(MAX_SCALE);
   function showZoom(): void {
     if (document.activeElement !== zoomIn) zoomIn.value = String(Math.round(((Math.log(scale) - LO) / (HI - LO)) * 1000));
@@ -686,7 +704,7 @@ export function mountStarMap(host: HTMLElement, u: Universe, start: World, opts:
   }, { passive: false });
 
   return {
-    dispose() { lastView = { at: here.at, cx, cy, scale }; cancelAnimationFrame(raf); clearTimeout(heldTimer); ro.disconnect(); canvas.remove(); key.remove(); views.remove(); zoomBox.remove(); },
+    dispose() { lastView = { at: here.at, cx, cy, scale }; cancelAnimationFrame(raf); clearTimeout(heldTimer); ro.disconnect(); canvas.remove(); key.remove(); views.remove(); tools.remove(); },
     select(s, centre = false) {
       target = s && s !== here ? s : null;
       course = target ? courseTo(target) : null;

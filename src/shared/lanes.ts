@@ -6,6 +6,8 @@
  * feeder 3, intermediate 10, main 20, major 50), held to what each end's starport can turn round. A hop is a lane,
  * classed by the ships a day it carries in the end: major 10+, main 5+, intermediate 2.5+, feeder 1+, minor less. Neighbours: two worlds
  * within 4 parsecs with no third world nearer to both (a relative neighbourhood graph). Worked out once per universe.
+ * A Red Zone is closed to travel (the user's pick 1a, 23 December 2026: an empty one between busy worlds had 21 ships a
+ * day): it has no lanes and is nobody's stop, so ships go round it, or jump past it to a neighbour within 4 parsecs.
  *
  * Used by the star map's Trade layer, by the traffic (the lanes' own traders, hop by hop: traffic.ts), and by
  * the markets (busy worlds are well supplied and well sold to: trade/market.ts).
@@ -42,9 +44,10 @@ const cache = new WeakMap<Universe, { n: number; all: Lane[]; byWorld: Map<strin
 function build(u: Universe) {
   const ws = u.worlds, n = ws.length;
   const pc = (i: number, j: number) => parsecs(ws[i]!, ws[j]!);
-  // Who is near whom (within 4 parsecs), and the hops: neighbours with no third world nearer to both.
+  // Who is near whom (within 4 parsecs; Red Zones left out), and the hops: neighbours with no third world nearer to both.
   const near: number[][] = ws.map(() => []);
-  for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) if (pc(i, j) <= MAX_PC) { near[i]!.push(j); near[j]!.push(i); }
+  const open = ws.flatMap((w, i) => (w.zone === "R" ? [] : [i]));
+  for (const i of open) for (const j of open) if (j > i && pc(i, j) <= MAX_PC) { near[i]!.push(j); near[j]!.push(i); }
   const hops: number[][] = ws.map(() => []);
   for (let i = 0; i < n; i++) {
     for (const j of near[i]!) {

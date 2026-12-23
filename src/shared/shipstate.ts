@@ -88,6 +88,8 @@ export interface Whereabouts {
   tilt?: 2 | 4;
   /** Landed rough: stuck fast until dug free. */
   stuck?: boolean;
+  /** Astrogation's switch: courses go the shortest way, not along the trade lanes (route.ts plotFuelledCourse; lanes by default). */
+  directCourses?: true;
   /** The transponder switched off: running dark (yellow alert on the bridge). */
   dark?: boolean;
   /** A ship targeted from Piloting (chase.ts): her course fixed, kept in the traffic until it ends or she's dropped. */

@@ -117,7 +117,7 @@ export function astrogation(): () => void {
 
   const range = jumpRange(S.game!), charge = escortJob(S.game!)?.mission.escort;
   const herLimit = charge && range < SHIP.jump ? `<p class="note">No jump longer than the ${esc(charge.name)} can make while she is in our charge: Jump-${range}.</p>` : "";
-  /** Whether a jump goes along a trade lane, and how busy (lanes.ts): the course planner keeps to them where it can. */
+  /** Whether a jump goes along a trade lane, and how busy (lanes.ts): the course planner keeps to them where it can, unless switched to direct courses. */
   const laneNote = (from: World, to: World) => { const n = lanesAlong(u, from, to); return n ? ` · on a trade lane, ${n < 1 ? "under one ship" : plural(Math.round(n), "ship")} a day` : ""; };
   const render = (target: World | null, course: World[] | null) => {
     astroTarget = target?.at ?? null;
@@ -154,7 +154,7 @@ export function astrogation(): () => void {
         const plotting = plottingNow(S.game!);
         plot = `
           <dl><dt>Distance</dt><dd>${d} pc</dd>
-            <dt>Jumps</dt><dd>${legs.length}, about ${legs.length} week${legs.length > 1 ? "s" : ""}</dd></dl>${herLimit}`;
+            <dt>Jumps</dt><dd>${legs.length}, about ${legs.length} week${legs.length > 1 ? `s · ${legs.reduce((t, l) => t + l.pc, 0)} pc in all` : ""}</dd></dl>${herLimit}`;
         // Each stop on the way, the destination last: opened, the system's details and its map; the next one open.
         stops = `<h3>Stops</h3><ol class="stops">${legs.map((l, i) => `<li><details${i === 0 ? " open" : ""}>
             <summary><b>${esc(l.to.name)}</b>${l.to === target ? " (destination)" : ""} <span class="m">J-${l.pc} · ${jumpFuel(l.pc)} t · refuel: ${refuel(l.to, "main")}${laneNote(course[i]!, l.to)}</span></summary>
@@ -281,7 +281,8 @@ The Engineer (j-drive) check is at DM-${depth === 2 ? 8 : 4}: ${Math.round(jumpC
     });
   };
   // Courses go only where the fuel allows, refuelling at ports that sell it or gas giants the ship can skim.
-  const map = mountStarMap(view, u, here, { jump: range, onSelect: render, fuel: fuelPlanFor(S.game!, u), marks: () => missionWorlds(S.game!, u), corsairs: () => S.game!.ship.corsairs ?? [], wanted: () => wantedMarks(S.game!, u) });
+  const map = mountStarMap(view, u, here, { jump: range, onSelect: render, fuel: fuelPlanFor(S.game!, u), marks: () => missionWorlds(S.game!, u), corsairs: () => S.game!.ship.corsairs ?? [], wanted: () => wantedMarks(S.game!, u),
+    lanes: { on: !g0.ship.directCourses, set: (on) => { const { directCourses: _d, ...ship } = S.game!.ship; writeGame({ ...S.game!, ship: on ? ship : { ...ship, directCourses: true } }); } } });
   // Opened afresh with a plot made or under way, the system it was plotted for; redrawn in place,
   // the destination chosen before the redraw (if the ship has not moved off since).
   const plotNow = plottingNow(S.game!)?.plot ?? S.game!.ship.plot;
