@@ -77,7 +77,7 @@ export function startFight(g: GameState, crew: readonly CrewMember[], u: Univers
   // An Admiral's favour calls the inspection off before it starts, under the standing order, when something aboard is at
   // risk (favours.ts callOff; the user's, 18 December 2026): the hunt goes home as for the transponder.
   if (how.foe === "inspectors") {
-    const off = callOff(g, here, "the pirate hunters' inspection called off", inspectionRisk(lawNow(g, authorityOf(here, u)), g.ship.hold));
+    const off = inspectionRisk(lawNow(g, authorityOf(here, u)), g.ship.hold) ? callOff(g, here, "the pirate hunters' inspection called off") : null;
     if (off) return huntHome(off, here, away);
   }
   // What a patrol's search would find: the goods aboard that are contraband here.

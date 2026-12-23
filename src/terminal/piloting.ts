@@ -19,6 +19,7 @@ import { mountSystemView, frameCourse } from "./systemview";
 import { progress, positionOf, manoeuvre, destination, LOCAL_KM, clearHere, describe, pathState } from "../shared/travel";
 import { SHIP } from "../shared/ship";
 import { exiledFrom, checkChance } from "../shared/trade/contraband";
+import { inspectionChance } from "../shared/trade/inspection";
 import { travelLabel } from "@planethex/gen/travel";
 import { DIG_DAYS_DICE, digFree, onWater } from "../shared/landing";
 import { portFeature, portEvent } from "../shared/ports";
@@ -83,7 +84,7 @@ function portInfo(c: Chart): string {
       <dt>Watch lists</dt><dd>${(() => { const w = watchText(g, here); return w ? `<span class="loss">${esc(w)}</span>` : "not on them"; })()}${watchElsewhere(g, here).map((e) => `<br><span class="m">${esc(e.name.replace(/^the /, "The "))}: ${esc(e.text)}</span>`).join("")}</dd>
       ${g.ship.pirateName ? `<dt>Our name</dt><dd>${(() => { const dm = nameDM(g); return dm ? `<span class="${dm < 0 ? "gain" : "loss"}">${esc(nameText(g))}</span> <span class="m">DM${signed(dm)} on the authorities' response to an attack; merchants we call on to heave to are ${dm < 0 ? "readier" : "less ready"} to</span>` : `${esc(nameText(g))} <span class="m">as pirates: how our known attacks went decides it</span>`; })()}</dd>` : ""}
       <dt>Law Level</dt><dd>${here.profile.law}${exiledFrom(g, here) ? ` <span class="loss">we are exiled from ${esc(here.name)}</span>` : ""}</dd>
-      ${"ABCDE".includes(here.uwp.charAt(0)) ? `<dt>Port law</dt><dd>Law Level ${portLawOf(here)}, ${esc(portSecurityOf(here).name)}${checkChance(g, here, u) > 0 ? ` <span class="m">police check ${Math.round(checkChance(g, here, u) * 100)}% of ships on their first approach</span>` : ""}</dd>` : ""}
+      ${"ABCDE".includes(here.uwp.charAt(0)) ? `<dt>Port law</dt><dd>Law Level ${portLawOf(here)}, ${esc(portSecurityOf(here).name)}${portSecurityOf(here).force ? ` <span class="m">${Math.round(inspectionChance(g, here, u) * 100)}% chance of an inspection as we arrive, and ${Math.round(checkChance(g, here, u) * 100)}% of a police check</span>` : ""}</dd>` : ""}
     </dl>`;
 }
 

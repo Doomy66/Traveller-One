@@ -13,11 +13,13 @@ import type { Lot } from "./trade/cargo";
 import { endTaskNow, fastAgain } from "./fastforward";
 import { inDateOrder, doneOn, loggedInOrder } from "./shiplog";
 import type { ShipState } from "./shipstate";
-import { type Task, busyHours, tasksEnd, type Busy, addTask, POLICE_SEARCH, CUSTOMS } from "./tasks";
+import { type Task, busyHours, tasksEnd, type Busy, addTask, POLICE_SEARCH, CUSTOMS, THOROUGH } from "./tasks";
 import { type Trip, progress, fastForwardTrip, isBerthed } from "./travel";
 import { readSettings } from "./settings";
 import { gameNow } from "./clock";
 import { spanD } from "./rules";
+import type { Court } from "./law";
+import { possessive } from "./text";
 import { shuffled, diceFrom } from "./seeded";
 import type { LandingMark } from "./landing";
 import { writeGame } from "./store";
@@ -58,7 +60,7 @@ export function backgroundDone(g: GameState): GameState | null {
 }
 
 /** The hold less what the law seized: by good and where it was stowed. */
-function seized(hold: Lot[], seize: readonly string[] | undefined): Lot[] {
+export function seized(hold: Lot[], seize: readonly string[] | undefined): Lot[] {
   const s = new Set(seize ?? []);
   return s.size ? hold.filter((l) => !(l.kind === "goods" && s.has(`${l.d66}|${l.hidden ?? "hold"}`))) : hold;
 }
@@ -198,8 +200,8 @@ function settle(g: GameState): GameState | null {
     // fuel burn and refining are kept (taking the ship from before it would undo them).
     const moved = later(g, j.hours);
     // A ship we had targeted (chase.ts) was in the system we left: she goes from our list with it.
-    // A new visit: the port police check her again (lawSeen), and a corsair base here has nothing against her yet (baseRoused).
-    const { jump: _done, target: _t, chase: _c, lawSeen: _seen, baseRoused: _base, ...ship } = moved.ship;
+    // A new visit: the port police check her again (lawSeen), she may be inspected again (inspected), and a corsair base here has nothing against her yet (baseRoused).
+    const { jump: _done, target: _t, chase: _c, lawSeen: _seen, inspected: _inspected, baseRoused: _base, ...ship } = moved.ship;
     const a = j.arrival;
     // Arrivals kept (the last 40), for skipping on debts (mortgage.ts); found by the bank's tracers, they know where she is.
     const arrivals = [{ at: a.at, date: moved.date }, ...(ship.arrivals ?? [])].slice(0, 40);
@@ -237,7 +239,10 @@ function settle(g: GameState): GameState | null {
     const plot = [...done].reverse().find((k) => k.plot)?.plot;
     // A search on arrival over: what it found, and any seizure and case for the court.
     const found = done.flatMap((k) => k.found?.log ?? []), seize = done.flatMap((k) => k.found?.seize ?? []);
-    const court = done.find((k) => k.found?.court)?.found?.court;
+    // A routine inspection that found something (trade/inspection.ts): seized now, the case heard once they have been through the whole ship.
+    const more = done.find((k) => k.found?.court && k.found.more)?.found;
+    const court = done.find((k) => k.found?.court && !k.found.more)?.found?.court;
+    const searchOn = (s: GameState): GameState => (more ? addTask(s, { kind: "customs", label: THOROUGH, hours: more.more!, found: { log: [caseLine(more.court!)], court: more.court! } }) : s);
     const results: Partial<ShipState> = {
       fuel: Math.min(SHIP.fuelCapacity, at.ship.fuel + sum((k) => k.fuel)),
       unrefined: Math.max(0, (at.ship.unrefined ?? 0) + sum((k) => k.unrefined)),
@@ -261,9 +266,9 @@ function settle(g: GameState): GameState | null {
     if (pa) Object.assign(results, pa.ship, { log: logWith(results.log, ...pa.log) });
     const hudDone: HudLine[] = [...done.filter((k) => k.hud && k.log).map((k) => alertIf(k.alert || (k.condition ?? 0) < 0, k.log!)), ...done.flatMap((k) => (k.heard?.hud ? [k.heard.hud] : [])), ...found, ...(pa?.hud ?? [])];
     const shown = (s: GameState) => (hudDone.length ? withHud(s, hudDone, true) : s);
-    if (rest.length) return shown({ ...g, ship: { ...g.ship, ...results, busy: { ...b, tasks: rest } } });
+    if (rest.length) return searchOn(shown({ ...g, ship: { ...g.ship, ...results, busy: { ...b, tasks: rest } } }));
     const { busy: _done, ...ship } = at.ship;
-    return shown({ ...at, ship: { ...ship, ...results } });
+    return searchOn(shown({ ...at, ship: { ...ship, ...results } }));
   }
   const t = g.ship.trip;
   if (!t || progress(t) < 1) return null;
@@ -310,14 +315,17 @@ function settle(g: GameState): GameState | null {
   return t.customs ? addTask(arrived, { kind: "customs", label: CUSTOMS, hours: 1 + spanD(1, seededUnit(t.realStart / 1000)), ...(t.law?.searchHours ? {} : pending) }) : arrived;
 }
 
+/** A case to be heard once a search is over. */
+export const caseLine = (c: Court): string => `They finished with the ship: the case over ${c.what} goes before ${possessive(c.where)} court.`;
+
 /**
  * The law on arriving at a starport (contraband.ts lawArrives), rolled once she is in: its lines in the log and on the
  * HUD; what a search finds is known when it is over (the police search's task, or customs' already aboard), else at once.
  */
 export function withArrivalLaw(g: GameState, law: NonNullable<Trip["law"]>): GameState {
   const customs = (g.ship.busy?.tasks ?? []).find((k) => k.kind === "customs");
-  const searching = !!law.searchHours || !!customs;
-  const found = law.after?.length || law.court ? { log: law.after ?? [], ...(law.court ? { court: law.court } : {}), ...(law.seize?.length ? { seize: law.seize } : {}) } : undefined;
+  const searching = !!law.searchHours || !!law.customsHours || !!customs;
+  const found = law.after?.length || law.court ? { log: law.after ?? [], ...(law.court ? { court: law.court } : {}), ...(law.seize?.length ? { seize: law.seize } : {}), ...(law.more ? { more: law.more } : {}) } : undefined;
   const now = found && !searching ? found : undefined;
   const lines = [...law.log, ...(now?.log ?? [])];
   let out: GameState = { ...g, ship: { ...g.ship, hold: seized(g.ship.hold, now?.seize), ...(now?.court ? { court: now.court } : {}),
@@ -326,6 +334,7 @@ export function withArrivalLaw(g: GameState, law: NonNullable<Trip["law"]>): Gam
   if (!searching || (!found && !law.by)) return out;
   const told = { ...(found ? { found } : {}), ...(law.by ? { search: law.by } : {}) };
   if (law.searchHours) return addTask(out, { kind: "police", label: POLICE_SEARCH, hours: law.searchHours, ...told });
+  if (law.customsHours) return addTask(out, { kind: "customs", label: law.whole ? THOROUGH : CUSTOMS, hours: law.customsHours, ...told });
   // Customs already aboard: what they find is known when they are done.
   const b = out.ship.busy!;
   return { ...out, ship: { ...out.ship, busy: { ...b, tasks: b.tasks.map((k) => (k === customs ? { ...k, ...told } : k)) } } };

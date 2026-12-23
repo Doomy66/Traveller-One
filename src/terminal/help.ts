@@ -64,7 +64,13 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         fast-forwards past whatever is holding her. It buys unrefined fuel (refined if the ship has no fuel processor, or
         that is all there is), or in the wilds pumps water or melts ice. Greyed out, there is nothing to do, or it can't
         be done: its tooltip says which.</li>
-        <li><b>Coming in to a starport</b>, traffic control may hold you off or call a customs inspection. Until the
+        <li><b>Coming in to a starport</b>, traffic control may hold you off for a berth, and customs may inspect the
+        ship (the Navy, at a naval base): 2D, 8+, once a visit, with DM−2 for five or less population, −2 to +2 for the
+        Law Level, +1 for government 7 or 10+, +1 for a naval base, +2 in an Amber Zone and +4 in a Red Zone. Being
+        black-listed is +2, and your renown there comes off the roll. A world of TL12 or more only scans you, with no
+        delay. At TL8 to 11 they come aboard for 1D x 10 minutes, and at TL7 or less for 1D hours, unless your best
+        Diplomat keeps them off (10+ on EDU or 8+ on SOC). If they find contraband, or there is an Advisory out on you,
+        the ship is black-listed or it is a Red Zone, they search the whole ship for 4D hours. Until a
         search is over the ship can't leave and nothing comes off her: no goods sold, no freight, mail or passengers
         delivered, nothing moved in or out of hidden compartments. Refuelling, hiring and asking round carry on. A
         Dock or Land button marked &#x26A0;&#xFE0F; means the crew would be arrested there; its tooltip says why (see
@@ -421,7 +427,8 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
           notices (Warning, Advisory, extradition request, hunters; your PRI and pirate name stay), to lift the Navy's
           bar for a job let down, or to free the ship from a port's hold with the fine waived. Under the standing order
           on the Law tab (on by default) a favour also calls off a search, a police boarding or an inspection before it
-          starts, when something aboard is at risk.</li>
+          starts, but only one that would have found something. Pirate hunters' inspections are called off if there is
+          anything they could find.</li>
         <li><b>10 jobs:</b> military sensors fitted free; the service's bases in the polity open to you; free fuel at
           them; priority docking (traffic control never holds you off a port).</li>
         <li><b>20 jobs:</b> a countermeasures suite fitted free (DM+4 on all jamming and electronic warfare, High Guard

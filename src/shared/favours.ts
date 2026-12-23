@@ -32,11 +32,12 @@ export function setFavourCalls(g: GameState, on: boolean): GameState {
 
 /**
  * A search, a police boarding or a Navy inspection about to happen at a world (`what`: what the log says of it): called
- * off by a favour held in its polity, under the standing order, when goods aboard are at risk (`atRisk`: something it
- * could find or seize). The game with the favour spent and logged; null if it goes ahead.
+ * off by a favour held in its polity, under the standing order. For one that would find something: its search is rolled
+ * first (the user's, 23 December 2026; it was spent with anything aboard they might have found). The game with the favour
+ * spent and logged; null if it goes ahead.
  */
-export function callOff(g: GameState, w: World, what: string, atRisk: boolean): GameState | null {
-  if (!atRisk || !favourCallsOn(g)) return null;
+export function callOff(g: GameState, w: World, what: string): GameState | null {
+  if (!favourCallsOn(g)) return null;
   const auth = authorityOf(w).id;
   return favoursIn(g, auth) ? spendFavour(g, auth, what) : null;
 }

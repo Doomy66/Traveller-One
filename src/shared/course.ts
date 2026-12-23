@@ -10,8 +10,7 @@ import { LOCAL_KM, LANDING_HOURS, DOCKING_HOURS, bodyAt, changeCourse, startTrip
 import { type World, type Universe } from "./universe";
 import { type Body } from "./bodies";
 import { SHIP, hullAirDMs, hullAir } from "./ship";
-import { exiledFrom, departureLaw, navalTrafficControl, contrabandAboard } from "./trade/contraband";
-import { callOff } from "./favours";
+import { exiledFrom, departureLaw } from "./trade/contraband";
 import { systemNow, systemAtStart } from "./whereabouts";
 import { pilotCheck, WILD_LANDING, LANDING, UNHURRIED, DOCKING } from "./piloting";
 import { wildLanding, onWater } from "./landing";
@@ -102,24 +101,20 @@ export function courseTo(g0: GameState, crew: readonly CrewMember[], u: Universe
   if (atBaseStation(to)) {
     const a = baseAccess(gNow, here, to.body, crew, u);
     if (!a.ok) return `${bodyAt(to, bodies).name}: ${a.why}.`;
-    // A naval base's own traffic control may have the Navy inspect her (contraband.ts navalTrafficControl); the Navy's
-    // law is rolled once she is in (lawArrives), as a starport's is. An Admiral's favour may call it off (inspectionOff).
-    const name = bodyAt(to, bodies).name, ntc = to.body === "naval" ? inspectionOff(gNow, navalTrafficControl(gNow, u, name), "the Navy's inspection", here) : null;
-    if (ntc?.g) gNow = ntc.g;
-    trip = { ...trip, tcLog: (ntc?.log ?? `${name} cleared us in to dock.`).replace(/ to dock/, ` to dock, on the word of ${a.by}`),
-      ...(ntc?.customs ? { customs: true } : {}), ...(ntc ? { lawDue: name } : {}) };
+    // At a naval base the Navy's law, and any inspection, is rolled once she is in (contraband.ts lawArrives), as a starport's is.
+    const name = bodyAt(to, bodies).name;
+    trip = { ...trip, tcLog: `${name} cleared us in to dock, on the word of ${a.by}.`, ...(to.body === "naval" ? { lawDue: name } : {}) };
   }
   // Docking or landing at a starport: traffic control answers now, and a hold for a berth lengthens the trip.
   else if (isPort(to, bodies)) {
-    const tc = inspectionOff(gNow, trafficControl(gNow, u), "the customs inspection", here);
-    if (tc?.g) gNow = tc.g;
+    const tc = trafficControl(gNow, u);
     if (tc) {
       const extra = tc.hold * 3_600_000;
       trip = { ...trip, tcLog: tc.log, hours: trip.hours + tc.hold, realMs: trip.realMs + extra,
-        ...(tc.hold ? { berthHold: tc.hold, pad: tc.hold } : {}), ...(tc.customs ? { customs: true } : {}) };
+        ...(tc.hold ? { berthHold: tc.hold, pad: tc.hold } : {}) };
     }
     // The law: rolled once she is in (contraband.ts lawArrives, in arrivals), checked on the first arrival in a
-    // visit, searched if that goes badly or customs come aboard.
+    // visit, searched if that goes badly or she is inspected.
     trip = { ...trip, lawDue: true };
   }
   // A failed check's extra time, in game hours and in real time alike (as the berth hold above): game hours alone ran
@@ -167,16 +162,6 @@ export function courseTo(g0: GameState, crew: readonly CrewMember[], u: Universe
 }
 
 /**
-/**
- * Traffic control sending customs or the Navy aboard to inspect her (`what`), with goods aboard a search would find: an
- * Admiral's favour held in the polity calls it off under the standing order (favours.ts callOff), and the game comes
- * back with the favour spent. Otherwise as it was.
- */
-function inspectionOff<T extends { log: string; customs: boolean }>(g: GameState, tc: T | null, what: string, w: World): (T & { g?: GameState }) | null {
-  const off = tc?.customs ? callOff(g, w, `${what} called off as we came in`, contrabandAboard(g, w).length > 0) : null;
-  return tc && off ? { ...tc, customs: false, log: `${tc.log} An Admiral's favour called it off.`, g: off } : tc;
-}
-
 /** The Atmosphere code of a body in the system she is in (0 if it has none, or isn't found). */
 function atmOf(g: GameState, u: Universe, key: string | undefined): number {
   const b = key ? systemNow(g, u).bodies.find((x) => x.key === key) : undefined;

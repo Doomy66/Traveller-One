@@ -95,8 +95,8 @@ export interface Task {
   hud?: boolean;
   /** Its line on the HUD is an alert (HudLine): a scan that finished the system or found a base. Lost hull points are one anyway. */
   alert?: true;
-  /** A search or customs inspection on arrival (contraband.ts): what it found, logged and on the HUD when it ends, and any seizure and court case. */
-  found?: { log: string[]; court?: Court; seize?: string[] };
+  /** A search or customs inspection on arrival (contraband.ts): what it found, logged and on the HUD when it ends, and any seizure and court case; `more`, the hours of the thorough search that follows before the case is heard (trade/inspection.ts). */
+  found?: { log: string[]; court?: Court; seize?: string[]; more?: number };
   /** That search: what it will find is worked out again if goods are stowed before it ends (contraband.ts stow). */
   search?: import("./trade/contraband").SearchBy;
 }
@@ -188,7 +188,7 @@ export function fastForwardTo(g: GameState, end: number): GameState {
 }
 
 /** Customs going through the ship on arrival, and the port police searching her (contraband.ts arrivalLaw). */
-export const CUSTOMS = "Customs inspection", POLICE_SEARCH = "Port police searching the ship";
+export const CUSTOMS = "Customs inspection", POLICE_SEARCH = "Port police searching the ship", THOROUGH = "Customs searching the whole ship";
 
 /**
  * Customs or the port police going through the ship (house rule, the user's): until they are done she can't leave (a

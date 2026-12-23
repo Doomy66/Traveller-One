@@ -4,6 +4,7 @@
 import { cr, signed, esc, possessive } from "../shared/text";
 import type { GameState } from "../shared/game";
 import type { Universe, World } from "../shared/universe";
+import { inspectionChance } from "../shared/trade/inspection";
 import { fixerBriber, briber, isContraband, blackProspects, blackSaleValue, hasBlackMarket, contactAt, streetwise, fixerAt, searchChance, checkChance, finding, FIXER, streetwiseOf, searchParty, portSupplierDM, supplierTries, supplierDM, dealing, blackDealer, blackMarketOf, blackPurchasePct, doctorable, baseDoctoring, doctorAtBase, arrangedAt, policeCost, bribeLawDM, lookForSupplier, doctorLists, arrangePolice, hireFixer, buyBlack, sellBlack } from "../shared/trade/contraband";
 import { S } from "./session";
 import { canTrade, resaleBlock, stolenBlock } from "../shared/trade/market";
@@ -110,7 +111,7 @@ export function blackHtml(d: Dealings): { top: string; bottom: string } {
   const sec = portSecurityOf(here);
   const pct = (where: "hold" | "compartment" | "fuel") => `${Math.round(searchChance(g, here, sec.searchDM, where, u) * 100)}%`;
   const risk = `<p>Law Level <b>${law}</b>. Banned here: the illegal goods (banned everywhere)${law >= 3 ? ", and Advanced Weapons (military weapons, banned from Law Level 3)" : ""}.
-    The starport keeps its own law, Law Level ${portLawOf(here)}, with ${esc(sec.name)}${sec.force ? `: its police check ${Math.round(checkChance(g, here, u) * 100)}% of ships on their first approach; a search finds contraband in the hold ${pct("hold")} of the time${comp.concealed ? `, in the concealed compartments ${pct("compartment")}` : ""}${comp.fuel ? `, in the fuel tank compartments ${pct("fuel")}` : ""}` : ": nobody checks or searches ships there"}.</p>`;
+    The starport keeps its own law, Law Level ${portLawOf(here)}, with ${esc(sec.name)}${sec.force ? `: ${Math.round(inspectionChance(g, here, u) * 100)}% chance of an inspection as we arrive, and ${Math.round(checkChance(g, here, u) * 100)}% of a police check; a search finds contraband in the hold ${pct("hold")} of the time${comp.concealed ? `, in the concealed compartments ${pct("compartment")}` : ""}${comp.fuel ? `, in the fuel tank compartments ${pct("fuel")}` : ""}` : ": nobody checks or searches ships there"}.</p>`;
   let contact: string;
   if (atBase) contact = `<p>The corsair base deals openly in what is illegal everywhere: no supplier to find, no fixer, no police, no search. ${esc(ours.name)} deals for us.</p>`;
   else if (c && finding(g)) contact = `<p>${c.via === "fixer" ? "Meeting the fixer" : `${esc(c.who)} is asking around for a supplier`}. The bridge HUD can fast-forward.</p>`;
