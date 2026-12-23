@@ -278,6 +278,9 @@ export function mountSystemView(
     showZoom();
 
     ctx.clearRect(0, 0, w, h);
+    // Every dashed line and ring moves along itself, the key's too (the user's, 23 December 2026: they turned only while
+    // a body was picked, the line to it having set this for the rest).
+    ctx.lineDashOffset = -t * 20;
     // Labels drawn this frame (bodies first), so traffic names keep clear of them.
     const taken: { x: number; y: number; w: number; more: number; label?: string; colour?: string }[] = [];
     ship = shipAt();
@@ -563,7 +566,7 @@ export function mountSystemView(
           const [sx, sy] = project(ship.x, ship.y);
           ctx.strokeStyle = "#ffc96b"; ctx.lineWidth = 1.5;
           ctx.beginPath(); ctx.arc(cx, cy, 9, 0, Math.PI * 2); ctx.stroke();
-          ctx.setLineDash([5, 6]); ctx.lineDashOffset = -t * 20;
+          ctx.setLineDash([5, 6]);
           ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(cx, cy); ctx.stroke();
           ctx.setLineDash([]); ctx.lineWidth = 1;
         }
@@ -619,7 +622,6 @@ export function mountSystemView(
         const [tx, ty] = project(selected.x, selected.y);
         ctx.strokeStyle = "#7dffb0";
         ctx.setLineDash([8, 7]);
-        ctx.lineDashOffset = -t * 20;
         ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(tx, ty); ctx.stroke();
         ctx.setLineDash([]);
       }

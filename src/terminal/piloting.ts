@@ -13,7 +13,7 @@ import { clockHours, periodOf } from "../shared/calendar";
 import { spot } from "../shared/whereabouts";
 import { starportOf } from "../shared/starport";
 import { portSecurityOf } from "../shared/bases";
-import { isStation, type Body } from "../shared/bodies";
+import { centreOf, isStation, type Body } from "../shared/bodies";
 import { lackNote, fuelButtons, fuelSplit, wireFuel } from "./fuelview";
 import { mountSystemView, frameCourse } from "./systemview";
 import { progress, positionOf, manoeuvre, destination, LOCAL_KM, clearHere, describe, pathState } from "../shared/travel";
@@ -243,5 +243,11 @@ export function piloting(): () => void {
   render(null);
   showEta();
   V.tickPanel = showEta;
-  return mountSystemView(view, system, bodies, { ...mapOptions(c), onSelect: render, onContact: (id) => { V.pilotContact = id; if (id) render(null); } });
+  // A body clicked is the Planet tab's too (the user's, 23 December 2026: it changed only sometimes); not one the map
+  // only shows again as it is drawn, or an old pick would come back over a course set since.
+  let drawn = false;
+  const onSelect = (b: Body | null) => { if (drawn) V.planetPick = b ? { at: g.at, body: centreOf(b).key } : null; render(b); };
+  const unmount = mountSystemView(view, system, bodies, { ...mapOptions(c), onSelect, onContact: (id) => { V.pilotContact = id; if (id) render(null); } });
+  drawn = true;
+  return unmount;
 }

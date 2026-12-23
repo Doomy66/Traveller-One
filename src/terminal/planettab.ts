@@ -30,13 +30,8 @@ import { writeLive } from "./html";
 import type { Desk } from "./desk";
 import { siteHtmlNow, wireSite, beltLogHtml } from "./beltview";
 
-/** The body picked on the Planet tab (its key), kept while the station is revisited; none, the one the ship is at. */
-let planetPick: string | null = null, planetPickAt = "";
-
-/** A body picked belongs to its system: in another, the tab starts with where the ship is. */
-export function planetAt(at: string): void {
-  if (planetPickAt !== at) { planetPick = null; planetPickAt = at; }
-}
+/** The body picked in this system (view.ts), if any: one picked in another is no pick here. */
+const pickHere = (g: GameState): string | null => (V.planetPick?.at === g.at ? V.planetPick.body : null);
 
 /** A landing site being read off the Planet map (landing.ts), until the worker answers. */
 let markReading = false;
@@ -66,12 +61,12 @@ export function beltBody(u: Universe): Body | null {
 /** Marks a landing site at a point of the Planet map (set while the Planet tab is drawn), `near` a settlement if it is one. */
 let markSpot: (x: number, y: number, near?: string) => void = () => {};
 
-/** The Planet tab: the world the ship is at, or the one picked, its map drawn by the surface worker as soon as it is ready. */
+/** The Planet tab: the world the ship is at or bound for, or the one picked, its map drawn by the surface worker as soon as it is ready. */
 export function planetSheet(d: Desk): void {
   const { u, here, sheet } = d;
   const g = S.game!, { system, bodies } = systemAtStart(g, u);
-  sheet.innerHTML = planetHtml(u, here, g, system, bodies, planetPick);
-  const shown = planetShown(g, bodies, planetPick);
+  sheet.innerHTML = planetHtml(u, here, g, system, bodies, pickHere(g));
+  const shown = planetShown(g, bodies, pickHere(g));
   // A landing site (landing.ts): the ground read at a point of the map and marked for the pilot; `near`, a settlement's.
   markSpot = (x, y, near) => {
     markReading = true; d.showSide();
@@ -86,7 +81,7 @@ export function planetSheet(d: Desk): void {
   // A click on the map reads the ground there and marks it for the pilot.
   const m = g.ship.mark, marked = m && m.at === here.at && m.body === shown.key ? { x: m.x, y: m.y } : null;
   const hb = hiddenBaseBody(here, bodies);
-  drawPlanetMap(sheet, g, system, bodies, planetPick, notesOf(shown.seed ? savedWorldOf(u, here, shown.seed) : undefined), {
+  drawPlanetMap(sheet, g, system, bodies, pickHere(g), notesOf(shown.seed ? savedWorldOf(u, here, shown.seed) : undefined), {
     mark: marked,
     base: hb?.key === shown.key,
     // Landed on it: at the spot marked (landing.ts) or at its starport; at the water's edge or on the ice, nowhere kept.
@@ -188,7 +183,7 @@ function beltPage(d: Desk, g: GameState, system: StarSystem, bodies: Body[], sho
 export function planetSide(d: Desk): void {
   const { u, here, side, status } = d;
   const g = S.game!, { system, bodies } = systemAtStart(g, u), belting = V.sensorsSheet === "belt";
-  const shown = (belting ? beltBody(u) : null) ?? planetShown(g, bodies, planetPick);
+  const shown = (belting ? beltBody(u) : null) ?? planetShown(g, bodies, pickHere(g));
   // The detailed scan (scan.ts): the worlds whose scan holds show their settlements on the map.
   showScans(bodies.filter((b) => b.seed && lastScan(g.ship.scans, b.seed, g.date)?.holds).map((b) => b.seed!));
   // Hidden corsair bases found here (corsair.ts): on the map for good.
@@ -231,6 +226,6 @@ export function planetSide(d: Desk): void {
   // Belt tab, prospecting for a new field.
   const lower = belting && shown.kind === "belt" ? "" : S.game!.ship.jump ? `<p class="note">In Jump Space.</p>` : belting ? "" : bodiesHtml(S.game!, bodies, shown);
   if (writeLive(status, lower)) {
-    for (const li of status.querySelectorAll<HTMLElement>("li[data-body]")) li.addEventListener("click", () => { planetPick = li.dataset.body!; pickForPiloting(S.game!, planetPick); d.redraw(); });
+    for (const li of status.querySelectorAll<HTMLElement>("li[data-body]")) li.addEventListener("click", () => { const body = li.dataset.body!; V.planetPick = { at: S.game!.at, body }; pickForPiloting(S.game!, body); d.redraw(); });
   }
 }

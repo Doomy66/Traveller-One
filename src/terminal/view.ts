@@ -18,6 +18,11 @@ export const V: {
   pilotContact: string | null;
   /** Another system Piloting is showing (a hex), looked at from afar; null for the ship's own. */
   pilotView: string | null;
+  /**
+   * The body the Planet tab shows (its key, in the system at hex `at`): the last clicked there or on Piloting's map. A
+   * course set drops it (helm.ts): none, the tab follows the ship, to where she is bound or where she is.
+   */
+  planetPick: { at: string; body: string } | null;
   /** The outcome of the last encounter settled (salvage found, a rescue's reward), shown at Piloting until dismissed. */
   eventResult: { title: string; lines: string[]; until?: number; work?: string; hours?: number; find?: string } | null;
   /** Which of the Comms panels is shown. */
@@ -37,6 +42,6 @@ export const V: {
    */
   settingsTab: "prefs" | "game" | "about";
 } = {
-  universeNote: "Reading the universe…", tickPanel: null, astroFocus: null, longCourseTo: null, pilotContact: null, pilotView: null, eventResult: null,
+  universeNote: "Reading the universe…", tickPanel: null, astroFocus: null, longCourseTo: null, pilotContact: null, pilotView: null, planetPick: null, eventResult: null,
   commsPanel: "market", missionPick: null, sensorsTarget: null, sensorsHail: null, sensorsSheet: "plot", adminTab: "accounts", settingsTab: "prefs",
 };

@@ -22,7 +22,7 @@ import { now } from "../shared/gameclock";
 import type { Desk } from "./desk";
 import { lastFightHtml, showFight, dropFight } from "./fightview";
 import { showPort, leavePort } from "./porttab";
-import { planetAt, beltBody, planetSheet, planetSide } from "./planettab";
+import { beltBody, planetSheet, planetSide } from "./planettab";
 import { weaponsStatusHtml, readinessHtml, trafficSide, showLocal } from "./localtab";
 
 /**
@@ -34,7 +34,6 @@ export function sensors(): () => void {
   if (fight) { showFight(fight); return () => {}; }
   dropFight();
   const u = S.universe!, here = hereOf(u, S.game!);
-  planetAt(here.at);
   const outer = document.createElement("section");
   outer.className = "view weapons-view";
   const view = document.createElement("div");

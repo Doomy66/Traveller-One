@@ -3,6 +3,7 @@
  */
 import { samePlace, changeCourse, tripHours, type Location } from "../shared/travel";
 import { S } from "./session";
+import { V } from "./view";
 import { esc } from "../shared/text";
 import { travelLabel } from "@planethex/gen/travel";
 import { courseBlock, courseTo } from "../shared/course";
@@ -44,5 +45,7 @@ export function setCourse(to: Location): void {
   if (typeof r === "string") { showMessage(r); return; }
   // Show the ship and where it's going, both in view, as the course is set.
   if (r.aim) frameCourse(r.aim);
+  // The Planet tab goes with her, whatever was picked before (the user's, 23 December 2026: it kept to an old pick).
+  V.planetPick = null;
   writeGame(r.g);
 }

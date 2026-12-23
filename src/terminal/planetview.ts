@@ -38,9 +38,9 @@ export function planetHere(g: GameState, bodies: readonly Body[]): Body {
   return centreOf(at);
 }
 
-/** The body the Planet tab shows: one picked in its list (by key), else the one the ship is at. */
+/** The body the Planet tab shows: one picked there or on Piloting's map (by key), else the one the ship is bound for, else the one she is at. */
 export function planetShown(g: GameState, bodies: readonly Body[], pick: string | null): Body {
-  return (pick ? bodies.find((b) => b.key === pick && !isStation(b)) : undefined) ?? planetHere(g, bodies);
+  return (pick ? bodies.find((b) => b.key === pick && !isStation(b)) : undefined) ?? (g.ship.trip ? centreOf(bodyAt(g.ship.trip.to, bodies)) : planetHere(g, bodies));
 }
 
 /** The page for the body: its name and its map, the whole width (filled by drawPlanetMap); what is known of it is on the right. */
