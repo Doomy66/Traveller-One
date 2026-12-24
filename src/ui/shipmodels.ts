@@ -61,6 +61,7 @@ export function modelOfDesign(type: string): Model | null {
   if (t.includes("shibash")) return "Shibash";
   if (t.includes("x-boat") || t.includes("express boat")) return "XBoat";
   if (t.includes("farstrider")) return null; // 400 tons, and no Scout/Courier: her floor plan makes her hull (planhull.ts)
+  if (t.includes("mithgiladan")) return null; // 200 tons with slanted sides, and no Free Trader: her floor plan makes her hull too
   if (t.includes("scout") || t.includes("courier")) return "Scout";
   if (t.includes("safari")) return "SafariShip";
   if (t.includes("yacht")) return "Yacht";
