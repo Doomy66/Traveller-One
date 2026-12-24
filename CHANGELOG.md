@@ -1,5 +1,63 @@
 # Changelog
 
+## 2.2.3, 2026-12-24
+
+**The big changes, in brief**
+
+- **Corsairs remember you**: one standing with all their bases, earned and lost by what you do.
+- **Inspections** by High Guard's rules, and favours spent only when they're needed.
+- **A faster ship finishes jobs early**: they are timed for a Jump-2 ship, whatever you fly.
+- **Red Zones** are closed to travel, and trade lanes go round them.
+- **Sharper worlds**, and finer ground when landed.
+
+Games saved in earlier versions still load.
+
+### Corsair bases
+
+- **Your standing with the corsairs** runs from −10 to +10 and fades a point every
+  90 days. Jobs done for them, stolen ships and goods sold to them, and a Warning
+  out on you raise it. Beating pirates and jobs done against them lower it. Admin's
+  Law tab shows it.
+- **Well liked**, they pay 3% for a stolen ship, not 2%, and work is easier to
+  find. **Disliked**, you pay a toll to land and get no work. **Hated**, you can't
+  land, and the ships of a base you have found come out after you.
+- **Hiring at a base**: one to three people a week, mostly rogues and drifters.
+- **Captured pirates** may give away the system of a base you haven't found.
+
+### The law
+
+- **Inspections** at a starport or naval base are rolled once a visit, by High
+  Guard's rules. The higher the Tech Level, the sooner they are done. Your renown
+  counts against one, and your best Diplomat can talk a routine one away.
+- **An Admiral's favour** goes on a search or a police boarding only if it would
+  have found something.
+- **Law Level 6 or more**: no landing in the wilds, for fuel or anything else,
+  except at a corsair base.
+
+### Jobs and travel
+
+- **Jobs** are found, timed and paid for as for a Jump-2, Thrust-2 ship. Those from
+  naval and scout bases have a tenth longer.
+- **Red Zones**: courses can't stop there. What is there is local craft, a patrol,
+  and now and then a ship running dark.
+- **Trade lanes**, a switch on Astrogation's map, left of the zoom: turn it off and
+  courses take the shortest way.
+
+### Worlds and ships
+
+- **A system's main world** has a map at twice the detail, with clouds and city
+  lights to match. The first visit takes a few seconds longer to draw it.
+- **The ground when landed** has four times the detail.
+- **The Mithgiladan Trader**, a new design from the Ship Designer, turns up among
+  the Far Traders.
+- **The Ship Designer** draws slanted walls and rooms on floor plans.
+- **The Planet tab** gives a scan's date in green if it was close enough to show a
+  corsair base, amber if not.
+
+### Put right
+
+- **Stripes** on a port building's wall when the sun was low are gone.
+
 ## 2.2.2, 2026-12-23
 
 **The big changes, in brief**
