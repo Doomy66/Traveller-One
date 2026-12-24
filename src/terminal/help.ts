@@ -82,11 +82,12 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         crashes her, holed and stuck until dug free. Before landing, <b>Search for a safe site</b> has the sensor
         operator look for firm ground near the mark (a Difficult (10+) Electronics (sensors) check, 2D &times; 10
         minutes, DM-2 for each search already made round the same mark); found, the landing is Routine (6+). There is
-        no port in the wilds: no trade, fuel or crew.</li>
+        no port in the wilds: no trade, fuel or crew. A world of Law Level 6 or more keeps ships to its port, so there
+        is no landing in the wilds there, for fuel or anything else, except at a corsair base.</li>
         <li><b>Fuel from the wild:</b> with fuel scoops, go into orbit round a gas giant to skim it: the Deep
         (quickest, Pilot DM-2), the Shallows (twice as long, DM-1) or the Extreme Shallows (ten times as long, no DM).
         Each layer crossed is a Pilot check, and a ship bounced back can be damaged. On a world or moon with water or
-        ice and no good port, "Wild refuelling: land on" sets down in the wilds to pump water aboard, from orbit or
+        ice, no good port and a Law Level of 5 or less, "Wild refuelling: land on" sets down in the wilds to pump water aboard, from orbit or
         straight from its starport; once landed, the
         pumping is started at Piloting or Engineering. Both give unrefined fuel. A ship exiled from a world's port can do
         this there too.</li>
@@ -586,7 +587,8 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         one holds, <b>Scan again</b> repeats it, and one that fails leaves the scan before standing. Each scan counts
         the system's bodies scanned and those left: a world or moon only once scanned closely enough to show a corsair
         base (Effect 4+), a gas giant, belt or station by any scan that works. Piloting's map marks each body scanned
-        with a dashed violet ring.</li>
+        with a dashed violet ring, and the Planet tab's list gives the date: green if scanned closely enough to show a
+        corsair base, amber if not.</li>
         <li><b>Corsair bases:</b> a scan with Effect 4+ finds a corsair base hidden on that body, if there is one (the
         book has them at class D, E and X ports). One that works with less says it was too rough to show a base,
         whether there is one or not. A base rumour reads "searched: none found" once every world and moon in its

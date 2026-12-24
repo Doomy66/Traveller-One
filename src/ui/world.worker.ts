@@ -1,15 +1,15 @@
 /**
  * Draws a world's surface off the main thread. PlanetHex makes the world from its
- * seed and profile and its colours are worked out pixel by pixel: about three
- * seconds a world at 1024 px, which on the bridge's own thread froze the picture
- * for up to a second at a time, world after world, for the first minutes in every
- * system (the worlds are drawn ahead, loop.ts). Here it holds nothing up.
+ * seed and profile and its colours are worked out pixel by pixel, which on the
+ * bridge's own thread froze the picture for up to a second at a time, world after
+ * world, for the first minutes in every system (the worlds are drawn ahead,
+ * loop.ts). Here it holds nothing up.
  *
- * The pixels are those of PlanetHex's own plate (io/export/plate.ts, renderPlates):
- * the loop below is that one, less the height plate and the PNGs the bridge never
- * used. PlanetHex's cannot run here as it is (it encodes through a canvas on the
- * page), so if its plate changes this must follow; world.ts checks one against the
- * other when developing with VITE_CHECK_PLATE=1.
+ * The world is PlanetHex's own, coloured as its plate is (io/export/plate.ts,
+ * renderPlates), with its craters, which its globe shows and its plate leaves out.
+ * A picture wider than SHARP_PAST is read twice as finely: its heights carried on
+ * down past the field PlanetHex builds (gen/field.ts openHeightField, the same
+ * heights where they meet).
  */
 import { cloudMap, worldSurface } from "./surface";
 import { errText } from "../shared/text";
@@ -115,9 +115,8 @@ export interface PlateDone {
   error?: string;
 }
 
-/** The lattice PlanetHex's plate reads heights from (plate.ts, SAMPLE_SIZE). */
-const SAMPLE_SIZE = 128;
-const FACE_POINTS = ((SAMPLE_SIZE + 1) * (SAMPLE_SIZE + 2)) / 2;
+/** The lattice heights are read from, steps a face edge: PlanetHex's plate's (plate.ts, SAMPLE_SIZE), and twice that for a picture wider than SHARP_PAST. */
+const SAMPLE_SIZE = 128, SHARP_PAST = 1024;
 const at = (i: number, j: number): number => (i * (i + 1)) / 2 + j;
 const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
 
@@ -126,27 +125,34 @@ function draw(job: PlateJob): PlateDone {
   const { detail, surface } = worldSurface(job.seed, job.uwp, job.name, job.settings);
   const shade = shaderFor(surface, "orbital");
 
-  const table = new Float64Array(20 * FACE_POINTS);
+  const steps = job.width > SHARP_PAST ? SAMPLE_SIZE * 2 : SAMPLE_SIZE, FACE_POINTS = ((steps + 1) * (steps + 2)) / 2;
+  const table = new Float64Array(20 * FACE_POINTS), deeper = openHeightField(job.seed, surface.options);
+  const built = Math.max(1, steps / surface.field.latticeSize);
   for (let face = 0; face < 20; face++) {
     const base = face * FACE_POINTS;
-    for (let i = 0; i <= SAMPLE_SIZE; i++) for (let j = 0; j <= i; j++) table[base + at(i, j)] = surface.field.sample(face, i, j, SAMPLE_SIZE);
+    for (let i = 0; i <= steps; i++) for (let j = 0; j <= i; j++) {
+      const h = i % built === 0 && j % built === 0 ? surface.field.sample(face, i, j, steps) : deeper.heightAt(face, steps, i, j);
+      table[base + at(i, j)] = h + surface.craters.offsetAt(face, steps, i, j);
+    }
   }
 
   const width = job.width, height = Math.round(width / 2);
   const colour = new Uint8ClampedArray(new ArrayBuffer(width * height * 4));
   // Each pixel's height and each row's ice, kept for the relief, the water and the lights below.
   const hmap = new Float32Array(width * height), icedRow = new Uint8Array(height);
+  // A row is one latitude, and has far fewer heights than pixels: each colour is worked out once, for a pair of rows (a
+  // sixth of a degree), with the ice apart.
+  let cache = new Map<number, readonly [number, number, number]>();
   for (let y = 0; y < height; y++) {
+    if (y % 2 === 0) cache = new Map();
     const lat = (0.5 - (y + 0.5) / height) * Math.PI;
     const cosLat = Math.cos(lat), sinLat = Math.sin(lat);
     const iced = isIced(surface.caps, sinLat);
     icedRow[y] = iced ? 1 : 0;
-    // A row is one latitude, and has far fewer heights than pixels: each colour is worked out once.
-    const cache = new Map<number, readonly [number, number, number]>();
     for (let x = 0; x < width; x++) {
       const lon = ((x + 0.5) / width - 0.5) * 2 * Math.PI;
-      const found = locate([cosLat * Math.cos(lon), sinLat, cosLat * Math.sin(lon)], SAMPLE_SIZE);
-      const i0 = Math.min(SAMPLE_SIZE - 1, Math.max(0, Math.floor(found.i)));
+      const found = locate([cosLat * Math.cos(lon), sinLat, cosLat * Math.sin(lon)], steps);
+      const i0 = Math.min(steps - 1, Math.max(0, Math.floor(found.i)));
       const j0 = Math.min(i0, Math.max(0, Math.floor(found.j)));
       const u = clamp01(found.i - i0), v = clamp01(found.j - j0);
       const base = found.face * FACE_POINTS;
@@ -156,7 +162,7 @@ function draw(job: PlateJob): PlateDone {
         : (1 - u) * corner(i0, j0) + (u - v) * corner(i0 + 1, j0) + v * corner(i0 + 1, j0 + 1);
       h = h < 0 ? 0 : h > 1 ? 1 : h;
       hmap[y * width + x] = h;
-      const key = Math.round(h * 4096);
+      const key = Math.round(h * 4096) * 2 + (iced ? 1 : 0);
       let rgb = cache.get(key);
       if (!rgb) { rgb = parseRgb(shade(h, sinLat, iced)); cache.set(key, rgb); }
       const p = (y * width + x) * 4;
@@ -228,6 +234,8 @@ function cityLights(job: PlateJob, surface: ReturnType<typeof buildSurface>, peo
   const shares = populationShares(wanted, people);
   const cw = job.clouds, ch = cw / 2, out = new Uint8ClampedArray(new ArrayBuffer(cw * ch));
   const glow = tl < 7 ? 0.55 : 1;
+  // Each light this many pixels out from its middle, so it is the same size on the world however fine the map.
+  const reach = Math.max(1, Math.round(cw / 512));
   let lit = false;
   [...taken, ...sites].forEach((cell, rank) => {
     const mag = Math.log10(Math.max(1, shares[rank] ?? 0));
@@ -245,11 +253,11 @@ function cityLights(job: PlateJob, surface: ReturnType<typeof buildSurface>, peo
       // On dry land only, and not on the ice.
       if (hmap[hy * width + hx]! <= sea || icedRow[hy]) continue;
       const x0 = Math.floor(u * cw), y0 = Math.min(ch - 1, Math.floor(v * ch)), power = (d === 0 ? 255 : 90 + rnd() * 150) * glow;
-      for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
+      for (let j = -reach; j <= reach; j++) for (let i = -reach; i <= reach; i++) {
         const y = y0 + j;
         if (y < 0 || y >= ch) continue;
         const q = y * cw + ((x0 + i + cw) % cw);
-        out[q] = Math.min(255, out[q]! + power * (i === 0 && j === 0 ? 1 : i === 0 || j === 0 ? 0.45 : 0.2));
+        out[q] = Math.min(255, out[q]! + power * 0.45 ** ((i * i + j * j) / (reach * reach)));
       }
       lit = true;
     }
@@ -401,7 +409,7 @@ function drawNet(job: PlateJob): PlateDone {
  * PLATES_VERSION whenever anything here, in portground.ts or in giantplate.ts changes what is drawn; PlanetHex's own
  * changes need no bump only if its seeds and profiles still draw the same worlds (else bump it for those too).
  */
-const PLATES_VERSION = 2, PLATES_KEPT = 150, BIG = ["colour", "cloud", "detail", "lights"] as const;
+const PLATES_VERSION = 3, PLATES_KEPT = 150, BIG = ["colour", "cloud", "detail", "lights"] as const;
 let platesDb: Promise<IDBDatabase | null> | undefined;
 const openPlates = (): Promise<IDBDatabase | null> => platesDb ??= new Promise((done) => {
   try {

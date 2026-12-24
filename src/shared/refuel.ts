@@ -60,13 +60,22 @@ export function withLack(sells: "refined" | "unrefined" | null, lacks: Lacks | u
  */
 export const portFuelReachable = (uwp: string, seed: string): boolean => hullAir(digit(uwp, 2)).can || starportOf(uwp, seed).highport;
 
+/**
+ * Why a world's law bars landing away from its port, or null: at Law Level 6+ its authorities keep ships to the port, for
+ * fuel or anything else (house rule, the user's, 23 December 2026). A corsair base's field answers to no law (course.ts).
+ */
+export function lawBarsWild(b: Body): string | null {
+  const law = b.uwp ? digit(b.uwp, 6) : 0;
+  return law >= 6 ? `${possessive(b.name)} Law Level is ${law}: its authorities keep ships to the port` : null;
+}
+
 /** Whether a body can be wild-refuelled, and if so from water or ice; or why not. */
 export function wildWater(b: Body, system: StarSystem, portSells = true): { kind: "water" | "ice" } | { why: string } | null {
   if (!b.uwp || !b.seed || (b.kind !== "world" && b.kind !== "moon") || digit(b.uwp, 1) === 0) return null;
   if (digit(b.uwp, 3) < 1) return null;
-  const port = b.uwp[0]!.toUpperCase(), law = digit(b.uwp, 6);
+  const port = b.uwp[0]!.toUpperCase(), barred = lawBarsWild(b);
   if (portSells && "ABCF".includes(port)) return { why: `${b.name} has a ${"ABC".includes(port) ? `class ${port} starport` : "good spaceport"}: ships take on fuel there, not in the wilds` };
-  if (law >= 6) return { why: `${possessive(b.name)} Law Level is ${law}: its authorities keep ships to the port` };
+  if (barred) return { why: barred };
   const air = hullAir(digit(b.uwp, 2));
   if (!air.can) return { why: air.why! };
   const index = b.kind === "moon" && b.parent ? b.parent.orbit.index : b.orbit.index;

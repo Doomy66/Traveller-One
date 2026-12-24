@@ -88,8 +88,15 @@ export function portSeedOf(seed: string): number {
  * itself is what is being changed, unless the page's address says ?platecache.
  */
 const KEEP_PLATES = !import.meta.env.DEV || new URLSearchParams(location.search).has("platecache");
+/** A world's map, pixels round it (half as many pole to pole), and its clouds' and lights'. */
 const PLATE = 1024;
 const CLOUDS = 512;
+/** The system's main world, the one she calls at, has them this many times as fine: about 5 s to draw in place of 1.5, and four times the memory. */
+const MAIN_SHARPER = 2;
+const plateSize = (w: Body): { across: number; clouds: number } => {
+  const k = w.main ? MAIN_SHARPER : 1;
+  return { across: PLATE * k, clouds: CLOUDS * k };
+};
 
 /** What a world's surface is made from: its colours, its cloud layer's alpha (or none), and two facts about it. */
 interface Plate {
@@ -141,16 +148,17 @@ function platesOffThread(): Worker | null {
 
 /** A world's surface, drawn here on the main thread by PlanetHex's own plate: the fallback, and the reference. */
 async function plateHere(w: Body, settings: { orbitAu: number; luminosity: number }, port = false): Promise<Plate> {
+  const { across, clouds } = plateSize(w);
   const { detail, surface: surf } = worldSurface(w.seed!, w.uwp!, w.name, settings);
-  const { colour } = await renderPlates(surf, shaderFor(surf, "orbital"), { width: PLATE });
+  const { colour } = await renderPlates(surf, shaderFor(surf, "orbital"), { width: across });
   const bitmap = await createImageBitmap(colour);
   const canvas = document.createElement("canvas");
-  canvas.width = PLATE; canvas.height = PLATE / 2;
+  canvas.width = across; canvas.height = across / 2;
   const cctx = canvas.getContext("2d", { willReadFrequently: true })!;
-  cctx.drawImage(bitmap, 0, 0, PLATE, PLATE / 2);
+  cctx.drawImage(bitmap, 0, 0, across, across / 2);
   bitmap.close();
-  const cloud = cloudMap(surf.clouds, CLOUDS);
-  const data = cctx.getImageData(0, 0, PLATE, PLATE / 2).data;
+  const cloud = cloudMap(surf.clouds, clouds);
+  const data = cctx.getImageData(0, 0, across, across / 2).data;
   return { colour: new Uint8ClampedArray(data.buffer.slice(0) as ArrayBuffer), cloud, detail: null, lights: null, diameterKm: detail.diameterKm, rotationHours: detail.rotationHours,
     port: port ? portGround(w.seed!, w.uwp!, w.name, settings, surf) : null };
 }
@@ -161,7 +169,8 @@ async function plateOf(w: Body, settings: { orbitAu: number; luminosity: number 
   // The ground round the starport as well, for the main world (the only one with a port to land at).
   const port = !!w.main;
   if (!wk) return plateHere(w, settings, port);
-  const job: PlateJob = { id: ++plateJobs, seed: w.seed!, uwp: w.uwp!, name: w.name, settings, width: PLATE, clouds: CLOUDS, port, cache: KEEP_PLATES };
+  const { across, clouds } = plateSize(w);
+  const job: PlateJob = { id: ++plateJobs, seed: w.seed!, uwp: w.uwp!, name: w.name, settings, width: across, clouds, port, cache: KEEP_PLATES };
   try {
     const d = await new Promise<PlateDone>((done, failed) => { waiting.set(job.id, { done, failed }); wk.postMessage(job); });
     if (!d.colour) throw new Error("no surface came back");
@@ -184,43 +193,35 @@ export async function lookOf(scene: B.Scene, system: StarSystem, w0: Body): Prom
   const settings = worldSettings(system, w.orbit.index);
   const profile = parseUwp(w.uwp);
   const belt = profile?.size === 0;
+  const { across, clouds } = plateSize(w);
 
   const t0 = performance.now();
   const plate = await plateOf(w, settings);
   if (import.meta.env.DEV) {
-    console.log(`[bridge] ${w.name}'s surface drawn at ${PLATE} px in ${(performance.now() - t0).toFixed(0)} ms${plateWorker ? ", off the main thread" : ""}`);
-    // VITE_CHECK_PLATE=1 (or ?checkplate on the page's address): the worker's surface against PlanetHex's own, pixel for pixel.
-    if ((import.meta.env.VITE_CHECK_PLATE || new URLSearchParams(location.search).has("checkplate")) && plateWorker) {
-      const ref = await plateHere(w, settings);
-      let differ = 0;
-      for (let i = 0; i < ref.colour.length; i++) if (ref.colour[i] !== plate.colour[i]) differ++;
-      let cloudsDiffer = (ref.cloud === null) !== (plate.cloud === null) ? -1 : 0;
-      if (ref.cloud && plate.cloud) for (let i = 0; i < ref.cloud.length; i++) if (ref.cloud[i] !== plate.cloud[i]) cloudsDiffer++;
-      console.log(`[perf] plate check ${w.name}: ${differ} of ${ref.colour.length} colour values differ, ${cloudsDiffer} of the clouds'`);
-    }
+    console.log(`[bridge] ${w.name}'s surface drawn at ${across} px in ${(performance.now() - t0).toFixed(0)} ms${plateWorker ? ", off the main thread" : ""}`);
   }
   const detail = { diameterKm: plate.diameterKm, rotationHours: plate.rotationHours };
 
-  const surface = new B.DynamicTexture(`world-${w.key}`, { width: PLATE, height: PLATE / 2 }, scene, true);
+  const surface = new B.DynamicTexture(`world-${w.key}`, { width: across, height: across / 2 }, scene, true);
   // Round the world and on: the shader slides the clouds (and a giant's bands) along it.
   surface.wrapU = B.Texture.WRAP_ADDRESSMODE;
   const ctx = surface.getContext() as unknown as CanvasRenderingContext2D;
-  const ground0 = new ImageData(plate.colour, PLATE, PLATE / 2);
+  const ground0 = new ImageData(plate.colour, across, across / 2);
   ctx.putImageData(ground0, 0, 0);
   // The band between the tropics again on a canvas of the processor's own, to take the ground's colour
   // from (below). Reading it back from the surface's canvas, which the GPU draws, waited on the GPU:
   // 2.5 seconds a world on the T600 under its power limit, the picture frozen the while.
   const band = document.createElement("canvas");
-  band.width = PLATE; band.height = PLATE / 4;
+  band.width = across; band.height = across / 4;
   const bctx = band.getContext("2d", { willReadFrequently: true })!;
-  bctx.putImageData(ground0, 0, -PLATE / 8);
+  bctx.putImageData(ground0, 0, -across / 8);
 
   // Cloud cover from PlanetHex's cloud model, sampled the plate's way round: a map of its own (the veil, below), laid
   // over the ground by the world's shader, where it drifts and casts shadows. (A separate cloud shell sat too close to
   // the surface for the depth buffer at this distance, and flickered.) Here only over the band the ground's colour is
   // taken from, as it always was.
   if (plate.cloud) {
-    const cw = CLOUDS, ch = CLOUDS / 2;
+    const cw = clouds, ch = clouds / 2;
     const layer = document.createElement("canvas");
     layer.width = cw; layer.height = ch;
     // The processor's too (it is copied to the band above, and a GPU canvas would be read back for that).
@@ -231,7 +232,7 @@ export async function lookOf(scene: B.Scene, system: StarSystem, w0: Body): Prom
       img.data[i * 4 + 3] = plate.cloud[i]!;
     }
     lctx.putImageData(img, 0, 0);
-    bctx.drawImage(layer, 0, -PLATE / 8, PLATE, PLATE / 2);
+    bctx.drawImage(layer, 0, -across / 8, across, across / 2);
   }
   surface.update();
   const mapOf = (name: string, w: number, h: number, fill: (px: Uint8ClampedArray) => void): B.DynamicTexture => {
@@ -243,9 +244,9 @@ export async function lookOf(scene: B.Scene, system: StarSystem, w0: Body): Prom
     tex.update();
     return tex;
   };
-  const detailTex = plate.detail ? mapOf("detail", PLATE, PLATE / 2, (px) => px.set(plate.detail!)) : null;
-  const veil = plate.cloud || plate.lights ? mapOf("veil", CLOUDS, CLOUDS / 2, (px) => {
-    for (let i = 0; i < CLOUDS * (CLOUDS / 2); i++) {
+  const detailTex = plate.detail ? mapOf("detail", across, across / 2, (px) => px.set(plate.detail!)) : null;
+  const veil = plate.cloud || plate.lights ? mapOf("veil", clouds, clouds / 2, (px) => {
+    for (let i = 0; i < clouds * (clouds / 2); i++) {
       px[i * 4] = plate.cloud ? plate.cloud[i]! : 0;
       px[i * 4 + 1] = plate.lights ? plate.lights[i]! : 0;
       px[i * 4 + 3] = 255;
@@ -254,7 +255,7 @@ export async function lookOf(scene: B.Scene, system: StarSystem, w0: Body): Prom
   surface.onDisposeObservable.add(() => { detailTex?.dispose(); veil?.dispose(); });
   // The ground round the port: the average colour of the land (not the sea)
   // between the tropics, sampled coarsely; the whole surface where there is no land.
-  const all = bctx.getImageData(0, 0, PLATE, PLATE / 4).data;
+  const all = bctx.getImageData(0, 0, across, across / 4).data;
   let gr = 0, gg = 0, gb = 0, n = 0, ar = 0, ag = 0, ab = 0, an = 0;
   for (let i = 0; i < all.length; i += 4 * 37) {
     const r0 = all[i]!, g0 = all[i + 1]!, b0 = all[i + 2]!;

@@ -26,6 +26,7 @@ import type { Universe, World } from "../shared/universe";
 import { authorityText, watchText } from "../shared/law";
 import { GOODS, banOf } from "../shared/trade/tables";
 import { SCAN_DAYS, SCAN_RANGE_KM, SCAN_TARGET, lastScan } from "../shared/scan";
+import { scannedClosely } from "../shared/corsair";
 import { groundText, TARGET_NAME, type LandingMark, type SpotTerrain } from "../shared/landing";
 import { portFuelOf } from "../shared/route";
 
@@ -578,7 +579,8 @@ function landingHtml(b: Body, l: LandingView): string {
 
 function landingSite(b: Body, l: LandingView): string {
   const head = `<h3>Landing site</h3>`;
-  if (l.cannot) return `${head}<p class="note">${esc(l.cannot)}.</p>`;
+  // The law keeps ships out of the wilds, but not off a corsair base's field.
+  if (l.cannot && !l.mark?.base) return `${head}<p class="note">${esc(l.cannot)}.</p>`;
   if (l.reading) return `${head}<p class="soon">Reading the ground…</p>`;
   if (!l.mark) return `${head}<p class="m">Click the map to mark a landing site on ${esc(b.name)}, or pick a settlement the detailed scan found (Land near it). The pilot can then set down there (Piloting).</p>`;
   const t: SpotTerrain = l.mark;
@@ -637,14 +639,17 @@ export function bodiesHtml(g: GameState, bodies: readonly Body[], shown: Body): 
   const list = bodies.filter((b) => b.kind === "world" || b.kind === "giant" || b.kind === "moon" || b.kind === "belt");
   const kind = (b: Body) => (b.main ? "main world" : b.kind === "giant" ? "gas giant" : b.kind === "moon" ? `moon of ${b.parent?.name ?? "a giant"}` : b.kind === "belt" ? "belt" : "world");
   // Which have been scanned (the user's, 21 December 2026): a world's or moon's Detailed Scan, its settlements shown
-  // while it holds; a belt's prospecting scan.
+  // while it holds; a belt's prospecting scan. Green, scanned closely enough to show a hidden corsair base; amber, too
+  // roughly for that (the user's, 23 December 2026). Out of date, the colour stays: it still ruled a base out, or didn't.
   const scanned = (b: Body): string => {
     if (b.kind === "belt") {
       const s = (g.ship.belts ?? []).find((x) => x.at === g.at && x.body === b.key && x.ok);
       return s ? ` <span class="gain">· scanned ${esc(s.date)}</span>` : "";
     }
     const s = b.seed ? lastScan(g.ship.scans, b.seed, g.date) : null;
-    return !s?.ok ? "" : s.holds ? ` <span class="gain">· scanned ${esc(s.date)}</span>` : ` <span class="m">· scanned ${esc(s.date)}, out of date</span>`;
+    if (!s?.ok) return "";
+    const close = scannedClosely(b, s), why = close ? "Scanned closely enough to show a hidden corsair base" : "Too rough a scan to show a hidden corsair base: that needs Effect 4+";
+    return ` <span class="${close ? "gain" : "soon"}" title="${why}">· scanned ${esc(s.date)}</span>${s.holds ? "" : ` <span class="m">out of date</span>`}`;
   };
   return `<h3 class="top">The system's worlds</h3><ol class="bodies">${list.map((b) => {
     const port = portOf(b);

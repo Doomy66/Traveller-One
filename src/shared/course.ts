@@ -14,6 +14,7 @@ import { exiledFrom, departureLaw } from "./trade/contraband";
 import { systemNow, systemAtStart } from "./whereabouts";
 import { pilotCheck, WILD_LANDING, LANDING, UNHURRIED, DOCKING } from "./piloting";
 import { wildLanding, onWater } from "./landing";
+import { lawBarsWild } from "./refuel";
 import { d6 } from "./rules";
 import { parseUwp } from "@planethex/planet";
 import { travelLabel } from "@planethex/gen/travel";
@@ -67,6 +68,8 @@ export function courseBlock(g: GameState, crew: readonly CrewMember[], to: Locat
   // A base's station (bases.ts): restricted, open to those who served or hold the power's letter of marque.
   if (atBaseStation(to)) { const a = baseAccess(g, here, to.body, crew, u); if (!a.ok) return a.why; }
   if (to.spot?.base && baseHostile(g, here.at)) return "The corsair base won't have us: its ships are out after us";
+  // The law on landing in the wilds (refuel.ts lawBarsWild), but for a corsair base's own field.
+  if (to.mode === "landed" && to.site && !to.spot?.base) { const barred = lawBarsWild(bodyAt(to, bodies)); if (barred) return barred; }
   const toPort = isPort(to, bodies);
   // Safe conduct to a base of the job's own (missions.ts safeConductAt) still lets us in there (the user's, 18 December 2026).
   if (toPort && exiledFrom(g, here) && !(atBaseStation(to) && safeConductAt(g, here.at, to.body))) return `Exiled from ${here.name}: its traffic control turns the ship away`;

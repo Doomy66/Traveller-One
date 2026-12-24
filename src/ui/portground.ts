@@ -74,9 +74,14 @@ export interface PortGround {
   wild?: "shore" | "ice" | "water" | "land";
 }
 
-const SEGMENTS = 128;
-/** The first ring's distance, km; each ring this much further out than the last. */
+const SEGMENTS = 256;
+/** The first ring's distance, km; every second ring this much further out than the last but one. */
 const NEAR_KM = 0.04, RING_GROWTH = 1.108;
+/**
+ * Which way the ship faces is read off every second ring and bearing, as the ground was first laid out: the ground was
+ * made finer on 23 December 2026, and read off all of it she faced another way at a third of the places tried.
+ */
+const FACE_STEP = 2;
 /**
  * How high (km) a landing comes down from on the ground's own view, the world from space handing over to it there
  * (outside.ts): 100 km, or lower on a small world so the horizon dips no more than 10 degrees (the same as from
@@ -364,7 +369,7 @@ export function portGround(seed: string, uwp: string, name: string, settings: { 
 
   // Rings: geometric from 40 m out past the horizon seen from the handover height.
   const farKm = farKmOf(radiusKm);
-  const RINGS = Math.ceil(1 + Math.log(farKm / NEAR_KM) / Math.log(RING_GROWTH));
+  const RINGS = 1 + FACE_STEP * Math.ceil(Math.log(farKm / NEAR_KM) / Math.log(RING_GROWTH));
   const radiiKm = new Float32Array(RINGS + 1);
   const growth = Math.pow(farKm / NEAR_KM, 1 / (RINGS - 1));
   for (let k = 1; k <= RINGS; k++) radiiKm[k] = NEAR_KM * Math.pow(growth, k - 1);
@@ -383,10 +388,10 @@ export function portGround(seed: string, uwp: string, name: string, settings: { 
     colour.set(rgb, idx * 3);
   };
   put(0, centre, heightAt(centre, latticeFor(0.025)));
+  /** As fine as the ground between points this far out here, every `step`th ring and bearing, never finer than 25 m. */
+  const latticeAt = (r: number, step: number) => latticeFor(Math.max(0.025, Math.min((r * 2 * Math.PI * step) / SEGMENTS, r * (growth ** step - 1))));
   for (let k = 1; k <= RINGS; k++) {
-    const r = radiiKm[k]!;
-    // As fine as the ground between neighbouring points here, never finer than 25 m.
-    const n = latticeFor(Math.max(0.025, Math.min((r * 2 * Math.PI) / SEGMENTS, r * (growth - 1))));
+    const r = radiiKm[k]!, n = latticeAt(r, 1);
     for (let s = 0; s < SEGMENTS; s++) {
       const p = along(centre, r, (s / SEGMENTS) * Math.PI * 2);
       put(1 + (k - 1) * SEGMENTS + s, p, heightAt(p, n));
@@ -405,29 +410,26 @@ export function portGround(seed: string, uwp: string, name: string, settings: { 
   }
   const seaRgb = parseRgb(shade(Math.max(0, sea - 0.05), centre[1], false));
 
-  // Which way to face: the nearest sea, else the highest ground within 15 km.
+  // Which way to face: the nearest sea, else the highest ground within 15 km. On the ice: towards the nearest land in
+  // view, else north.
   let faceBearing = 0;
   {
-    let bestSea = Infinity, bestHigh = -Infinity, seaS = -1, highS = 0;
-    for (let s = 0; s < SEGMENTS; s++) {
-      for (let k = 1; k <= RINGS; k++) {
-        const r = radiiKm[k]!, v = raw[1 + (k - 1) * SEGMENTS + s]!;
+    let bestSea = Infinity, bestHigh = -Infinity, seaS = -1, highS = 0, nearLand = Infinity, landS = -1;
+    const lattices = Array.from(radiiKm, (r) => (r > 0 ? latticeAt(r, FACE_STEP) : 0));
+    for (let s = 0; s < SEGMENTS; s += FACE_STEP) {
+      for (let k = 1; k <= RINGS; k += FACE_STEP) {
+        const r = radiiKm[k]!;
+        // Nothing further out than this can change it.
+        if (frozen ? r >= nearLand : r > 15 && r >= Math.min(20, bestSea)) break;
+        const v = heightAt(along(centre, r, (s / SEGMENTS) * Math.PI * 2), lattices[k]!);
+        if (frozen) { if (v > sea) { nearLand = r; landS = s; break; } continue; }
         if (v <= sea && r < bestSea) { bestSea = r; seaS = s; }
         if (r <= 15 && v > bestHigh) { bestHigh = v; highS = s; }
         if (v <= sea) break;
       }
     }
-    faceBearing = ((seaS >= 0 && bestSea < 20 ? seaS : highS) / SEGMENTS) * Math.PI * 2;
-  }
-  if (frozen) {
-    // On the ice: towards the nearest land in view, else north.
-    let nearLand = Infinity, landS = -1;
-    for (let s = 0; s < SEGMENTS; s++) {
-      for (let k = 1; k <= RINGS && radiiKm[k]! < nearLand; k++) {
-        if (raw[1 + (k - 1) * SEGMENTS + s]! > sea) { nearLand = radiiKm[k]!; landS = s; break; }
-      }
-    }
-    faceBearing = landS >= 0 ? (landS / SEGMENTS) * Math.PI * 2 : 0;
+    const s = frozen ? Math.max(0, landS) : seaS >= 0 && bestSea < 20 ? seaS : highS;
+    faceBearing = (s / SEGMENTS) * Math.PI * 2;
   }
   return {
     rings: RINGS, segments: SEGMENTS, radiiKm, heightM, colour,

@@ -16,6 +16,7 @@ import { savedWorldOf, type Universe, type World } from "../shared/universe";
 import { planetHere, planetHtml, planetShown, probeSpot, drawPlanetMap, notesOf, showScans, showFoundBases, placesOf, baseOf, planetSideHtml, bodiesHtml, type ScanView, type LandingView } from "./planetview";
 import { hiddenBaseBody } from "../shared/corsair";
 import { cannotLandOn } from "../shared/course";
+import { lawBarsWild } from "../shared/refuel";
 import { sensorOperator } from "../shared/traffic";
 import { ORBIT_KM } from "../shared/travel";
 import { AU_KM } from "@planethex/gen/jump";
@@ -89,6 +90,7 @@ export function planetSheet(d: Desk): void {
     onPick: cannotLandOn(shown) ? undefined : (x, y, onBase) => {
       // A click on a found base's diamond marks its landing field (planetview.ts).
       if (onBase) { markBase(here.at, shown, x, y); d.redraw(); return; }
+      if (lawBarsWild(shown)) return;
       markSpot(x, y);
     },
   });
@@ -113,7 +115,7 @@ function viewsOf(d: Desk, g: GameState, system: StarSystem, bodies: Body[], show
   };
   const m = g.ship.mark, foundBase = (g.ship.corsairs ?? []).find((c) => c.at === here.at && c.body === shown.key);
   const landing: LandingView = {
-    mark: m && m.at === here.at && m.body === shown.key ? m : null, reading: markReading, cannot: cannotLandOn(shown),
+    mark: m && m.at === here.at && m.body === shown.key ? m : null, reading: markReading, cannot: cannotLandOn(shown) ?? lawBarsWild(shown),
     base: foundBase ? { date: foundBase.date, at: shown.seed ? baseOf(shown.seed) : null } : null,
     // The search round the mark (landing.ts): made flying over the world, from orbit or lower, not from the ground.
     search: (g.ship.busy?.tasks ?? []).some((t) => t.siteSearch) ? "Searching…" : g.ship.trip ? "Under way"

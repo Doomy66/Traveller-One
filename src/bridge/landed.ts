@@ -236,22 +236,27 @@ function groundMeshes(scene: B.Scene, g: PortGround, mat: B.Material, seaMat: B.
     return [PAD[0] + r * Math.sin(b), PAD[1] + r * Math.cos(b)];
   };
   const build = (name: string, yOf: (i: number, x: number, z: number) => number, colours: boolean) => {
-    const pos: number[] = [], col: number[] = [], idx: number[] = [];
-    const uv: number[] = [];
+    // Sized beforehand: some fifty thousand points, laid on the bridge's own thread.
+    const count = 1 + rings * segments, pos = new Float32Array(count * 3), uv = new Float32Array(count * 2), col = new Float32Array(colours ? count * 4 : 0);
+    const idx = new Uint32Array(3 * segments * (2 * rings - 1));
+    let at = 0;
+    const tri = (a: number, b: number, c: number) => { idx[at++] = a; idx[at++] = b; idx[at++] = c; };
     const vert = (i: number, x: number, z: number) => {
-      pos.push(x, yOf(i, x, z), z);
-      uv.push(x / 40, z / 40);
-      if (colours) col.push(g.colour[i * 3]! / 255, g.colour[i * 3 + 1]! / 255, g.colour[i * 3 + 2]! / 255, 1);
+      pos[i * 3] = x; pos[i * 3 + 1] = yOf(i, x, z); pos[i * 3 + 2] = z;
+      uv[i * 2] = x / MOTTLE_M; uv[i * 2 + 1] = z / MOTTLE_M;
+      if (!colours) return;
+      for (let c = 0; c < 3; c++) col[i * 4 + c] = g.colour[i * 3 + c]! / 255;
+      col[i * 4 + 3] = 1;
     };
     vert(0, PAD[0], PAD[1]);
     for (let k = 1; k <= rings; k++) for (let s = 0; s < segments; s++) { const [x, z] = toXZ(k, s); vert(1 + (k - 1) * segments + s, x, z); }
     // Wound to face up (Babylon's front faces are clockwise seen from the front).
-    for (let s = 0; s < segments; s++) idx.push(0, 1 + ((s + 1) % segments), 1 + s);
+    for (let s = 0; s < segments; s++) tri(0, 1 + ((s + 1) % segments), 1 + s);
     for (let k = 1; k < rings; k++) {
       for (let s = 0; s < segments; s++) {
         const a = 1 + (k - 1) * segments + s, b = 1 + (k - 1) * segments + ((s + 1) % segments);
         const c = a + segments, d = b + segments;
-        idx.push(a, b, c, b, d, c);
+        tri(a, b, c); tri(b, d, c);
       }
     }
     const mesh = new B.Mesh(name, scene);
@@ -259,7 +264,7 @@ function groundMeshes(scene: B.Scene, g: PortGround, mat: B.Material, seaMat: B.
     data.positions = pos;
     data.indices = idx;
     data.uvs = uv;
-    const normals: number[] = [];
+    const normals = new Float32Array(count * 3);
     B.VertexData.ComputeNormals(pos, idx, normals);
     data.normals = normals;
     if (colours) {
@@ -649,28 +654,69 @@ function portMeshes(scene: B.Scene, g: PortGround, cls: string, pop: number, tl:
   return out;
 }
 
-/** A soft grey mottle, tiled small over the ground: light around 1, so it shades the colours without tinting them. */
-function mottleTexture(scene: B.Scene): B.DynamicTexture {
-  const n = 256;
-  const t = new B.DynamicTexture("landedMottle", { width: n, height: n }, scene, true);
-  const c = t.getContext() as unknown as CanvasRenderingContext2D;
-  const img = c.createImageData(n, n);
-  const r = rngFor(5);
-  const cells = Array.from({ length: 16 * 16 }, () => r());
-  const v = (x: number, y: number) => cells[((y + 16) % 16) * 16 + ((x + 16) % 16)]!;
+/** Smooth noise, 0 to 1, that repeats every `n` pixels: `cells` lumps across. */
+function tiledNoise(n: number, cells: number, r: () => number): Float32Array {
+  const at = Array.from({ length: cells * cells }, () => r()), out = new Float32Array(n * n);
+  const v = (x: number, y: number) => at[(y % cells) * cells + (x % cells)]!;
   for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
-    const fx = (x / n) * 16, fy = (y / n) * 16, ix = Math.floor(fx), iy = Math.floor(fy), ux = fx - ix, uy = fy - iy;
+    const fx = (x / n) * cells, fy = (y / n) * cells, ix = Math.floor(fx), iy = Math.floor(fy), ux = fx - ix, uy = fy - iy;
     const sx = ux * ux * (3 - 2 * ux), sy = uy * uy * (3 - 2 * uy);
     const lo = v(ix, iy) * (1 - sx) + v(ix + 1, iy) * sx, hi = v(ix, iy + 1) * (1 - sx) + v(ix + 1, iy + 1) * sx;
-    const k = Math.round(255 * (0.82 + 0.18 * (lo * (1 - sy) + hi * sy)) * (0.94 + r() * 0.06));
-    const i = (y * n + x) * 4;
-    img.data[i] = img.data[i + 1] = img.data[i + 2] = k;
-    img.data[i + 3] = 255;
+    out[y * n + x] = lo * (1 - sy) + hi * sy;
   }
-  c.putImageData(img, 0, 0);
-  t.update();
+  return out;
+}
+
+/** The size of a tile of the ground's textures, m: the soft mottle (groundMeshes' uvs), and the clumps and stones over it. */
+const MOTTLE_M = 40, GRAIN_M = 9;
+
+/** A soft grey mottle, tiled small over the ground: light around 1, so it shades the colours without tinting them. */
+function mottleTexture(scene: B.Scene): B.RawTexture {
+  const n = 256, r = rngFor(5), soft = tiledNoise(n, 16, r), px = new Uint8Array(n * n * 4);
+  for (let i = 0; i < n * n; i++) {
+    px[i * 4] = px[i * 4 + 1] = px[i * 4 + 2] = Math.round(255 * (0.82 + 0.18 * soft[i]!) * (0.94 + r() * 0.06));
+    px[i * 4 + 3] = 255;
+  }
+  return groundTexture(px, n, scene);
+}
+function groundTexture(px: Uint8Array, n: number, scene: B.Scene): B.RawTexture {
+  const t = B.RawTexture.CreateRGBATexture(px, n, n, scene, true, false, B.Texture.TRILINEAR_SAMPLINGMODE);
   t.wrapU = t.wrapV = B.Texture.WRAP_ADDRESSMODE;
+  t.anisotropicFilteringLevel = 8;
   return t;
+}
+
+/**
+ * The ground close to: clumps, grit and scattered stones, a tile every GRAIN_M, as Babylon's detail map has them (red how
+ * light, green and alpha the lie of the surface down and across, blue how rough). Its smaller copies come out level and
+ * plain, so it is gone by a few hundred metres and the ground's own shape is left.
+ */
+function grainTexture(scene: B.Scene): B.RawTexture {
+  const n = 512, r = rngFor(17), h = new Float32Array(n * n), px = new Uint8Array(n * n * 4);
+  ([[7, 0.4], [17, 0.3], [41, 0.2], [97, 0.12], [211, 0.06]] as const).forEach(([cells, a]) => tiledNoise(n, cells, r).forEach((v, i) => { h[i]! += a * v; }));
+  // Stones, a few centimetres to a third of a metre across, more small than large, each an uneven lump half sunk in the ground.
+  const stone = new Float32Array(n * n);
+  for (let k = 0; k < 300; k++) {
+    const x0 = r() * n, y0 = r() * n, rad = 1 + r() ** 5 * 7, tall = 0.03 + rad * 0.02, turn = r() * Math.PI, long = 0.55 + r() * 0.4, light = -0.6 + r() * 1.2;
+    const lobes = [2, 3, 5].map((m) => [m, r() * Math.PI * 2, 0.16 * r()] as const), ct = Math.cos(turn), st = Math.sin(turn);
+    for (let y = Math.floor(y0 - rad * 1.5); y <= y0 + rad * 1.5; y++) for (let x = Math.floor(x0 - rad * 1.5); x <= x0 + rad * 1.5; x++) {
+      const u = (x - x0) * ct + (y - y0) * st, v = ((y - y0) * ct - (x - x0) * st) / long, way = Math.atan2(v, u);
+      const d = Math.hypot(u, v) / (rad * lobes.reduce((a, [m, at, by]) => a + by * Math.sin(m * way + at), 1));
+      if (d >= 1) continue;
+      const i = ((y + n) % n) * n + ((x + n) % n);
+      h[i] = h[i]! + tall * Math.min(1, (1 - d) * 2.2) * (0.8 + 0.2 * r()); stone[i] = light;
+    }
+  }
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const i = y * n + x, dx = h[y * n + ((x + 1) % n)]! - h[y * n + ((x + n - 1) % n)]!, dy = h[((y + 1) % n) * n + x]! - h[((y + n - 1) % n) * n + x]!;
+    // Rising the way the map runs, not falling: with this scene's left-handed axes Babylon lights it the right way round so (tried with plain domes).
+    const nx = dx * 7, ny = dy * 7, l = Math.hypot(nx, ny, 1);
+    px[i * 4] = Math.max(0, Math.min(255, 128 + (h[i]! - 0.54) * 170 + stone[i]! * 22));
+    px[i * 4 + 1] = 128 + 127 * (ny / l);
+    px[i * 4 + 2] = 128;
+    px[i * 4 + 3] = 128 + 127 * (nx / l);
+  }
+  return groundTexture(px, n, scene);
 }
 
 /** The apron's concrete: slabs with dark joints and a little staining, tiled every 40 m. */
@@ -819,6 +865,11 @@ export function buildLanded(scene: B.Scene, addOutside: (m: B.AbstractMesh) => v
   groundMat.environmentIntensity = 0.15;
   // A fine mottle under the vertex colours, so the ground near the ship isn't a smooth sheet.
   groundMat.albedoTexture = mottleTexture(scene);
+  const grain = grainTexture(scene);
+  grain.uScale = grain.vScale = MOTTLE_M / GRAIN_M;
+  // Turned, so its rows do not line up with the mottle's.
+  grain.wAng = 0.6;
+  Object.assign(groundMat.detailMap, { texture: grain, isEnabled: true, diffuseBlendLevel: 0.55, roughnessBlendLevel: 0, bumpLevel: 1 });
   const seaMat = pbr("landedSeaMat", [0.05, 0.12, 0.2], 0, 0.08);
   seaMat.environmentIntensity = 0.6;
   seaMat.alpha = 0.92;
@@ -885,7 +936,8 @@ export function buildLanded(scene: B.Scene, addOutside: (m: B.AbstractMesh) => v
     shadows.usePercentageCloserFiltering = true;
     shadows.filteringQuality = B.ShadowGenerator.QUALITY_LOW;
     shadows.bias = 0.0012;
-    shadows.normalBias = 0.3;
+    // The map's dots are 0.6 m across: less than this and a wall nearly edge-on to the sun shades itself in stripes.
+    shadows.normalBias = 0.8;
     sunlight.autoUpdateExtends = false;
     sunlight.orthoLeft = sunlight.orthoBottom = -SHADED_M;
     sunlight.orthoRight = sunlight.orthoTop = SHADED_M;
