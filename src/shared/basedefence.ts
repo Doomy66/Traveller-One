@@ -2,7 +2,8 @@
  * A corsair base's ships coming out to defend it (house rule, the user's, 16 and 17 December 2026). To anyone else the base
  * is a port like another: dock, trade, take its work. Its ships come for us, once in a visit to its system, when:
  *
- * - we hold a Stop the Pirates job against that base and have found it; or
+ * - we hold a Stop the Pirates job against that base and have found it;
+ * - the corsairs hate us (corsairstanding.ts) and we have found it (the user's, 24 December 2026); or
  * - we attack anyone in its system (a prize taken without a shot counts): it draws the Navy down on them.
  *
  * They take 1D hours to come, and they don't size us up first (combat/game.ts sizedUp): it is their home. Until we jump
@@ -10,6 +11,7 @@
  */
 import { clockHours } from "./calendar";
 import { hasHiddenBase } from "./corsair";
+import { corsairsHate } from "./corsairstanding";
 import type { GameState } from "./game";
 import { now } from "./gameclock";
 import { running } from "./missionplay";
@@ -23,8 +25,11 @@ const found = (g: GameState, at: string) => (g.ship.corsairs ?? []).some((c) => 
 /** A job against the base in this system, once we have found it. */
 const jobAgainst = (g: GameState, at: string) => (found(g, at) ? running(g).find((p) => p.mission.anti?.base === at) : undefined);
 
-/** The base in this system is against us: a job to stop its pirates, or an attack of ours here this visit. */
-export const baseHostile = (g: GameState, at: string): boolean => !!g.ship.baseRoused || !!jobAgainst(g, at);
+/** We have found the base here, and the corsairs hate us. */
+const hatedAt = (g: GameState, at: string): boolean => found(g, at) && corsairsHate(g);
+
+/** The base in this system is against us: a job to stop its pirates, an attack of ours here this visit, or the corsairs' hatred. */
+export const baseHostile = (g: GameState, at: string): boolean => !!g.ship.baseRoused || !!jobAgainst(g, at) || hatedAt(g, at);
 
 /** The base's ships set out for us, if they aren't coming or been already. */
 export function rouseBase(g: GameState, w: World): GameState {
@@ -33,10 +38,13 @@ export function rouseBase(g: GameState, w: World): GameState {
   return { ...g, ship: { ...g.ship, baseRoused: { due } } };
 }
 
-/** What the base's ships do as time passes: set out for a ship with a job against them, and reach us. `fight` is how it starts; without it, only the state has moved on. Null: nothing. */
+/** What the base's ships do as time passes: set out for a ship with a job against them or one they hate, and reach us. `fight` is how it starts; without it, only the state has moved on. Null: nothing. */
 export function springBase(g: GameState, w: World): { g: GameState; fight?: { cause: string; seed: number; danger: PirateDanger; atH: number } } | null {
   const r = g.ship.baseRoused, job = jobAgainst(g, w.at);
-  if (!r) return job ? { g: rouseBase(g, w) } : null;
+  if (!r) {
+    const out = job || hatedAt(g, w.at) ? rouseBase(g, w) : g;
+    return out === g ? null : { g: out };
+  }
   if (r.met || clockHours(now(g)) < r.due) return null;
   // An unfound base isn't given away: they are only pirates.
   return { g: { ...g, ship: { ...g.ship, baseRoused: { ...r, met: true } } },

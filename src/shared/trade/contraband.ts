@@ -75,6 +75,7 @@ import { bestHand, better, canAct, chance, handOf, type Hand, type Stat } from "
 import { readSettings } from "../settings";
 import { stored as storedLaw, attacksOf, chargeAt, type Charge, crimeScene, isOffence, wantedLookup, withoutAttacks, laidUpWithout, type Offence, onRecord, advisoryDM, authorityOf, honoursLetters, lawNow, piracySeverity, portLawOf, raisedAdvisory, unproven, warningOf, withLaw, attackViolence, type Authority, type Court, type Sentence } from "../law";
 import { atCorsairBase, BASE_REACH } from "../corsair";
+import { corsairsHear } from "../corsairstanding";
 import type { Prize } from "../marque";
 import { safeConductAt } from "../missions";
 import { letDown, crimeOf } from "../patrons";
@@ -349,7 +350,8 @@ export function sellBlack(g: GameState, w: World, crew: readonly CrewMember[], i
   if (why) return why;
   const v = blackSaleValue(g, w, crew, lot, port);
   const gain = v.total - lot.paid * lot.tons;
-  return addTask({ ...g, ship: { ...g.ship, credits: g.ship.credits + v.total, books: booked(g.ship, "sales", v.total, lot.name), hold: g.ship.hold.filter((_, i) => i !== index),
+  const heard = lot.stolen && atCorsairBase(g) ? corsairsHear(g, "goods") : g;
+  return addTask({ ...heard, ship: { ...heard.ship, credits: g.ship.credits + v.total, books: booked(g.ship, "sales", v.total, lot.name), hold: g.ship.hold.filter((_, i) => i !== index),
     log: logged(g, `Sold ${lot.tons} t of ${lot.name} on the black market at ${w.name} for ${cr(v.total)} (${gain >= 0 ? "profit" : "loss"} ${cr(Math.abs(gain))}).`) } },
     { kind: "sell", label: `Selling ${lot.name}`, hours: spanD(1) });
 }

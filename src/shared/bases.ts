@@ -17,6 +17,7 @@ import type { CrewMember } from "./crew";
 import type { GameState } from "./game";
 import type { Location } from "./travel";
 import { PORT_FORCE_DM, authorityOf, lawless } from "./law";
+import { corsairsLike } from "./corsairstanding";
 import { bodiesOf, type Body } from "./bodies";
 import { starportOf } from "./starport";
 import type { StarSystem, SystemNames } from "@planethex/gen/system";
@@ -141,12 +142,13 @@ export function baseSecurityDM(w: World): number {
 /**
  * Asking round at a base (patrons.ts): DM+2 at a scout base, where the news comes in (CRB p260: "an excellent place
  * to pick up rumours"), and at a naval base with someone aboard who served (p259: ex-Naval Travellers meet Contacts
- * there). House rule on the size.
+ * there). House rule on the size. The same at a corsair base while the corsairs like us (corsairstanding.ts).
  */
 export function baseWorkDM(g: GameState, crew: readonly CrewMember[]): { dm: number; why: string } {
   const at = dockedBase(g);
   if (at === "scout") return { dm: 2, why: "a scout base, where the news comes in" };
   if (at === "naval" && crew.some((c) => served(c, SERVICE.naval))) return { dm: 2, why: "old shipmates at the naval base" };
+  if (stationHere(g) === "corsair" && corsairsLike(g)) return { dm: 2, why: "well liked by the corsairs" };
   return { dm: 0, why: "" };
 }
 

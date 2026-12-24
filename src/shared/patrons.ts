@@ -39,6 +39,7 @@ import { dmFor, codesOf, tradesWithUs, cargoTons, lateTenths, TIP_DM, tipDM } fr
 import { dice, times31, type Dice, pickOf } from "./seeded";
 import { portEvent, type PortEvent } from "./ports";
 import { hasGround, hasHiddenBase } from "./corsair";
+import { corsairsHearJob } from "./corsairstanding";
 import { authorityOf, lawNow } from "./law";
 import { basesAt, hasNavalBase, hasScoutBase, bodiesFor, servesIn, stationHere, type BaseKind, type Station } from "./bases";
 import { SHIP } from "./ship";
@@ -1059,7 +1060,9 @@ export function jobsHere(g: GameState, here: World, where: Where = "port", inspe
     navyFails = b.g.ship.navyFails; regulars = b.g.ship.regulars; navyServed = b.g.ship.navyServed; patrons = markDropped(patrons, p);
     lines.push(b.line);
   }
-  return { g: { ...g, ship: { ...g.ship, credits, books: booked(g.ship, "missions", credits - g.ship.credits), hold, passengers, patrons, ...(navyFails ? { navyFails } : {}), ...(navyServed ? { navyServed } : {}), ...(regulars ? { regulars } : {}), log: loggedInOrder(g, ...lines) } }, lines };
+  // What the corsairs make of it (corsairstanding.ts): those done on time, for them or against pirates.
+  const heard = due.filter((p) => !p.mission.trap && !pastDue(p, today)).reduce(corsairsHearJob, g);
+  return { g: { ...heard, ship: { ...heard.ship, credits, books: booked(g.ship, "missions", credits - g.ship.credits), hold, passengers, patrons, ...(navyFails ? { navyFails } : {}), ...(navyServed ? { navyServed } : {}), ...(regulars ? { regulars } : {}), log: loggedInOrder(g, ...lines) } }, lines };
 }
 
 /** The regular a patron is, if any: the same person at the same place. */

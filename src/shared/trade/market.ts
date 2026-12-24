@@ -47,6 +47,7 @@ import { btnOf, routeTrafficDM, routeLabel } from "./fartrader";
 import { fuelPlanFor, plotFuelledCourse, reachOf } from "../route";
 import { arrivalsAt } from "../lanes";
 import { atCorsairBase } from "../corsair";
+import { corsairsHear } from "../corsairstanding";
 import { goodsFactor, portPriceDM, nexusBulkDM, portEffects, freeportFindDM, newMarketTo, nexusLotTimes } from "../ports";
 import { tenths, type Glut, type Lot, tonsOf } from "./cargo";
 import { withHud } from "../hudlines";
@@ -685,7 +686,8 @@ function dealOnce(g: GameState, u: Universe, w: World, crew: readonly CrewMember
   const gain = v.total - lot.paid * v.tons;
   const hold = v.left > 0 ? g.ship.hold.map((l, i) => (i === index ? { ...l, tons: v.left } : l)) : g.ship.hold.filter((_, i) => i !== index);
   const line = `Sold ${v.tons} t of ${lot.name} at ${w.name} for ${cr(v.total)} (${v.pct}%${v.spoiled ? `, ${v.spoiled}% spoiled in the tainted bay` : ""}; ${gain >= 0 ? "profit" : "loss"} ${cr(Math.abs(gain))})${v.left > 0 ? `: this buyer would take no more, ${v.left} t left aboard` : ""}.`;
-  return { ...g, ship: { ...g.ship, credits: g.ship.credits + v.total, books: booked(g.ship, "sales", v.total, lot.name), hold, gluts: glutted(g, portAt(u, g, w), good, v.tons, v.wants), tradedAt: tradedHere(g, w), log: logged(g, line) } };
+  const heard = lot.stolen && atCorsairBase(g) ? corsairsHear(g, "goods") : g;
+  return { ...heard, ship: { ...heard.ship, credits: g.ship.credits + v.total, books: booked(g.ship, "sales", v.total, lot.name), hold, gluts: glutted(g, portAt(u, g, w), good, v.tons, v.wants), tradedAt: tradedHere(g, w), log: logged(g, line) } };
 }
 
 /** Sell to the next buyer here (buyerAt) as much of a lot of goods as they want. */

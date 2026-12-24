@@ -26,7 +26,7 @@ import { baseMark, missionViews } from "./missionview";
 import { herKm } from "../shared/pursuit";
 import { show, switchTo, written } from "./shell";
 import { applyForMarque, MARQUE_FEE } from "../shared/marque";
-import { marqueAsk } from "./lawview";
+import { corsairNameHtml, marqueAsk } from "./lawview";
 import { atStation } from "./atstation";
 import { crewBack } from "../shared/tick";
 import type { CrewMember } from "../shared/crew";
@@ -34,6 +34,7 @@ import { doing } from "../shared/tasks";
 import { writeGame } from "../shared/store";
 import type { Dealings } from "./dealings";
 import { blackHtml } from "./blackview";
+import { corsairsShun } from "../shared/corsairstanding";
 
 /** The marks by the missions: what is on the route (the course plotted, or the system picked in Astrogation), and each drawn from the same templates (missionview.ts). */
 function missionsOf(d: Dealings) {
@@ -59,7 +60,7 @@ function honourText(r: { station?: string; service?: "scout"; done: number }): s
 
 /** Asking round the startown for work and rumours (patrons.ts): Carouse or Streetwise, Average (8+), 1D hours. */
 function askHtml(d: Dealings): string {
-  const { station, trading, g, u, here } = d;
+  const { atBase, station, trading, g, u, here } = d;
   if (!trading && !station) return `<p class="note">${canTrade(here) ? "Dock at the highport or land at the starport to ask round for work and rumours." : `${esc(here.name)} has no starport: nobody to ask.`}</p>`;
   const hand = workHand(S.crew), tries = workTries(g, here), asking = doing(g, "ask");
   const bdm = baseWorkDM(g, S.crew), unpaid = moraleDM(g), chanceNow = chance2D(workDM(g, here, S.crew) + bdm.dm + unpaid, WORK_TARGET);
@@ -79,7 +80,7 @@ function askHtml(d: Dealings): string {
   return `${last ? `<p class="m">Last time: ${esc(last.replace(/^\S+ /, ""))}</p>` : ""}
     ${station === "naval" ? standingText("naval", "Naval Intelligence gives bigger jobs to ships it trusts", "an officer") + (scoutsAtNaval(u, here) ? standingText("scout", "The scouts here work out of the naval base, and a contact may be one of theirs instead", "a surveyor") : "") : station === "scout" ? standingText("scout", "The news comes in through a scout base, and the Scout Service gives bigger jobs to ships it trusts", "a surveyor") : ""}
     <p><button type="button" class="act" id="ask-round" ${asking ? `disabled title="Already asking round"` : ""}>Ask round for work and rumours · 1D hours</button>
-      <span class="m">${esc(hand.name)}, ${esc(hand.skill)} ${signed(hand.dm)}${tries ? `, −${tries} for the tries here this month` : ""}${bdm.dm ? `, +${bdm.dm} ${esc(bdm.why)}` : ""}${unpaid ? `, −${-unpaid} for the crew unpaid` : ""}: ${Math.round(chanceNow * 100)}% to hear something worth knowing; a good result (Effect 2+) turns up a patron with a job too.</span></p>
+      <span class="m">${esc(hand.name)}, ${esc(hand.skill)} ${signed(hand.dm)}${tries ? `, −${tries} for the tries here this month` : ""}${bdm.dm ? `, +${bdm.dm} ${esc(bdm.why)}` : ""}${unpaid ? `, −${-unpaid} for the crew unpaid` : ""}: ${Math.round(chanceNow * 100)}% to hear something worth knowing; ${atBase && corsairsShun(g) ? "rumours only, no work: the corsairs dislike us" : "a good result (Effect 2+) turns up a patron with a job too"}.</span></p>
     ${regsHtml}`;
 }
 
@@ -125,7 +126,7 @@ export function contactsSide(d: Dealings): string {
   const pick = V.missionPick ? patronsNow(g).find((x) => x.id === V.missionPick) : undefined;
   if (pick) return `${atStation("comms")}${marqueSide(d)}<p><button type="button" class="small" data-mpick="">Back to the contact here</button></p>${missionsOf(d).mv.side(pick)}`;
   const c = contactAt(g, here);
-  const met = atBase ? `<p class="contact"><b>The corsair base</b><span class="m">Deals openly in what is illegal everywhere.</span></p>`
+  const met = atBase ? `<p class="contact"><b>The corsair base</b><span class="m">Deals openly in what is illegal everywhere.</span></p>${corsairNameHtml(g)}`
     : c?.found ? `<p class="contact"><b>${c.via === "fixer" ? `A fixer (Streetwise ${c.skill ?? 0})` : "A supplier"}</b><span class="m">Black market goods at ${esc(here.name)}${c.via === "fixer" ? `, for ${FIXER.cut * 100}% of every deal` : `, found by ${esc(c.who)}`}. Knows which officials can be bought. Here until ${c.until ?? "the ship leaves port"}.</span></p>`
     : "";
   return `${atStation("comms")}${marqueSide(d)}

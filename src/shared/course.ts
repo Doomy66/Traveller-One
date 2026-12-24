@@ -28,6 +28,8 @@ import { baseAccess } from "./marque";
 import { trafficControl } from "./traffic";
 import { nobodyAboard } from "./missionplay";
 import { baseHostile } from "./basedefence";
+import { corsairsHate, corsairToll } from "./corsairstanding";
+import { cr } from "./text";
 import { leaveHer } from "./escort";
 import { safeConductAt } from "./missions";
 
@@ -67,7 +69,9 @@ export function courseBlock(g: GameState, crew: readonly CrewMember[], to: Locat
   if (fly) return fly;
   // A base's station (bases.ts): restricted, open to those who served or hold the power's letter of marque.
   if (atBaseStation(to)) { const a = baseAccess(g, here, to.body, crew, u); if (!a.ok) return a.why; }
-  if (to.spot?.base && baseHostile(g, here.at)) return "The corsair base won't have us: its ships are out after us";
+  if (to.spot?.base && baseHostile(g, here.at)) return `The corsair base won't have us: ${corsairsHate(g) ? "the corsairs hate us" : "its ships are out after us"}`;
+  const toll = to.spot?.base ? corsairToll(g) : 0;
+  if (toll > g.ship.credits) return `The corsairs dislike us, and want a ${cr(toll)} toll to land: the account has ${cr(g.ship.credits)}`;
   // The law on landing in the wilds (refuel.ts lawBarsWild), but for a corsair base's own field.
   if (to.mode === "landed" && to.site && !to.spot?.base) { const barred = lawBarsWild(bodyAt(to, bodies)); if (barred) return barred; }
   const toPort = isPort(to, bodies);
@@ -143,6 +147,7 @@ export function courseTo(g0: GameState, crew: readonly CrewMember[], u: Universe
       trip = { ...trip, check: c.text, wild: w, ...(damage ? { damage } : {}) };
     } else trip = { ...trip, check: c.text, ...(c.ok ? {} : { damage: 1, ...longer(trip, 1) }) };
   }
+  if (to.spot?.base && corsairToll(gNow)) trip = { ...trip, toll: corsairToll(gNow) };
   // Lifting off a tilted ship (landing.ts): Routine (6+) with the tilt's DM; a failure costs an hour and a hull point.
   if (loc.mode === "landed" && to.mode !== "landed" && gNow.ship.tilt && !tNow) {
     const c = pilotCheck(gNow, crew, LANDING, [{ label: "ship tilted", dm: -gNow.ship.tilt }, ...hullAirDMs(atmOf(gNow, u, loc.body))]);

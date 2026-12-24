@@ -17,6 +17,7 @@ import { moraleDM, payState, crewLeaves } from "./payroll";
 import { type Universe } from "./universe";
 import { dayOf, addDays } from "./calendar";
 import { atStarport, navalHospital } from "./bases";
+import { atCorsairBase } from "./corsair";
 import { hereOf } from "./whereabouts";
 import { SHIP } from "./ship";
 import { PAX_LIFE, sendSos } from "./sos";
@@ -277,12 +278,12 @@ type FormerCrew = NonNullable<GameState["ship"]["formerCrew"]>[number];
 const FORMER_DAYS = 28;
 
 /** Crew let go at this port in the last FORMER_DAYS, still looking for a berth here (ShipState.formerCrew). */
-export const formerHere = (g: GameState): FormerCrew[] => (g.ship.formerCrew ?? []).filter((f) => f.at === g.at && dayOf(g.date) - dayOf(f.date) <= FORMER_DAYS);
+export const formerHere = (g: GameState): FormerCrew[] => (g.ship.formerCrew ?? []).filter((f) => f.at === g.at && !!f.base === atCorsairBase(g) && dayOf(g.date) - dayOf(f.date) <= FORMER_DAYS);
 
 /** Someone let go, or replaced: they stay at the port, and the stale entries go. */
 export function withFormer(g1: GameState, m: CrewMember): GameState {
   const kept = (g1.ship.formerCrew ?? []).filter((f) => dayOf(g1.date) - dayOf(f.date) <= FORMER_DAYS);
-  return { ...g1, ship: { ...g1.ship, formerCrew: [...kept, { at: g1.at, date: g1.date, m }] } };
+  return { ...g1, ship: { ...g1.ship, formerCrew: [...kept, { at: g1.at, date: g1.date, m, ...(atCorsairBase(g1) ? { base: true as const } : {}) }] } };
 }
 
 /** One of them hired again: off the list. */

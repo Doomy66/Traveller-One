@@ -505,6 +505,8 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         days, DM−2 at population 3 or less, DM−1 at 4 or 5, DM+1 at 9 or more. Each success finds one person with that
         skill, Effect 4+ two. The search ends when the last of them is back; then everyone found is listed on the
         hiring screen, and can take any post there for four weeks. A later search adds to them.</li>
+        <li><b>At a corsair base:</b> one to three people a week are looking for a berth, any berth: rogues and
+        drifters for the most part, rolled for skill as at a class X port. There is no asking round for more.</li>
         <li>A check is rolled by the best of those holding the post for it, or anyone aboard if nobody does. The book
         leaves the characteristic to the referee, so a check takes whichever gives the best DM of the ones its task
         calls for and the ones the Core Rulebook's own example checks use with the skill (Mechanic: INT or EDU;
@@ -592,7 +594,8 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         <li><b>Corsair bases:</b> a scan with Effect 4+ finds a corsair base hidden on that body, if there is one (the
         book has them at class D, E and X ports). One that works with less says it was too rough to show a base,
         whether there is one or not. A base rumour reads "searched: none found" once every world and moon in its
-        system has had a scan of Effect 4+. A found base stays on the map, and Piloting offers to land at it, a
+        system has had a scan of Effect 4+. Pirates in our hands after a fight within 2 parsecs of a base we haven't
+        found may give its system away (1D 4+). A found base stays on the map, and Piloting offers to land at it, a
         Routine (6+) landing. It has unrefined fuel, a repair yard and a black market, and no law (see The law).</li>
         <li><b>Traffic</b> lists the ships coming and going in the system. <b>Observation port</b> shows your
         ship from above and behind, with what is round her: drag to go round her, the wheel zooms, double-click goes
@@ -705,6 +708,13 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         but costs five times as much. The PRI stays. Find it on Admin's Law tab or Comms' Contacts. You pay at once and
         needn't wait: the record changes when the work is done, unless an attack in that power's space goes on the
         record meanwhile, when it comes to nothing and the money is gone.</li>
+        <li><b>The corsairs' view of us</b> is one standing with all their bases, shown on Admin's Law tab and at a base
+        on Comms' Contacts. A job done for them is +2, a stolen ship sold to them +2, stolen goods sold to them +1
+        (once in four weeks), and a Warning out on us +2 while it lasts. A fight won against pirates is −1, and a job
+        done against them −2. It runs from −10 to +10 and fades a point every 90 days. From +5 we are well liked: 3%
+        for a stolen ship, and DM+2 asking round at their bases. From −3 we are disliked: Cr5,000 for each 100 tons
+        of the ship to land, and no work. From −8 we are hated: no landing, and a base we have found sends its ships
+        out for us.</li>
         <li>The crew of a ship that yields can be paid off or threatened into keeping quiet, from the fight's
         outcome.</li>
       </ul>
@@ -715,7 +725,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
       two of our crew aboard her, or looted, from her Sensors panel alongside her. Goods looted under the letter are ours to sell anywhere, not stolen. The power's prize court, at its class A or B starports, pays 5% of her value new
       and of her cargo's once it has sat: 1D days, rolled again at a naval or scout base and again for each level of
       your standing with the power, the lowest roll taken. The cash in her safe is ours when she is taken. A merchant robbed with no letter can be taken whole
-      too, as long as she can still fly: only a corsair base buys her, for 2% of her value, and if
+      too, as long as she can still fly: only a corsair base buys her, for 2% of her value (3% if the corsairs like us), and if
       a court has the crew first she goes back to her owners.</p>
       <p><b>The courts.</b> With a case waiting there's no trading or fuelling until it is heard. An Advocate aboard helps. Sentences are kept to fines and exile; turn off Lenient courts in
       Settings for the book's own, prison and death among them.</p>

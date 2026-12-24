@@ -4,8 +4,9 @@
 import { recordUpdated } from "./chargen";
 import { cr, signed, esc, errText, possessive, plural } from "../shared/text";
 import { peoplesAt } from "../shared/peoples";
+import { atCorsairBase } from "../shared/corsair";
 import type { GameState } from "../shared/game";
-import { levelFor, postStat, rolesText, HAND_SKILLS, takeRole, asPost, writePool, fromSaved, updatedFrom, rollLeaning, leanFor, hireDM, poolKey, weekOf, beltersAt, readPool, rollApplicants, applicantCount, BELTER, type CrewMember, changedText } from "../shared/crew";
+import { levelFor, postStat, rolesText, HAND_SKILLS, takeRole, asPost, writePool, fromSaved, updatedFrom, rollLeaning, leanFor, hireDM, poolKey, weekOf, beltersAt, readPool, rollApplicants, applicantCount, BELTER, outlawsAt, type CrewMember, changedText } from "../shared/crew";
 import { S } from "./session";
 import { holdingOf, worth, canLeave } from "../shared/funds";
 import { hereOf } from "../shared/whereabouts";
@@ -17,7 +18,7 @@ import { dayOf } from "../shared/calendar";
 import { now } from "../shared/gameclock";
 import { poolFunds } from "../shared/tick";
 import { handSearchers, handsHere, askingRound, withoutFound, lookForHand, type HandAsk } from "../shared/hands";
-import { sineSeed } from "../shared/seeded";
+import { hashByChar, sineSeed } from "../shared/seeded";
 import { logged } from "../shared/shiplog";
 import { writeGame } from "../shared/store";
 import { berthsOf } from "../shared/trade/passengers";
@@ -48,12 +49,26 @@ async function applicantsFor(g: GameState, post: string) {
   return { key, list, beltKey, belters };
 }
 
+/** This week's few at a corsair base (crew.ts OUTLAWS): the same people whatever the post, as rolled or as hiring has left them. */
+async function outlawsFor(g: GameState) {
+  const key = poolKey(g.at, g.date, "corsair"), had = readPool(key);
+  if (had) return { key, list: had };
+  const w = hereOf(S.universe!, g), seed = sineSeed(g.ship.crewSeed + hashByChar(key) % 1_000_003);
+  const list: CrewMember[] = [];
+  // Rolled for skill as at a port of the lowest class: a base has no more than those few.
+  for (const [k, lean] of outlawsAt(seed).entries()) list.push(...await rollLeaning("steward", lean, seed + 101 * (k + 1), peoplesAt(S.universe!, w), 1, hireDM(w.profile.population, "X")));
+  return { key, list };
+}
+
 /** Applicants for a post at this port this week, from Char-Gen: hire one in place of a crew member (i), or into a vacant post. */
 export async function showApplicants(side: HTMLElement, g: GameState, post: string, postName: string, i: number | null): Promise<void> {
   const m = i === null ? null : S.crew[i]!;
   side.innerHTML = `<h2>Admin</h2><p class="note">Looking for a ${esc(postName.toLowerCase())} at the port…</p>`;
-  const { key, list, beltKey, belters } = await applicantsFor(g, post);
-  const here = hereOf(S.universe!, g), searchers = handSearchers(here, S.crew, moraleDM(g)), found = handsHere(g, here);
+  const base = atCorsairBase(g), here = hereOf(S.universe!, g);
+  const { key, list: pool, beltKey, belters } = base ? { ...await outlawsFor(g), beltKey: "", belters: [] } : await applicantsFor(g, post);
+  // At a base each is looking for any berth: shown as they would be in this one.
+  const list = base ? pool.map((c) => asPost(c, post)) : pool;
+  const searchers = handSearchers(here, S.crew, moraleDM(g)), found = base ? [] : handsHere(g, here);
   // Who goes asking, and for what (the user's picks, 10 December 2026): any of the crew, each for a skill of their own;
   // the crew's best, for the skill last asked for, unless chosen.
   const lastSkill = g.ship.handsAsking?.party[0]?.skill ?? g.ship.handsFound?.find((f) => !f.batch)?.skill ?? HAND_SKILLS[0]!;
@@ -76,7 +91,8 @@ export async function showApplicants(side: HTMLElement, g: GameState, post: stri
     ${m ? `<p class="world"><b>Replace ${esc(m.name)}</b></p>
     <p class="where">${esc(postName)} · now ${cr(m.salary)} every four weeks · skill ${Math.max(0, levelFor(m, post))}${postStat(m, post) ? `, ${postStat(m, post)}` : ""}${rolesOf(m).length > 1 ? ` · keeps ${esc(rolesText(takeRole(m, post)))}` : ""}</p>` : `<p class="world"><b>Hire ${/^[aeiou]/i.test(postName) ? "an" : "a"} ${esc(postName.toLowerCase())}</b></p><p class="where">The role is vacant.</p>`}
     ${outText ? `<p class="m">Leaving, they take their part of the pot: ${outText}.</p>` : ""}
-    <h3>Applicants at ${esc(hereOf(S.universe!, g).name)}</h3>
+    <h3>${base ? "Looking for a berth at the corsair base" : `Applicants at ${esc(here.name)}`}</h3>
+    ${base && list.length ? `<p class="note">Rogues and drifters for the most part, up to three a week, looking for any berth: taken on for this post, at its pay.</p>` : ""}
     ${list.length ? "" : `<p class="note">Nobody is looking for a berth.</p>`}
     ${list.map((c, k) => card(c, "hire", k)).join("")}
     ${belters.length ? `<h3>Belters off the rocks</h3><p class="note">Asteroid miners and salvage hands from the belt, looking for any berth: taken on for this post, at its pay.</p>${belters.map((c, k) => card(c, "belter", k)).join("")}` : ""}
@@ -85,7 +101,7 @@ export async function showApplicants(side: HTMLElement, g: GameState, post: stri
         <button type="button" class="act" data-rehire="${k}">Take ${esc(f.m.name)} back</button></div>
       <p class="where">was ${esc(f.m.postName || "crew")} · left ${f.date} · ${esc(postName.toLowerCase())} skill ${Math.max(0, levelFor(f.m, post))} · ${cr(f.m.salary)} every four weeks</p>
       ${skillsHtml(f.m, post)}</div>`).join("")}` : ""}
-    <details class="ask-fold" id="askfold"${askRoundOpen ? " open" : ""}><summary><h3>Ask round for someone${askingRound(g) ? ` <span class="m">· asking now</span>` : ""}</h3></summary>
+    ${base ? "" : `<details class="ask-fold" id="askfold"${askRoundOpen ? " open" : ""}><summary><h3>Ask round for someone${askingRound(g) ? ` <span class="m">· asking now</span>` : ""}</h3></summary>
     ${askingRound(g) ? `<p class="note">Asking round ${esc(here.name)}: ${esc((g.ship.handsAsking?.party ?? []).map((p) => `${p.who} for someone with ${p.skill}`).join("; ") || `the crew, for someone with ${g.ship.handsFound?.find((f) => !f.batch)?.skill ?? "a skill"}`)}. Anyone found earlier is still listed below.</p>`
       : `<p class="note">Tick who goes and pick the skill each asks for. Each asks round ${esc(here.name)} on their own, all at once: Admin (EDU) or Streetwise (INT or SOC), 8+, 1D days${pop ? `, ${esc(pop.label)} ${signed(pop.dm)}` : ""}. Each success finds one, Effect 4+ two. The search ends when the last of them is back; whoever is found can take any post here for four weeks.</p>
     <table class="ask-table"><thead><tr><th></th><th>Who</th><th>Asks with</th><th class="num">DM</th><th class="num">Chance</th><th>Asks for</th></tr></thead><tbody>
@@ -93,7 +109,7 @@ export async function showApplicants(side: HTMLElement, g: GameState, post: stri
       <td><label for="askwho${k}">${esc(s.m.name)}</label></td><td class="m">${esc(s.hand.skill)}</td><td class="num m">${signed(s.dm)}</td><td class="num m">${Math.round(s.chance * 100)}%</td>
       <td><select data-handskill="${esc(s.m.name)}">${skillOptions(picks.get(s.m.name) ?? lastSkill)}</select></td></tr>`).join("")}</tbody></table>
     <div class="acts"><button type="button" class="act" id="askround">Ask round · 1D days</button></div>`}
-    </details>
+    </details>`}
     ${found.length ? `<h3>Found asking round</h3>${found.map((f, k) => `<p class="m">Asked for: ${esc(f.skill)}; here until ${f.until}.</p>${card(asPost(f.m, post), "found", k)}`).join("")}` : ""}
     <h3>Or someone you made</h3>
     <button type="button" class="act" id="load">Load a saved character…</button>
@@ -118,7 +134,7 @@ export async function showApplicants(side: HTMLElement, g: GameState, post: stri
       writeGame(withoutFound(S.game!, fh));
       who = asPost(who, post);
     }
-    if (list.includes(who)) writePool(key, list.filter((c) => c !== who));
+    if (list.includes(who)) writePool(key, pool.filter((_, k) => list[k] !== who));
     if (belters.includes(who)) writePool(beltKey, belters.filter((c) => c !== who));
     // One of the former crew back: into this post, and off the list of those let go here.
     const back = former.find((f) => f.m === who);

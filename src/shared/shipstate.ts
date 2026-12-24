@@ -209,7 +209,7 @@ export interface CrewRecord {
    * there, into any post, for FORMER_DAYS (the user's, 2026-12-02: one let go by mistake was lost for good). Goes
    * with the crew, not the ship.
    */
-  formerCrew?: { at: string; date: string; m: import("./crew").CrewMember }[];
+  formerCrew?: { at: string; date: string; m: import("./crew").CrewMember; /** At its corsair base, not the starport. */ base?: true }[];
   /** Everyone found asking round (hands.ts), each with the skill asked for, the port and until when they can be hired there, into any post. */
   handsFound?: import("./hands").FoundHand[];
   /** The search under way or last made (hands.ts): its number, and who went asking for what. */
@@ -279,6 +279,8 @@ export interface Trade {
 
 /** Rumours, patrons and their missions. */
 export interface Work {
+  /** How the corsairs take to us (corsairstanding.ts): the crew's own, whatever ship they fly. */
+  corsairName?: import("./corsairstanding").CorsairName;
   /** Rumours heard (patrons.ts), newest first. */
   rumours?: import("./patrons").Rumour[];
   /** Patrons met in port, and the jobs taken from them. */

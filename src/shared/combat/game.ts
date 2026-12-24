@@ -615,7 +615,7 @@ export function applyOutcome(g: GameState, c: CombatState): GameState {
     if (missionHers) ship.looted = { ...ship.looted, [c.contact!]: r.rest };
     lines.push(r.line);
     // She stays alongside: with no drive, for what our hold had no room for (the second outlaw run: she vanished with
-    // 187 t); able to fly, to be taken whole if we have the crew for it (marque.ts OUTLAW_SHARE; the user's, 16 December
+    // 187 t); able to fly, to be taken whole if we have the crew for it (marque.ts outlawShare; the user's, 16 December
     // 2026). Not a mission's ship, which is still in the traffic: she goes her way.
     const still = cantMove(them);
     if (c.scuttled) { if (r.rest.length) lines.push("The rest went with her."); }

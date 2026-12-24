@@ -14,6 +14,7 @@ import { routeStopsOf } from "./route";
 import { addTask } from "./tasks";
 import { logDate } from "./shiplog";
 import { heroAt } from "./honours";
+import { corsairsShun } from "./corsairstanding";
 
 /** The task's label. */
 const ASKING = "Asking round for work and rumours";
@@ -40,7 +41,7 @@ export function askRound(g0: GameState, crew: readonly CrewMember[], u: Universe
   const scout = station === "scout" || (station === "naval" && scoutsAtNaval(u, here) && dice(seed, "which service").d6() <= 3);
   const p0 = !(c.success && c.effect >= 2) ? null : scout ? servicePatronAt("scout", u, g0, here, seed, crew, route, undefined, c.effect)
     : station === "naval" ? navalPatronAt(u, g0, here, seed, crew, route, undefined, c.effect)
-    : station === "corsair" ? corsairPatronAt(u, g0, here, seed, route) : patronAt(u, g0, here, seed, false, route);
+    : station === "corsair" ? (corsairsShun(g0) ? "nobody here will hire a ship the corsairs dislike" : corsairPatronAt(u, g0, here, seed, route)) : patronAt(u, g0, here, seed, false, route);
   // Naval Intelligence's officer may have a job we're not up to (patrons.ts navalPatronAt): said, but no job.
   const p = typeof p0 === "string" ? null : p0;
   const key = workKey(g0, here);

@@ -42,6 +42,7 @@ import { escortAfter, escortHeld, escortJob, herAway, herFaults, lostInFight, re
 import { befriend, payTimes, dropRegular, lateDelivery, letDown, lotMission, markDropped, serviceLetDown, nearestReportBase, regularOf, reportPolity, reportsAt, NOTHING_ABOARD, surveyName, heroDM, stretchJobs, type Patron, type MissionKind } from "./patrons";
 import { scoutIntelIn } from "./honours";
 import { scoutIntel } from "./corsair";
+import { corsairsHearJob, corsairsShun } from "./corsairstanding";
 import type { CrewMember } from "./crew";
 import { sheIsBeaten, sheIsDown, theirShips, weGaveIn, type CombatState } from "./combat/engine";
 import { tenths, type Passenger, tonsOf } from "./trade/cargo";
@@ -645,11 +646,17 @@ function takeCaptives(g0: GameState, crew: readonly CrewMember[], n: number, see
   const want = captivesWanted(g0);
   if (!want || n <= 0) return { g: g0, taken: 0, lines: [] };
   const g = captivesAboard(g0, crew, want.job, Math.min(want.n, n), false, "captive", () => g0, "the pirate crew as captives");
-  const taken = captivesOf(g, want.job.id) - captivesOf(g0, want.job.id), a = want.job.mission.anti!, today = logDate(g0), id = `${a.base}|${today}|captive`;
-  // A captured pirate may talk: the base's system (a small extra, the user's). Once from a fight's, and not twice in a day.
-  if (!taken || dice(seed, "talk").d6() < 4 || (g.ship.rumours ?? []).some((x) => x.id === id)) return { g, taken, lines: [] };
-  const rumour = { id, heard: today, where: "a captive", kind: "base" as const, about: a.base, text: `A captive pirate talked: their base is in the ${a.baseName} system.` };
-  return { g: { ...g, ship: { ...g.ship, rumours: [rumour, ...(g.ship.rumours ?? [])].slice(0, 12) } }, taken, lines: [rumour.text] };
+  const taken = captivesOf(g, want.job.id) - captivesOf(g0, want.job.id), a = want.job.mission.anti!;
+  if (!taken) return { g, taken, lines: [] };
+  return { taken, ...captiveTalks(g, seed, a.base, a.baseName) };
+}
+
+/** A captured pirate may talk, on 4+: the system their base is in (a small extra, the user's). Once from a fight's, and not twice in a day. */
+export function captiveTalks(g: GameState, seed: number, at: string, name: string): { g: GameState; lines: string[] } {
+  const today = logDate(g), id = `${at}|${today}|captive`;
+  if (dice(seed, "talk").d6() < 4 || (g.ship.rumours ?? []).some((x) => x.id === id)) return { g, lines: [] };
+  const rumour = { id, heard: today, where: "a captive", kind: "base" as const, about: at, text: `A captive pirate talked: their base is in the ${name} system.` };
+  return { g: { ...g, ship: { ...g.ship, rumours: [rumour, ...(g.ship.rumours ?? [])].slice(0, 12) } }, lines: [rumour.text] };
 }
 
 /** How many of a beaten pirate's crew a job here would have as captives, taken or looted. */
@@ -1136,7 +1143,7 @@ export function reportMission(g: GameState, id: string, worldOf?: (at: string) =
   const mine = regularOf(regs, p);
   if (how !== "none" && !m.trap && !late) {
     const b = befriend(regs, p, g.date);
-    next = { ...next, ship: { ...next.ship, regulars: b.regulars } };
+    next = corsairsHearJob({ ...next, ship: { ...next.ship, regulars: b.regulars } }, p);
     if (b.line) lines.push(b.line);
   } else if (mine && (m.trap || (how === "none" && !late))) {
     // A setup ends it too (playtest: Rhea Lindqvist's job "a setup all along", and she stayed a regular).
@@ -1298,6 +1305,7 @@ export function spentThisMonth(g: GameState, r: Regular, u?: Universe): boolean 
  */
 export function callBlock(g: GameState, r: Regular, u?: Universe): string | null {
   if (calledLately(g, r)) return `Called on already this month: again from ${nextPeriod(g, r)}`;
+  if (r.station === "corsair" && corsairsShun(g)) return "The corsairs dislike us: no work from their people for now";
   const c = callRolls(g, r, u);
   if (!c.work && !c.news) return `Nothing for us this month, no work and no news: try again from ${nextPeriod(g, r)}`;
   if (doing(g, "call")) return "Already calling on someone";

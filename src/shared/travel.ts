@@ -369,6 +369,8 @@ export interface Trip {
    */
   tcLog?: string;
   berthHold?: number;
+  /** The toll a corsair base asks of a ship it dislikes (corsairstanding.ts), paid as she lands there. */
+  toll?: number;
   /**
    * Hours of it (in `hours`) that aren't flying: the wait for a berth, a failed check's second try, an encounter's work.
    * Kept through a restart of the trip (course.ts restartTrip), as far as they are still to come.

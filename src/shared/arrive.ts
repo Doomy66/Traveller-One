@@ -19,7 +19,7 @@ import { readSettings } from "./settings";
 import { gameNow } from "./clock";
 import { spanD } from "./rules";
 import type { Court } from "./law";
-import { possessive } from "./text";
+import { cr, possessive } from "./text";
 import { shuffled, diceFrom } from "./seeded";
 import type { LandingMark } from "./landing";
 import { writeGame } from "./store";
@@ -286,6 +286,9 @@ function settle(g: GameState): GameState | null {
     : `${t.docking ? "Docking" : t.liftoff ? "Lift-off" : "Landing"}: ${t.check}${t.damage ? `; ${t.liftoff ? "a scraping lift-off" : "a hard landing"}, ${lost}` : t.docking && /failure/.test(t.check) ? "; a missed approach, half an hour lost" : ""}.`;
   let log = t.check ? logWith(ship.log, `${moved.date} ${checkLine}`) : ship.log;
   if (t.tcLog) log = logWith(log, `${moved.date} ${t.tcLog}`);
+  // A corsair base's toll, from a ship it dislikes (corsairstanding.ts).
+  const toll = Math.min(t.toll ?? 0, Math.max(0, ship.credits));
+  if (toll) log = logWith(log, `${moved.date} The corsairs, who dislike us, took a ${cr(toll)} toll to let us land.`);
   // The law on arrival (trade/contraband.ts): checked, searched, and anything found seized for the court.
   if (t.law) log = logWith(log, ...t.law.log.map((l) => `${moved.date} ${l}`).reverse());
   // What a search finds waits for its end (the search's or customs' task, below); with neither, it is known now.
@@ -300,6 +303,7 @@ function settle(g: GameState): GameState | null {
   const ground = t.to.mode === "landed" ? { ...(w?.tilt ? { tilt: w.tilt } : {}), ...(w?.stuck ? { stuck: true } : {}),
     ...(w?.hurtDice ? { hurt: { dice: w.hurtDice, how: `in the landing (${w.text})` } } : {}) } : {};
   let arrived: GameState = rejoinHer({ ...moved, ship: { ...rest, ...ground, loc: t.to, cameIn: moved.date, condition, log, hold, ...(now?.court ? { court: now.court } : {}),
+    ...(toll ? { credits: ship.credits - toll, books: booked(ship, "berthing", -toll) } : {}),
     ...(t.lawDue ? { lawDue: t.lawDue } : {}) } });
   // On the HUD, in place of the last action's: the landing's Pilot check, and the law's checks on arrival.
   arrived = withHud(arrived, [

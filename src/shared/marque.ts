@@ -30,7 +30,7 @@
  *   the spot, with nobody sailing her): handed in at any starport (not a corsair base), the ship condemned there for
  *   the same share. Her crew's bounty (Cr2D x 5,000 a head, on any proven pirate) is paid when she is taken.
  * - A merchant robbed with no letter can be taken whole too (the user's, 16 December 2026), crewed the same way, but no court
- *   would have her: she is sold at a corsair base, for OUTLAW_SHARE of the same values. The attack is on the record as any
+ *   would have her: she is sold at a corsair base, for outlawShare of the same values. The attack is on the record as any
  *   robbery is, and a court that tries us for it takes her back (contraband.ts).
  * - The cash in her safe is ours when she is taken, as when she is looted; not part of the award (the user's).
  */
@@ -58,6 +58,7 @@ import { logged } from "./shiplog";
 import { booked } from "./books";
 import { contractWith, safeConductAt } from "./missions";
 import { atCorsairBase } from "./corsair";
+import { corsairsHear, corsairsLike } from "./corsairstanding";
 
 /** Who grants letters against whom (authority ids: law.ts authorityOf). */
 export const ENEMIES: Readonly<Record<string, readonly string[]>> = { Im: ["Zh", "Sw"], Sw: ["Im", "Da"], Da: ["Sw"], Zh: ["Im"] };
@@ -81,7 +82,9 @@ export const PRIZE_SHARE = 0.05;
  * books give no figure (the Drinaxian Companion only says stolen ships need a lot of work before they can land openly); the
  * buyer has new papers and a new transponder to find, and nobody else is buying. It should never beat holding a letter.
  */
-export const OUTLAW_SHARE = 0.02;
+const OUTLAW_SHARE = 0.02, LIKED_SHARE = 0.03;
+/** What it pays us: more while the corsairs like us (corsairstanding.ts). */
+export const outlawShare = (g: GameState): number => (corsairsLike(g) ? LIKED_SHARE : OUTLAW_SHARE);
 /** The bounty on a proven pirate, a head (the Drinaxian Companion's run Cr2D x 2,000 to x 5,000): Cr2D x 5,000. */
 export const pirateBounty = (seed: string) => { const d = dice(seed, "bounty"); return (d() + d()) * 5_000; };
 const PRIZE_COURT = "Before the prize court";
@@ -386,8 +389,8 @@ export function prizeCourtHere(g: GameState, w: World, p: Prize): string | null 
 /** What a prize court (or a yard, for a derelict crewed home; or a corsair base, at its own share) pays for a ship: a share of her value by her condition, at least a fifth. */
 export const prizeWorth = (value: number, condition: number, share = PRIZE_SHARE) => Math.round(value * share * Math.max(0.2, condition) / 1000) * 1000;
 
-export function prizeAward(p: Prize, cargoValue: (c: Prize["cargo"][number]) => number): { ship: number; cargo: number; total: number } {
-  const pays = p.outlaw ? OUTLAW_SHARE : PRIZE_SHARE, ship = prizeWorth(p.value, p.condition, pays);
+export function prizeAward(g: GameState, p: Prize, cargoValue: (c: Prize["cargo"][number]) => number): { ship: number; cargo: number; total: number } {
+  const pays = p.outlaw ? outlawShare(g) : PRIZE_SHARE, ship = prizeWorth(p.value, p.condition, pays);
   // A prize's cargo at the court's share too (the user's, 15 December 2026: the pirate run was paid Cr493M in a year,
   // her cargo in full). A derelict's, crewed home, is ours whole, as salvage taken off her is.
   const share = p.salvage ? 1 : pays;
@@ -411,11 +414,11 @@ export function condemnPrize(g: GameState, u: Universe, w: World, crew: readonly
   if (!p) return { g, crew: [...crew] };
   const why = prizeCourtHere(g, w, p);
   if (why) return why;
-  const a = prizeAward(p, cargoValue);
+  const a = prizeAward(g, p, cargoValue);
   const back = backAboard(crew, p.crew);
   const line = p.salvage ? `Sold the salvaged ${p.type} at ${w.name}: ${cr(a.ship)} for her (${Math.round(p.condition * 100)}% sound)${a.cargo ? ` and ${cr(a.cargo)} for her cargo` : ""}.`
     : `${p.outlaw ? `The corsairs at ${w.name} bought` : `${possessive(w.name)} ${p.pirates ? "authorities" : "prize court"} condemned`} the ${p.type} ${p.name}: ${cr(a.ship)} for the ship${p.condition < 1 ? ` (${Math.round(p.condition * 100)}% sound)` : ""}${a.cargo ? ` and ${cr(a.cargo)} for her cargo` : ""}, ${cr(a.total)} in all. Her prize crew are back aboard.`;
-  const next = { ...g, ship: { ...g.ship, credits: g.ship.credits + a.total, prizes: (g.ship.prizes ?? []).filter((x) => x !== p) } };
+  const sold = { ...g, ship: { ...g.ship, credits: g.ship.credits + a.total, prizes: (g.ship.prizes ?? []).filter((x) => x !== p) } }, next = p.outlaw ? corsairsHear(sold, "ship") : sold;
   // The lowest of so many 1D, in days (courtDice).
   const days = Math.min(...Array.from({ length: courtDice(g, u, w, p) }, (_, i) => spanD(1, i ? rng(p.id, "court", i + 1) : rng(p.id, "court"))));
   return { g: paidWhenDone(g, next, "prizes", line, { kind: "prizeCourt", label: p.outlaw ? "Selling the stolen ship" : PRIZE_COURT, hours: days * 24 }), crew: back };

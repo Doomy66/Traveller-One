@@ -14,7 +14,8 @@ import { jobOfContact, rivalOf, RIVAL_COLOUR, MISSION_COLOUR, takeHerCrew, takeB
 import { type Universe, type World } from "../shared/universe";
 import { clockHours } from "../shared/calendar";
 import { nearestBase } from "../shared/corsair";
-import { coverOf, cargoBase, prizeWorth, PRIZE_SHARE, OUTLAW_SHARE, prizeBar, prizeCrewFrom, crewFind, type PrizeOffer } from "../shared/marque";
+import { corsairsHate } from "../shared/corsairstanding";
+import { coverOf, cargoBase, prizeWorth, PRIZE_SHARE, outlawShare, prizeBar, prizeCrewFrom, crewFind, type PrizeOffer } from "../shared/marque";
 import { S } from "./session";
 import { attackShip, warnShip, hailShip } from "../shared/fights";
 import { switchTo, showMessage, did, written } from "./shell";
@@ -168,8 +169,8 @@ export function holdNote(o: PrizeOffer): string {
 export function prizeNote(o: PrizeOffer, party: readonly CrewMember[]): string {
   const tons = tonsOf(o.cargo), base = Math.round(o.cargo.reduce((t, x) => t + cargoBase(x), 0));
   const bounty = (o.pirates ?? 0) - (o.held ?? 0) - (S.game ? captivesIn(S.game, o) : 0);
-  const share = o.outlaw ? OUTLAW_SHARE : PRIZE_SHARE, near = o.outlaw && S.game && S.universe ? nearestBase(S.game, S.universe) : null;
-  const where = !o.outlaw ? "" : near ? `<p class="m">The nearest corsair base we know of is at ${esc(near.w.name)}, ${plural(near.pc, "parsec")} away.</p>` : `<p class="loss">We know of no corsair base to sell her at: a rumour or a Detailed Scan finds one.</p>`;
+  const share = o.outlaw && S.game ? outlawShare(S.game) : PRIZE_SHARE, near = o.outlaw && S.game && S.universe ? nearestBase(S.game, S.universe) : null;
+  const where = !o.outlaw ? "" : near ? `<p class="m">The nearest corsair base we know of is at ${esc(near.w.name)}, ${plural(near.pc, "parsec")} away.${corsairsHate(S.game!) ? ` <span class="loss">The corsairs hate us, and won't let us land.</span>` : ""}</p>` : `<p class="loss">We know of no corsair base to sell her at: a rumour or a Detailed Scan finds one.</p>`;
   return `${where}<p class="m">Prize crew: ${esc(andList(party.map((m) => m.name)))}. She's worth about ${cr(prizeWorth(o.value, o.condition, share))} to a ${o.outlaw ? "corsair base" : "prize court"}, and her cargo (${tons} t) about ${cr(base * share)} (${Math.round(share * 100)}% of its ${cr(base)} at base prices)${o.purse ? `; her safe's ${cr(o.purse)} is ours now` : ""}${o.pirates ? `; ${bounty ? `${bounty === 1 ? "one of her crew goes" : `${bounty} of her crew go`} for the bounty now, and ` : ""}she can go to any starport` : ""}.</p>`;
 }
 

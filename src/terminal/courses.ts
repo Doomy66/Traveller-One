@@ -1,7 +1,8 @@
 /**
  * Piloting's courses: the ship where she is now, and the buttons that take her somewhere.
  */
-import { esc, possessive } from "../shared/text";
+import { cr, esc, possessive } from "../shared/text";
+import { corsairToll } from "../shared/corsairstanding";
 import { S } from "./session";
 import { showMessage } from "./shell";
 import { systemAtStart } from "../shared/whereabouts";
@@ -91,16 +92,18 @@ export function coursesFrom(c: Chart) {
     : to.mode === "space" && to.x !== undefined && to.y !== undefined ? ` data-x="${to.x}" data-y="${to.y}"` : "";
   /** Landing in the wilds: where, on the button (read back by the handler below). */
   const placeAttrs = (to: Location) => `${to.rock ? ` data-rock="${esc(to.rock)}"` : ""}${to.field ? ` data-farc="${to.field.arc}" data-fname="${esc(to.field.name)}"` : ""}${to.site ? ` data-site="${to.site}"` : ""}${to.spot ? ` data-sx="${to.spot.x}" data-sy="${to.spot.y}" data-st="${to.spot.target}"${to.spot.base ? ` data-sb="1"` : ""}` : ""}`;
+  /** A corsair base's toll on a landing button, while they dislike us. */
+  const tollText = corsairToll(g) ? `, ${cr(corsairToll(g))} toll` : "";
   /** A landing site marked on the Planet map (landing.ts), on a body of this system: land there. */
   const markHere = (): string => {
     const m = g.ship.mark;
     // The corsair bases found in this system (corsair.ts), whether or not one is marked: their landing fields.
     const bases = (g.ship.corsairs ?? []).filter((c) => c.at === here.at && c.x !== undefined && c.y !== undefined && bodyByKey(bodies, c.body)
       && !(m?.base && m.at === c.at && m.body === c.body) && !cannotLandOn(bodyByKey(bodies, c.body)!))
-      .map((c) => go({ mode: "landed", body: c.body, site: "spot", spot: { x: c.x!, y: c.y!, target: 6, base: true } }, `Land at the corsair base on ${esc(c.name)} (${TARGET_NAME[6]})`)).join("");
+      .map((c) => go({ mode: "landed", body: c.body, site: "spot", spot: { x: c.x!, y: c.y!, target: 6, base: true } }, `Land at the corsair base on ${esc(c.name)} (${TARGET_NAME[6]}${tollText})`)).join("");
     if (!m || m.at !== here.at || !bodyByKey(bodies, m.body)) return bases;
     return bases + go({ mode: "landed", body: m.body, site: "spot", spot: { x: m.x, y: m.y, target: m.target, ...(m.base ? { base: true } : {}) } },
-      `Land at ${m.base ? "the corsair base" : m.site ? "the safe site the sensors found" : "the marked site"} on ${esc(m.name)} (${TARGET_NAME[m.base || m.site ? 6 : m.target]})`);
+      `Land at ${m.base ? "the corsair base" : m.site ? "the safe site the sensors found" : "the marked site"} on ${esc(m.name)} (${TARGET_NAME[m.base || m.site ? 6 : m.target]}${m.base ? tollText : ""})`);
   };
   /** Wild Refuel (refuel.ts): land in the wilds on a world with water and pump it aboard, or melt its ice. */
   const wildHtml = (b: Body): string => {

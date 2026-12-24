@@ -142,7 +142,7 @@ function actionsHere(c: Chart, q: Courses): string {
     wildHere([round, main].find((b) => b && !isStation(b) && wildOk(b)) ?? null),
     markHere(),
     // A prize that can be handed in here (the user's, 15 December 2026: missed at the foot of the Law tab).
-    ...(g.ship.prizes ?? []).filter((p) => !prizeCourtHere(g, here, p)).map((p) => `<button type="button" class="act" data-icon="⚖️" data-prizecourt="${esc(p.id)}">${prizeVerb(p)} the ${esc(p.type)} ${esc(p.name)} · ${courtTime(courtDice(g, u, here, p))} · ${cr(prizeAward(p, prizeCargoValue(g, u, here)).total)}</button>`),
+    ...(g.ship.prizes ?? []).filter((p) => !prizeCourtHere(g, here, p)).map((p) => `<button type="button" class="act" data-icon="⚖️" data-prizecourt="${esc(p.id)}">${prizeVerb(p)} the ${esc(p.type)} ${esc(p.name)} · ${courtTime(courtDice(g, u, here, p))} · ${cr(prizeAward(g, p, prizeCargoValue(g, u, here)).total)}</button>`),
     // A prize whose job is over: nobody waits for her (playtest, 18 December 2026: it was only on Admin's Law tab).
     ...(g.ship.prizes ?? []).filter((p) => jobOver(g, p)).map((p) => `<button type="button" class="act" data-prizego="${esc(p.id)}" title="Her prize crew come back aboard, and she goes her way">Let the ${esc(p.type)} ${esc(p.name)} go: the job she was taken for is over</button>`),
     g.ship.held ? `<p class="loss">Held by the port authority: the ship is on its black list.</p>

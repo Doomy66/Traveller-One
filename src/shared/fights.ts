@@ -16,9 +16,10 @@ import { authorityOf, chargeAt, lawShips, lawNow, lawless, noQuarter, huntHome, 
 import { hereOf, stopHere, shipShadow, systemNow } from "./whereabouts";
 import { jumpReady, engageJump } from "./jumping";
 import { jumpFuel } from "./route";
-import { nobodyAboard, rescuePlea, jobOfContact, warnOffRival, rivalOf, rivalWords, missionOfAttack, missionAfterFight, type WarnHow } from "./missionplay";
+import { nobodyAboard, rescuePlea, jobOfContact, warnOffRival, rivalOf, rivalWords, missionOfAttack, missionAfterFight, captiveTalks, type WarnHow } from "./missionplay";
 import { rouseBase } from "./basedefence";
-import { pirateDanger } from "./corsair";
+import { hiddenBasesNear, pirateDanger } from "./corsair";
+import { corsairsHear } from "./corsairstanding";
 import type { CrewMember } from "./crew";
 import { startPirates, startAttack, outgunning, closeCombat, firedOn, victimOf, fightCircumstance, lawLost, ofTheLaw, foundOut, struckTo, transferring, type PirateStart } from "./combat/game";
 import { contrabandAboard } from "./trade/contraband";
@@ -38,7 +39,7 @@ import { hashByChar, mulberry32 } from "./seeded";
 import { HEAVY_TEMPER, KILL_TEMPER, type Temper } from "./combat/foes";
 import { callForHelp } from "./combat/distress";
 import { identified, recognised, sightDM, type Witness } from "./sensing";
-import { outcomeText, enemiesOf, theirShips, canFire, inRange, type CombatState } from "./combat/engine";
+import { outcomeText, enemiesOf, sheIsBeaten, theirShips, canFire, inRange, type CombatState } from "./combat/engine";
 import { estateOfTheDead } from "./funds";
 import { mortgageState } from "./mortgage";
 import { applyWounds, firstAid, withDeaths, deathOf, deathLine } from "./injury";
@@ -50,6 +51,7 @@ import { shuffled } from "./seeded";
 import { now, later } from "./gameclock";
 import { loggedInOrder, loggedOn, logged, logDate } from "./shiplog";
 import { servesIn } from "./bases";
+import { rumourLine, withHud } from "./hudlines";
 
 /** What every fight starts from, here and now: whether we can jump out and the fuel it takes, whose law it is, and what it wants us for. */
 function fightContext(g: GameState, u: Universe): { canJump: boolean; jumpFuel?: number; law?: PirateStart["law"] } {
@@ -232,6 +234,25 @@ function takenIn(g: GameState, u: Universe): GameState {
   return later({ ...at, ship: { ...ship, loc: to, ...(ship.derelicts ? { derelicts } : {}) } }, tripHours(at.ship.loc, to, system, bodies));
 }
 
+/**
+ * Pirates beaten, by whoever began it: the corsairs hear of it (corsairstanding.ts), but not of one `theirs`, a corsair
+ * base's own job. Any of them in our hands (a ship crippled, stormed or struck to us, or boarders who gave up) may give
+ * away the nearest base we haven't found (the user's, 24 December 2026; the Companion, p172: captured pirates trade what
+ * they know for their lives). Not twice from one fight: a job's captives may have talked already (`was`, the rumours before).
+ */
+function piratesBeaten(g: GameState, c: CombatState, u: Universe, was: GameState["ship"]["rumours"], theirs: boolean): GameState {
+  const down = theirShips(c).filter((x) => (x.kind.foe === "pirates" || x.kind.foe === "vargr") && sheIsBeaten(x.outcome));
+  if (!down.length || c.outcome === "destroyed") return g;
+  const heard = theirs ? g : corsairsHear(g, "beaten"), here = hereOf(u, g);
+  const held = down.some((x) => x.outcome !== "pirates destroyed" && !(c.scuttled && x.ship === c.ships.pirate)) || !![...(c.fallen ?? []).map((f) => f.boardFight), c.boardFight].some((f) => f?.gaveUp);
+  if (!held || heard.ship.rumours !== was) return heard;
+  const known = new Set([...(g.ship.corsairs ?? []).map((x) => x.at), ...(was ?? []).filter((r) => r.kind === "base").map((r) => r.about)]);
+  const base = hiddenBasesNear(u, here).filter((w) => !known.has(w.at)).sort((a, b) => parsecs(here, a) - parsecs(here, b))[0];
+  if (!base) return heard;
+  const { g: told, lines } = captiveTalks(heard, c.seed, base.at, base.name);
+  return lines.length ? withHud({ ...told, ship: { ...told.ship, log: logged(told, ...lines) } }, lines.map((l) => rumourLine("a captive", l))) : told;
+}
+
 /** The fight stood down at Sensors: its outcome applied; jumped out, the jump made. Both are the caller's to save. */
 export function standDown(g0: GameState, crew0: CrewMember[], u: Universe): { g: GameState; crew: CrewMember[] } {
   let crew = crew0;
@@ -318,7 +339,7 @@ export function standDown(g0: GameState, crew0: CrewMember[], u: Universe): { g:
   const beaten = c && !c.training ? lawLost(c) : 0, sent = c?.law?.auth;
   if (beaten && sent && !(ownJob && sent.id === official) && (reported === undefined ? !after.ship.dark || !!lawNow(after, sent).warning : reported && named)) after = countBeaten(after, sent, beaten);
   // The missions' goals the fight met (missionplay.ts): a target dealt with, pirates beaten in an area, captives taken.
-  if (c && !c.training) after = allyAfter(missionAfterFight(escortsLost(after, c), c, crew), c);
+  if (c && !c.training) after = allyAfter(piratesBeaten(missionAfterFight(escortsLost(after, c), c, crew), c, u, after.ship.rumours, jobOfContact(g0, c.contact ?? "")?.station === "corsair"), c);
   // Goods taken off her as she struck take the same time to bring across as any others (playtest, 17 December 2026: 108 t in no time).
   if (tonsOf(after.ship.hold) > tonsOf(g.ship.hold)) after = transferring(after);
   // An attack of ours in a corsair base's system brings its ships out (basedefence.ts): shots fired, or a ship that struck to us.

@@ -12,6 +12,7 @@ import { canLeave } from "../shared/funds";
 import { hereOf } from "../shared/whereabouts";
 import { readSettings } from "../shared/settings";
 import { atStarport } from "../shared/bases";
+import { atCorsairBase } from "../shared/corsair";
 import { cantGo, letCrewGo } from "../shared/crewlife";
 import { SHIP } from "../shared/ship";
 import { marinesOnDuty } from "../shared/combat/ships";
@@ -35,12 +36,12 @@ type Roster = ReturnType<typeof rosterView>;
 function rosterView(g: GameState) {
   // Crew avatars (Settings): pictures in the crew list and record, or none.
   const avatars = readSettings().showAvatars;
-  // Hiring needs a port: docked at the highport or down at a starport.
-  const atPort = atStarport(g.ship.loc);
+  // Hiring needs a port: docked at the highport or down at a starport, or at a corsair base (the user's, 24 December 2026).
+  const atPort = atStarport(g.ship.loc) || atCorsairBase(g);
   /** Letting a member go (or replacing them in their only role): a port, and their stake in the ship paid out (funds.ts). */
   const goOnly = (m: CrewMember, leaves: boolean) => (leaves && !canLeave(g, m) ? `disabled title="${esc(cantGo(g, m))}"` : portOnly);
   // The tooltip only: written under every Hire, Replace and Let go it cluttered the list (showWhyNot skips data-quiet).
-  const portOnly = atPort ? "" : "disabled data-quiet title=\"Only at a starport: docked at the highport or landed\"";
+  const portOnly = atPort ? "" : "disabled data-quiet title=\"Only at a starport, docked at the highport or landed, or at a corsair base\"";
   const extraRoles = g.ship.extraRoles ?? [];
   const roster = rosterOf(S.crew, extraRoles);
   const spareSet = new Set(roster.spare);
@@ -152,7 +153,7 @@ export function crewHtml(g: GameState): string {
     ${seatsHtml()}
     <details class="why how"><summary>How this works</summary><p class="note">Automatic puts the best of a console's own post at it, among those not sat elsewhere. Sensors, with no sensor operator aboard, goes to the best free hand trained in Electronics (sensors) who has no console of their own, and only then to a gunner or a marine. Broker, with no steward, administrator, officer or captain free, goes to the best free hand trained in Broker who isn't a gunner, a marine or someone the Admin console takes. A spare console is empty until someone is put at it, and then works as the console for their role (a second pilot's is a Piloting console): its screen lights, the station's badge goes on the chair, and clicking it opens the station. Anyone can be put at any console. Seating is for show: the checks (the jump plot, the jump drive, docking and landing, the duties in a fight) are made by the best of each post's holders, else the best aboard, wherever they sit. "At its work" is the console's skill plus the characteristic DM that goes with it (untrained is −3): Pilot and DEX, Astrogation and EDU, Engineer (j-drive) and EDU, Electronics (sensors) and INT, Broker and EDU or SOC, Admin and EDU.</p>
     <p class="note">The ${esc(SHIP.type)} design's own roles are locked (&#x1F512;). Roles can be added from the standard list, and removed again. One crew member can fill several roles, each a different one (a pilot who is also the astrogator); a combined role such as Pilot/Astrogator needs both skills in one person. Hiring is always into a role; someone whose role goes to another, or whose added role is removed, stays aboard with no role until assigned again or let go. Pay follows their main role.</p></details>
-    <p class="note">Rolled by Traveller-Char-Gen: full lifepath characters for the posts the ${esc(SHIP.type)} design calls for. Click a crew member for their record. ${atPort ? "" : "Crew can be replaced only at a starport."}</p>`;
+    <p class="note">Rolled by Traveller-Char-Gen: full lifepath characters for the posts the ${esc(SHIP.type)} design calls for. Click a crew member for their record. ${atPort ? "" : "Crew can be replaced only at a starport or a corsair base."}</p>`;
 }
 
 /** The Crew tab's menus and buttons. The returned function stops the faces being drawn. */

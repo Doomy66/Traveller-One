@@ -6,7 +6,7 @@ import { running } from "../shared/missionplay";
 import { type GameState } from "../shared/game";
 import { parsecs, type Universe, type World } from "../shared/universe";
 import { dayOf } from "../shared/calendar";
-import { marqueHere, marqueHand, standingDM, STANDING_DM, STANDING_MAX, powerName, MARQUE_FEE, marqueNow, powers, cargoBase, prizeCourtHere, prizeAward, PRIZE_SHARE, OUTLAW_SHARE, condemnPrize, courtDice, courtTime, type Prize, jobOver, letPrizeGo } from "../shared/marque";
+import { marqueHere, marqueHand, standingDM, STANDING_DM, STANDING_MAX, powerName, MARQUE_FEE, marqueNow, powers, cargoBase, prizeCourtHere, prizeAward, PRIZE_SHARE, outlawShare, condemnPrize, courtDice, courtTime, type Prize, jobOver, letPrizeGo } from "../shared/marque";
 import { S } from "./session";
 import { authorityOf, nameDM, nameText, lawIds, lawNow, piracySeverity, violenceOf, circumstanceOf, beatenFalls, heavierShips, letGo, PRI_TOP, quarterText, honourTitle } from "../shared/law";
 import { honourOf, levelIn, favoursIn, freeFuelAtBase, baseOpenTo, priorityDocking, freeBerthing, freeYard, heroAt, friendlyTransponder, scoutIntelIn, jobTime, escortDue, type Service } from "../shared/honours";
@@ -14,6 +14,7 @@ import { favourCallsOn, setFavourCalls, noticesIn, wipeNotices, navyBarIn, liftN
 import { chance as chance2D } from "../shared/skills";
 import { atMarket, canTrade, saleValue } from "../shared/trade/market";
 import { atCorsairBase, baseRumourDisproved, scoutsCleared } from "../shared/corsair";
+import { corsairStanding, corsairStep, STEP_TEXT } from "../shared/corsairstanding";
 import { forgerHtml, wireForger } from "./blackview";
 import { written } from "./shell";
 import { servesIn } from "../shared/bases";
@@ -55,7 +56,7 @@ function prizesSection(g: GameState, u: Universe, here: World): string {
   const prizes = g.ship.prizes ?? [], cargoHere = prizeCargoValue(g, u, here);
   // Two rows a prize, so the narrow column isn't squashed a word to a line (the user's, 15 December 2026).
   const prizeRows = prizes.map((p) => {
-    const why = prizeCourtHere(g, here, p), a = prizeAward(p, why ? cargoBase : cargoHere);
+    const why = prizeCourtHere(g, here, p), a = prizeAward(g, p, why ? cargoBase : cargoHere);
     return `<tr><td><b>${esc(p.type)} ${esc(p.name)}</b></td><td class="num">${p.mission ? `<span class="m">what the job pays</span>` : `${cr(a.total)}<span class="m">${why ? "about, at base prices" : "here"}</span>`}</td>
       <td class="num"><button type="button" class="small" data-prizecourt="${esc(p.id)}" ${why ? `disabled title="${esc(why)}"` : ""}>${p.salvage || p.outlaw ? "Sell her" : p.pirates ? "Hand her in" : "Prize court"} · ${courtTime(courtDice(g, u, here, p))}</button>${jobOver(g, p) ? ` <button type="button" class="small" data-prizego="${esc(p.id)}" title="Her prize crew come back aboard, and she goes her way">Let her go</button>` : ""}</td></tr>
       <tr><td colspan="3"><span class="m">${p.salvage ? `found adrift ${p.taken}, for salvage` : p.pirates ? `taken from pirates ${p.taken}, for any starport or naval or scout base` : p.outlaw ? `stolen ${p.taken}, for a corsair base` : p.mission ? `taken ${p.taken} for a patron` : `taken ${p.taken} under ${esc(powers(p.issuer))} letter`} · ${Math.round(p.condition * 100)}% sound · ${p.cargo.length ? esc(p.cargo.map((c) => `${c.tons} t ${c.name}`).join(", ")) : "no cargo"} · prize crew ${esc(p.crew.join(" and "))}${why ? ` · ${esc(why)}` : ""}</span></td></tr>`;
@@ -64,7 +65,7 @@ function prizesSection(g: GameState, u: Universe, here: World): string {
   const lost = running(g).filter((p) => p.mission.rescue?.crewed).map((p) => `<p class="note">The ${esc(p.mission.rescue!.ship.name)} is with us too, brought in by ${esc(andList(p.mission.rescue!.crewed!))} for ${esc(p.who)}: handed over on reporting at ${esc(p.where)} (Comms, Contacts).</p>`).join("");
   return `<h3>Prizes in company</h3>${lost}
     ${prizes.length ? `<table class="trade"><tr><th>Prize</th><th class="num">Award</th><th></th></tr>${prizeRows}</table>` : `<p class="note">${lost ? "No prizes" : "None"}. A merchant that strikes to an attack a letter covers can be taken whole (Sensors, after the fight): two of the crew sail her as the prize crew. So can one robbed with no letter, to be sold at a corsair base.</p>`}
-    <details class="why how"><summary>How this works</summary><p class="note">House rules after the Drinaxian Companion: a prize court of the power whose letter she was taken under (a class A or B starport) condemns her, paying ${Math.round(PRIZE_SHARE * 100)}% of her value new for her damage, and ${Math.round(PRIZE_SHARE * 100)}% of what her cargo fetches there, in 1D days, rolled again at a naval or scout base and again for each level of your standing with the power there (Navy or Scouts), the lowest roll taken. One taken with no letter sells only at a corsair base, for ${Math.round(OUTLAW_SHARE * 100)}% of the same. Caught by the enemy, a letter is DM−2 on the sentence (not in the Imperium's courts).</p></details>`;
+    <details class="why how"><summary>How this works</summary><p class="note">House rules after the Drinaxian Companion: a prize court of the power whose letter she was taken under (a class A or B starport) condemns her, paying ${Math.round(PRIZE_SHARE * 100)}% of her value new for her damage, and ${Math.round(PRIZE_SHARE * 100)}% of what her cargo fetches there, in 1D days, rolled again at a naval or scout base and again for each level of your standing with the power there (Navy or Scouts), the lowest roll taken. One taken with no letter sells only at a corsair base, for ${Math.round(outlawShare(g) * 100)}% of the same. Caught by the enemy, a letter is DM−2 on the sentence (not in the Imperium's courts).</p></details>`;
 }
 
 /** How much longer a service's jobs have to run: "half as long again", "twice as long", "no time limit". */
@@ -180,8 +181,15 @@ export function lawSection(g: GameState, u: Universe, here: World): string {
     ${honoursSection(g, u)}
     ${ports.length ? `<h3>At ports</h3><ul>${ports.join("")}</ul>` : ""}
     ${marqueSection(g).replace('<h3 class="top">', "<h3>")}${first ? "" : prizesHtml}
-    <h3>Corsair bases</h3>${basesHtml}${forger}
+    <h3>Corsair bases</h3>${corsairNameHtml(g)}${basesHtml}${forger}
     <details class="why how"><summary>How this works</summary><p class="note">Each power keeps its own record on the ship (the Drinaxian Companion pp70-73, and house rules), and the record stays with the ship if she is laid up or traded in; an extradition request, with its bounty, follows the crew. The Warning is what gets us arrested; an extradition request reaches other powers' ports too, and this one's when the crew fly another ship. A starport official, found through the black market, can doctor one entry off the local power's lists, for a price and a check. A corsair base pays no heed to any of it, and its forger reworks the record with any power within 2 parsecs of it: the Warning, the Advisory, the extradition request and the hunters, for five times a starport official's price, with no check.</p></details>`;
+}
+
+/** How the corsairs take to us (corsairstanding.ts): shown once there is a base known or something to tell. */
+export function corsairNameHtml(g: GameState): string {
+  const v = corsairStanding(g), step = corsairStep(g), t = STEP_TEXT[step];
+  if (!v && !(g.ship.corsairs ?? []).length) return "";
+  return `<p>With the corsairs: <b class="${step === "liked" ? "gain" : step === "known" ? "" : "loss"}">${t.name}</b>${v ? ` (${signed(v)})` : ""} <span class="m">${t.means}. Jobs done for them, stolen ships and goods sold to them, and a Warning out on us raise it; pirates beaten and jobs done against them lower it. It fades a point every 90 days</span></p>`;
 }
 
 /** The Law tab's buttons: the prize court, the corsair base's forger. */

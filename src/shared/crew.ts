@@ -537,6 +537,22 @@ export const BELTER: CrewPosition = {
   skills: [{ skill: "Profession", spec: "belter" }, { skill: "Electronics", spec: "remote ops" }],
   stats: ["DEX", "INT", "EDU"],
 };
+/**
+ * Those looking for a berth at a corsair base (the user's, 24 December 2026; the books say nothing of it): up to three a
+ * week for any post, steered by Char-Gen to the Rogue's and the Drifter's work (Core pp28, 40), a kind picked for each.
+ */
+export const OUTLAWS: readonly CrewPosition[] = [
+  { id: "outlaw", name: "Pirate", salary: 0, source: "house rule", careers: ["rogue/pirate"], skills: [{ skill: "Gunner", spec: "turret" }, { skill: "Pilot" }, { skill: "Vacc Suit" }], stats: ["DEX", "INT"] },
+  { id: "outlaw", name: "Enforcer", salary: 0, source: "house rule", careers: ["rogue/enforcer"], skills: [{ skill: "Gun Combat" }, { skill: "Melee" }, { skill: "Streetwise" }], stats: ["STR", "DEX", "END"] },
+  { id: "outlaw", name: "Thief", salary: 0, source: "house rule", careers: ["rogue/thief"], skills: [{ skill: "Stealth" }, { skill: "Electronics" }, { skill: "Deception" }], stats: ["DEX", "INT"] },
+  { id: "outlaw", name: "Drifter", salary: 0, source: "house rule", careers: ["drifter/scavenger", "drifter/wanderer"], skills: [{ skill: "Mechanic" }, { skill: "Pilot", spec: "small craft" }, { skill: "Vacc Suit" }], stats: ["DEX", "END"] },
+];
+/** How many are looking at a base in a week, and what each is: seeded as a port's applicants are. */
+export function outlawsAt(seed: number): CrewPosition[] {
+  const random = seededRandom(seed);
+  return Array.from({ length: 1 + Math.floor(random() * 3) }, () => OUTLAWS[Math.floor(random() * OUTLAWS.length)]!);
+}
+
 /** How many belters there are for each post's list: two at an asteroid-belt world, one where the system has a belt. */
 export const beltersAt = (asteroid: boolean, belts: number): number => (asteroid ? 2 : belts > 0 ? 1 : 0);
 
