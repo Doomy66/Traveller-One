@@ -9,7 +9,7 @@ import { mergeFixed } from "./merge";
 import { legsFor, standsAt } from "./legs";
 import { ShipModels, lengthFor, modelFor, type Model, type ShipBody } from "../ui/shipmodels";
 import { planned, plannedKind } from "../ui/planhull";
-import { KIND, ROAM_POD_SHARE, ROAM_POD_TONS, SWAN_SHARE, type ContactKind } from "../shared/kinds";
+import { KIND, MITHGILADAN_SHARE, ROAM_POD_SHARE, ROAM_POD_TONS, SWAN_SHARE, type ContactKind } from "../shared/kinds";
 import { farSqueeze, SQUEEZE_BAND, SQUEEZE_FAR } from "./farsqueeze";
 
 /**
@@ -336,13 +336,14 @@ const PARKS: readonly ContactKind[] = ["Free Trader", "Far Trader", "Subsidised 
 
 /**
  * Which ship stands there, with the hull she has in flight (her floor plan's, where she wears one: ui/planhull.ts) at her
- * true size. As in the traffic, now and then a Subsidised Merchant is a Swan and a yacht a Roam Pod. At a corsair
+ * true size. As in the traffic, now and then a Subsidised Merchant is a Swan, a Far Trader a Mithgiladan Trader and a yacht a Roam Pod. At a corsair
  * base, corsairs: Corsairs, and now and then a Scout/Courier.
  */
 function parkedShip(p: Parked, corsair: boolean): { model: Model; len: number; plan: string | null } {
   if (corsair && p.seed % 3 !== 0) return { model: "Corsair", len: lengthFor(400), plan: planned("Corsair", true) };
   let kind: ContactKind = corsair ? "Scout" : PARKS[p.seed % PARKS.length]!;
   if (kind === "Subsidised Merchant" && p.die < SWAN_SHARE) kind = "Swan";
+  if (kind === "Far Trader" && p.die < MITHGILADAN_SHARE) kind = "Mithgiladan Trader";
   const tons = kind === "Yacht" && p.die < ROAM_POD_SHARE ? ROAM_POD_TONS : KIND[kind].tons;
   return { model: modelFor(kind, p.seed, tons), len: lengthFor(tons), plan: plannedKind(kind, tons) };
 }

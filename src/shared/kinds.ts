@@ -7,7 +7,7 @@
 export type ContactKind =
   | "Free Trader" | "Far Trader" | "Subsidised Merchant" | "Cargo Hauler" | "Passenger Liner" | "Scout"
   | "X-boat" | "Mining Ship" | "Lab Ship" | "Safari Ship" | "Yacht" | "Police Cutter" | "System Defence Boat"
-  | "Patrol Corvette" | "Shuttle" | "Fuel Tanker" | "Fleet Tanker" | "Swan" | "Unknown";
+  | "Patrol Corvette" | "Shuttle" | "Fuel Tanker" | "Fleet Tanker" | "Swan" | "Mithgiladan Trader" | "Unknown";
 
 /**
  * Who a ship fights as. A merchant can be called on to heave to; a patrol is the law's (an attack on her is one on the
@@ -59,11 +59,15 @@ export const KIND: Readonly<Record<ContactKind, KindFacts>> = {
   // A Navy tanker (the user's): she answers as the Navy's, and an attack on her is one on the Navy.
   "Fleet Tanker": { tons: 4000, thrust: 1, dark: 0, role: "patrol", design: "Fleet Tanker", models: ["FuelTanker"], working: true },
   Swan: { tons: 800, thrust: 3, dark: 0, role: "merchant", design: "Swan", models: ["Swan"] },
+  // A Far Trader in all but her hull, which her floor plan makes (ui/planhull.ts); the Far Trader's stands in if it can't be.
+  "Mithgiladan Trader": { tons: 200, thrust: 1, dark: 0.03, role: "merchant", design: "Mithgiladan Trader", models: ["FarTrader"], mayBeArmed: true },
   Unknown: { tons: 100, thrust: 1, dark: 1, role: "pirate", design: "Free Trader", models: ["Striker", "Spitfire"] },
 };
 
 /** How often a Subsidised Merchant calling at a world is the Swan (the user's 800-ton jump-3 merchant), and a yacht the 50-ton Roam Pod. */
 export const SWAN_SHARE = 0.2, ROAM_POD_SHARE = 0.35, ROAM_POD_TONS = 50;
+/** How often a Far Trader, at a world, on a lane or on a pad, is a Mithgiladan Trader (the user's, 24 December 2026). */
+export const MITHGILADAN_SHARE = 0.2;
 
 /** The kinds a ship can be known as on the sensors: every kind but Unknown. */
 export const KNOWN_KINDS: ReadonlySet<string> = new Set(Object.keys(KIND).filter((k) => k !== "Unknown"));

@@ -46,7 +46,7 @@ import { trackEnd, trackState, type Track } from "./track";
 import { targetContact } from "./chase";
 import { hiddenBaseBody, hiddenBasesNear, pirateDanger } from "./corsair";
 import { contactShipOf } from "./combat/targets";
-import { KIND, ROAM_POD_SHARE, ROAM_POD_TONS, SWAN_SHARE, type ContactKind } from "./kinds";
+import { KIND, MITHGILADAN_SHARE, ROAM_POD_SHARE, ROAM_POD_TONS, SWAN_SHARE, type ContactKind } from "./kinds";
 import { targetAt, stillAbout, areaRel, onSensors, herWreck } from "./missions";
 import { rng, dice } from "./seeded";
 import { clockHours, dayOf, dateAtHour } from "./calendar";
@@ -259,6 +259,8 @@ export function contactsIn(u: Universe, w: World, bodies: readonly Body[], g: Ga
     // A merchant is now and then the Swan, the user's 800-ton jump-3 merchant (12 December 2026): her own dice, so
     // the rest of the rolls stay as they were.
     if (kind === "Subsidised Merchant" && rng(w.at, i, stay, "swan")() < SWAN_SHARE) kind = "Swan";
+    // And a Far Trader a Mithgiladan Trader (the user's, 24 December 2026): her own dice too.
+    if (kind === "Far Trader" && rng(w.at, i, stay, "mithgiladan")() < MITHGILADAN_SHARE) kind = "Mithgiladan Trader";
     // A tanker skimming the gas giant is a 300-ton Fuel Skimmer; now and then, where the Navy has a base, a fleet
     // tanker fills her tanks there (the user's pick 1c, 14 December 2026). Her own dice, so the rest stay as they were.
     if (kind === "Fuel Tanker" && naval && rng(w.at, i, stay, "fleet")() < 0.15) kind = "Fleet Tanker";
@@ -618,8 +620,10 @@ function fleetAt(u: Universe, w: World, hours: number, runFor: (thrust: number, 
       const r = rng(lane, k, "trader");
       const at = ((hours / 24 + r() * CYCLE) % CYCLE + CYCLE) % CYCLE - here;
       if (at < 0 || at >= STAY) { r(); continue; }
-      // On the busy lanes a merchant is now and then the Swan, built for jump-3 runs between busy worlds (her own dice).
-      const k0 = traderKind(l, r), kind: ContactKind = k0 === "Subsidised Merchant" && l.btn >= 10 && rng(lane, k, "swan")() < 0.25 ? "Swan" : k0;
+      // On the busy lanes a merchant is now and then the Swan, built for jump-3 runs between busy worlds (her own
+      // dice), and on any lane a Far Trader is now and then a Mithgiladan Trader.
+      const k0 = traderKind(l, r), kind: ContactKind = k0 === "Far Trader" && rng(lane, k, "mithgiladan")() < MITHGILADAN_SHARE ? "Mithgiladan Trader"
+        : k0 === "Subsidised Merchant" && l.btn >= 10 && rng(lane, k, "swan")() < 0.25 ? "Swan" : k0;
       const spec = KINDS[kind], hoursIn = at * 24;
       const name = shipName(r, l.a.allegiance), transponder = r() >= spec.dark;
       // In: from the jump limit to the port; out: from the port to the jump limit, leaving in time to reach it as her
