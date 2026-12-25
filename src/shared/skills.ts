@@ -47,8 +47,11 @@ export interface DM { label: string; dm: number; /** Written out in a check even
 export const UNTRAINED = -3;
 
 
+/** Anyone with skills as Char-Gen keeps them: one of the crew, or somebody in a fight on the ground (ground/fight.ts). */
+export type Skilled = Pick<CrewMember, "skills">;
+
 /** A crew member's Jack-of-all-Trades level (Char-Gen saves it as "Jack-of-all-Trades"; any spelling of it), or 0. */
-export function jackOf(m: CrewMember | undefined): number {
+export function jackOf(m: Skilled | undefined): number {
   if (!m) return 0;
   for (const [k, s] of Object.entries(m.skills)) if (/^jack[\s-]*of[\s-]*all[\s-]*trades$/i.test(k)) return Math.max(0, s.level);
   return 0;
@@ -58,13 +61,13 @@ export function jackOf(m: CrewMember | undefined): number {
  * The DM for a check made without the skill (Core p69): -3, less one for each level of Jack-of-all-Trades, never
  * above 0.
  */
-export const untrainedDM = (m: CrewMember | undefined): number => Math.min(0, UNTRAINED + jackOf(m));
+export const untrainedDM = (m: Skilled | undefined): number => Math.min(0, UNTRAINED + jackOf(m));
 
 /**
  * A crew member's level in a skill (a speciality if named, else their best), or -3 if untrained. Whether they have
  * the skill, for posts and the like: Jack-of-all-Trades counts only at a check (handOf, untrainedDM).
  */
-export function skillOf(m: CrewMember | undefined, name: string, spec?: string): number {
+export function skillOf(m: Skilled | undefined, name: string, spec?: string): number {
   const s = m?.skills[name];
   if (!s) return UNTRAINED;
   // Profession is the exception (Core p70): its levels give no other speciality at 0, each is learnt on its own, and

@@ -10,7 +10,7 @@
  * out the base won't have us at its landing field.
  */
 import { clockHours } from "./calendar";
-import { hasHiddenBase } from "./corsair";
+import { baseEmpty, hasHiddenBase } from "./corsair";
 import { corsairsHate } from "./corsairstanding";
 import type { GameState } from "./game";
 import { now } from "./gameclock";
@@ -20,7 +20,7 @@ import { hashByChar, mulberry32 } from "./seeded";
 import type { World } from "./universe";
 import type { PirateDanger } from "./combat/foes";
 
-const found = (g: GameState, at: string) => (g.ship.corsairs ?? []).some((c) => c.at === at);
+const found = (g: GameState, at: string) => (g.ship.corsairs ?? []).some((c) => c.at === at) && !baseEmpty(g, at);
 
 /** A job against the base in this system, once we have found it. */
 const jobAgainst = (g: GameState, at: string) => (found(g, at) ? running(g).find((p) => p.mission.anti?.base === at) : undefined);
@@ -29,11 +29,11 @@ const jobAgainst = (g: GameState, at: string) => (found(g, at) ? running(g).find
 const hatedAt = (g: GameState, at: string): boolean => found(g, at) && corsairsHate(g);
 
 /** The base in this system is against us: a job to stop its pirates, an attack of ours here this visit, or the corsairs' hatred. */
-export const baseHostile = (g: GameState, at: string): boolean => !!g.ship.baseRoused || !!jobAgainst(g, at) || hatedAt(g, at);
+export const baseHostile = (g: GameState, at: string): boolean => (!!g.ship.baseRoused && !baseEmpty(g, at)) || !!jobAgainst(g, at) || hatedAt(g, at);
 
 /** The base's ships set out for us, if they aren't coming or been already. */
 export function rouseBase(g: GameState, w: World): GameState {
-  if (g.ship.baseRoused || !hasHiddenBase(w)) return g;
+  if (g.ship.baseRoused || !hasHiddenBase(w) || baseEmpty(g, w.at)) return g;
   const at = clockHours(now(g)), due = at + spanD(1, mulberry32(hashByChar(`${w.at}|${at.toFixed(2)}|roused`)));
   return { ...g, ship: { ...g.ship, baseRoused: { due } } };
 }
@@ -48,5 +48,5 @@ export function springBase(g: GameState, w: World): { g: GameState; fight?: { ca
   if (r.met || clockHours(now(g)) < r.due) return null;
   // An unfound base isn't given away: they are only pirates.
   return { g: { ...g, ship: { ...g.ship, baseRoused: { ...r, met: true } } },
-    fight: { cause: found(g, w.at) ? "The corsair base's ships, come out for us" : "Pirates, after us for that attack", atH: r.due, seed: Math.round(r.due * 100) % 100_000, danger: job?.mission.anti?.flagship ? 2 : 1 } };
+    fight: { cause: (g.ship.corsairs ?? []).some((c) => c.at === w.at) ? "The corsair base's ships, come out for us" : "Pirates, after us for that attack", atH: r.due, seed: Math.round(r.due * 100) % 100_000, danger: job?.mission.anti?.flagship ? 2 : 1 } };
 }

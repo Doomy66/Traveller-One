@@ -35,7 +35,7 @@ export type CorsairStep = "liked" | "known" | "disliked" | "hated";
 const FADE_DAYS = 90, MOST = 10, WARNING = 2;
 export const LIKED = 5, DISLIKED = -3, HATED = -8;
 /** What each thing we do is worth with them. */
-const WORTH = { job: 2, ship: 2, goods: 1, beaten: -1, against: -2 } as const;
+const WORTH = { job: 2, ship: 2, goods: 1, beaten: -1, against: -2, raid: -4 } as const;
 
 /** What we have earned with them, as it stands today, faded; and when its next 90 days began. */
 function earned(g: GameState): { value: number; date: string } {

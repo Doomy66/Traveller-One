@@ -10,6 +10,7 @@
  * more freight and quiet ones less.
  */
 import type { World } from "../universe";
+import { NON_ALIGNED } from "../polity";
 
 /** World Trade Number: population, raised by tech level, pulled towards what the starport can handle. */
 export function wtnOf(w: World): number {
@@ -35,10 +36,8 @@ const codes = (w: World) => new Set(w.trade.map((t) => t.code));
 /** PyRoute's extreme worlds, which need food (Ic is the book's IC; He and Oc aren't Mongoose codes, kept to match). */
 const EXTREME = ["As", "De", "Fl", "IC", "Na", "Va", "Wa", "He", "Oc"];
 
-/** PyRoute's AllyGen: no allegiance, and the non-aligned and client states, are nobody's allies, not even each other's. */
+/** PyRoute's AllyGen: no allegiance, and the non-aligned and client states (NON_ALIGNED), are nobody's allies, not even each other's. */
 const NO_ONE = new Set(["--", "----", "??", "Xx"]);
-const NON_ALIGNED = new Set(["Na", "Ns", "Va", "Cs", "Hc", "Kc", "NaHu", "NaHv", "NaDr", "NaVa", "NaAs", "NaXx", "NaXX", "NaSo", "NaZh",
-  "VaEx", "CsCa", "CsHv", "CsIm", "CsMP", "CsVa", "CsZh", "CsRe", "CsMo", "CsRr", "CsTw", "Wild"]);
 /** PyRoute's sameAligned groups, code for code (PyRoute/Allies/AllyGen.py): allegiances that are one another's allies. */
 const SAME_ALIGNED: readonly ReadonlySet<string>[] = [
   ["Im", "ImAp", "ImDa", "ImDc", "ImDd", "ImDg", "ImDi", "ImDs", "ImDv", "ImLa", "ImLc", "ImLu", "ImSy", "ImVd", "I0", "I1", "I2", "I3", "I4", "I5"],

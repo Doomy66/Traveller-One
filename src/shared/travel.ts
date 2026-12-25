@@ -56,6 +56,8 @@ export interface Location {
   field?: { arc: number; name: string };
   /** At a "spot": where, in the Planet map's net units, and the Pilot check to set down there. */
   spot?: { x: number; y: number; target: 6 | 8 | 10 | 12; base?: boolean;
+    /** A corsair base we are at as an enemy, or that stands empty (ground/raid.ts): nobody there does business with us. */
+    raid?: true;
     /** Down on open sea, or out on a frozen one: water to pump or ice to melt (refuel.ts). */
     on?: "water" | "ice";
     /** Set down at a settlement the detailed scan found (planetview.ts Land near it): its people, and how far off it stands, km. */

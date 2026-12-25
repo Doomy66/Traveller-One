@@ -126,7 +126,7 @@ function gradesAt(cls: string): ("refined" | "unrefined")[] {
  */
 function soldAt(loc: Location, at: Body, main: Body | undefined): ("refined" | "unrefined")[] {
   const port = loc.mode === "docked" ? (atBaseStation(loc) ? "A" : main && portOf(main)) : loc.mode === "landed" && !loc.site ? portOf(at)
-    : loc.mode === "landed" && loc.site === "spot" && loc.spot?.base ? "D" : null;
+    : loc.mode === "landed" && loc.site === "spot" && loc.spot?.base && !loc.spot.raid ? "D" : null;
   return port ? gradesAt(port).filter((k) => !atBaseStation(loc) || k === "refined") : [];
 }
 

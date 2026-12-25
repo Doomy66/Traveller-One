@@ -12,7 +12,6 @@ import { type Universe, type World } from "./universe";
 import { atBaseStation, atStarport } from "./bases";
 import { freeBerthing, freeFuelAtBase, levelAt, type Service } from "./honours";
 import { cr } from "./text";
-import { POWERS } from "./law";
 
 /** What a service is called in the log and on the page. */
 export const SERVICE_BY: Readonly<Record<Service, string>> = { naval: "the Navy", scout: "the Scouts" };
@@ -34,10 +33,6 @@ export function freeFuelBy(g: GameState, u: Universe, here: World): string | nul
   if (!atBaseStation(l)) return honouredHere(g);
   return levelAt(g, u, here, l.body) >= 1 ? SERVICE_BY[l.body] : freeFuelAtBase(g, u, here, l.body) ? honouredBy(g, u, here) : null;
 }
-
-/** A polity's name by its authority's id (law.ts authorityOf): a great power's, a world's own, or its allegiance's. */
-export const polityName = (auth: string, u?: Universe | null): string => POWERS.find(([p]) => p === auth)?.[1]
-  ?? (auth.startsWith("@") ? u?.byHex.get(auth.slice(1))?.name : u?.allegianceNames.get(auth)) ?? auth;
 
 /** What is free says why: "free, as honoured by the Navy". */
 export const honourText = (by: string): string => `free, as honoured by ${by}`;

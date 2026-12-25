@@ -14,6 +14,7 @@ import { helpHtml, helpContents } from "./help";
 import { content } from "./shell";
 import { accountsHtml, accountsSide, wireAccounts } from "./accountstab";
 import { crewHtml, wireCrew } from "./crewtab";
+import { kitHtml, kitSide, wireKit } from "./kittab";
 import { ageingShown, dropAgeing, showMember, showAgeing } from "./crewside";
 
 /** Where the Help page was read to, kept while other tabs and stations are shown, so it opens there again. */
@@ -58,11 +59,12 @@ export function admin(): () => void {
   // The tabs: all drawn, one shown.
   const tab = (id: AdminTab, label: string) => `<button type="button" data-otab="${id}" class="${V.adminTab === id ? "on" : ""}">${label}</button>`;
   const shown = (id: AdminTab) => (V.adminTab === id ? "" : " hidden");
-  const b = body(`<nav class="subtabs">${tab("accounts", "Accounts")}${tab("crew", "Crew")}${tab("law", "Law")}${tab("log", "Ship's log")}${tab("help", "Help")}</nav>
+  const b = body(`<nav class="subtabs">${tab("accounts", "Accounts")}${tab("crew", "Crew")}${tab("kit", "Kit")}${tab("law", "Law")}${tab("log", "Ship's log")}${tab("help", "Help")}</nav>
     <div class="otab" data-otab-panel="accounts"${shown("accounts")}>${accountsHtml(g)}
     </div>
     <div class="otab" data-otab-panel="crew"${shown("crew")}>${crewHtml(g)}
     </div>
+    <div class="otab" data-otab-panel="kit"${shown("kit")}>${kitHtml(g, lawHere)}</div>
     <div class="otab" data-otab-panel="law"${shown("law")}>${lawHere ? lawSection(g, S.universe!, lawHere) : `<p class="note">The galaxy isn't loaded yet.</p>`}</div>
     <div class="otab" data-otab-panel="log"${shown("log")}>
     <h3 class="top">Ship's log</h3>
@@ -104,9 +106,10 @@ export function admin(): () => void {
       b.querySelector(`#help-${a.dataset.help}`)?.scrollIntoView({ block: "start" });
     });
   };
-  const sideForTab = () => (V.adminTab === "accounts" ? accountsSide(side, g) : V.adminTab === "log" ? logSide() : V.adminTab === "help" ? helpSide() : S.crew[0] ? showMember(side, S.crew[0]) : undefined);
+  const sideForTab = () => (V.adminTab === "accounts" ? accountsSide(side, g) : V.adminTab === "log" ? logSide() : V.adminTab === "help" ? helpSide() : V.adminTab === "kit" ? kitSide(side, g) : S.crew[0] ? showMember(side, S.crew[0]) : undefined);
   wireAccounts(b, g);
   const dropFaces = wireCrew(b, side, g);
+  wireKit(b, side, g, lawHere);
   if (lawHere) wireLaw(b, S.universe!, lawHere);
   content.append(b, side);
   // Drawn again after the ageing was seen to: its results stay in the side panel.

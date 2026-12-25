@@ -12,7 +12,11 @@ import { hereOf, systemNow } from "../shared/whereabouts";
 import { systemOfWorld } from "../shared/universe";
 import { clockHours } from "../shared/calendar";
 import { trafficHtml, contactColour, missionContact } from "./contacts";
-import { trainingHtml, wireTraining } from "./training";
+import { onFoot, trainingHtml, wireTraining } from "./training";
+import { groundHelp } from "./groundsetup";
+import { dropGround, groundOn, groundSide, mountGround } from "./groundview";
+import { showBoarding } from "./boardview";
+import { showRaid } from "./raidview";
 import { contactsIn, contactPosition, type Contact } from "../shared/traffic";
 import { positionOf, shipAt } from "../shared/travel";
 import { AU_KM } from "@planethex/gen/jump";
@@ -31,8 +35,11 @@ import { weaponsStatusHtml, readinessHtml, trafficSide, showLocal } from "./loca
  */
 export function sensors(): () => void {
   const fight = S.game!.ship.combat;
-  if (fight) { showFight(fight); return () => {}; }
-  dropFight();
+  // A boarding being fought out on foot has the fight's place until it is settled.
+  if (fight) { if (!showBoarding(fight)) showFight(fight); return () => {}; }
+  // And so has a raid on a corsair base.
+  if (showRaid()) { dropFight(); return () => {}; }
+  dropFight(); dropGround();
   const u = S.universe!, here = hereOf(u, S.game!);
   const outer = document.createElement("section");
   outer.className = "view weapons-view";
@@ -70,7 +77,10 @@ export function sensors(): () => void {
     if (canvas) canvas.style.visibility = V.sensorsSheet !== "plot" ? "hidden" : "";
     showPort(view, u);
     if (V.sensorsSheet === "traffic") sheet.innerHTML = S.game!.ship.jump ? `<p class="note">In Jump Space: nothing to see.</p>` : trafficHtml(u, here, S.game!);
-    if (V.sensorsSheet === "training") sheet.innerHTML = trainingHtml();
+    // A practice fight on foot, once begun, has the sheet to itself until it is ended.
+    const onDeck = V.sensorsSheet === "training" && groundOn();
+    sheet.classList.toggle("on-deck", onDeck);
+    if (onDeck) mountGround(sheet); else if (V.sensorsSheet === "training") sheet.innerHTML = trainingHtml();
     if (V.sensorsSheet === "lastfight") sheet.innerHTML = lastFightHtml(S.game!);
     // The belt the ship is at: its sites and the work at the one she is by (filled by showSide).
     if (V.sensorsSheet === "belt") {
@@ -80,7 +90,7 @@ export function sensors(): () => void {
     }
     if (V.sensorsSheet === "planet") planetSheet(desk);
   };
-  wireTraining(sheet, () => { if (V.sensorsSheet === "training") sheet.innerHTML = trainingHtml(); });
+  wireTraining(sheet, () => { if (V.sensorsSheet === "training") desk.redraw(); });
   tabsNav.addEventListener("click", (e) => {
     const t = (e.target as HTMLElement).closest<HTMLButtonElement>("button[data-gsheet]");
     if (!t) return;
@@ -130,7 +140,8 @@ export function sensors(): () => void {
       return;
     }
     if (V.sensorsSheet === "training") {
-      writeLive(side, readinessHtml());
+      if (groundOn()) { groundSide(side, status, () => desk.redraw()); return; }
+      writeLive(side, onFoot() ? groundHelp() : readinessHtml());
       writeLive(status, weaponsStatusHtml(S.game!));
       return;
     }

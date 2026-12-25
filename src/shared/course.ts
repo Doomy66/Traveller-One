@@ -28,6 +28,7 @@ import { baseAccess } from "./marque";
 import { trafficControl } from "./traffic";
 import { nobodyAboard } from "./missionplay";
 import { baseHostile } from "./basedefence";
+import { baseEmpty } from "./corsair";
 import { corsairsHate, corsairToll } from "./corsairstanding";
 import { cr } from "./text";
 import { leaveHer } from "./escort";
@@ -69,8 +70,9 @@ export function courseBlock(g: GameState, crew: readonly CrewMember[], to: Locat
   if (fly) return fly;
   // A base's station (bases.ts): restricted, open to those who served or hold the power's letter of marque.
   if (atBaseStation(to)) { const a = baseAccess(g, here, to.body, crew, u); if (!a.ok) return a.why; }
-  if (to.spot?.base && baseHostile(g, here.at)) return `The corsair base won't have us: ${corsairsHate(g) ? "the corsairs hate us" : "its ships are out after us"}`;
-  const toll = to.spot?.base ? corsairToll(g) : 0;
+  if (g.ship.raid) return "Our people are out on the raid";
+  if (to.spot?.base && !to.spot.raid && baseHostile(g, here.at)) return `The corsair base won't have us: ${corsairsHate(g) ? "the corsairs hate us" : "its ships are out after us"}`;
+  const toll = to.spot?.base && !to.spot.raid && !baseEmpty(g, here.at) ? corsairToll(g) : 0;
   if (toll > g.ship.credits) return `The corsairs dislike us, and want a ${cr(toll)} toll to land: the account has ${cr(g.ship.credits)}`;
   // The law on landing in the wilds (refuel.ts lawBarsWild), but for a corsair base's own field.
   if (to.mode === "landed" && to.site && !to.spot?.base) { const barred = lawBarsWild(bodyAt(to, bodies)); if (barred) return barred; }
@@ -86,8 +88,10 @@ export function courseBlock(g: GameState, crew: readonly CrewMember[], to: Locat
  * leaving port, traffic control, and the Pilot checks for landing, lifting off a tilted ship and docking, as the trip
  * sets out. `aim`: where it goes (AU), or missing if the port's search ended in court and she stays. A string: why not.
  */
-export function courseTo(g0: GameState, crew: readonly CrewMember[], u: Universe, to: Location): { g: GameState; aim?: { x: number; y: number } } | string {
+export function courseTo(g0: GameState, crew: readonly CrewMember[], u: Universe, to0: Location): { g: GameState; aim?: { x: number; y: number } } | string {
   const { here, system, bodies } = systemAtStart(g0, u), loc = g0.ship.loc;
+  // Nobody is home at a base we have taken (ground/raid.ts).
+  const to: Location = to0.spot?.base && baseEmpty(g0, here.at) ? { ...to0, spot: { ...to0.spot, raid: true } } : to0;
   // Set out: the trip plays in real time, and settles at the destination when it ends.
   // A jump being plotted is finished on the way. Under way already: a change of course, from where the ship is now.
   let gNow = g0;
@@ -147,7 +151,7 @@ export function courseTo(g0: GameState, crew: readonly CrewMember[], u: Universe
       trip = { ...trip, check: c.text, wild: w, ...(damage ? { damage } : {}) };
     } else trip = { ...trip, check: c.text, ...(c.ok ? {} : { damage: 1, ...longer(trip, 1) }) };
   }
-  if (to.spot?.base && corsairToll(gNow)) trip = { ...trip, toll: corsairToll(gNow) };
+  if (to.spot?.base && !to.spot.raid && corsairToll(gNow)) trip = { ...trip, toll: corsairToll(gNow) };
   // Lifting off a tilted ship (landing.ts): Routine (6+) with the tilt's DM; a failure costs an hour and a hull point.
   if (loc.mode === "landed" && to.mode !== "landed" && gNow.ship.tilt && !tNow) {
     const c = pilotCheck(gNow, crew, LANDING, [{ label: "ship tilted", dm: -gNow.ship.tilt }, ...hullAirDMs(atmOf(gNow, u, loc.body))]);

@@ -65,6 +65,15 @@ export function hurtPhys(phys: Readonly<Record<Phys, number>>, dmg: number): Rec
   return cur;
 }
 
+/**
+ * A wound as a fight leaves it: the points lost, END first (hurtPhys), or, from a fight on foot, just where each went
+ * (`spread`), as its own rounds settled that. `aided`: they had their first aid in the fight.
+ */
+export interface Hit { name: string; dmg: number; spread?: Record<Phys, number>; aided?: true }
+/** What is left after a hit. */
+export const afterHit = (phys: Readonly<Record<Phys, number>>, h: Pick<Hit, "dmg" | "spread">): Record<Phys, number> =>
+  h.spread ? { STR: Math.max(0, phys.STR - h.spread.STR), DEX: Math.max(0, phys.DEX - h.spread.DEX), END: Math.max(0, phys.END - h.spread.END) } : hurtPhys(phys, h.dmg);
+
 /** Out of it (unconscious or dead), by what is left: STR or DEX at 0; dead with all three at 0. */
 export const physDown = (c: Readonly<Record<Phys, number>>): "dead" | "out" | null =>
   c.STR <= 0 && c.DEX <= 0 && c.END <= 0 ? "dead" : c.STR <= 0 || c.DEX <= 0 ? "out" : null;
@@ -80,8 +89,8 @@ export function markDead(m: CrewMember, date: string): CrewMember {
 }
 
 /** Damage to one person: END first, then the higher of STR and DEX, then the other. Returns them, and whether they died. */
-export function wound(m: CrewMember, dmg: number, date: string): { m: CrewMember; dead: boolean } {
-  const cur = hurtPhys(currentPhys(m), dmg);
+export function wound(m: CrewMember, dmg: number, date: string, spread?: Hit["spread"]): { m: CrewMember; dead: boolean } {
+  const cur = afterHit(currentPhys(m), { dmg, ...(spread ? { spread } : {}) });
   const p = physOf(m);
   const w = { STR: p.STR - cur.STR, DEX: p.DEX - cur.DEX, END: p.END - cur.END };
   return { m: withWounds(m, w, m.wounds?.since ?? date), dead: cur.STR <= 0 && cur.DEX <= 0 && cur.END <= 0 };
@@ -103,13 +112,13 @@ export const withDeaths = (g: GameState, deaths: readonly Death[]): GameState =>
  * replaced. If that would be all of them, the last to fall survives on a point of END, unconscious. Returns the crew,
  * lines for the log and the dead.
  */
-export function applyWounds(crew: readonly CrewMember[], hits: readonly { name: string; dmg: number }[], date: string, how = "in the fight"): { crew: CrewMember[]; lines: string[]; deaths: Death[] } {
+export function applyWounds(crew: readonly CrewMember[], hits: readonly Hit[], date: string, how = "in the fight"): { crew: CrewMember[]; lines: string[]; deaths: Death[] } {
   let out = [...crew];
   const lines: string[] = [], deaths: Death[] = [];
   for (const h of hits) {
     const i = out.findIndex((m) => m.name === h.name);
     if (i < 0 || h.dmg <= 0 || out[i]!.dead) continue;
-    const r = wound(out[i]!, h.dmg, date);
+    const r = wound(out[i]!, h.dmg, date, h.spread);
     if (r.dead && out.filter((m) => !m.dead).length > 1) {
       const d = deathOf(out[i]!, how, date);
       deaths.push(d);
@@ -156,11 +165,11 @@ const FIRST_AID_ROUNDS = 10;
  * `hits` are the injuries (several to one person are added up); `roll(n)` gives nD; `morale` the crew's DM for pay owed
  * (payroll.ts moraleDM).
  */
-export function firstAid(crew: readonly CrewMember[], hits: readonly { name: string; dmg: number }[], date: string, roll: (n: number) => number, morale = 0): { crew: CrewMember[]; lines: string[] } {
+export function firstAid(crew: readonly CrewMember[], hits: readonly Hit[], date: string, roll: (n: number) => number, morale = 0): { crew: CrewMember[]; lines: string[] } {
   let out = [...crew];
   const lines: string[] = [];
   const taken = new Map<string, number>();
-  for (const x of hits) if (x.dmg > 0) taken.set(x.name, (taken.get(x.name) ?? 0) + x.dmg);
+  for (const x of hits) if (x.dmg > 0 && !x.aided) taken.set(x.name, (taken.get(x.name) ?? 0) + x.dmg);
   const lost = (m: CrewMember) => (m.wounds ? m.wounds.STR + m.wounds.DEX + m.wounds.END : 0);
   const member = (name: string) => out.find((m) => m.name === name);
   // The wounded, worst first; each can be started on from `from` (the end of a failed attempt).

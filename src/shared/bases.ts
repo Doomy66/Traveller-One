@@ -111,7 +111,7 @@ export function bodiesFor(system: StarSystem, names: SystemNames, w: World): Bod
 export const stationHere = (g: GameState): Station | null => {
   const l = g.ship.loc;
   if (g.ship.trip || g.ship.jump) return null;
-  return dockedBase(g) ?? (l.mode === "landed" && l.site === "spot" && l.spot?.base ? "corsair" : null);
+  return dockedBase(g) ?? (l.mode === "landed" && l.site === "spot" && l.spot?.base && !l.spot.raid ? "corsair" : null);
 };
 
 /** The base the ship is docked at now (not under way), or null. */

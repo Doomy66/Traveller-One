@@ -15,6 +15,8 @@ import { putByPay, paidPayDays } from "./payroll";
 import { logWith } from "./logarchive";
 import { repairCashOut } from "./oldsaves";
 import { withLaw, authorityOf, stored, powerName } from "./law";
+import { namedPolities } from "./oldpolities";
+import { STOCKED, stocked as stockedLocker } from "./ground/locker";
 import { tasksLeft } from "./tasks";
 import { cancelTasks } from "./fastforward";
 import { type MarqueAsk, ENEMIES } from "./marque";
@@ -25,6 +27,9 @@ export function gameFixes(P: Play, u: Universe): void {
   const keep = (g: GameState) => { P.game = g; writeGame(g); };
   // A single record of the law goes to the authority where it began (law.ts).
   if (P.game!.ship.law) keep(migrateLaw(P.game!, u));
+  // Polities kept by the map's codes, now by name (oldpolities.ts).
+  const named = namedPolities(P.game!, u);
+  if (named) keep(named);
   // A letter of marque asked for before 0.1.10 (oldMarqueAsk).
   const asked = oldMarqueAsk(P.game!);
   if (asked) keep(asked);
@@ -92,6 +97,8 @@ export function crewFixes(P: Play, stored: boolean): void {
     P.game = r.g;
     writeGame(P.game, crew);
   }
+  // What a ship's locker holds as she is delivered (ground/locker.ts, the user's, 25 December 2026): once, in a new game or an old one.
+  if (P.crew.length && !P.game!.ship.repaired?.includes(STOCKED)) { P.game = stockedLocker(P.game!, P.crew, stored); writeGame(P.game); }
 }
 
 /**
@@ -117,7 +124,7 @@ export function migrateLaw(g: GameState, u: Universe): GameState {
   const { law: _gone, ...ship } = g.ship;
   void _gone;
   const moved = { ...g, ship };
-  return w ? withLaw(moved, authorityOf(w, u), { ...old, ...(stored(moved, authorityOf(w, u).id) ?? {}) }) : moved;
+  return w ? withLaw(moved, authorityOf(w), { ...old, ...(stored(moved, authorityOf(w).id) ?? {}) }) : moved;
 }
 
 /**

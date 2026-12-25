@@ -42,7 +42,7 @@ function worldInfo(u: Universe, w: World): string {
   const { system } = systemOfWorld(u, w, S.game!.date, S.game!.hour);
   const detail = planetDetail(w.seed, w.uwp, worldSettings(system));
   const rows = uwpBreakdown(w.uwp, detail) ?? [];
-  const allegiance = u.allegianceNames.get(w.allegiance) ?? w.allegiance;
+  const allegiance = w.holder ?? u.allegianceNames.get(w.allegiance) ?? w.allegiance;
   const zone = w.zone === "A" ? "Amber" : w.zone === "R" ? "Red" : "";
   return `
     <p class="world"><b>${esc(w.name)}</b> <span class="uwp">${w.uwp}</span>

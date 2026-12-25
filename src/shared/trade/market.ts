@@ -1037,7 +1037,7 @@ export function payFine(g: GameState): GameState | string {
 
 /** The polity a held ship is held in, while an Admiral's favour is held there to free her (honours.ts favoursIn); else null. */
 export function favourFor(g: GameState, u: Universe): string | null {
-  const w = g.ship.held && u.byHex.get(g.ship.held.at), auth = w ? authorityOf(w, u).id : null;
+  const w = g.ship.held && u.byHex.get(g.ship.held.at), auth = w ? authorityOf(w).id : null;
   return auth && favoursIn(g, auth) > 0 ? auth : null;
 }
 

@@ -23,7 +23,8 @@ import type { chooseSector } from "../ui/firstrun";
 import { dayOf } from "./calendar";
 import { UNIVERSE_REV_KEY, GALAXY_REV_KEY } from "./keys";
 
-export type World = SubsectorWorld;
+/** A world, with what its own sector calls its allegiance (polity.ts): the codes mean different things in different sectors. */
+export type World = SubsectorWorld & { holder?: string };
 
 export interface Universe {
   /** The sector's or subsector's name. */
@@ -217,7 +218,8 @@ function build(
   const subsectorNames = new Map<string, string>();
   for (const [letter, d] of docs) subsectorNames.set(letter, d.name.trim() || `Subsector ${letter}`);
   const named = nameUnnamed(worlds0, name);
-  const worlds = named.worlds;
+  const allegianceNames = new Map((charted?.allegiances ?? []).map((a) => [a.code, a.name]));
+  const worlds = named.worlds.map((w) => held(w, allegianceNames));
   return {
     name,
     path,
@@ -228,10 +230,13 @@ function build(
     routes,
     borders: charted?.borders ?? [],
     subsectorNames,
-    allegianceNames: new Map((charted?.allegiances ?? []).map((a) => [a.code, a.name])),
+    allegianceNames,
     subsectorDocs: docs,
   };
 }
+
+/** A world with its holder's name, as its own sector gives it. */
+const held = (w: World, names: ReadonlyMap<string, string>): World => { const holder = names.get(w.allegiance); return holder ? { ...w, holder } : w; };
 
 /**
  * Names for the worlds travellermap.com publishes without one (most of Foreven in 1105: "???????-?" and no name, which
@@ -483,10 +488,10 @@ async function joinSectors(u: Universe, abbrs: readonly string[], list?: readonl
       };
       const keyOf = (local: string) => `${abbr} ${local}`;
       const sec = sectorOf(doc);
-      const named = nameUnnamed(sec.worlds, gs.name);
+      const named = nameUnnamed(sec.worlds, gs.name), names = new Map((doc.charted?.allegiances ?? []).map((a) => [a.code, a.name]));
       for (const at of named.named) (u.namedHere as Set<string>).add(keyOf(at));
       for (const w of named.worlds) {
-        const key = keyOf(w.at), moved: World = { ...w, at: key, hex: { col: w.hex.col + gs.dx, row: w.hex.row + gs.dy } };
+        const key = keyOf(w.at), moved: World = { ...held(w, names), at: key, hex: { col: w.hex.col + gs.dx, row: w.hex.row + gs.dy } };
         worlds.push(moved);
         byHex.set(key, moved);
         bySector.set(key, gs);
@@ -495,7 +500,7 @@ async function joinSectors(u: Universe, abbrs: readonly string[], list?: readonl
         localOf.set(key, w.at);
       }
       for (const r of sec.routes) routes.push({ ...r, from: keyOf(r.from), to: keyOf(r.to) });
-      for (const a of doc.charted?.allegiances ?? []) if (!allegiances.has(a.code)) allegiances.set(a.code, a.name);
+      for (const [code, called] of names) if (!allegiances.has(code)) allegiances.set(code, called);
       sectors.push(gs);
       joined.push(gs.name);
     } finally {

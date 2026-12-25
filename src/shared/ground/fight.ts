@@ -1,0 +1,887 @@
+/**
+ * A fight on foot, by the book (Core pp73-83; aboard ship, High Guard pp130-133), with nothing of how it is shown. The
+ * state is plain data, so it can be saved half way; its dice come from a seed, so the same orders give the same fight.
+ * The ground (field.ts) is given beside it. House rules, only where the books leave a gap: docs/ground-combat.md.
+ *
+ * Whose turn it is is `now`; act() carries out one order of theirs, or says why it can't be done; the turn passes on
+ * their "done", or when they have nothing left to do it with.
+ */
+import type { Roll } from "../combat/engine";
+import { charDM, hurtPhys, physDown, type Phys } from "../injury";
+import { mulberry32 } from "../seeded";
+import { skillOf, untrainedDM, totalDM, type Skilled, type Stat } from "../skills";
+import { armourOf, canCarry, MEDIKIT, UNARMED, weaponOf, weightOf, type Dice, type Kit, type Weapon } from "./kit";
+import { above, inAir, METRES, under, type Field } from "./field";
+import { beside, coverAt, coverNear, line, metres, stepsFrom, waysFrom, wayTo, type Cover, type Doors } from "./sight";
+
+/** Ours, theirs. */
+export type Team = 0 | 1;
+export const other = (t: Team): Team => (t === 0 ? 1 : 0);
+export type Stance = "standing" | "crouched" | "prone";
+/** The standing order for being shot at (the user's 2a): dodge never, only with no cover, or always; or throw themselves behind cover. */
+export type Nerve = "never" | "open" | "always" | "dive";
+export type Down = "out" | "dead" | "yielded" | "gone";
+
+export interface Fighter extends Skilled {
+  id: string; name: string; team: Team;
+  /** Unhurt; `hurt` is what wounds have taken off, `stun` what stunning has taken off END. */
+  chars: Record<Stat, number>; hurt: Record<Phys, number>; stun: number;
+  kit: Kit;
+  /** Which of kit.arms is in hand, or -1. */
+  hand: number;
+  at: number; stance: Stance; nerve: Nerve;
+  /** The Effect of their check, kept all fight. */
+  init: number;
+  /** Rounds left unable to act, from a stun weapon. */
+  stunned?: number;
+  /** Reactions since their last turn, and what those cost them this turn. */
+  reacts: number; tired: number;
+  /** They dived for cover: the round, and what they are behind; and whether their next turn is lost to it. */
+  dived?: { round: number; behind: Cover | null }; forgo?: true;
+  aim?: { at: string; n: number };
+  /** Hidden behind cover (Core p77). */
+  hidden?: true;
+  /** Holding, or held by, an enemy (Core p78). */
+  grip?: string;
+  /** This turn: the Significant Action still to take, Minor Actions left, metres of a move paid for and not walked, and metres walked. */
+  big: boolean; small: number; stride: number; moved: number;
+  /** Melee attacks made one after another (fatigue: Core p80), and whether it has told. */
+  blows: number; fatigued?: true;
+  /** The round they took combat drugs in (Core p115). */
+  dosed?: number;
+  /** Spinning in zero gravity. */
+  spinning?: true;
+  rads: number;
+  /** The round they fell in, how many times they've tried to come round, and points first aid could give back. */
+  fell?: number; tries?: number; fresh?: { round: number; pts: number }; aided?: true;
+  /** Acting at the same moment as whoever brought them down (Core p73): what they had when it began. */
+  ghost?: Record<Phys, number>;
+  /** Waiting to act later in the round; `watch`, to fire at the first enemy to show. */
+  watch?: true; /** They held back this round, and it is their turn again: now or not at all. */ waited?: true;
+  /** Rounds before they have a weapon in hand: roused with nothing on them (a raid that took them by surprise). */
+  busy?: number;
+  down?: Down;
+  /** Their nerve has gone (Companion pp6-7): shaken, they get out of sight and stay there; routed, they run or give up. */
+  shaken?: "shaken" | "routed";
+  /** A Morale check owed at the end of the round for a wound (1 their first, 2 a bad one), and those already made. */
+  shock?: 1 | 2; bled?: true; maimed?: true;
+}
+/** A side's morale (Companion p6; the user's 7a: the enemy's only, since ours do as the player says): its MRL, who leads it, and how far its losses have been tested (1 casualties, 2 serious, 3 massive). */
+export interface Morale { mrl: number; leader?: string; tested: 0 | 1 | 2 | 3 }
+/** What a side going for a room is about (brain.ts): gathering short of it, or going in; since when; and where. */
+export interface Plan { round: number; stage: "gather" | "go"; since: number; at: number }
+
+/** Where a side last saw an enemy: the square, the round, and whether they see them now. */
+export interface Contact { at: number; round: number; now: boolean }
+export interface Line { round: number; text: string; roll?: Roll; /** Which sides know of it. */ known: [boolean, boolean]; at?: number; /** An attack, to draw: from whom to whom, and whether it hit. */ fx?: { from: string; to: string; hit: boolean } }
+export interface Cloud { kind: "smoke" | "aerosol"; at: number; radius: number; until: number }
+/** Something of the ship's hit by a stray shot (High Guard p133). */
+export interface Damage { critical: boolean; room: number; grade: "light" | "heavy" | "wrecked" }
+
+/** What somebody not under orders is after: to take or hold a room, to find the enemy, or to get off by the way they came (brain.ts). */
+export interface Aim { kind: "take" | "hold" | "hunt" | "leave"; room?: number }
+
+export interface Fight extends Doors {
+  /** Where the dice have got to. */
+  dice: number;
+  round: number;
+  fighters: Fighter[];
+  /** Still to act this round, in order; and those holding back. */
+  queue: string[]; waiting: string[];
+  now: string | null;
+  known: [Record<string, Contact>, Record<string, Contact>];
+  /** The rooms a side has had somebody in, and the last round of it. */
+  been: [Record<number, number>, Record<number, number>];
+  /** The rooms a side has looked all over, and the last round it did; and the squares still to see of one it is looking over. */
+  swept: [Record<number, number>, Record<number, number>];
+  unseen: [Record<number, number[]>, Record<number, number[]>];
+  /** Hidden enemies a side has spotted. */
+  spotted: [string[], string[]];
+  /** Shots heard and not seen: the room they came from. */
+  noise: [{ room: number; round: number }[], { room: number; round: number }[]];
+  /** DM+1s from Leadership a side has left to give, and DM-1s the other side's bad orders gave it to lay on them (Core p74). */
+  orders: [number, number]; muddle: [number, number];
+  clouds: Cloud[];
+  damage: Damage[];
+  aims: Record<string, Aim>;
+  morale: [Morale | null, Morale | null];
+  /** The square each side can leave by, if it can. */
+  exits: [number | null, number | null];
+  plans: [Plan | null, Plan | null];
+  /** A side wins by ending a round with somebody in this room and none of the enemy able to fight in it. */
+  goal?: { team: Team; room: number };
+  /** Nobody has noticed us yet: no rounds and no turns (quiet.ts). */
+  quiet?: import("./quiet").Quiet;
+  /** Our side, left to itself, makes for the way out once half of it is down. */
+  fallBack?: true;
+  /** Which side caught the other unawares. */
+  ambush?: Team;
+  over?: Team | "nobody";
+  log: Line[];
+}
+export interface Ground { field: Field; s: Fight }
+
+// ---- Dice and checks ----
+
+const STEP = 0x6d2b79f5;
+export function die(s: Fight): number { const r = mulberry32(s.dice)(); s.dice = (s.dice + STEP) | 0; return 1 + Math.floor(r * 6); }
+const throwDice = (s: Fight, n: number): number[] => Array.from({ length: n }, () => die(s));
+const sum = (a: readonly number[]) => a.reduce((t, x) => t + x, 0);
+const pick = <T>(s: Fight, a: readonly T[]): T => a[Math.floor(mulberry32(s.dice)() * a.length)]!;
+
+export type DMs = { label: string; dm: number }[];
+export function check(s: Fight, who: string, what: string, dms: DMs, target = 8): Roll & { effect: number } {
+  const dice = throwDice(s, 2), real = dms.filter((d) => d.dm), total = sum(dice) + totalDM(real);
+  return { who, what, dice, dms: real, total, target, effect: total - target };
+}
+export function say(g: Ground, text: string, who: readonly Fighter[], roll?: Roll): void {
+  const known = ([0, 1] as const).map((t) => who.some((f) => f.team === t || !!g.s.known[t][f.id]?.now)) as [boolean, boolean];
+  g.s.log.push({ round: g.s.round, text, known, ...(roll ? { roll } : {}), ...(who[0] ? { at: who[0].at } : {}),
+    ...(roll?.effect !== undefined && who.length === 2 && who[0]!.team !== who[1]!.team ? { fx: { from: who[0]!.id, to: who[1]!.id, hit: roll.effect >= 0 } } : {}) });
+}
+
+// ---- People ----
+
+export const fighter = (g: Ground, id: string | null | undefined): Fighter | undefined => g.s.fighters.find((f) => f.id === id);
+export function physNow(f: Fighter): Record<Phys, number> {
+  return f.ghost ?? { STR: f.chars.STR - f.hurt.STR, DEX: f.chars.DEX - f.hurt.DEX, END: Math.max(0, f.chars.END - f.hurt.END - f.stun) };
+}
+export const statDM = (f: Fighter, k: Stat): number => charDM(k === "STR" || k === "DEX" || k === "END" ? physNow(f)[k] : f.chars[k]);
+const levelOf = (f: Fighter, skill: string, spec?: string): number => { const l = skillOf(f, skill, spec); return l >= 0 ? l : untrainedDM(f); };
+/** On their feet and in it. */
+export const up = (f: Fighter): boolean => !f.down || !!f.ghost;
+export const able = (f: Fighter): boolean => up(f) && !f.stunned;
+export const inHand = (f: Fighter): Weapon => weaponOf(f.kit.arms[f.hand]?.weapon);
+
+const best = (f: Fighter, ...ks: Stat[]): Stat => ks.reduce((a, b) => (statDM(f, b) > statDM(f, a) ? b : a));
+export const skillDMs = (f: Fighter, skill: string, spec: string | undefined, ...stats: Stat[]): DMs => { const k = best(f, ...stats); return [{ label: spec ? `${skill} (${spec})` : skill, dm: levelOf(f, skill, spec) }, { label: k, dm: statDM(f, k) }]; };
+
+/** What weighs on all a person does (Core pp75, 80-81, 98, 100; High Guard p131), the bodily part only on bodily things. */
+export function burdens(g: Ground, f: Fighter, bodily: boolean): DMs {
+  const a = armourOf(f.kit.armour), vacc = skillOf(f, "Vacc Suit"), short = a?.needs === undefined ? 0 : vacc < 0 ? 3 : Math.max(0, a.needs - vacc);
+  return [
+    { label: "reactions", dm: -f.tired }, { label: "fatigued", dm: f.fatigued ? -2 : 0 }, { label: "not used to the suit", dm: -short },
+    { label: "not used to flying", dm: inAir(g.field, f.at) ? Math.min(0, levelOf(f, "Flyer", "grav")) : 0 }, { label: "high gravity", dm: g.field.gravity >= 1.4 ? -1 : 0 }, { label: "low gravity", dm: bodily && g.field.gravity <= 0.7 ? -1 : 0 },
+    { label: "overloaded", dm: bodily && weightOf(f.kit) > canCarry(f.chars, f) ? -2 : 0 }, { label: "bulky armour aboard ship", dm: bodily && g.field.aboard ? a?.cramped ?? 0 : 0 },
+  ];
+}
+/** A DM+1 a leader gave, or a DM-1 from the other side's hand, on one check (Core p74: one to a check). */
+function spare(g: Ground, f: Fighter, mine = true): DMs {
+  const t = f.team, out: DMs = [];
+  if (mine && g.s.orders[t] > 0) { g.s.orders[t]--; out.push({ label: "orders", dm: 1 }); }
+  if (g.s.muddle[t] > 0) { g.s.muddle[t]--; out.push({ label: "muddled orders", dm: -1 }); }
+  return out;
+}
+
+/** Enemies they are locked in close combat with (Core p76): on their feet and beside them. */
+export const lockedWith = (g: Ground, f: Fighter): Fighter[] => g.s.fighters.filter((e) => e.team !== f.team && !e.down && !e.stunned && beside(g.field, g.s, f.at, e.at));
+
+// ---- Seeing ----
+
+/** Whether one person sees another: a clear line, and not somebody hidden behind cover their side hasn't spotted. */
+export function sees(g: Ground, a: Fighter, b: Fighter): boolean {
+  if (!line(g.field, g.s, a.at, b.at)) return false;
+  return !b.hidden || g.s.spotted[a.team].includes(b.id) || !coverAt(g.field, g.s, a.at, b.at);
+}
+/**
+ * The squares barred to somebody by enemies they know of. One standing at the far end of a lift or a ladder doesn't bar
+ * it (house reading: whoever comes through steps off beside them), or one of them could hold a deck for ever.
+ */
+export function barred(g: Ground, f: Fighter): Set<number> {
+  const level = g.field.squares[f.at]!.level, ends = new Set(g.field.links.flatMap((l) => [l.a, l.b]));
+  return new Set(g.s.fighters.filter((x) => x.team !== f.team && !x.down && g.s.known[f.team][x.id]?.now && !(ends.has(x.at) && g.field.squares[x.at]!.level !== level)).map((x) => x.at));
+}
+/** The squares out where there is nothing to breathe, to somebody indoors without a sealed suit: they won't set foot there. */
+export function breathless(g: Ground, f: Fighter): number[] {
+  const { field } = g, out = field.rooms.filter((r) => r.airless);
+  return !out.length || armourOf(f.kit.armour)?.sealed || field.rooms[field.squares[f.at]!.room]!.airless ? [] : out.flatMap((r) => r.squares);
+}
+/** Rounds a room stays looked over before somebody could be thought to have slipped back into it. */
+const SWEPT = 5;
+/** Bring both sides' records up to date (or only those of `sides`). Returns who has just come into sight, for each side. */
+export function look(g: Ground, sides: readonly Team[] = [0, 1]): [string[], string[]] {
+  const fresh: [string[], string[]] = [[], []];
+  for (const t of sides) {
+    const eyes = g.s.fighters.filter((f) => f.team === t && able(f));
+    for (const f of eyes) {
+      const r = g.field.squares[f.at]!.room;
+      g.s.been[t][r] = g.s.round;
+      // Looked over again only once it has been left a while.
+      if (g.s.round - (g.s.swept[t][r] ?? -SWEPT) < SWEPT) continue;
+      const left = (g.s.unseen[t][r] ?? g.field.rooms[r]!.squares.filter((i) => !g.field.squares[i]!.thing?.solid)).filter((i) => i !== f.at && !line(g.field, g.s, f.at, i));
+      if (left.length) g.s.unseen[t][r] = left; else { g.s.swept[t][r] = g.s.round; delete g.s.unseen[t][r]; }
+    }
+    for (const e of g.s.fighters) {
+      if (e.team === t || e.down === "gone") continue;
+      const was = g.s.known[t][e.id], now = eyes.some((f) => sees(g, f, e));
+      if (now) { if (!was?.now && !e.down) fresh[t].push(e.id); g.s.known[t][e.id] = { at: e.at, round: g.s.round, now }; }
+      else if (was?.now) g.s.known[t][e.id] = { ...was, now: false };
+    }
+  }
+  return fresh;
+}
+/** A shot, as heard by the side that can't see who fired it (house rule 2): the room it came from, within thirty metres. */
+function heard(g: Ground, by: Fighter): void {
+  const t = other(by.team);
+  if (g.s.known[t][by.id]?.now || !g.s.fighters.some((f) => f.team === t && able(f) && g.field.squares[under(g.field, f.at)]!.level === g.field.squares[under(g.field, by.at)]!.level && metres(g.field, f.at, by.at) <= 30)) return;
+  const room = g.field.squares[under(g.field, by.at)]!.room;
+  g.s.noise[t] = [...g.s.noise[t].filter((n) => n.room !== room && n.round >= g.s.round - 3), { room, round: g.s.round }];
+}
+
+// ---- Being hurt ----
+
+interface Hit { damage: Dice; plus: number; effect: number; ap?: number; laser?: boolean; stun?: boolean; pellets?: boolean; radiation?: boolean; behind?: Cover | null; bare?: boolean; haze?: boolean }
+function wound(g: Ground, f: Fighter, h: Hit, by: string, roll?: Roll, who: Fighter[] = [f]): void {
+  const s = g.s, a = armourOf(f.kit.armour), dice = throwDice(s, h.damage.n);
+  let dmg = Math.max(0, (sum(dice) + h.damage.plus) * (h.damage.destructive ? 10 : 1) + h.plus + Math.max(0, h.effect) - (h.haze ? 10 : 0));
+  const worn = (h.laser && a?.vsLaser !== undefined ? Math.max(a.protection, a.vsLaser) : a?.protection ?? 0) * (h.pellets ? 2 : 1);
+  if (!h.bare) dmg = Math.max(h.effect >= 6 ? 1 : 0, dmg - Math.max(0, worn + (h.behind?.protection ?? 0) - (h.ap ?? 0)));
+  dmg -= dulled(g.s, f);
+  if (h.radiation) irradiate(g, f, sum(throwDice(s, 2)) * 20);
+  if (dmg <= 0) { say(g, `${by} hits ${f.name}, but it doesn't get through${h.behind ? ` ${h.behind.what} and` : ""} their armour.`, who, roll); return; }
+  if (h.stun) {
+    const left = physNow({ ...f, ghost: undefined }).END;
+    f.stun += Math.min(left, dmg);
+    if (dmg >= left) { f.stunned = Math.max(f.stunned ?? 0, dmg - left); if (f.stunned) letGo(g, f); }
+    say(g, `${by} stuns ${f.name} for ${dmg}${f.stunned ? `: they're out of it for ${f.stunned} round${f.stunned > 1 ? "s" : ""}` : ""}.`, who, roll);
+    return;
+  }
+  hurtBy(g, f, dmg, `${by} hits ${f.name} for ${dmg}`, who, roll);
+}
+/** Combat drugs (Core p115): they tell three rounds after they are taken and last ten minutes, then leave whoever took them fatigued. DM+4 to Initiative, a Reaction each round for nothing, and two points off all damage. */
+const DRUG_IN = 3, DRUG_FOR = 100, DRUG_INIT = 4;
+export const drugged = (s: Fight, f: Fighter): boolean => f.dosed !== undefined && s.round >= f.dosed + DRUG_IN && s.round < f.dosed + DRUG_IN + DRUG_FOR;
+const dulled = (s: Fight, f: Fighter): number => (drugged(s, f) ? 2 : 0);
+/** Points of damage, armour and all seen to. */
+function hurtBy(g: Ground, f: Fighter, dmg: number, text: string, who: Fighter[] = [f], roll?: Roll): void {
+  const had = { STR: f.chars.STR - f.hurt.STR, DEX: f.chars.DEX - f.hurt.DEX, END: f.chars.END - f.hurt.END }, left = hurtPhys(had, dmg);
+  for (const k of ["STR", "DEX", "END"] as const) f.hurt[k] = f.chars[k] - left[k];
+  f.fresh = { round: g.s.round, pts: (f.fresh && f.fresh.round >= g.s.round - 10 ? f.fresh.pts : 0) + dmg };
+  delete f.aim;
+  const now = physDown(left), was = f.down;
+  if (now && was !== "dead") {
+    if (!was || now === "dead") f.down = now;
+    if (!was) { f.fell = g.s.round; f.tries = 0; }
+    letGo(g, f); delete f.hidden; f.stance = "prone";
+    if (inAir(g.field, f.at)) f.at = comeDown(g, f);
+  }
+  // Their first wound, and one that has worn all their END away, try their nerve when the round is out.
+  if (!now && g.s.morale[f.team]) { if (left.END <= 0 && !f.maimed) { f.maimed = f.bled = true; f.shock = 2; } else if (!f.bled) { f.bled = true; f.shock ??= 1; } }
+  say(g, `${text}${now === "dead" && was !== "dead" ? `. ${f.name} is dead` : now && !was ? `. ${f.name} goes down` : ""}.`, who, roll);
+}
+/** Rads taken at once (Core p81), less what armour stops. */
+function irradiate(g: Ground, f: Fighter, rads: number): void {
+  const got = Math.max(0, rads - (armourOf(f.kit.armour)?.rad ?? 0));
+  if (!got) return;
+  f.rads += got;
+  const n = got > 800 ? 8 : got > 500 ? 6 : got > 300 ? 4 : got > 150 ? 2 : got > 50 ? 1 : 0;
+  if (n) hurtBy(g, f, sum(throwDice(g.s, n)), `${f.name} takes ${got} rads`);
+}
+/** The nearest open ground to somebody in the air with nobody on it; the belt sets them down there if they pass out (house rule 27). */
+export function comeDown(g: Ground, f: Fighter, near = f.at): number {
+  const { field } = g, at = field.squares[near]!, held = new Set(g.s.fighters.filter((x) => x !== f && !x.down).map((x) => x.at));
+  let best = f.at, d = Infinity;
+  for (const s of field.squares) { const far = Math.hypot(s.x - at.x, s.y - at.y); if (s.level === field.sky?.over && far < d && !s.thing?.solid && field.rooms[s.room]!.open && !held.has(s.i)) { best = s.i; d = far; } }
+  return best;
+}
+function letGo(g: Ground, f: Fighter): void { const o = fighter(g, f.grip); delete f.grip; if (o) delete o.grip; }
+
+// ---- Attacks ----
+
+export type Mode = "single" | "burst" | "auto";
+/** The Speed Band (Core p129) of somebody by how far they flew this turn: 0 hovering or on foot, up to 4, Medium. */
+const speedBand = (g: Ground, f: Fighter): number => { const kmh = inAir(g.field, f.at) ? f.moved * 0.6 : 0; return kmh <= 0 ? 0 : kmh <= 20 ? 1 : kmh <= 50 ? 2 : kmh <= 100 ? 3 : 4; };
+/** An attack's DMs before the target does anything about it, or why it can't be made. For the odds on the screen too: it rolls nothing. */
+export function shotDMs(g: Ground, f: Fighter, t: Fighter, w: Weapon, mode: Mode = "single"): { dms: DMs; behind: Cover | null } | string {
+  const { field: fl, s } = g, way = line(fl, s, f.at, t.at);
+  if (!way) return "No line of sight.";
+  const d = metres(fl, f.at, t.at), aimed = mode === "single" && f.aim?.at === t.id ? f.aim.n : 0, stats = f.kit.arms[f.hand];
+  if (d > w.range * 4) return "Out of range.";
+  const beyond = d > 100 && !(w.traits.scope && aimed);
+  const range = beyond || d > w.range * 2 ? { label: "extreme range", dm: -4 } : d > w.range ? { label: "long range", dm: -2 } : d <= w.range / 4 ? { label: "short range", dm: 1 } : { label: "range", dm: 0 };
+  const cover = coverAt(fl, s, f.at, t.at), STR = statDM(f, "STR"), tl = armourOf(t.kit.armour)?.tl ?? 0, near = beside(fl, s, f.at, t.at);
+  const hazy = s.clouds.some((c) => c.kind === "smoke" && fl.squares[c.at]!.level === fl.squares[t.at]!.level && metres(fl, c.at, t.at) <= c.radius);
+  return {
+    behind: t.hidden || (t.dived?.round === s.round) ? t.dived?.round === s.round ? t.dived.behind ?? cover : cover : null,
+    dms: [
+      ...skillDMs(f, w.skill, w.spec || undefined, "DEX"), range,
+      { label: "aim", dm: aimed + (aimed && stats?.sight ? 1 : 0) }, { label: "target in cover", dm: cover ? -2 : 0 },
+      { label: "target prone", dm: t.stance === "prone" && !near && t.dived?.round !== s.round ? -1 : 0 }, { label: "target moving fast", dm: inAir(fl, t.at) ? 0 : -Math.floor(t.moved / 10) }, { label: "speed", dm: -Math.abs(speedBand(g, f) - speedBand(g, t)) },
+      { label: "target diving", dm: t.dived?.round === s.round ? (t.dived.behind ? -2 : -1) : 0 }, { label: "smoke", dm: hazy ? -2 : 0 },
+      { label: "bulky weapon", dm: w.traits.bulky && physNow(f).STR < 9 ? Math.min(0, STR - 1) : w.traits.veryBulky && physNow(f).STR < 12 ? Math.min(0, STR - 2) : 0 },
+      { label: "smart rounds", dm: w.traits.smart ? Math.min(6, Math.max(1, w.tl - tl)) : 0 },
+      { label: "long gun aboard ship", dm: fl.aboard ? { hand: 0, carbine: -1, long: -2, heavy: -4 }[w.bulk] : 0 }, { label: "antique", dm: /^antique/.test(w.id) ? -1 : 0 },
+      ...burdens(g, f, true),
+    ],
+  };
+}
+export function blowDMs(g: Ground, f: Fighter, w: Weapon): DMs { return [...skillDMs(f, "Melee", w.spec, "STR", "DEX"), ...burdens(g, f, true)]; }
+
+/** What the target does about an attack they see coming (Core pp75-76), by their standing order. Costs them DM-1 on their next actions. */
+function react(g: Ground, t: Fighter, by: Fighter, w: Weapon, how: "shot" | "blow" | "blast"): DMs {
+  if (!able(t) || t.ghost || t.down || !g.s.known[t.team][by.id]?.now) return [];
+  const near = beside(g.field, g.s, by.at, t.at), covered = how !== "blow" && !!coverAt(g.field, g.s, by.at, t.at), parryWith = inHand(t);
+  if (how !== "blow" && !near && !inAir(g.field, t.at) && t.nerve !== "never" && t.dived?.round !== g.s.round && (how === "blast" || (t.nerve === "dive" && !covered))) {
+    const behind = coverNear(g.field, t.at);
+    if (how === "shot" || behind) {
+      t.dived = { round: g.s.round, behind }; t.forgo = true; t.stance = "prone"; t.reacts++; delete t.aim;
+      say(g, `${t.name} dives ${behind ? `behind ${behind.what}` : "flat"}.`, [t]);
+      return how === "shot" ? [{ label: "target diving", dm: behind ? -2 : -1 }] : [];
+    }
+  }
+  if (how === "blast" || t.nerve === "never" || (t.nerve === "open" && covered)) return [];
+  const dodge = w.pellets ? 0 : Math.max(statDM(t, "DEX"), skillOf(t, "Athletics", "dexterity"));
+  // Knocking a blow, or a pistol in close combat, aside: their Melee skill, a shield adding one and a rapier's guard another.
+  const shield = t.kit.arms.some((a) => weaponOf(a.weapon).traits.shield) ? 1 : 0;
+  const parry = near && (how === "blow" || w.oneHanded) ? Math.max(0, skillOf(t, "Melee", parryWith.range ? "bludgeon" : parryWith.spec)) + shield + (parryWith.traits.parry ?? 0) : 0;
+  const most = Math.max(dodge, parry);
+  if (most <= 0) return [];
+  t.reacts++; delete t.aim;
+  return [{ label: parry > dodge ? "parried" : "dodged", dm: -most }];
+}
+
+/** In zero gravity a weapon with recoil, or a blow, needs a check or it misses and sets them spinning (Core p81). */
+function steady(g: Ground, f: Fighter, w: Weapon): boolean {
+  if (g.field.gravity > 0.05 || (w.range > 0 && w.traits.zeroG)) return true;
+  const r = check(g.s, f.name, "keeping steady in zero gravity", [...skillDMs(f, "Athletics", "dexterity", "DEX"), ...burdens(g, f, true)]);
+  if (r.effect >= 0) return true;
+  f.spinning = true;
+  say(g, `${f.name} misses, and spins out of control.`, [f], r);
+  return false;
+}
+
+/** Who is with somebody, near enough to be hit in their place aboard a ship (High Guard p132): their side, within two squares and in sight. */
+const stackOf = (g: Ground, t: Fighter): Fighter[] => g.s.fighters.filter((f) => f !== t && f.team === t.team && !f.down && g.field.squares[f.at]!.level === g.field.squares[t.at]!.level && metres(g.field, f.at, t.at) <= 2 * METRES * Math.SQRT2 && !!line(g.field, g.s, f.at, t.at));
+
+/** A shot that hit nobody aboard a ship (High Guard p133). */
+function stray(g: Ground, by: Fighter, t: Fighter, w: Weapon): void {
+  if (!g.field.aboard || w.traits.stun || !w.damage) return;
+  const s = g.s, n = sum(throwDice(s, 2)), room = g.field.squares[t.at]!.room;
+  if (n <= 5) {
+    const team = n <= 3 ? by.team : other(by.team), near = s.fighters.filter((f) => f.team === team && !f.down && metres(g.field, f.at, t.at) <= 30 && !!line(g.field, s, f.at, t.at));
+    if (!near.length || sum(throwDice(s, 2)) < 8) return;
+    const f = pick(s, near); throwDice(s, 1);
+    wound(g, f, { damage: w.damage, plus: 0, effect: 0, ap: w.traits.ap, laser: w.laser, pellets: w.pellets }, "A ricochet", undefined, [f, by]);
+  } else if (n <= 8 || n >= 11) {
+    const d = w.traits.blast || w.damage.destructive ? 6 : w.damage.n, critical = n >= 11, grade = d <= 3 ? "light" : d <= 5 ? "heavy" : "wrecked";
+    s.damage.push({ critical, room, grade });
+    say(g, `The shot goes into ${critical ? "something that matters" : "the fittings"} in ${g.field.rooms[room]!.name}.`, [by, t]);
+  }
+}
+
+/** One shot at one person, the round already fired. */
+function shot(g: Ground, f: Fighter, aimedAt: Fighter, w: Weapon, mode: Mode, extra: DMs = []): void {
+  const s = g.s;
+  let t = aimedAt;
+  // Aboard ship the one in front takes it, unless they get a 10+ to aim past (High Guard p132).
+  if (g.field.aboard) {
+    const front = stackOf(g, t).filter((x) => line(g.field, s, f.at, t.at)?.includes(x.at)).sort((a, b) => metres(g.field, f.at, a.at) - metres(g.field, f.at, b.at))[0];
+    if (front && !beside(g.field, s, f.at, t.at) && sum(throwDice(s, 2)) < 10) t = front;
+  }
+  const base = shotDMs(g, f, t, w, mode);
+  if (typeof base === "string") return;
+  const dodge = react(g, t, f, w, "shot"), what = `${w.name}${mode === "single" ? "" : mode === "burst" ? ", burst" : ", full auto"} at ${t.name}`;
+  if (!steady(g, f, w)) return;
+  const r = check(s, f.name, what, [...base.dms, ...extra, ...dodge, ...spare(g, f)]);
+  if (r.effect < 0) { say(g, `${f.name} fires at ${t.name} and misses.`, [f, t], r); stray(g, f, t, w); return; }
+  if (g.field.aboard && sum(throwDice(s, 2)) >= 10) { const near = stackOf(g, t).filter((x) => line(g.field, s, f.at, x.at)); if (near.length) { t = pick(s, near); throwDice(s, 1); } }
+  const haze = w.laser && s.clouds.some((c) => c.kind === "aerosol" && line(g.field, s, f.at, t.at)?.some((i) => metres(g.field, c.at, i) <= c.radius));
+  wound(g, t, { damage: w.damage!, plus: mode === "burst" ? w.traits.auto ?? 0 : 0, effect: r.effect, ap: w.traits.ap, laser: w.laser, stun: w.traits.stun, pellets: w.pellets, radiation: w.traits.radiation, behind: base.behind, haze }, f.name, r, [f, t]);
+}
+
+/** Everybody within a blast (Core p79): damage rolled for each, cover between them and its middle counted. */
+function blast(g: Ground, at: number, w: Weapon, effect: number, by: Fighter): void {
+  const s = g.s;
+  for (const t of s.fighters) {
+    if (t.down || g.field.squares[t.at]!.level !== g.field.squares[at]!.level || metres(g.field, at, t.at) > w.traits.blast! || !line(g.field, s, at, t.at)) continue;
+    react(g, t, by, w, "blast");
+    wound(g, t, { damage: w.damage!, plus: 0, effect, ap: w.traits.ap, stun: w.traits.stun, behind: t.dived?.round === s.round ? t.dived.behind : coverAt(g.field, s, at, t.at) }, `The ${w.thrown ? "grenade" : "blast"}`, undefined, [t, by]);
+  }
+}
+
+/** A blow struck: with what's in hand, or a long gun swung as a club (Core p76). `free`: at somebody moving away, DM+2. */
+export const blowWith = (f: Fighter): Weapon => { const w = inHand(f); return w.range === 0 && !w.thrown ? w : w.oneHanded ? UNARMED : { ...weaponOf("club"), name: `${w.name} as a club` }; };
+function blow(g: Ground, f: Fighter, t: Fighter, free = false): void {
+  const w = blowWith(f), guard = react(g, t, f, w, "blow");
+  if (!steady(g, f, w)) return;
+  const r = check(g.s, f.name, `${w.name} at ${t.name}`, [...blowDMs(g, f, w), { label: "moving away", dm: free ? 2 : 0 }, ...guard, ...spare(g, f)]);
+  if (++f.blows > physNow(f).END) f.fatigued = true;
+  if (r.effect < 0) { say(g, `${f.name} strikes at ${t.name} and misses.`, [f, t], r); return; }
+  wound(g, t, { damage: w.damage!, plus: statDM(f, "STR"), effect: r.effect, stun: w.traits.stun }, f.name, r, [f, t]);
+}
+
+// ---- Orders ----
+
+/** What to do with a grapple won (Core p78). Dragging them off isn't in yet. */
+export type Hold = "hurt" | "prone" | "disarm" | "throw" | "weapon" | "escape" | "hold";
+export type Order =
+  | { do: "move"; to: number }
+  | { do: "door"; door: number } | { do: "rise" } | { do: "set" }
+  | { do: "aim"; at: string } | { do: "shoot"; at: string; mode?: Mode; also?: string[] } | { do: "grenade"; id: string; to: number }
+  | { do: "strike"; at: string } | { do: "grapple"; at: string; then: Hold }
+  | { do: "ready"; arm: number } | { do: "reload" } | { do: "stance"; stance: Stance } | { do: "hide" } | { do: "spot"; at?: string } | { do: "steady" }
+  | { do: "aid"; who: string } | { do: "bind"; who: string } | { do: "lead" } | { do: "drug" }
+  | { do: "nerve"; nerve: Nerve } | { do: "wait"; watch?: boolean } | { do: "yield" } | { do: "leave" } | { do: "done" };
+
+const small = (f: Fighter): boolean => { if (f.small < 1 && f.big) { f.big = false; f.small += 2; } if (f.small < 1) return false; f.small--; return true; };
+const NO_SMALL = "No actions left.", NO_BIG = "No Significant Action left.";
+
+/** Rounds a mode uses. */
+export const roundsFor = (w: Weapon, mode: Mode): number => (mode === "single" ? 1 : mode === "burst" ? w.traits.auto ?? 1 : 3 * (w.traits.auto ?? 1));
+
+/** The square over somebody with a grav belt, or under them, if they can go there; else why not. */
+export function overOrUnder(g: Ground, f: Fighter, rise: boolean): number | string {
+  const { field, s } = g, aloft = inAir(field, f.at), to = rise ? above(field, f.at) : under(field, f.at), sq = field.squares[rise ? f.at : to];
+  if (!f.kit.belt) return "They have no grav belt.";
+  if (aloft === rise) return rise ? "They're in the air." : "They're on the ground.";
+  if (to < 0 || !field.rooms[sq!.room]!.open) return rise ? "No sky over them." : "Nowhere to come down there.";
+  if (field.squares[to]!.thing?.solid || s.fighters.some((x) => x !== f && !x.down && x.at === to)) return rise ? "Somebody is over them." : "Nowhere to come down there.";
+  return to;
+}
+
+/** Carry out one order for whoever's turn it is. Null if done, else why not (and nothing has changed). */
+export function act(g: Ground, o: Order): string | null {
+  const s = g.s, f = fighter(g, s.now), fl = g.field;
+  if (!f || s.over !== undefined) return "Nobody's turn.";
+  if (o.do === "nerve") { f.nerve = o.nerve; return null; }
+  if (o.do === "done") { finish(g, f); return null; }
+  if (o.do === "yield") { f.down = "yielded"; letGo(g, f); say(g, `${f.name} surrenders.`, [f]); finish(g, f); return null; }
+  if (f.grip && o.do !== "grapple") return "Held fast: only grappling will do.";
+  if (f.spinning && o.do !== "steady") return "Spinning out of control.";
+  if (o.do !== "aim" && o.do !== "shoot" && o.do !== "wait") delete f.aim;
+  if (o.do === "leave") {
+    const out = s.exits[f.team];
+    if (out === null || (f.at !== out && !beside(fl, s, f.at, out))) return "Not at the way out.";
+    if (!small(f)) return NO_SMALL;
+    letGo(g, f); say(g, `${f.name} gets away.`, [f]); f.down = "gone"; finish(g, f); return null;
+  }
+  const locked = lockedWith(g, f), seen = (id: string) => { const t = fighter(g, id); return t && t.team !== f.team && t.down !== "gone" ? t : undefined; };
+  switch (o.do) {
+    case "move": {
+      if (o.to === f.at) return "They're there.";
+      const mine = new Set(s.fighters.filter((x) => x !== f && !x.down && x.team === f.team).map((x) => x.at));
+      // Only those they know of are in the way; walking into one unseen brings them up short.
+      const shut = barred(g, f);
+      if (mine.has(o.to) || shut.has(o.to)) return "Somebody is there.";
+      const way = wayTo(waysFrom(fl, s, f.at, { shut }), o.to), slow = f.stance === "prone" ? 4 : 1;
+      if (!way.length) return "No way there.";
+      // As far as the first square they could stop on (past friends, or slow going) can take more than one action: all it needs, or none.
+      const stop = way.findIndex((w) => !mine.has(w.to)), first = way.slice(0, stop + 1).reduce((t, w) => t + w.cost * slow, 0);
+      if (f.stride < first - 1e-9) {
+        const need = Math.ceil((first - f.stride) / 6 - 1e-9), have = f.small + (f.big ? 2 : 0);
+        if (need > have) return NO_SMALL;
+        for (let i = 0; i < need; i++) { small(f); f.stride += 6; }
+      }
+      delete f.hidden; s.spotted[other(f.team)] = s.spotted[other(f.team)].filter((x) => x !== f.id);
+      const from = f.at, start = f.moved;
+      let last = f.at, held = false;
+      for (const step of way) {
+        if (f.stride < step.cost * slow - 1e-9) break;
+        const foe = s.fighters.find((x) => x.at === step.to && !x.down && x.team !== f.team);
+        if (foe) {
+          // Off a lift or a ladder beside whoever is standing at the end of it, if there is room.
+          const off = fl.squares[f.at]!.level === fl.squares[step.to]!.level ? undefined : stepsFrom(fl, s, step.to).find((x) => fl.squares[x.to]!.level === fl.squares[step.to]!.level && !s.fighters.some((y) => !y.down && y.at === x.to));
+          if (off) { f.stride = Math.max(0, f.stride - step.cost * slow); f.moved += step.cost; f.at = last = off.to; challenge(g, f, look(g)[other(f.team)].includes(f.id)); } else look(g);
+          break;
+        }
+        for (const e of lockedWith(g, f)) if (!beside(fl, s, step.to, e.at)) { blow(g, e, f, true); if (!able(f)) held = true; }
+        if (held) break;
+        f.stride -= step.cost * slow; f.moved += inAir(fl, step.to) ? metres(fl, f.at, step.to) : step.cost; f.at = step.to;
+        if (!mine.has(f.at)) last = f.at;
+        const fresh = look(g);
+        challenge(g, f, fresh[other(f.team)].includes(f.id));
+        if (!able(f)) { last = f.at; break; }
+        if (fresh[f.team].length && !mine.has(f.at)) break;
+      }
+      // Nobody ends on a friend's square: back to the last free one.
+      if (!f.down && mine.has(f.at)) { f.at = last; look(g); }
+      // Brought up short (by an enemy they hadn't seen, say): what was left of the walk is gone.
+      if (f.at === from) f.stride = 0; else if (f.moved > start) f.blows = 0;
+      break;
+    }
+    // Up on a grav belt, and down again: a Minor Action each.
+    case "rise": case "set": {
+      const to = overOrUnder(g, f, o.do === "rise");
+      if (typeof to === "string") return to;
+      if (!small(f)) return NO_SMALL;
+      delete f.hidden; f.stance = "standing"; f.stride = 0; f.at = to;
+      say(g, `${f.name} ${o.do === "rise" ? "goes up on their grav belt" : "comes down"}.`, [f]);
+      const fresh = look(g);
+      challenge(g, f, fresh[other(f.team)].includes(f.id));
+      break;
+    }
+    case "door": {
+      const d = fl.doors[o.door];
+      if (!d || !d.between.some((p) => p.includes(f.at)) || d.outer) return "Not at that door.";
+      if (s.locked[o.door]) return "It's locked.";
+      if (!small(f)) return NO_SMALL;
+      if (s.open[o.door]) delete s.open[o.door]; else s.open[o.door] = true;
+      say(g, `${f.name} ${s.open[o.door] ? "opens" : "shuts"} ${d.iris ? "the iris valve" : "the door"}.`, [f]);
+      const fresh = look(g);
+      challenge(g, f, fresh[other(f.team)].includes(f.id));
+      break;
+    }
+    case "aim": {
+      const t = seen(o.at);
+      if (!t || !s.known[f.team][t.id]?.now || !line(fl, s, f.at, t.at)) return "They can't see them.";
+      if (inHand(f).range === 0 || inHand(f).thrown) return "Nothing to aim.";
+      if (!small(f)) return NO_SMALL;
+      f.aim = { at: t.id, n: Math.min(6, (f.aim?.at === t.id ? f.aim.n : 0) + 1) };
+      break;
+    }
+    case "shoot": {
+      const w = inHand(f), gun = f.kit.arms[f.hand], mode = o.mode ?? "single", t = seen(o.at), contact = t && s.known[f.team][t.id];
+      if (!gun || w.range === 0 || !w.damage) return "No gun in hand.";
+      if (!t || !contact || t.down === "dead" || t.down === "yielded") return "Nobody to shoot at.";
+      if (mode !== "single" && !w.traits.auto) return "It fires single shots.";
+      if (w.magazine && gun.shots < roundsFor(w, mode)) return gun.shots ? "Not enough rounds for that." : "It's empty.";
+      if (locked.length && (!locked.includes(t) || !w.oneHanded)) return locked.includes(t) ? "Too long a gun for close combat." : "Locked in close combat.";
+      if (!line(fl, s, f.at, contact.at)) return "No line of sight.";
+      if (metres(fl, f.at, contact.at) > w.range * 4) return "Out of range.";
+      if (!f.big) return NO_BIG;
+      f.big = false;
+      if (w.magazine) gun.shots -= roundsFor(w, mode);
+      delete f.hidden; f.blows = 0;
+      const gone = t.at !== contact.at;
+      if (gone) { say(g, `${f.name} fires where ${t.name} was.`, [f]); delete s.known[f.team][t.id]; }
+      else if (w.traits.blast) {
+        const base = shotDMs(g, f, t, w, "single"), r = check(s, f.name, `${w.name} at ${t.name}`, [...(typeof base === "string" ? [] : base.dms), ...spare(g, f)]);
+        say(g, `${f.name} fires the ${w.name} at ${t.name}${r.effect < 0 ? " and misses" : ""}.`, [f, t], r);
+        if (r.effect >= 0) blast(g, t.at, w, r.effect, f); else stray(g, f, t, w);
+      } else if (mode === "auto") {
+        const all = [t, ...(o.also ?? []).flatMap((id) => { const x = seen(id); return x && x !== t && !x.down && s.known[f.team][x.id]?.now && metres(fl, x.at, t.at) <= 6 ? [x] : []; })];
+        for (let i = 0; i < w.traits.auto!; i++) { const live = all.filter((x) => !x.down); if (live.length) shot(g, f, live[i % live.length]!, w, mode); }
+      } else shot(g, f, t, w, mode);
+      delete f.aim;
+      look(g); heard(g, f);
+      break;
+    }
+    case "grenade": {
+      const w = weaponOf(o.id), n = f.kit.grenades[o.id] ?? 0;
+      if (!n || !w.thrown) return "They have none.";
+      if (locked.length) return "Locked in close combat.";
+      if (!line(fl, s, f.at, o.to)) return "No line of sight.";
+      if (metres(fl, f.at, o.to) > w.range * 4) return "Too far.";
+      if (!f.big || f.small < 1) return "It takes a Minor Action to get out and a Significant one to throw.";
+      f.big = false; f.small--; f.kit.grenades[o.id] = n - 1; delete f.hidden; f.blows = 0;
+      const d = metres(fl, f.at, o.to), r = check(s, f.name, `throwing a ${w.name.toLowerCase()}`, [...skillDMs(f, "Athletics", "dexterity", "DEX"), { label: "range", dm: d <= w.range / 4 ? 1 : d <= w.range ? 0 : d <= 2 * w.range ? -2 : -4 }, ...burdens(g, f, true), ...spare(g, f)]);
+      say(g, `${f.name} throws a ${w.name.toLowerCase()}${r.effect < 0 ? ", and it goes wide" : ""}.`, [f], r);
+      if (r.effect >= 0) { if (w.cloud) s.clouds.push({ kind: w.cloud, at: o.to, radius: w.traits.blast!, until: s.round + die(s) * 3 }); else blast(g, o.to, w, r.effect, f); }
+      look(g); if (!w.cloud) heard(g, f);
+      break;
+    }
+    case "strike": {
+      const t = seen(o.at);
+      if (!t || t.down || !beside(fl, s, f.at, t.at)) return "Not beside them.";
+      if (!f.big) return NO_BIG;
+      f.big = false; delete f.hidden;
+      blow(g, f, t);
+      look(g);
+      break;
+    }
+    case "grapple": {
+      const t = seen(f.grip ?? o.at);
+      if (!t || t.down || !beside(fl, s, f.at, t.at)) return "Not beside them.";
+      if (!f.big) return NO_BIG;
+      f.big = false; f.small = 0; delete f.hidden;
+      const dms = (x: Fighter) => [...skillDMs(x, "Melee", "unarmed", "STR", "DEX"), ...burdens(g, x, true)];
+      const a = check(s, f.name, `grappling ${t.name}`, dms(f)), b = check(s, t.name, `grappling ${f.name}`, able(t) ? dms(t) : [{ label: "helpless", dm: -6 }]);
+      const won = a.total - b.total, roll: Roll = { ...a, target: b.total, effect: won };
+      if (++f.blows > physNow(f).END) f.fatigued = true;
+      // Whoever had hold of either of them before has lost it.
+      if (t.grip && t.grip !== f.id) letGo(g, t);
+      f.grip = t.id; t.grip = f.id;
+      if (won === 0) { say(g, `${f.name} and ${t.name} struggle, neither getting the better of it.`, [f, t], roll); break; }
+      // The winner chooses; the other side's choice is the plainest one, to hurt.
+      const [w, l, then] = won > 0 ? [f, t, o.then] : [t, f, "hurt" as Hold];
+      const text = `${w.name} gets the better of ${l.name}`, hand = l.kit.arms[l.hand], small1 = inHand(w), eff = Math.abs(won);
+      if (then === "prone") { l.stance = "prone"; say(g, `${text} and puts them on the floor.`, [w, l], roll); }
+      else if (then === "disarm" && hand) { l.kit.arms.splice(l.hand, 1); l.hand = -1; if (eff >= 6) { w.kit.arms.push(hand); } say(g, `${text} and ${eff >= 6 ? "takes" : "knocks away"} their ${weaponOf(hand.weapon).name.toLowerCase()}.`, [w, l], roll); }
+      else if (then === "throw") { letGo(g, w); l.stance = "prone"; hurtBy(g, l, Math.max(0, die(s) - dulled(s, l)), `${text} and throws them`, [w, l], roll); }
+      else if (then === "weapon" && small1.oneHanded && small1 !== UNARMED && small1.damage) wound(g, l, { damage: small1.damage, plus: small1.range ? 0 : statDM(w, "STR"), effect: 0, ap: small1.traits.ap, laser: small1.laser, stun: small1.traits.stun }, w.name, roll, [w, l]);
+      else if (then === "escape") { letGo(g, w); w.small = Math.max(w.small, w === f ? 1 : 0); w.stride += w === f ? 0 : 0; say(g, `${w.name} breaks free of ${l.name}.`, [w, l], roll); }
+      else if (then === "hold") say(g, `${text} and holds on.`, [w, l], roll);
+      else hurtBy(g, l, Math.max(0, 2 + eff - dulled(s, l)), text, [w, l], roll);
+      look(g);
+      break;
+    }
+    case "drug": {
+      if (!f.kit.drugs) return "They have none.";
+      if (f.dosed !== undefined) return "They have already.";
+      if (!small(f)) return NO_SMALL;
+      f.kit.drugs = false; f.dosed = s.round; say(g, `${f.name} takes combat drugs.`, [f]);
+      break;
+    }
+    case "ready": {
+      if (o.arm === f.hand) return "It's in hand.";
+      if (o.arm >= f.kit.arms.length || o.arm < -1) return "They don't have it.";
+      if (o.arm >= 0 && !small(f)) return NO_SMALL;
+      f.hand = o.arm;
+      break;
+    }
+    case "reload": {
+      const gun = f.kit.arms[f.hand], w = inHand(f), n = gun ? f.kit.spare[gun.weapon] ?? 0 : 0;
+      if (!gun || !w.magazine || gun.shots >= w.magazine) return "Nothing to reload.";
+      if (!n) return "No more magazines.";
+      if (!small(f)) return NO_SMALL;
+      // An antique pistol takes a check to reload (Core p126).
+      if (gun.weapon === "antique-pistol") { const r = check(s, f.name, "reloading", [...skillDMs(f, "Gun Combat", "slug", "DEX"), ...burdens(g, f, true)]); if (r.effect < 0) { say(g, `${f.name} fumbles the reload.`, [f], r); break; } }
+      f.kit.spare[gun.weapon] = n - 1; gun.shots = w.magazine;
+      break;
+    }
+    case "stance": { if (o.stance === f.stance) return "They are."; if (inAir(fl, f.at)) return "Not in the air."; if (!small(f)) return NO_SMALL; f.stance = o.stance; look(g); break; }
+    case "hide": {
+      if (f.hidden) return "They are.";
+      if (!coverNear(fl, f.at)) return "Nothing to hide behind.";
+      if (locked.length) return "Locked in close combat.";
+      if (!small(f)) return NO_SMALL;
+      f.hidden = true; if (f.stance === "standing") f.stance = "crouched";
+      look(g);
+      break;
+    }
+    case "spot": {
+      // Somebody hidden with a line to them (Core p84: Recon against Stealth). Only whoever looks learns if anyone was there.
+      const there = s.fighters.filter((x) => x.team !== f.team && x.hidden && !x.down && !s.spotted[f.team].includes(x.id) && !!line(fl, s, f.at, x.at));
+      if (!small(f)) return NO_SMALL;
+      const r = check(s, f.name, "looking for anyone hiding", [...skillDMs(f, "Recon", undefined, "INT"), ...burdens(g, f, false)]);
+      let found = 0;
+      for (const x of there) { const h = check(s, x.name, "keeping hidden", [...skillDMs(x, "Stealth", undefined, "DEX"), ...burdens(g, x, true)]); if (r.total > h.total) { s.spotted[f.team].push(x.id); found++; } }
+      look(g);
+      say(g, `${f.name} looks for anyone hiding${found ? ", and finds them" : ""}.`, [f], r);
+      break;
+    }
+    case "steady": {
+      if (!f.spinning) return "They're steady.";
+      if (!small(f)) return NO_SMALL;
+      const r = check(s, f.name, "steadying themselves", [...skillDMs(f, "Athletics", "dexterity", "DEX"), ...burdens(g, f, true)]);
+      if (r.effect >= 0) delete f.spinning;
+      say(g, `${f.name} ${r.effect >= 0 ? "steadies themselves" : "is still spinning"}.`, [f], r);
+      break;
+    }
+    // House reading (the book gives stunners to take prisoners with, and no more): a Significant Action beside an enemy
+    // who is stunned disarms them and ties them up, out of the fight.
+    case "bind": {
+      const t = fighter(g, o.who);
+      if (!t || t.team === f.team || t.down || !t.stunned || !s.known[f.team][t.id]?.now) return "Nobody stunned to take.";
+      if (t.at !== f.at && !beside(fl, s, f.at, t.at)) return "Not beside them.";
+      if (!f.big) return NO_BIG;
+      f.big = false;
+      delete t.stunned; t.down = "yielded"; letGo(g, t);
+      say(g, `${f.name} takes ${t.name} prisoner.`, [f, t]);
+      break;
+    }
+    case "aid": {
+      const t = fighter(g, o.who), kit = f.kit.medikit;
+      if (!t || t.team !== f.team || t.down === "dead" || t.down === "gone") return "Nobody to help.";
+      if (t !== f && t.at !== f.at && !beside(fl, s, f.at, t.at)) return "Not beside them.";
+      if (!kit) return "It takes a medikit.";
+      if (t.aided) return "First aid has been done.";
+      if (!t.fresh || s.round - t.fresh.round > 10) return "It's more than a minute since they were hurt.";
+      if (!f.big) return NO_BIG;
+      f.big = false;
+      const r = check(s, f.name, `first aid for ${t.name}`, [...skillDMs(f, "Medic", undefined, "EDU"), { label: "medikit", dm: MEDIKIT[kit] ?? 0 }, ...burdens(g, f, false)]);
+      if (r.effect >= 0) { const n = mend(t, Math.min(t.fresh.pts, Math.max(1, r.effect))); t.aided = true; say(g, `${f.name} patches up ${t === f ? "themselves" : t.name}: ${n} back.`, [f, t], r); }
+      else say(g, `${f.name} can't do much for ${t === f ? "themselves" : t.name}.`, [f, t], r);
+      break;
+    }
+    case "lead": {
+      if (!f.big) return NO_BIG;
+      f.big = false;
+      const r = check(s, f.name, "giving orders", [...skillDMs(f, "Leadership", undefined, "INT", "EDU", "SOC"), ...burdens(g, f, false)]);
+      if (r.effect > 0) s.orders[f.team] = Math.max(s.orders[f.team], r.effect); else if (r.effect < 0) s.muddle[f.team] = Math.max(s.muddle[f.team], -r.effect);
+      say(g, `${f.name} gives orders${r.effect > 0 ? "" : r.effect < 0 ? ", and muddles everyone" : " to no effect"}.`, [f], r);
+      break;
+    }
+    case "wait": {
+      if (!f.big || f.small < 1 || f.stride) return "Too late to wait: they've begun.";
+      if (f.waited) return "The round is ending: now or not at all.";
+      s.waiting.push(f.id);
+      if (o.watch) f.watch = true;
+      s.now = null; next(g);
+      return null;
+    }
+  }
+  // Out of actions, or no longer able: the turn passes. Metres paid for may still be walked.
+  if (s.now === f.id && (!able(f) || (!f.big && f.small < 1 && f.stride < METRES - 1e-9))) finish(g, f);
+  over(g);
+  return null;
+}
+
+/** Points given back where they do most good: whoever is down for want of STR or DEX first, then what is nearest whole. Returns how many. */
+function mend(f: Fighter, pts: number): number {
+  let left = pts;
+  const give = (k: Phys, n: number) => { const x = Math.min(left, n, f.hurt[k]); f.hurt[k] -= x; left -= x; };
+  for (const k of ["STR", "DEX"] as const) if (f.chars[k] - f.hurt[k] <= 0) give(k, 1);
+  for (const k of (["STR", "DEX", "END"] as const).slice().sort((a, b) => f.hurt[a] - f.hurt[b])) give(k, 99);
+  return pts - left;
+}
+
+/** Those waiting for an enemy to show fire at one who does: their held action, taken now (Core p73). */
+function challenge(g: Ground, mover: Fighter, shown: boolean): void {
+  const s = g.s;
+  if (!shown) return;
+  for (const id of [...s.waiting]) {
+    const f = fighter(g, id);
+    if (!f?.watch || f.team === mover.team || !able(f) || mover.down) continue;
+    const w = inHand(f), gun = f.kit.arms[f.hand];
+    if (!gun || w.range === 0 || (w.magazine && gun.shots < 1) || !sees(g, f, mover) || lockedWith(g, f).length && !w.oneHanded) continue;
+    const mode: Mode = w.traits.auto && gun.shots >= roundsFor(w, "burst") ? "burst" : "single";
+    if (typeof shotDMs(g, f, mover, w, mode) === "string") continue;
+    s.waiting = s.waiting.filter((x) => x !== id); delete f.watch;
+    if (w.magazine) gun.shots -= roundsFor(w, mode);
+    f.big = false; f.small = 0;
+    shot(g, f, mover, w, mode);
+    look(g); heard(g, f);
+  }
+}
+
+// ---- Rounds ----
+
+/** Initiative this round: an ambush's DM counts in the first only (Core p73). */
+const initNow = (s: Fight, f: Fighter): number => f.init + (s.round === 1 && s.ambush !== undefined ? (s.ambush === f.team ? 6 : -6) : 0);
+const inOrder = (s: Fight, a: Fighter, b: Fighter): number => initNow(s, b) - initNow(s, a) || b.chars.DEX - a.chars.DEX || (a.id < b.id ? -1 : 1);
+
+function finish(g: Ground, f: Fighter): void {
+  delete f.ghost; f.big = false; f.small = 0; f.stride = 0; f.tired = 0;
+  if (g.s.now === f.id) { g.s.now = null; next(g); }
+}
+/** On to the next to act, and to the next round when all have. */
+function next(g: Ground): void {
+  const s = g.s;
+  for (let n = 0; n < 200 && s.now === null && !over(g); n++) {
+    const id = s.queue.shift();
+    if (id !== undefined) {
+      const f = fighter(g, id)!;
+      if (f.down && !f.ghost) continue;
+      if (f.stunned) { delete f.ghost; continue; }
+      if (f.busy) { delete f.ghost; if (!--f.busy) { delete f.busy; f.hand = f.kit.arms.length ? 0 : -1; say(g, `${f.name} is armed.`, [f]); } continue; }
+      f.tired = Math.max(0, f.reacts - (drugged(s, f) ? 1 : 0)); f.reacts = 0; f.moved = 0; f.stride = 0; delete f.waited;
+      if (f.forgo) { delete f.forgo; delete f.ghost; f.tired = 0; say(g, `${f.name} is still down behind cover.`, [f]); continue; }
+      f.big = true; f.small = 1; s.now = id;
+      // Those tied with them on Initiative and DEX act at the same moment, whatever is done to them in it.
+      for (const q of s.queue) { const e = fighter(g, q)!; if (e.team !== f.team && !e.down && initNow(s, e) === initNow(s, f) && e.chars.DEX === f.chars.DEX && !e.ghost) e.ghost = physNow(e); }
+      continue;
+    }
+    if (s.waiting.length) {
+      const f = s.waiting.map((x) => fighter(g, x)!).sort((a, b) => inOrder(s, a, b))[0]!;
+      s.waiting = s.waiting.filter((x) => x !== f.id); delete f.watch;
+      if (able(f) && !f.down) { f.waited = true; s.now = f.id; }
+      continue;
+    }
+    endRound(g);
+    if (!over(g)) newRound(g);
+  }
+}
+function endRound(g: Ground): void {
+  const s = g.s;
+  for (const f of s.fighters) {
+    delete f.ghost;
+    if (f.down === "gone" || f.down === "dead") continue;
+    if (f.stunned) { f.stunned--; if (!f.stunned) { delete f.stunned; say(g, `${f.name} shakes off the stun.`, [f]); } }
+    // No air and no suit: 1D a round (Core p82).
+    if ((!g.field.air || g.field.rooms[g.field.squares[f.at]!.room]!.airless) && !armourOf(f.kit.armour)?.sealed) hurtBy(g, f, die(s), `${f.name} has no air`);
+    // A check to come round each minute, easier each time (Core p83).
+    if (f.down === "out" && f.fell !== undefined && s.round > f.fell && (s.round - f.fell) % 10 === 0) {
+      const left = { STR: f.chars.STR - f.hurt.STR, DEX: f.chars.DEX - f.hurt.DEX, END: f.chars.END - f.hurt.END };
+      const r = check(s, f.name, "coming round", [{ label: "END", dm: charDM(left.END) }, { label: "tries before", dm: f.tries ?? 0 }]);
+      if (r.effect >= 0) { delete f.down; delete f.fell; say(g, `${f.name} comes round.`, [f], r); } else f.tries = (f.tries ?? 0) + 1;
+    }
+  }
+  s.clouds = s.clouds.filter((c) => c.until > s.round);
+  for (const t of [0, 1] as const) nerves(g, t);
+  if (s.goal) {
+    const there = s.fighters.filter((f) => able(f) && !f.shaken && g.field.squares[f.at]!.room === s.goal!.room);
+    if (there.length && there.every((f) => f.team === s.goal!.team)) { s.over = s.goal.team; s.now = null; }
+  }
+}
+/**
+ * A side's Morale checks at the end of a round (Companion pp6-7): one for all of them as their losses reach a tenth, three
+ * tenths and six tenths, and one for each of them hurt for the first time or badly. A trusted leader still in it makes it
+ * a level easier, an inspiring one two (house reading: Leadership 1 and 3), as do odds of two to one. Those shaken try
+ * again each round they have nobody in sight.
+ */
+function nerves(g: Ground, t: Team): void {
+  const s = g.s, m = s.morale[t];
+  if (!m) return;
+  const all = s.fighters.filter((f) => f.team === t), here = all.filter(able), lost = all.filter((f) => f.down).length / all.length, lead = here.find((f) => f.id === m.leader && !f.shaken), good = lead ? skillOf(lead, "Leadership") : -1;
+  const facing = Object.entries(s.known[t]).filter(([id, c]) => !fighter(g, id)!.down && s.round - c.round <= 3).length;
+  const easier = (good >= 3 ? 4 : good >= 1 ? 2 : 0) + (facing && here.length >= facing * 2 ? 2 : 0), step = lost >= 0.6 ? 3 : lost >= 0.3 ? 2 : lost >= 0.1 ? 1 : 0;
+  const test = (who: string, what: string, target: number) => check(s, who, what, [{ label: "MRL", dm: charDM(m.mrl) }], target - easier);
+  const shake = (f: Fighter, effect: number) => { f.shaken = effect <= -6 ? "routed" : f.shaken ?? "shaken"; };
+  if (step > m.tested && here.length) {
+    m.tested = step;
+    const r = test("Their side", "morale", 6 + 2 * step);
+    if (r.effect < 0) { for (const f of here) shake(f, r.effect); say(g, r.effect <= -6 ? "They break and run." : "They have had enough, and fall back.", here, r); }
+  }
+  for (const f of here) {
+    const was = f.shaken;
+    if (f.shock) {
+      const r = test(f.name, "morale", f.shock === 2 ? 8 : 6);
+      delete f.shock;
+      if (r.effect < 0) { shake(f, r.effect); if (f.shaken !== was) say(g, `${f.name} ${f.shaken === "routed" ? "panics" : "loses their nerve"}.`, [f], r); }
+    } else if (was && !s.fighters.some((e) => e.team !== t && up(e) && sees(g, f, e))) {
+      const r = test(f.name, "rallying", 6 + 2 * Math.max(1, m.tested));
+      if (r.effect >= 0) { delete f.shaken; say(g, `${f.name} pulls themselves together.`, [f], r); }
+    }
+  }
+}
+function newRound(g: Ground): void {
+  const s = g.s;
+  s.round++;
+  for (const f of s.fighters) if (f.dosed !== undefined && f.down !== "gone" && f.down !== "dead") {
+    if (s.round === f.dosed + DRUG_IN) { f.init += DRUG_INIT; say(g, `${f.name}'s combat drugs take hold.`, [f]); }
+    if (s.round === f.dosed + DRUG_IN + DRUG_FOR) { f.init -= DRUG_INIT; f.fatigued = true; say(g, `${f.name}'s combat drugs wear off, and leave them worn out.`, [f]); }
+  }
+  s.queue = s.fighters.filter((f) => !f.down).sort((a, b) => inOrder(s, a, b)).map((f) => f.id);
+  look(g);
+}
+/** A side gives in: everyone of it still on their feet. */
+export function giveUp(g: Ground, t: Team): void {
+  for (const f of g.s.fighters) if (f.team === t && !f.down) { f.down = "yielded"; letGo(g, f); say(g, `${f.name} surrenders.`, [f]); }
+  over(g);
+}
+/** Whether it is over: a side with nobody left in it. */
+export function over(g: Ground): boolean {
+  const s = g.s, left = ([0, 1] as const).map((t) => s.fighters.some((f) => f.team === t && up(f)));
+  if (s.over === undefined && !(left[0] && left[1])) { s.over = left[0] ? 0 : left[1] ? 1 : "nobody"; s.now = null; }
+  return s.over !== undefined;
+}
+
+/** Somebody ready to fight: `chars` unhurt. */
+export function newFighter(p: Pick<Fighter, "id" | "name" | "team" | "skills" | "chars" | "kit" | "at"> & Partial<Fighter>): Fighter {
+  return { hurt: { STR: 0, DEX: 0, END: 0 }, stun: 0, hand: p.kit.arms.length ? 0 : -1, stance: "standing", nerve: "open", init: 0, reacts: 0, tired: 0, big: false, small: 0, stride: 0, moved: 0, blows: 0, rads: 0, ...p };
+}
+
+/**
+ * Set down and ready, but not begun: opened() begins it. `quiet`, while one side is still unnoticed.
+ */
+export function setDown(field: Field, fighters: Fighter[], seed: number, o: Parameters<typeof startFight>[3] = {}): Ground {
+  const s: Fight = {
+    dice: seed | 0, round: 0, fighters, queue: [], waiting: [], now: null, known: [{}, {}], been: [{}, {}], swept: [{}, {}], unseen: [{}, {}], spotted: [[], []], noise: [[], []], orders: [0, 0], muddle: [0, 0],
+    clouds: [], damage: [], log: [], aims: o.aims ?? {}, morale: o.morale ?? [null, null], exits: o.exits ?? [null, null], plans: [null, null], ...(o.goal ? { goal: o.goal } : {}), open: Object.fromEntries((o.open ?? []).map((d) => [d, true])), locked: Object.fromEntries((o.locked ?? []).map((d) => [d, true])), ...(o.ambush !== undefined ? { ambush: o.ambush } : {}),
+  };
+  return { field, s };
+}
+/**
+ * Begin: everyone's Initiative (DEX or INT, the better), and for each side not taken unawares one Tactics check, by
+ * whoever is best at it, if they are good enough for it to be likelier a help than a harm (Core p73).
+ */
+export function startFight(field: Field, fighters: Fighter[], seed: number, o: { ambush?: Team; open?: number[]; locked?: number[]; aims?: Record<string, Aim>; goal?: Fight["goal"]; morale?: Fight["morale"]; exits?: Fight["exits"] } = {}): Ground {
+  const g = setDown(field, fighters, seed, o);
+  opened(g);
+  return g;
+}
+/** The first round, everyone's Initiative rolled: both sides ready, or one of them caught unawares. */
+export function opened(g: Ground): void {
+  const s = g.s, fighters = s.fighters;
+  for (const f of fighters) f.init = check(s, f.name, "Initiative", [...(() => { const k = best(f, "DEX", "INT"); return [{ label: k, dm: statDM(f, k) }]; })(), ...burdens(g, f, false)]).effect;
+  for (const t of [0, 1] as const) {
+    if (s.ambush === other(t)) continue;
+    const mine = fighters.filter((f) => f.team === t && !f.down), dms = (f: Fighter) => skillDMs(f, "Tactics", "military", "INT", "EDU"), lead = mine.sort((a, b) => totalDM(dms(b)) - totalDM(dms(a)))[0];
+    if (!lead || totalDM(dms(lead)) < 2) continue;
+    const r = check(s, lead.name, "Tactics", dms(lead));
+    for (const f of fighters) if (f.team === t) f.init += r.effect;
+    say(g, `${lead.name}'s tactics: ${r.effect >= 0 ? "+" : ""}${r.effect} to everyone's Initiative.`, [lead], r);
+  }
+  newRound(g); next(g);
+}

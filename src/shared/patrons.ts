@@ -40,7 +40,8 @@ import { dice, times31, type Dice, pickOf } from "./seeded";
 import { portEvent, type PortEvent } from "./ports";
 import { hasGround, hasHiddenBase } from "./corsair";
 import { corsairsHearJob } from "./corsairstanding";
-import { authorityOf, lawNow } from "./law";
+import { lawNow } from "./law";
+import { authorityOf, oneWorld, samePower } from "./polity";
 import { basesAt, hasNavalBase, hasScoutBase, bodiesFor, servesIn, stationHere, type BaseKind, type Station } from "./bases";
 import { SHIP } from "./ship";
 import { marqueNow, navalMissions } from "./marque";
@@ -457,9 +458,9 @@ export const NAVY_FAIL_DAYS = 84;
  * Scout who served aboard; the Navy's alone count an armed ship, a letter of marque and its jobs let down.
  */
 export function serviceStanding(service: Service, u: Universe, g: GameState, here: World, crew: readonly CrewMember[], o: { effect?: number; regular?: { done: number } } = {}): { label: string; dm: number }[] {
-  const navy = authorityOf(here, u).id, naval = service === "naval", out: { label: string; dm: number }[] = [];
+  const navy = authorityOf(here).id, naval = service === "naval", out: { label: string; dm: number }[] = [];
   const add = (label: string, dm: number) => { if (dm) out.push({ label, dm }); };
-  const done = naval ? navalMissions(g, navy, u) : (g.ship.regulars ?? []).filter((r) => servesIn(r) === "scout" && (() => { const w = u.byHex.get(r.at); return !!w && authorityOf(w, u).id === navy; })()).reduce((t, r) => t + r.done, 0);
+  const done = naval ? navalMissions(g, navy, u) : (g.ship.regulars ?? []).filter((r) => servesIn(r) === "scout" && (() => { const w = u.byHex.get(r.at); return !!w && authorityOf(w).id === navy; })()).reduce((t, r) => t + r.done, 0);
   add(`${done} missions for the ${naval ? "Navy" : "Scouts"}`, done >= 8 ? 2 : done >= 3 ? 1 : 0);
   add(`a hero to the ${levelAt(g, u, here, "naval") >= 3 ? "Navy" : "Scouts"}`, heroDM(g, u, here));
   if (o.regular) add(`${o.regular.done} for this officer`, o.regular.done >= 4 ? 2 : o.regular.done >= 2 ? 1 : 0);
@@ -474,7 +475,7 @@ export function serviceStanding(service: Service, u: Universe, g: GameState, her
   let let_ = 0, n = 0;
   for (const f of g.ship.navyFails ?? []) {
     const w = u.byHex.get(f.base);
-    if ((f.auth ?? (w ? authorityOf(w, u).id : "")) !== navy) continue;
+    if ((f.auth ?? (w ? authorityOf(w).id : "")) !== navy) continue;
     const days = today - dayOf(f.date);
     const dm = f.base === here.at ? (days < 42 ? -4 : days < NAVY_FAIL_DAYS ? -2 : 0) : days < 42 ? -2 : 0;
     if (dm) { let_ += dm; n++; }
@@ -578,7 +579,7 @@ function serviceRolled(service: Service, u: Universe, g: GameState, here: World,
   const sv = SERVICE[service];
   // Where they are berthed: their service's own base, but for scouts working out of the navy's (bases.ts scoutsAtNaval).
   const berth: BaseKind = service === "scout" && !hasScoutBase(here) ? "naval" : service, lent = berth !== service;
-  const baseHere = lent ? (w: World) => hasNavalBase(w) && authorityOf(w).id === authorityOf(here).id : sv.base;
+  const baseHere = lent ? (w: World) => hasNavalBase(w) && samePower(authorityOf(w).id, authorityOf(here).id) : sv.base;
   const d = dice(seed, service === "naval" ? "naval patron" : "scout patron");
   const navy = authorityOf(here).id;
   if (underWarning(g, navy)) return `${sv.name} has no work for a ship with a Warning out on her`;
@@ -896,7 +897,7 @@ export function takeJob(g: GameState, id: string): GameState {
 /** How much longer a naval or scout base's job has to run (honours.ts jobTime): 1 for anyone else's. */
 export function jobTimeOf(u: Universe, g: GameState, p: Patron): number {
   const service = servesIn(p), w = service ? u.byHex.get(p.at) : undefined;
-  return service && w ? jobTime(g, u, authorityOf(w, u).id, service) : 1;
+  return service && w ? jobTime(g, u, authorityOf(w).id, service) : 1;
 }
 
 /**
@@ -960,14 +961,14 @@ export const NOTHING_ABOARD: ReadonlySet<MissionKind> = new Set<MissionKind>(["s
 /**
  * The power whose bases take a base job's report (the user's pick 1a, 15 December 2026): a naval base's job at any naval
  * base of it, a scout base's at any scout base of it, not only where it was given. Null for a job from the starport or a
- * corsair base, or from a world that answers for itself (law.ts authorityOf "@hex"): those are reported where given.
+ * corsair base, or from a world with no other of its power known (polity.ts oneWorld): those are reported where given.
  * A job taken before this was kept falls back to the world it was given at (`worldOf`).
  */
 export function reportPolity(p: Patron, worldOf?: (at: string) => World | undefined): string | null {
   if (p.station !== "naval" && p.station !== "scout") return null;
   const met = p.polity || p.navy ? undefined : worldOf?.(p.at);
   const pol = p.polity ?? p.navy ?? (met ? authorityOf(met).id : undefined);
-  return pol && !pol.startsWith("@") ? pol : null;
+  return pol && !oneWorld(pol) ? pol : null;
 }
 
 /** Whether a job reported back (not a delivery) can be reported at `here`, berthed at `where`. */

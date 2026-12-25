@@ -78,7 +78,7 @@ function aboutHtml(u: Universe, here: World, system: StarSystem, bodies: readonl
     ${b.main ? `<h3>In the stars</h3><dl>
       <dt>Trade</dt><dd>${here.trade.map((t) => esc(t.label)).join(", ") || "none"}</dd>
       ${here.bases ? `<dt>Bases</dt><dd>${esc(here.bases)}</dd>` : ""}
-      <dt>Allegiance</dt><dd>${esc(u.allegianceNames.get(here.allegiance) ?? here.allegiance)}</dd>
+      <dt>Allegiance</dt><dd>${esc(here.holder ?? u.allegianceNames.get(here.allegiance) ?? here.allegiance)}</dd>
       <dt>Stars</dt><dd>${starsLabel(here.stars)}</dd>
       <dt>Gas giants</dt><dd>${here.pbg.gasGiants}</dd></dl>` : ""}`;
 }
@@ -627,7 +627,7 @@ export function planetSideHtml(u: Universe, here: World, g: GameState, b: Body, 
     </dl>` : `<p class="note">No starport.</p>`}
     <h3>Law</h3>
     <dl><dt>Law Level</dt><dd>${law}</dd>
-      <dt>Authority</dt><dd>${esc(authorityText(here, u))}</dd>
+      <dt>Authority</dt><dd>${esc(authorityText(here))}</dd>
       <dt>Banned</dt><dd>${banned.length ? esc(banned.join(", ")) + ", and all illegal goods" : "only illegal goods"}</dd>
       <dt>Watch lists</dt><dd>${watch ? `<span class="loss">${esc(watch)}</span>` : "not on them"}</dd>
       ${main && here.zone ? `<dt>Travel zone</dt><dd>${here.zone === "R" ? '<span class="loss">Red</span>' : '<span class="soon">Amber</span>'}</dd>` : ""}</dl>`;

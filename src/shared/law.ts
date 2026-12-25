@@ -31,7 +31,8 @@
  *   weigh it too (house rule): a lenient name makes yielding the safer course, DM+1 or +2; a violent one makes
  *   running it, DM−2.
  * - Each authority keeps its own (house rule): the Imperium, the Sword Worlds, the Darrians, the Zhodani, other
- *   polities by their allegiance, and each independent or client world on its own. A crime is theirs whose space it
+ *   polities by name, a part of a power that is no one government (an Aslan clan, a Solomani member state) by itself,
+ *   and each independent or client world on its own (polity.ts). A crime is theirs whose space it
  *   was committed in, whoever the victim; their watch lists, PRI, bounties, hunters and warships act only in their
  *   own space. Raid in the Sword Worlds and the Imperium has nothing against us.
  * - Beyond it, the Traveller Companion 2024 (pp143-144): a named attack is also a crime on the Crimes table
@@ -50,37 +51,20 @@ import { parsecs as parsecsApart, type Universe, type World } from "./universe";
 import { dayOf, addDays, PERIOD_DAYS } from "./calendar";
 import { SHIP } from "./ship";
 import { rng, dieOf, twoDice } from "./seeded";
+import { authorityOf, independent, officialName, powerName, type Authority } from "./polity";
 
-/** Whose law it is: an authority's key (in ShipState.laws) and what it's called. */
-export interface Authority { id: string; name: string }
-
-/** The great powers, by the start of their allegiance codes ("ImDd", "SwCf", "DaCf", "ZhCo" and so on). */
-export const POWERS: [string, string][] = [["Im", "the Imperium"], ["Sw", "the Sword Worlds"], ["Da", "the Darrian Confederation"], ["Zh", "the Zhodani Consulate"]];
-
-/** "the Imperium", or the authority id for another power. */
-export const powerName = (id: string): string => POWERS.find(([p]) => p === id)?.[1] ?? id;
+// Whose law holds where (polity.ts), for those who read the law.
+export { authorityOf, officialName, powerName, type Authority };
 
 /** Our standing with a service at a level, 1 to 3 (honours.ts): "Friend of the Navy", "Honoured by the Scouts", "Hero to the Navy". */
 export const honourTitle = (service: "naval" | "scout", level: number): string => `${["", "Friend of", "Honoured by", "Hero to"][level] ?? ""} the ${service === "naval" ? "Navy" : "Scouts"}`;
 
-/** A government by name: a power, or a non-aligned world's own ("@hex"), by the name of the world it was met at. */
-export const officialName = (id: string, world: string): string => (id.startsWith("@") ? `the government of ${world}` : powerName(id));
-
-/** Whose law holds at a world: a great power, another polity by its allegiance, or an independent world its own. */
-export function authorityOf(w: World, u?: Universe): Authority {
-  const a = w.allegiance ?? "";
-  for (const [p, name] of POWERS) if (a.startsWith(p)) return { id: p, name };
-  // Non-aligned, client states and the unclaimed: each world answers for itself.
-  if (!a || /^(Na|Cs|--|XX)/.test(a)) return { id: `@${w.at}`, name: w.name };
-  return { id: a, name: u?.allegianceNames.get(a) ?? a };
-}
-
 /** In no power's space, with nobody living there: there is no law to break, nor anyone to keep it (the user's, 17 December 2026). */
-export const lawless = (w: World): boolean => !w.profile.population && authorityOf(w).id.startsWith("@");
+export const lawless = (w: World): boolean => !w.profile.population && independent(authorityOf(w).id);
 
 /** Whose law holds at a world, for its page: "none" where nobody lives and no power claims it (lawless). */
-export const authorityText = (w: World, u?: Universe): string =>
-  (lawless(w) ? "none: nobody lives here, and no power claims it" : authorityOf(w, u).name.replace(/^the /, "The "));
+export const authorityText = (w: World): string =>
+  (lawless(w) ? "none: nobody lives here, and no power claims it" : authorityOf(w).name.replace(/^the /, "The "));
 
 /** The most the PRI comes to, and where an authority's hunters stop taking prisoners (the user's, 17 December 2026). */
 export const PRI_TOP = 14;
@@ -503,7 +487,7 @@ export function wantedLookup(g: GameState, u: Universe): (w: World) => string | 
   const ids = lawIds(g).filter((id) => lawNow(g, id).warning), extradite = lawIds(g).some((id) => lawNow(g, id).wanted);
   if (!ids.length && !extradite) return () => null;
   return (w) => {
-    const a = authorityOf(w, u), l = ids.includes(a.id) ? lawNow(g, a.id).warning : undefined;
+    const a = authorityOf(w), l = ids.includes(a.id) ? lawNow(g, a.id).warning : undefined;
     if (l) return `a Warning out on us from ${a.name}, until ${l.until}`;
     const x = extradite ? extraditionAt(g, w, u) : null;
     return x ? `wanted by ${x.from.name} (extradition), until ${x.warning.until}` : null;
@@ -799,7 +783,7 @@ export function treatyBetween(a: World, b: World): boolean {
   const [x, y] = [a.at, b.at].sort();
   const r = rng(x!, y!, "extradition treaty");
   // Within a multiworld polity such as the Imperium, DM+4 (Companion p144; the user's pick 25.3b, 15 December 2026).
-  const polity = authorityOf(a).id === authorityOf(b).id && !authorityOf(a).id.startsWith("@") ? 4 : 0;
+  const polity = authorityOf(a).id === authorityOf(b).id && !independent(authorityOf(a).id) ? 4 : 0;
   return twoDice(r) + Math.floor((a.profile.law + b.profile.law) / 2) - parsecsApart(a, b) + polity >= 8;
 }
 
@@ -812,7 +796,7 @@ export function treatyBetween(a: World, b: World): boolean {
  * covered (marque.ts), nor for a job its own official gave us.
  */
 export function extraditionAt(g: GameState, w: World, u: Universe): { from: World; level: number; warning: NonNullable<Law["warning"]> } | null {
-  const here = authorityOf(w, u).id;
+  const here = authorityOf(w).id;
   for (const id of lawIds(g)) {
     const l = lawNow(g, id), want = l.wanted, from = want ? u.byHex.get(want.at) : undefined;
     if (!want || !from || (id === here && l.warning)) continue;
@@ -838,7 +822,7 @@ export interface Charge { bench: { at: string; where: string; level: number; aut
 /** What the law at a world can arrest us for: its own Warning, or else an extradition request reaching it, tried by the court that asked. Null if we aren't wanted there. */
 export function chargeAt(g: GameState, w: World, u: Universe): Charge | null {
   const own = warningOf(g, w), ext = own ? null : extraditionAt(g, w, u), from = ext?.from ?? w, warning = own ?? ext?.warning;
-  return warning ? { bench: { at: from.at, where: from.name, level: ext?.level ?? w.profile.law, auth: authorityOf(from, u) }, warning, ...(ext ? { asked: true } : {}) } : null;
+  return warning ? { bench: { at: from.at, where: from.name, level: ext?.level ?? w.profile.law, auth: authorityOf(from) }, warning, ...(ext ? { asked: true } : {}) } : null;
 }
 
 // ---- The starport's own law (Traveller Companion 2024 pp140-141) ----------------------

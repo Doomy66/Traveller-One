@@ -247,7 +247,7 @@ export function navyEscort(g: GameState): NavyEscort | null {
 export function navyEscortAsk(g: GameState, u: Universe): { auth: string; why: string | null } | null {
   const w = u.byHex.get(g.at);
   if (!w || g.ship.trip || !atBaseStation(g.ship.loc) || g.ship.loc.body !== "naval" || !friendlyTransponder(g, u, w)) return null;
-  const auth = authorityOf(w, u).id, last = g.ship.navyEscortUsed?.[auth];
+  const auth = authorityOf(w).id, last = g.ship.navyEscortUsed?.[auth];
   return { auth, why: navyEscort(g) ? "Her escort is with us already" : escortJob(g) ? "Not while a ship is in our charge"
     : escortDue(g, auth) ? null : `Once a year: last given ${last}` };
 }

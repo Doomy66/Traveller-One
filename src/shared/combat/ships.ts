@@ -29,7 +29,7 @@ import { pirateName, powerShipName } from "../shipnames";
 import { DUTY_POSTS, ENGINEERS, PILOTS, sensorPost, type CrewMember } from "../crew";
 import { rolesOf } from "../looks";
 import { handOf as handAt, skillOf } from "../skills";
-import { currentPhys, unconscious, type Phys } from "../injury";
+import { currentPhys, unconscious, type Hit, type Phys } from "../injury";
 import { Band } from "../distance";
 
 /** One kind of weapon in a mount (same-type weapons fire together: Core p168). */
@@ -274,7 +274,7 @@ export interface CombatShip {
   noSandUntil?: number;
   /** Who is aboard (the player's ship), and the damage crew hits did to each of them (injury.ts lands it after the fight). */
   people?: string[];
-  injuries?: { name: string; dmg: number }[];
+  injuries?: Hit[];
   /** The player's crew as the fight began (playerShip). Fights saved before it was kept have none: nobody hands over. */
   roster?: Roster;
   /** Those out of the fight, unconscious or dead, in the order they fell: their duties gone to others. */

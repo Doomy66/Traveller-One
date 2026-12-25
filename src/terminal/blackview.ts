@@ -68,7 +68,7 @@ export function wireForger(b: HTMLElement, here: World, u: Universe): void {
 }
 
 function officialsHtml(d: Dealings): string {
-  const { atBase, g, u, here } = d;
+  const { atBase, g, here } = d;
   if (!dealing(g, here) || atBase) return "";
   // The crew's best does the talking; a hired fixer who would do better is offered too, never used without asking.
   const ours = briber(S.crew), fixer = fixerBriber(g, here), better = fixer && fixer.dm > ours.dm ? fixer : null;
@@ -76,7 +76,7 @@ function officialsHtml(d: Dealings): string {
   const busy = doing(g, "doctor", "bribe");
   const odds = (dm: number) => `${Math.round(chance2D(b.dm + dm, 8) * 100)}%`;
   const entries = doctorable(g, here).map((e) => ({ ...e, cost: Math.round(e.cost * (1 + cut)) }));
-  const auth = authorityOf(here, u), until = arrangedAt(g, here), cost = Math.round(policeCost(here) * (1 + cut));
+  const auth = authorityOf(here), until = arrangedAt(g, here), cost = Math.round(policeCost(here) * (1 + cut));
   const pickWho = (id: "crew" | "fixer", who: { text: string }) => `<label class="opt"><input type="radio" name="bribe-via" value="${id}" ${(id === "fixer") === viaFixer ? "checked" : ""}> ${esc(who.text)}</label>`;
   const btn = (attrs: string, label: string, price: number, why: string | null) =>
     `<button type="button" class="act" ${attrs} ${why ? `disabled title="${esc(why)}"` : price > g.ship.credits ? `disabled title="The account has ${cr(g.ship.credits)}"` : ""}>${label} · ${cr(price)}</button>`;

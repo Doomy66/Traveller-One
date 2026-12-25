@@ -16,7 +16,7 @@ import { rolesOf, skillOf, statScore, withTraveller, type CrewMember } from "./c
 import { travellerOf, ageNow } from "./ageing";
 import { memberKey, rekeyMember } from "./funds";
 import { medalName, type Service } from "./honours";
-import { powerName } from "./law";
+import { oneWorld, powerName } from "./polity";
 import { logged } from "./shiplog";
 import { cap } from "./text";
 import { servesIn } from "./bases";
@@ -46,7 +46,7 @@ function placeOf(g: GameState, who: string, service: Service, polity: string | n
 }
 export const medalPlace = (g: GameState, o: Owed): string => placeOf(g, o.from, o.service, o.name);
 /** The training owed names only the authority: a power's name, else none (a world's own government, "@hex"). */
-export const trainingPlace = (g: GameState, o: TrainingOwed): string => placeOf(g, o.from, "scout", o.name ?? (o.auth.startsWith("@") ? null : powerName(o.auth)));
+export const trainingPlace = (g: GameState, o: TrainingOwed): string => placeOf(g, o.from, "scout", o.name ?? (oneWorld(o.auth) ? null : powerName(o.auth)));
 
 /** Those at a ceremony to be chosen: the living crew aboard (not away on a prize), the captain first, by index. */
 function present(crew: readonly CrewMember[]): number[] {

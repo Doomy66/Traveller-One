@@ -793,7 +793,7 @@ function reclaim(g: GameState, c: Court, u?: Universe): { g: GameState; text: st
   // Hijacked for a patron, unless for this power's own official.
   const jobOf = (p: Prize) => (p.mission ? patronOf(g, p.mission) : undefined);
   const hijacked = (p: Prize) => !!p.mission && jobOf(p)?.mission.official !== auth;
-  const authAt = (hex: string) => { const w = u?.byHex.get(hex); return w ? authorityOf(w, u).id : undefined; };
+  const authAt = (hex: string) => { const w = u?.byHex.get(hex); return w ? authorityOf(w).id : undefined; };
   const theirs = (id: string | undefined) => id !== undefined && (id === auth || id === authAt(g.at));
   const prizes = (g.ship.prizes ?? []).filter((p) => !p.salvage && (theirs(p.enemy) || hijacked(p)));
   const goods = g.ship.hold.filter((l) => l.kind === "goods" && l.stolen && theirs(authAt(l.from)));
@@ -995,7 +995,7 @@ function doctoringWith(g: GameState, w: World, auth: Authority): BaseDoctoring |
 export function baseDoctoring(g: GameState, w: World, u: Universe): BaseDoctoring[] {
   const seen = new Set<string>(), out: BaseDoctoring[] = [];
   for (const x of u.worlds.filter((x) => parsecs(w, x) <= BASE_REACH).sort((a, b) => parsecs(w, a) - parsecs(w, b))) {
-    const auth = authorityOf(x, u);
+    const auth = authorityOf(x);
     if (seen.has(auth.id)) continue;
     seen.add(auth.id);
     const d = doctoringWith(g, x, auth);

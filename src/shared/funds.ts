@@ -30,6 +30,7 @@ import { readSettings } from "./settings";
 import { laidUp, loanParked } from "./laidup";
 import { logged, logDate } from "./shiplog";
 import { booked } from "./books";
+import { added, counted, listed, owned } from "./ground/things";
 
 /** What a ship share is worth against the price, Cr. */
 export const SHARE_CR = 1_000_000;
@@ -164,12 +165,14 @@ export function canLeave(g: GameState, m: CrewMember, owed = 0): boolean {
  * into it go to the additional shares of the ship carrying the loan, so the loan stays where it was (shares never
  * pooled weren't counting, and stay out of it); once it is paid off (`paidOff`), they simply go, the stake in it
  * with no one to pay it to, and the shares counted drop by theirs. Their pooled credits stay in the account as the
- * ship's own (their units become the ship's), so no one takes them out. No one is paid out for either.
+ * ship's own (their units become the ship's), so no one takes them out. No one is paid out for either. Arms, armour and
+ * gear of their own go into the ship's locker (the user's, 25 December 2026).
  */
 export function estateOfTheDead(g: GameState, dead: readonly CrewMember[], paidOff: boolean): GameState {
   if (!dead.length) return g;
   const paidShares = { ...(g.ship.paidShares ?? {}) }, pooled = { ...(g.ship.pooled ?? {}) };
   const laid = laidUp(g.ship), laidStakes = laid.map((p) => ({ ...(p.vessel.paidShares ?? {}) }));
+  const things = counted(dead.flatMap(owned));
   let moved = 0, lapsed = 0, units = 0, kept = 0;
   for (const m of dead) {
     const key = memberKey(m), h = pooled[key];
@@ -189,12 +192,14 @@ export function estateOfTheDead(g: GameState, dead: readonly CrewMember[], paidO
     ...(moved ? [`${logDate(g)} ${possessive(names)} ${plural(moved, "pooled ship share")} went to ${onParked ? `the ${p!.type} laid up` : "the ship"}'s additional shares.`] : []),
     ...(lapsed ? [`${logDate(g)} ${possessive(names)} stake of ${plural(lapsed, "ship share")} in the paid-off ship lapses: no one is paid out for it.`] : []),
     ...(units && kept >= 1 ? [`${logDate(g)} ${possessive(names)} part of the pooled account, ${cr(kept)}, stays in it as the ship's own.`] : []),
+    ...(Object.keys(things).length ? [`${logDate(g)} ${possessive(names)} own kit went into the ship's locker: ${listed(things)}.`] : []),
   ];
   return {
     ...g, ship: {
       ...g.ship, paidShares, pooled,
       ...(laid.length ? { laidUp: laid.map((x, i) => ({ ...x, vessel: { ...x.vessel, paidShares: laidStakes[i],
         ...(moved && x.loan ? { extraShares: Math.max(0, Math.round(x.vessel.extraShares ?? 0)) + moved } : {}) } })) } : {}),
+      ...(Object.keys(things).length ? { locker: added(g.ship.locker, things) } : {}),
       ...(units ? { fundUnits: (g.ship.fundUnits ?? 0) + units } : {}),
       ...(moved && !onParked ? { extraShares: Math.max(0, Math.round(g.ship.extraShares ?? 0)) + moved } : {}),
       ...(lines.length ? { log: logWith(g.ship.log, ...lines) } : {}),

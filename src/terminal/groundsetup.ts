@@ -1,0 +1,82 @@
+/** Combat training's other half: a practice fight on foot, set up here and fought on groundview.ts. */
+import { esc } from "../shared/text";
+import { SHIP } from "../shared/ship";
+import { armouryTons, issue } from "../shared/ground/locker";
+import { fightingWorth } from "../shared/ground/people";
+import { armsOf, canGo, FOES, OBJECTIVES, ourPlace, placeNamed, practice, STRENGTHS, withPlans, type FoeKind, type Objective, type Place } from "../shared/ground/practice";
+import { skillOf } from "../shared/skills";
+import type { CrewMember } from "../shared/crew";
+import { S } from "./session";
+import { beginGround } from "./groundview";
+import { actButton } from "./html";
+
+/** The choices, kept while the game runs. `ship`: "" for ours. `going`: who goes, by name; null until changed (the best six). */
+const pick: { ship: string; objective: Objective; foe: FoeKind; strength: number; count: number; arms: "fitted" | "armoury"; going: string[] | null; note: string } =
+  { ship: "", objective: "bridge", foe: "pirates", strength: 1, count: 6, arms: "fitted", going: null, note: "" };
+const MOST = 12;
+
+const goers = () => { const all = canGo(S.crew).sort((a, b) => fightingWorth(b) - fightingWorth(a)); return { all, going: pick.going ? all.filter((m) => pick.going!.includes(m.name)) : all.slice(0, 6) }; };
+function ground(): { place: Place | null; note: string } {
+  if (!pick.ship) return ourPlace();
+  const p = placeNamed(pick.ship);
+  return !p ? { place: null, note: "Her floor plan can't be read." } : p.fault ? { place: null, note: `Something is wrong with her floor plan: ${p.fault}.` } : { place: p, note: "" };
+}
+
+export function groundSetupHtml(): string {
+  const opt = (v: string | number, label: string, on: string | number) => `<option value="${esc(String(v))}"${v === on ? " selected" : ""}>${esc(label)}</option>`;
+  const where = ground(), { all, going } = goers(), tons = armouryTons(), what = OBJECTIVES.find((o) => o.id === pick.objective)!;
+  return `<p class="note">A simulation, by the book's rules for a fight on foot: our crew as they are, wounds and all, one turn each in a six-second round. Nobody is hurt, nothing is used up, and the game waits.</p>
+    <fieldset><legend>Where and what for</legend>
+      <label class="row">Aboard <select data-gs="ship">${opt("", `Our own ship, the ${SHIP.name}`, pick.ship)}${withPlans().map((n) => opt(n, n, pick.ship)).join("")}</select></label>
+      ${where.note ? `<p class="note">${esc(where.note)}</p>` : ""}
+      <label class="row">Objective <select data-gs="objective">${OBJECTIVES.map((o) => opt(o.id, o.name, pick.objective)).join("")}</select></label>
+      <p class="m">${esc(what.text)}</p>
+    </fieldset>
+    <fieldset><legend>Them</legend>
+      <label class="row">Who they are <select data-gs="foe">${Object.entries(FOES).map(([id, f]) => opt(id, f.name, pick.foe)).join("")}</select></label>
+      <p class="m">With ${esc(FOES[pick.foe].text)}.</p>
+      <label class="row">How good <select data-gs="strength">${STRENGTHS.map((x) => opt(x.level, x.name, pick.strength)).join("")}</select></label>
+      <label class="row">How many <input type="number" min="1" max="${MOST}" value="${pick.count}" data-gs="count" style="width:4em"></label>
+    </fieldset>
+    <fieldset><legend>Us</legend>
+      <label class="row">Arms <select data-gs="arms">${opt("fitted", "As they are fitted out (Admin, Kit)", pick.arms)}${tons ? "" : opt("armoury", "As if we had an armoury", pick.arms)}</select></label>
+      ${goersHtml(all, going, (m) => armsOf(m).join(", "))}
+    </fieldset>
+    ${pick.note ? `<p class="note">${esc(pick.note)}</p>` : ""}
+    <p>${actButton({ label: "Start the practice", data: `data-gs-go`, why: !where.place ? "No floor plan to fight on" : !going.length ? "Nobody is going" : null })}</p>`;
+}
+/** The crew to pick from, each with a tick if they are going, their skills, and what they carry. */
+export const goersHtml = (all: readonly CrewMember[], going: readonly CrewMember[], carrying: (m: CrewMember) => string): string => `<ul class="ground-goers">${all.map((m) => { const has = carrying(m); return `<li><label><input type="checkbox" data-gs-who="${esc(m.name)}"${going.includes(m) ? " checked" : ""}> ${esc(m.name)}</label> <span class="m">${esc(m.postName)} · Gun Combat ${lv(skillOf(m, "Gun Combat"))}, Melee ${lv(skillOf(m, "Melee"))}${has ? ` · ${esc(has)}` : ""}</span></li>`; }).join("")}</ul>
+      <p class="m">${going.length} going.</p>`;
+const lv = (n: number): string => (n < 0 ? "none" : String(n));
+
+/** A choice changed on the sheet; true if it was one of these. */
+export function groundChoice(el: HTMLInputElement | HTMLSelectElement): boolean {
+  const k = el.dataset.gs, v = el.value;
+  if (el.dataset.gsWho !== undefined) { const now = new Set(goers().going.map((m) => m.name)); if ((el as HTMLInputElement).checked) now.add(el.dataset.gsWho); else now.delete(el.dataset.gsWho); pick.going = [...now]; return true; }
+  if (k === "ship") pick.ship = v; else if (k === "objective") pick.objective = v as Objective; else if (k === "foe") pick.foe = v as FoeKind; else if (k === "strength") pick.strength = Number(v);
+  else if (k === "count") pick.count = Math.max(1, Math.min(MOST, Math.round(Number(v)) || 1)); else if (k === "arms") pick.arms = v as "fitted" | "armoury"; else return false;
+  return true;
+}
+
+/** The panel beside the choices: how such a fight goes. */
+export const groundHelp = (): string => `<h2>Sensors</h2><h3>A fight on foot</h3>
+  <p>Everyone takes one turn a round, highest Initiative first: a Significant Action (an attack, first aid) and a Minor one (6 metres on foot, aiming, a reload), or three Minor.</p>
+  <p>The deck is seen from above. Lit squares are what our side can see now. An enemy lost from sight stays marked where they were last seen, and a room with shooting in it shows red.</p>
+  <p>Click a square to walk there, or an enemy to pick them as the target. The buttons give the odds of each attack before it is made.</p>
+  <p class="note">Leave them to it and our side fights for itself. Take over again whenever you like.</p>`;
+
+/** Begin; `shown` puts it on the page. */
+export async function startGround(shown: () => void): Promise<void> {
+  const where = ground(), { going } = goers();
+  if (!where.place || !going.length || S.game?.ship.combat) return;
+  // As they are fitted out now, or what they would have from an armoury of a ton.
+  const had = issue(S.game?.ship.locker, S.crew, SHIP.tl, armouryTons(), going).of;
+  const pretend = pick.arms === "armoury" && !armouryTons(), o = OBJECTIVES.find((x) => x.id === pick.objective)!;
+  try {
+    const g = await practice({ place: where.place, objective: pick.objective, foe: pick.foe, strength: pick.strength, count: pick.count, ours: going, armoury: pretend ? 1 : 0, ...(pretend ? {} : { kits: going.map((m) => had.get(m)!.kit) }), tl: SHIP.tl, seed: Date.now() % 1_000_000 });
+    pick.note = "";
+    beginGround(g, `${o.name}: ${where.place.name}`, o.text, !pick.ship || pick.objective === "repel", () => void startGround(shown));
+  } catch (e) { pick.note = `The practice could not be set up: ${e instanceof Error ? e.message : String(e)}`; }
+  shown();
+}

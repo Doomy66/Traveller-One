@@ -9,11 +9,12 @@
  * rule), and once found it is known for good (ship.corsairs).
  */
 import { publishedCorsairBase, bodiesFor, servesIn } from "./bases";
+import { dayOf } from "./calendar";
 import { parsecs, systemOfWorld, type Universe, type World } from "./universe";
 import type { Body } from "./bodies";
 import type { GameState } from "./game";
 import { mixedUnit } from "./seeded";
-import { authorityOf } from "./law";
+import { authorityOf, realmName, samePower } from "./polity";
 import { scoutIntelIn } from "./honours";
 import { logged } from "./shiplog";
 import { andList } from "./text";
@@ -24,10 +25,14 @@ import { andList } from "./text";
  * days spent looking and no fixer (the user's rule); unrefined fuel at Cr100 a ton, as at a class C or D port; and a
  * yard that repairs everything a class A to C starport's does, at the same price. No open market, no law, no customs.
  */
-export function atCorsairBase(g: GameState): boolean {
+export const atCorsairBase = (g: GameState): boolean => atCorsairField(g) && !g.ship.loc.spot!.raid;
+/** Down on a corsair base's landing field, as a customer or not. */
+export function atCorsairField(g: GameState): boolean {
   const l = g.ship.loc;
   return !g.ship.trip && !g.ship.jump && l.mode === "landed" && l.site === "spot" && !!l.spot?.base;
 }
+/** Whether the base we found in a system stands empty, since we took it (ground/raid.ts). */
+export const baseEmpty = (g: GameState, at: string): boolean => { const back = (g.ship.corsairs ?? []).find((c) => c.at === at)?.back; return !!back && dayOf(g.date) < dayOf(back); };
 
 /** The nearest corsair base we have found, and how far it is, or null if we know of none. */
 export function nearestBase(g: GameState, u: Universe): { w: World; pc: number } | null {
@@ -118,8 +123,8 @@ export function scanAdds(bodies: readonly Body[], had: readonly Scan[], mine: Sc
   };
 }
 
-/** Whether the Scouts' intelligence (scoutIntel) covers a world: every base in its polity is marked, so a rumour of one there is false. */
-export const scoutsCleared = (g: GameState, u: Universe, w: World): boolean => (g.ship.scoutIntel ?? []).includes(authorityOf(w, u).id);
+/** Whether the Scouts' intelligence (scoutIntel) covers a world: every base in its power's space is marked, so a rumour of one there is false. */
+export const scoutsCleared = (g: GameState, w: World): boolean => (g.ship.scoutIntel ?? []).some((id) => samePower(id, authorityOf(w).id));
 
 /**
  * Whether a rumour of a base in this world's system has been disproved: every world and moon scanned closely, none found
@@ -128,7 +133,7 @@ export const scoutsCleared = (g: GameState, u: Universe, w: World): boolean => (
 export function baseRumourDisproved(g: GameState, u: Universe, at: string): boolean {
   const w = u.byHex.get(at);
   if (!w) return false;
-  if (scoutsCleared(g, u, w)) return true;
+  if (scoutsCleared(g, w)) return true;
   const { system, names } = systemOfWorld(u, w, g.date, g.hour);
   const bodies = bodiesFor(system, names, w);
   return searchedAll(bodies, g.ship.scans ?? [], hiddenBaseBody(w, bodies));
@@ -146,7 +151,11 @@ export function hiddenBaseBody(w: World, bodies: readonly Body[]): Body | null {
  * A hidden base the ship has found: in which system, on which body (its key and seed), and when; and where its landing
  * field is on the Planet map (net units), once the surface worker has placed it, so Piloting can land there.
  */
-export interface FoundBase { at: string; body: string; seed: string; name: string; date: string; x?: number; y?: number }
+export interface FoundBase { at: string; body: string; seed: string; name: string; date: string; x?: number; y?: number;
+  /** Taken in a raid: the day others move in. */
+  back?: string;
+  /** Corsairs of its killed in a raid that didn't take it, and when: not made up at once. */
+  thin?: { n: number; date: string } }
 
 /** The body a world's hidden corsair base is on, its system worked out from the charts; null if none (or the charts fail). */
 function baseBodyOf(u: Universe, g: GameState, w: World): Body | null {
@@ -158,19 +167,19 @@ function baseBodyOf(u: Universe, g: GameState, w: World): Body | null {
 
 /**
  * The Scouts' intelligence (honours.ts scoutIntelIn; the user's, 18 December 2026): a hero to the Scouts in a polity is
- * told every corsair base in it, once, when it starts (ship.scoutIntel). Each is known from then on as one found by a
+ * told every corsair base in it (in the whole of its power), once, when it starts (ship.scoutIntel). Each is known from then on as one found by a
  * scan is (its landing field placed when the Planet map shows it). Null if nothing is new.
  */
 export function scoutIntel(g: GameState, u: Universe): GameState | null {
   const told = g.ship.scoutIntel ?? [], polities = new Map<string, string>();
   for (const r of g.ship.regulars ?? []) {
-    const w = servesIn(r) === "scout" ? u.byHex.get(r.at) : undefined, a = w ? authorityOf(w, u) : null;
-    if (a && !told.includes(a.id) && !polities.has(a.id) && scoutIntelIn(g, u, a.id)) polities.set(a.id, a.name);
+    const w = servesIn(r) === "scout" ? u.byHex.get(r.at) : undefined, a = w ? authorityOf(w) : null;
+    if (a && ![...told, ...polities.keys()].some((id) => samePower(id, a.id)) && scoutIntelIn(g, u, a.id)) polities.set(a.id, realmName(a.id, u));
   }
   if (!polities.size) return null;
   const known = new Set((g.ship.corsairs ?? []).map((c) => c.at)), found: FoundBase[] = [], lines: string[] = [];
   for (const [auth, name] of polities) {
-    const worlds = u.worlds.filter((w) => !known.has(w.at) && hasHiddenBase(w) && authorityOf(w, u).id === auth)
+    const worlds = u.worlds.filter((w) => !known.has(w.at) && hasHiddenBase(w) && samePower(authorityOf(w).id, auth))
       .flatMap((w) => { const b = baseBodyOf(u, g, w); return b?.seed ? [{ w, base: { at: w.at, body: b.key, seed: b.seed, name: b.name, date: g.date } }] : []; });
     found.push(...worlds.map((x) => x.base));
     lines.push(`The Scouts share their intelligence on ${name}: ${worlds.length ? `corsair bases in the ${andList(worlds.map((x) => x.w.name))} ${worlds.length > 1 ? "systems" : "system"}, marked on Astrogation's map` : "no corsair base there that we didn't know of"}.`);

@@ -296,7 +296,7 @@ export function missionViews(c: MissionContext) {
     // Our letter's column, for a lawful target (not a pirate), while we hold one.
     const lettered = t.goal !== "pirate" && t.route.some((s) => covers(s) !== null);
     // Whose law each stop is under, and where the patron's pardon doesn't reach (N2's playtest: hanged at Condaria).
-    const lawAt = (at: string) => { const w = u?.byHex.get(at); if (!w) return ""; const a = authorityOf(w, u ?? undefined);
+    const lawAt = (at: string) => { const w = u?.byHex.get(at); if (!w) return ""; const a = authorityOf(w);
       return `${esc(a.name)}${p.mission.pardon && p.mission.official && a.id !== p.mission.official ? ` <span class="loss">no pardon here</span>` : ""}`; };
     return `<h3>The ${esc(t.name)}</h3><p>${t.kind === "Unknown" ? "A pirate, running dark" : `${esc(t.kind)}, ${t.tons} t`}${t.claimed ? `, with ${plural(t.claimed, "escort")}, the patron says` : ""}.${t.person ? ` Aboard her: ${esc(t.person)}.` : ""}${t.cargo ? ` Her cargo: ${esc(t.cargo.name)}${t.cargo.tons ? `, ${t.cargo.tons} t` : ""}.` : ""}</p>
       ${p.taken ? `<p>${esc(targetWhere(g, p))}</p>${scoutsWord(p)}` : ""}

@@ -45,6 +45,8 @@ export function clockUp(g: GameState): GameState {
 export function setPaused(g: GameState, on: boolean): GameState {
   // A fight holds the clock (combat/game.ts): it moves on six minutes a round, and runs again when the fight is over.
   if (!on && g.ship.combat && !g.ship.combat.outcome) return g;
+  // So does a raid on foot (ground/raid.ts), until it is settled.
+  if (!on && g.ship.raid) return g;
   // So does an encounter waiting on the captain (holdForEvent): answered or left, it runs again.
   if (!on && g.ship.event && g.ship.eventHeld) return g;
   const at = g.ship.pausedAt;

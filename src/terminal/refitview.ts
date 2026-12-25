@@ -25,7 +25,7 @@ import { parse as parseDesign, serialise as serialiseDesign } from "@shipdesign/
 import { FLAT_SYSTEMS, type MountKind, type TurretWeapon, type BarbetteWeapon } from "@shipdesign/rules/index";
 import type { Design } from "@shipdesign/engine/design";
 import { authorityOf } from "../shared/law";
-import { polityName } from "../shared/honoured";
+import { realmName } from "../shared/polity";
 import { periodOf } from "../shared/calendar";
 import { writeGame } from "../shared/store";
 import { hasShipyard } from "../shared/services";
@@ -61,7 +61,7 @@ function refitContext(g: GameState, here: World, design: Design): RefitContext {
   const broken: Partial<Record<FaultKind, OtherCat>> = { mdrive: "thrust", jdrive: "jump", power: "plant" };
   return { tl: worldTL(here.uwp ?? ""), classA: starportOf(here.uwp, here.seed).cls === "A", driveFaults: (g.ship.faults ?? []).flatMap((f) => broken[f.kind] ?? []), credits: g.ship.credits, surcharge: surchargeAt(g, here) * yardK, cargo: cargoTons(g), fuel: g.ship.fuel,
     ...(dockedBase(g) === "naval" ? { surplus: SURPLUS_PRICE } : {}),
-    ...(S.universe ? { free: freeKit(g, design, authorityOf(here, S.universe).id) } : {}),
+    ...(S.universe ? { free: freeKit(g, design, authorityOf(here).id) } : {}),
     inConcealed: comp.inConcealed, inFuel: comp.inFuel, quirkConcealed: comp.concealed - SHIP.concealedTons,
     crewInRooms: be.crewInRooms, marines: S.crew.filter((m) => m.post === "marine").length, passengerRooms: be.passengerRooms, low: aboard(g).low, weaponFaults: (g.ship.faults ?? []).filter((f) => f.kind === "weapon").length, inBrig: inBrigs(g) };
 }
@@ -127,7 +127,7 @@ export function refitHtml(g: GameState, here: World): string {
       return opt(String(n), `${r.label} · ${dm(n)} · ${r.tons} t, ${r.power} power · ${mcr(r.cost)}`, f.countermeasures === n, tlHere(id, r.tl ?? 0)); }).join("")}</select>
       <span class="m">DM on all jamming and electronic warfare (High Guard p54)</span></p>
     ${(() => { const owed = kitDue(g, design);
-      return owed.length ? `<p class="gain">Owed us: ${owed.map((k) => `${esc(k.what)}, fitted free by ${esc(kitBy(g, k))} at any shipyard in ${esc(polityName(k.auth, S.universe))}, whatever its tech level`).join("; ")}. The yard's time as usual; room and power as for any refit.</p>` : ""; })()}
+      return owed.length ? `<p class="gain">Owed us: ${owed.map((k) => `${esc(k.what)}, fitted free by ${esc(kitBy(g, k))} at any shipyard in ${esc(realmName(k.auth, S.universe))}, whatever its tech level`).join("; ")}. The yard's time as usual; room and power as for any refit.</p>` : ""; })()}
     <p><label><input type="checkbox" data-rf="drones"${f.repairDrones ? " checked" : ""}> Repair drones</label> <span class="m">1% of the hull, MCr0.2 a ton, TL10 · Auto-Repair software needs them</span></p>
     </fieldset><fieldset class="group"><legend>Prospecting and boarding</legend>
     <p><label><input type="checkbox" data-rf="suite"${f.mineralSuite ? " checked" : ""}> Mineral detection suite</label> <span class="m">1 t, MCr5, TL12 · a Prospect scan shows tonnage and traces, DM+2 with a densitometer (Improved or Advanced sensors)</span></p>

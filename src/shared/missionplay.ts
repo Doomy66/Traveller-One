@@ -19,7 +19,8 @@ import { andList, possessive, cr, plural } from "./text";
 import type { GameState } from "./game";
 import type { Universe, World } from "./universe";
 import { dayOf, addDays, clockHours, PERIOD_DAYS } from "./calendar";
-import { authorityOf, pardon, type Authority, powerName } from "./law";
+import { pardon } from "./law";
+import { authorityOf, namedAt } from "./polity";
 import { SHIP } from "./ship";
 import { fillHold, holdRoom } from "./trade/market";
 import { dice, times31 } from "./seeded";
@@ -178,10 +179,6 @@ export function rescuePlea(g: GameState, id: string): string | null {
   const broken = list ? `Our ${list} ${parts.length > 1 ? "are" : "is"} ${f.every((x) => x.destroyed) ? "gone" : "out"}, and we've` : "We've";
   return `"${r.ship.name} here. We see you, thank God. ${broken} been adrift since ${r.lost}. Can you help us?"`;
 }
-
-/** The power whose name a patron's pardon is in. */
-// A non-aligned world answers for itself (law.ts authorityOf, "@hex"): named by the world, never the raw id.
-const authOf = (id: string, world?: string): Authority => ({ id, name: id.startsWith("@") && world ? world : powerName(id) });
 
 // ---- Search and rescue: the area --------------------------------------------------------
 
@@ -642,7 +639,7 @@ export function captivesWanted(g: GameState): { job: Patron; n: number } | undef
 }
 
 /** Of `n` pirates in our hands, as many as a job here still wants and we have room for, taken aboard as captives. `seed`: their fight's, for whether one talks. */
-function takeCaptives(g0: GameState, crew: readonly CrewMember[], n: number, seed: number): { g: GameState; taken: number; lines: string[] } {
+export function takeCaptives(g0: GameState, crew: readonly CrewMember[], n: number, seed: number): { g: GameState; taken: number; lines: string[] } {
   const want = captivesWanted(g0);
   if (!want || n <= 0) return { g: g0, taken: 0, lines: [] };
   const g = captivesAboard(g0, crew, want.job, Math.min(want.n, n), false, "captive", () => g0, "the pirate crew as captives");
@@ -1134,7 +1131,7 @@ export function reportMission(g: GameState, id: string, worldOf?: (at: string) =
     patrons: (g.ship.patrons ?? []).map((x) => (x.id === id ? { ...p, done, paid: earned, until: addDays(g.date, 28) } : x)) } };
   // A pardon for any success (the user's), from the power whose official made the offer.
   if (m.pardon && m.official && how !== "none" && !m.trap && !late) {
-    const r = pardon(next, authOf(m.official, p.where), id, p.who);
+    const r = pardon(next, namedAt(m.official, p.where), id, p.who);
     next = withPatron(r.g, id, (x) => ({ ...x, pardoned: true }));
     lines.push(...r.lines);
   }
@@ -1351,7 +1348,7 @@ export function scoutWord(g: GameState, u: Universe, p: Patron): string | null {
   const t = p.mission.target;
   if (!t || !p.taken || p.done || t.taken || t.destroyed) return null;
   const h = clockHours(g), i = t.route.findIndex((s) => s.leave > h), s = t.route[i], w = s && u.byHex.get(s.at);
-  if (!s || !w || !scoutIntelIn(g, u, authorityOf(w, u).id)) return null;
+  if (!s || !w || !scoutIntelIn(g, u, authorityOf(w).id)) return null;
   if (s.arrive > h) return `The Scouts' word: the ${t.name} is due in the ${s.name} system at ${hourText(g, s.arrive)}, and leaves it at ${hourText(g, s.leave)}.`;
   const next = t.route[i + 1];
   return `The Scouts' word: the ${t.name} leaves the ${s.name} system at ${hourText(g, s.leave)}, ${next ? `for the ${next.name} system, due there at ${hourText(g, next.arrive)}` : "her last stop"}.`;

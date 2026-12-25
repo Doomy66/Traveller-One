@@ -17,7 +17,7 @@ import { NAVY_FAIL_DAYS, type NavyFail } from "./patrons";
 export function courtAuth(c: Court, u: Universe): string | null {
   if (c.auth) return c.auth;
   const w = u.byHex.get(c.at);
-  return w ? authorityOf(w, u).id : null;
+  return w ? authorityOf(w).id : null;
 }
 
 /** Whether the standing order to call in favours holds: on unless switched off. */
@@ -60,7 +60,7 @@ export function wipeNotices(g: GameState, auth: string, name: string): GameState
 }
 
 /** The power a Navy job let down was for: its own, else its base's world's. */
-const failAuth = (u: Universe, f: NavyFail): string => { const w = u.byHex.get(f.base); return f.auth ?? (w ? authorityOf(w, u).id : ""); };
+const failAuth = (u: Universe, f: NavyFail): string => { const w = u.byHex.get(f.base); return f.auth ?? (w ? authorityOf(w).id : ""); };
 
 /** The Navy jobs let down with a power that still count against us at its bases (patrons.ts navalStanding): its Navy bar. */
 export function navyBarIn(g: GameState, u: Universe, auth: string): NavyFail[] {

@@ -168,7 +168,7 @@ export function letterCoversStop(g: GameState, w: World, date: string): "covers"
 
 /** The letters a world's power grants, and why the ship can't have one here now (null: it can ask). */
 export function marqueHere(g: GameState, w: World, u?: Universe): { issuer: string; name: string; against: string[]; why: string | null; missions: number } | null {
-  const auth = authorityOf(w, u), against = ENEMIES[auth.id];
+  const auth = authorityOf(w), against = ENEMIES[auth.id];
   if (!against) return null;
   const cls = starportOf(w.uwp, w.seed).cls;
   const tried = g.ship.marqueTried?.[auth.id];
@@ -186,7 +186,7 @@ export function marqueHere(g: GameState, w: World, u?: Universe): { issuer: stri
 
 /** The naval missions done for a power: those of officers who have dropped us, and its naval regulars' (a world's own power needs the universe to tell). */
 export function navalMissions(g: GameState, auth: string, u?: Universe): number {
-  return (g.ship.regulars ?? []).filter((r) => servesIn(r) === "naval" && (() => { const w = u?.byHex.get(r.at); return w ? authorityOf(w, u).id === auth : false; })())
+  return (g.ship.regulars ?? []).filter((r) => servesIn(r) === "naval" && (() => { const w = u?.byHex.get(r.at); return w ? authorityOf(w).id === auth : false; })())
     .reduce((t, r) => t + r.done, g.ship.navyServed?.[auth] ?? 0);
 }
 
@@ -249,14 +249,14 @@ export function marqueWait(g: GameState): number | null {
 /** Whose a contact is: a lane trader's home world's power, else the power whose system she is met in. */
 export function ownerOf(c: { fleet?: { from: string } }, here: World, u: Universe): Authority {
   const home = c.fleet ? u.byHex.get(c.fleet.from) : undefined;
-  return authorityOf(home ?? here, u);
+  return authorityOf(home ?? here);
 }
 
 /** Whether a letter covers an attack on a contact here, now: whose letter and against whom, or null. */
 export function coverOf(g: GameState, u: Universe, here: World, c: { fleet?: { from: string } }): { issuer: string; enemy: string } | null {
   const m = marqueNow(g);
   if (!m || g.ship.dark) return null;
-  const space = authorityOf(here, u).id, owner = ownerOf(c, here, u).id;
+  const space = authorityOf(here).id, owner = ownerOf(c, here, u).id;
   return m.against.includes(space) && m.against.includes(owner) ? { issuer: m.issuer, enemy: owner } : null;
 }
 
@@ -268,7 +268,7 @@ export function coverText(g: GameState, u: Universe, here: World, c: { fleet?: {
   const m = marqueNow(g);
   // Nothing to say of a wreck, a pirate (nobody's law protects her), or a ship a job sends us after (playtest, 17 December 2026).
   if (!m || c.derelict || c.kind === "Unknown" || c.job) return null;
-  const space = authorityOf(here, u), owner = ownerOf(c, here, u);
+  const space = authorityOf(here), owner = ownerOf(c, here, u);
   if (coverOf(g, u, here, c)) return { covered: true, text: `${cap(powers(m.issuer))} letter covers her: she is ${possessive(owner.name)}, in their space.` };
   const why = g.ship.dark ? "not while we run dark: a raider declares herself"
     : !m.against.includes(owner.id) ? `she is ${possessive(owner.name)}, and the letter is against ${m.against.map(powerName).join(" and ")}`

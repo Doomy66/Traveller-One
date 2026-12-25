@@ -231,6 +231,8 @@ export interface LawRecord {
   inspected?: string;
   /** The corsair base in this system has its ships out after us (basedefence.ts): the game hour they reach us, and whether they have. Until we jump out. */
   baseRoused?: { due: number; met?: true };
+  /** A raid on a corsair base being fought out on foot (ground/raid.ts). */
+  raid?: import("./ground/raid").Raid;
   /** Arrived at a starport (true) or a naval base's station (its name), the law there not yet rolled (contraband.ts lawArrives). */
   lawDue?: true | string;
   /** Caught with contraband: the court's sentence, waiting to be heard. */
@@ -386,6 +388,12 @@ export interface Software {
   softwarePick?: Partial<Record<string, number>>;
 }
 
+/** Arms, armour and the like bought for the crew (ground/locker.ts). */
+export interface ArmsLocker {
+  /** How many of each the ship owns, by item, those the crew have been given counted too. It goes with the crew, not the hull. */
+  locker?: Record<string, number>;
+}
+
 /** What has been told, and how it ended. */
 export interface LogBook {
   /**
@@ -408,4 +416,4 @@ export interface LogBook {
 }
 
 /** The whole of it. */
-export interface ShipState extends Vessel, Whereabouts, Clock, Money, CrewRecord, LawRecord, Trade, Work, Meetings, Prospecting, Software, LogBook {}
+export interface ShipState extends Vessel, Whereabouts, Clock, Money, CrewRecord, LawRecord, Trade, Work, Meetings, Prospecting, Software, ArmsLocker, LogBook {}

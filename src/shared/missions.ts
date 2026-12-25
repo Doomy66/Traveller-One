@@ -19,7 +19,7 @@ import { type GameState } from "./game";
 import { GOODS, randomCargo } from "./trade/tables";
 import { canTrade, tradesWithUs } from "./trade/market";
 import { hasHiddenBase } from "./corsair";
-import { authorityOf, officialName } from "./law";
+import { authorityOf, officialName, oneWorld } from "./polity";
 import { basesAt, bodiesFor, servesIn } from "./bases";
 import { clearOf } from "./travel";
 import { AU_KM } from "@planethex/gen/jump";
@@ -386,7 +386,7 @@ const within = (u: Universe, g: GameState, here: World, jumps: number, f: (w: Wo
 export const reportedAt = (station: string | undefined, pol: string | null, where: string): string =>
   pol && (station === "naval" || station === "scout") ? `any ${station} base of ${officialName(pol, where)}` : station ? `the ${station} base at ${where}` : where;
 /** Who the patron is to the report: where it is reported. */
-const backText = (here: World, who: Offerer) => { const pol = authorityOf(here).id; return reportedAt(who.berth ?? who.station, pol.startsWith("@") ? null : pol, here.name); };
+const backText = (here: World, who: Offerer) => { const pol = authorityOf(here).id; return reportedAt(who.berth ?? who.station, oneWorld(pol) ? null : pol, here.name); };
 
 /** People's names, for patrons, officers and those a job is after (one pool: N1's playtest met the same agent twice). */
 export const FIRST = ["Ana", "Bren", "Cass", "Dov", "Elin", "Fenn", "Gael", "Hana", "Ivo", "Jarl", "Kesi", "Lio", "Mara", "Nils", "Oran", "Pell",

@@ -21,7 +21,7 @@
  */
 import { type GameState } from "./game";
 import { type Universe, type World } from "./universe";
-import { authorityOf, powerName } from "./law";
+import { authorityOf, polityName, realmName, samePower } from "./polity";
 import { servesIn } from "./bases";
 import { logged, loggedInOrder } from "./shiplog";
 import { dayOf } from "./calendar";
@@ -48,18 +48,24 @@ export const HONOUR_AT = [10, 20, 30] as const;
 export const honourOf = (done: number): number => HONOUR_AT.filter((n) => done >= n).length;
 
 /** The authority (law.ts) of a regular's world, if the charts have it. */
-const authOf = (u: Universe, r: Regular): string | null => { const w = u.byHex.get(r.at); return w ? authorityOf(w, u).id : null; };
+const authOf = (u: Universe, r: Regular): string | null => { const w = u.byHex.get(r.at); return w ? authorityOf(w).id : null; };
 
-/** Our level with a service in a polity: our best contact of that service there. */
+/**
+ * Our level with a service in a polity: our best contact of that service there; or, where the polity is part of a power
+ * with no one government (polity.ts), our best in the rest of it less one (the user's, 24 December 2026).
+ */
 export function levelIn(g: GameState, u: Universe, auth: string, service: Service): number {
-  return Math.max(0, ...(g.ship.regulars ?? []).filter((r) => servesIn(r) === service && authOf(u, r) === auth).map((r) => honourOf(r.done)));
+  return Math.max(0, ...(g.ship.regulars ?? []).filter((r) => servesIn(r) === service && !!honourOf(r.done)).map((r) => {
+    const theirs = authOf(u, r);
+    return theirs === auth ? honourOf(r.done) : theirs && samePower(theirs, auth) ? honourOf(r.done) - 1 : 0;
+  }));
 }
 /** Our level in a polity with either service: the best of the two (they don't add). */
 export const bestIn = (g: GameState, u: Universe, auth: string): number => Math.max(levelIn(g, u, auth, "naval"), levelIn(g, u, auth, "scout"));
 /** The same, at a world. */
-export const bestAt = (g: GameState, u: Universe, w: World): number => bestIn(g, u, authorityOf(w, u).id);
+export const bestAt = (g: GameState, u: Universe, w: World): number => bestIn(g, u, authorityOf(w).id);
 /** A service's level at a world's polity. */
-export const levelAt = (g: GameState, u: Universe, w: World, service: Service): number => levelIn(g, u, authorityOf(w, u).id, service);
+export const levelAt = (g: GameState, u: Universe, w: World, service: Service): number => levelIn(g, u, authorityOf(w).id, service);
 
 /** Renown at a world: the DM in our favour on its police, customs and court rolls (+1 a level). */
 export const renownAt = (g: GameState, u: Universe | null | undefined, w: World): number => (u ? bestAt(g, u, w) : 0);
@@ -72,7 +78,9 @@ export const freeBerthing = (g: GameState, u: Universe, w: World): boolean => be
 export const freeYard = (g: GameState, u: Universe, w: World): boolean => bestAt(g, u, w) >= 2;
 export const heroAt = (g: GameState, u: Universe, w: World): boolean => bestAt(g, u, w) >= 3;
 export const friendlyTransponder = (g: GameState, u: Universe, w: World): boolean => levelAt(g, u, w, "naval") >= 3;
-export const scoutIntelIn = (g: GameState, u: Universe, auth: string): boolean => levelIn(g, u, auth, "scout") >= 3;
+/** The Scouts' intelligence: from a hero's contact, on the whole of their power, or a clan's would be on one world. */
+export const scoutIntelIn = (g: GameState, u: Universe, auth: string): boolean =>
+  (g.ship.regulars ?? []).some((r) => { const theirs = servesIn(r) === "scout" && honourOf(r.done) >= 3 ? authOf(u, r) : null; return !!theirs && samePower(theirs, auth); });
 
 /**
  * How much longer a job from a service's base in a polity has to run: Infinity is no limit. A tenth more from the first,
@@ -96,7 +104,7 @@ export function spendFavour(g: GameState, auth: string, what: string): GameState
 const ADJ: Readonly<Record<string, string>> = { Im: "Imperial", Sw: "Sword Worlds", Da: "Darrian", Zh: "Zhodani" };
 /** A medal's name: "the Imperial Navy Star" at 20, "the Imperial Starburst" at 30, the Scouts' their own. */
 export function medalName(auth: string, name: string, service: Service, level: number): string {
-  const adj = ADJ[auth] ?? name.replace(/^the /, "");
+  const adj = ADJ[auth] ?? name.replace(/^the /, "").replace(/^clan of (.*)$/, "$1 clan");
   return `the ${adj} ${service === "naval" ? (level >= 3 ? "Starburst" : "Navy Star") : level >= 3 ? "Scout Starburst" : "Scout Service Star"}`;
 }
 
@@ -114,14 +122,16 @@ const TITLE = ["", "a friend of", "honoured by", "a hero to"];
  */
 export function levelsNow(g: GameState, u: Universe): GameState | null {
   const was = g.ship.levels ?? {}, now: Record<string, number> = {};
-  for (const r of g.ship.regulars ?? []) {
-    const s = servesIn(r), a = authOf(u, r), n = s && a ? levelIn(g, u, a, s) : 0;
-    if (n) now[`${a}|${s}`] = n;
+  const theirs = (g.ship.regulars ?? []).flatMap((r) => { const s = servesIn(r), a = authOf(u, r); return s && a ? [`${a}|${s}`] : []; });
+  // Those we had a level with too: what is left there may be the rest of its power's.
+  for (const k of new Set([...Object.keys(was), ...theirs])) {
+    const [a, s] = k.split("|") as [string, Service], n = levelIn(g, u, a, s);
+    if (n) now[k] = n;
   }
   const keys = new Set([...Object.keys(was), ...Object.keys(now)]);
   if ([...keys].every((k) => was[k] === now[k])) return null;
   const lines = Object.entries(was).filter(([k, n]) => (now[k] ?? 0) < n).map(([k, n]) => {
-    const [a, s] = k.split("|") as [string, Service], left = now[k] ?? 0, who = `${SERVICE_NAME[s]} in ${powerName(a)}`;
+    const [a, s] = k.split("|") as [string, Service], left = now[k] ?? 0, who = `${SERVICE_NAME[s]} in ${polityName(a, u)}`;
     return left ? `A contact lost: we are only ${TITLE[left]} ${who} now, and what came with the higher level is gone.` : `A contact lost: we are no longer ${TITLE[n]} ${who}, and what came with it is gone.`;
   });
   return { ...g, ship: { ...g.ship, levels: now, ...(lines.length ? { log: loggedInOrder(g, ...lines) } : {}) } };
@@ -138,12 +148,12 @@ export function honoursDue(g: GameState, u: Universe): GameState | null {
   const favours = { ...g.ship.favours }, kitGiven = [...(g.ship.kitGiven ?? g.ship.kitOwed?.map((k) => k.what) ?? [])], kitOwed = [...(g.ship.kitOwed ?? [])], medalsOwed = [...(g.ship.medalsOwed ?? [])], trainingOwed = [...(g.ship.trainingOwed ?? [])];
   const lines: string[] = [];
   for (const r of due) {
-    const service = servesIn(r)!, auth = authOf(u, r)!, w = u.byHex.get(r.at)!, name = authorityOf(w, u).name;
+    const service = servesIn(r)!, auth = authOf(u, r)!, w = u.byHex.get(r.at)!, name = authorityOf(w).name;
     for (let level = (r.honoured ?? 0) + 1; level <= honourOf(r.done); level++) {
       favours[auth] = (favours[auth] ?? 0) + 1;
       const given = ["an Admiral's favour"];
       const kit = KIT[service][level];
-      if (kit && !kitGiven.includes(kit) && !carries({ sensors: SHIP.sensors as SensorGrade, countermeasures: SHIP.countermeasures }, kit)) { kitGiven.push(kit); kitOwed.push({ what: kit, auth, from: r.who }); given.push(`${kit} fitted free at a yard in ${name}`); }
+      if (kit && !kitGiven.includes(kit) && !carries({ sensors: SHIP.sensors as SensorGrade, countermeasures: SHIP.countermeasures }, kit)) { kitGiven.push(kit); kitOwed.push({ what: kit, auth, from: r.who }); given.push(`${kit} fitted free at a yard in ${realmName(auth, u)}`); }
       if (level >= 2) { medalsOwed.push({ auth, name, service, level, from: r.who, date: g.date }); given.push(medalName(auth, name, service, level)); }
       if (service === "scout" && level === 3) { trainingOwed.push({ auth, name, from: r.who }); given.push("Scout training for one of the crew"); }
       lines.push(`${HONOUR_AT[level - 1]} jobs done for ${r.who} at ${r.where}: we are ${TITLE[level]} ${SERVICE_NAME[service]} in ${name}. Given ${given.join(", ")}.`);

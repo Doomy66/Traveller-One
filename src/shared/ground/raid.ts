@@ -1,0 +1,206 @@
+/**
+ * A raid on a corsair base (the user's, 25 December 2026): we come down on its landing field and go in on foot, by the
+ * book's rules (fight.ts), on the ground baseground.ts makes of it. If they think us a customer like any other we can slip off
+ * the ship unnoticed (quiet.ts); if they know us for an enemy they are ready. Won by taking the power plant or beating them
+ * all. The raid is kept in the game (`ship.raid`), so it is saved half way; what it came to is given back here.
+ */
+import { baseHostile, rouseBase } from "../basedefence";
+import { booked } from "../books";
+import { withPatron } from "../byid";
+import { addDays, dayOf } from "../calendar";
+import { atCorsairField, baseEmpty, type FoundBase } from "../corsair";
+import { corsairsHear } from "../corsairstanding";
+import { rollApplicants, type CrewMember } from "../crew";
+import { casualties } from "../fights";
+import type { GameState } from "../game";
+import { passTime, setPaused } from "../gameclock";
+import type { Hit, Phys } from "../injury";
+import { pirateBounty } from "../marque";
+import { running, takeCaptives } from "../missionplay";
+import type { Peoples } from "../peoples";
+import { spanD } from "../rules";
+import { dice, hashByChar, rng } from "../seeded";
+import { SHIP } from "../ship";
+import { logDate, loggedInOrder } from "../shiplog";
+import { addTask } from "../tasks";
+import { andList, cr, plural } from "../text";
+import { fillHold } from "../trade/market";
+import { GOODS, randomCargo } from "../trade/tables";
+import { parseUwp } from "@planethex/planet";
+import type { World } from "../universe";
+import { baseGround, type BaseGround } from "./baseground";
+import { look, setDown, opened, type Aim, type Fight, type Fighter, type Ground } from "./fight";
+import { armouryTons, issue } from "./locker";
+import { armourOf, weaponOf, type Kit } from "./kit";
+import { costOf, fighterOf } from "./people";
+import { canGo, enemyOf, FOES, theirKit } from "./practice";
+import { waysFrom } from "./sight";
+import { added, counted, listed } from "./things";
+
+/** A raid under way: on which base, what its ground is made from, the fight, what each of ours had lost when it began, and whether they were ready for us. */
+export interface Raid { at: string; body: string; name: string; seed: string; tons: number; gravity: number; airless: boolean; s: Fight; before: Record<string, Record<Phys, number>>; ready: boolean }
+
+/** Surface gravity by Size (Core p249), and the Atmospheres nobody can breathe without a sealed suit (Core p250). */
+const GRAVITY = [0.06, 0.06, 0.15, 0.25, 0.35, 0.45, 0.7, 0.9, 1, 1.25, 1.4], AIRLESS = new Set([0, 1, 10, 11, 12, 15]);
+/** The Tech Level of what corsairs carry. */
+const THEIR_TL = 12;
+/** Weeks before those lost in a raid are made up, and before a base we have taken is lived in again: 2D+6 (house rule 26). */
+const MADE_UP_DAYS = 56, EMPTY_DICE = 2, EMPTY_PLUS = 6;
+
+/** The base whose field we are down on, if it can be raided now. */
+export function raidable(g: GameState): FoundBase | null {
+  if (!atCorsairField(g) || g.ship.raid || g.ship.combat || baseEmpty(g, g.at)) return null;
+  return (g.ship.corsairs ?? []).find((c) => c.at === g.at && c.body === g.ship.loc.body) ?? null;
+}
+
+/** How a raid on it would be: how many there may be, whether they know us for an enemy, and the ground. `uwp`, its world's or moon's. */
+export interface Prospect { base: FoundBase; n: number; ready: boolean; gravity: number; airless: boolean }
+export function prospect(g: GameState, base: FoundBase, uwp: string): Prospect {
+  const p = parseUwp(uwp), d = dice(base.seed, "garrison", base.back ?? ""), job = running(g).find((x) => x.mission.anti?.base === base.at);
+  // Fewer for each of their ships we have beaten, on a job against them or when they came out for us; and for those lost to us already.
+  const beaten = (job?.mission.goals?.find((x) => x.id === "ships")?.have ?? 0) + (g.ship.baseRoused?.met ? 1 : 0), thin = base.thin && dayOf(g.date) - dayOf(base.thin.date) < MADE_UP_DAYS ? base.thin.n : 0;
+  return { base, n: Math.max(3, d.roll(2) + 4 - 2 * beaten - thin), ready: baseHostile(g, g.at), gravity: GRAVITY[Math.min(10, p?.size ?? 5)]!, airless: AIRLESS.has(p?.atmosphere ?? 6) };
+}
+
+/** Those of ours who can go, and what each has; out where there is no air, only those with a sealed suit. Somebody stays with the ship. */
+export function raiders(g: GameState, crew: readonly CrewMember[], names: readonly string[] | null, airless: boolean): { fit: CrewMember[]; going: CrewMember[]; kits: Map<CrewMember, Kit>; why: string | null } {
+  const fit = canGo(crew), want = names ? fit.filter((m) => names.includes(m.name)) : fit, had = issue(g.ship.locker, crew, SHIP.tl, armouryTons(), want).of, kits = new Map(want.map((m) => [m, had.get(m)!.kit]));
+  const bare = airless ? want.filter((m) => !armourOf(kits.get(m)!.armour)?.sealed) : [];
+  return { fit, going: want, kits, why: !want.length ? "Nobody is going" : want.length >= crew.filter((m) => !m.dead && !m.away).length ? "Somebody has to stay with the ship" : bare.length ? `No air out there, and no sealed suit for ${andList(bare.map((m) => m.name))}` : null };
+}
+
+const groundOf = (r: Pick<Raid, "name" | "seed" | "gravity" | "airless" | "tons">): BaseGround => baseGround(`the corsair base on ${r.name}`, r.seed, r);
+let made: { key: string; b: BaseGround } | null = null;
+/** The ground of a raid, made once. */
+export function raidGround(r: Pick<Raid, "name" | "seed" | "gravity" | "airless" | "tons">): BaseGround {
+  const key = `${r.seed}|${r.gravity}|${r.airless}|${r.tons}`;
+  if (made?.key !== key) made = { key, b: groundOf(r) };
+  return made.b;
+}
+
+/** Both sides set down: ours at the foot of the ramp; theirs at their posts if they are ready for us, else two or three on watch and the rest about the place or asleep. */
+export async function raidFight(b: BaseGround, o: { n: number; ready: boolean; airless: boolean; seed: number; ours: readonly CrewMember[]; kits: readonly Kit[]; peoples?: Peoples | null }): Promise<Ground> {
+  const { field } = b, random = rng("raid", o.seed), rolled = await rollApplicants("marine", o.seed, o.peoples ?? null, o.n), shut = { open: {}, locked: {} }, taken = new Set<number>();
+  const near = (i: number, n: number, ok: (j: number) => boolean = () => true): number[] => { const out: number[] = []; for (const [j] of [...waysFrom(field, shut, i, { through: true }).cost].sort((x, y) => x[1] - y[1])) { if (out.length === n) break; if (!field.squares[j]!.thing && !taken.has(j) && ok(j)) { out.push(j); taken.add(j); } } return out; };
+  const inside = (room: number) => (j: number) => field.squares[j]!.room === room, somewhere = (room: number): number | undefined => { const free = field.rooms[room]!.squares.filter((j) => !field.squares[j]!.thing && !taken.has(j)); const j = free[Math.floor(random() * free.length)]; if (j !== undefined) taken.add(j); return j; };
+  const starts = near(b.ramp, o.ours.length), aims: Record<string, Aim> = {}, fighters: Fighter[] = o.ours.map((m, i) => fighterOf(m, 0, starts[i]!, o.kits[i]!, `us${i}`));
+  for (const f of fighters) aims[f.id] = { kind: "take", room: b.power };
+  const out = (x: number, y: number) => near(b.spot(x, y) >= 0 && !field.squares[b.spot(x, y)]!.thing?.solid ? b.spot(x, y) : b.ramp, 1, (j) => b.outside.has(field.squares[j]!.room))[0]!;
+  const onWatch = Math.max(2, Math.min(3, Math.round(o.n / 4))), watch: Record<string, { beat: number[]; to: number }> = {}, asleep: string[] = [];
+  const suit = (k: Kit): Kit => (o.airless ? { ...k, armour: "vacc-suit-tl12" } : k), stores = b.stores[0]!;
+  rolled.slice(0, o.n).forEach((m, i) => {
+    const id = `them${i}`, kit = theirKit("pirates", i, THEIR_TL), leads = i === o.n - 1, level = leads || i % 5 === 4 ? 2 : 1, sentry = i < onWatch, name = leads ? "Their leader" : `Corsair ${i + 1}`;
+    let at: number | undefined, beat: number[] = [], bare = false, aim: Aim = { kind: "hunt" };
+    if (sentry) {
+      // Two outdoors: one before the block's door, one walking the field. The third by the way in to the hall.
+      if (i === 0) { at = out(18, 20); beat = [at, out(12, 21)]; } else if (i === 1) { at = out(28, 30); beat = [at, out(28, 40), out(6, 40), out(6, 30)]; } else { at = near(b.shaft, 1, inside(b.hall))[0]!; aim = { kind: "hold", room: b.hall }; }
+    } else if (o.ready) {
+      const k = i % 3;
+      at = somewhere(k === 0 ? b.power : k === 1 ? b.hall : b.block); aim = { kind: "hold", room: field.squares[at ?? b.ramp]!.room };
+    } else {
+      // Off watch: half up and about, half asleep; their armour hung up, their weapons not on them.
+      const sleeps = (i - onWatch) % 2 === 1, where = sleeps ? b.quarters[leads ? 0 : i % b.quarters.length]! : [b.hall, stores, b.hall, b.armoury][Math.floor(random() * 4)]!;
+      at = somewhere(where) ?? somewhere(b.hall); bare = true; aim = i % 3 === 0 ? { kind: "take", room: b.power } : { kind: "hunt" };
+      if (sleeps) asleep.push(id);
+    }
+    if (at === undefined) return;
+    const { armour: _off, ...light } = kit, f = enemyOf(m, { id, name, at, kit: sentry && i < 2 ? suit(kit) : bare ? light : kit, level, leads });
+    if (bare) { f.hand = -1; f.busy = asleep.includes(id) ? 2 + Math.floor(random() * 6) + Math.floor(random() * 6) : 1 + Math.floor(random() * 6); }
+    if (sentry) watch[id] = { beat, to: 1 };
+    fighters.push(f); aims[id] = aim;
+  });
+  const g = setDown(field, fighters, o.seed, { aims, morale: [null, { mrl: FOES.pirates.mrl + 1, leader: `them${o.n - 1}`, tested: 0 }], exits: [b.ramp, null], goal: { team: 0, room: b.power } });
+  g.s.fallBack = true;
+  if (o.ready) opened(g); else { g.s.quiet = { tick: 0, watch, asleep, tried: {} }; look(g, [0]); }
+  return g;
+}
+
+/** Begin it, with these of ours. The game's clock stops for it. */
+export async function beginRaid(g: GameState, crew: readonly CrewMember[], p: Prospect, names: readonly string[], peoples: Peoples | null): Promise<GameState | string> {
+  if (!raidable(g)) return "There is nothing here to raid.";
+  const { going, kits, why } = raiders(g, crew, names, p.airless);
+  if (why) return `${why}.`;
+  const r = { at: g.at, body: p.base.body, name: p.base.name, seed: p.base.seed, tons: SHIP.tons, gravity: p.gravity, airless: p.airless, ready: p.ready };
+  const ground = await raidFight(raidGround(r), { n: p.n, ready: p.ready, airless: p.airless, seed: hashByChar(`${p.base.seed}|raid|${g.date}|${g.hour.toFixed(3)}`), ours: going, kits: going.map((m) => kits.get(m)!), peoples });
+  const raid: Raid = { ...r, s: ground.s, before: Object.fromEntries(ground.s.fighters.filter((f) => f.team === 0).map((f) => [f.id, { ...f.hurt }])) };
+  return setPaused({ ...g, ship: { ...g.ship, raid } }, true);
+}
+
+/** The raid under way, on its ground; null if there is none. A raid whose ground has changed since it was saved is not one. */
+export function raidUnderWay(g: GameState): { raid: Raid; b: BaseGround; ground: Ground } | null {
+  const raid = g.ship.raid;
+  if (!raid) return null;
+  const b = raidGround(raid);
+  return raid.s.fighters.every((f) => f.at < b.field.squares.length) ? { raid, b, ground: { field: b.field, s: raid.s } } : null;
+}
+
+/** The game with the raid as it now stands on the screen, to save it; the base's ships called for once the alarm is given. */
+export function raidNow(g: GameState, s: Fight, w: World): GameState {
+  if (!g.ship.raid) return g;
+  const next = { ...g, ship: { ...g.ship, raid: { ...g.ship.raid, s } } };
+  return s.quiet || s.over !== undefined && s.round === 0 ? next : rouseBase(next, w);
+}
+
+/** What lies in the stores, their cash and what is in the armoury's racks, and whom they hold: the base's own, until it is taken. */
+export function plunderOf(base: FoundBase): { cargo: { d66: number; name: string; tons: number }[]; cash: number; racks: string[]; held: number } {
+  const d = dice(base.seed, "plunder", base.back ?? ""), r = rng(base.seed, "stores", base.back ?? ""), arms = FOES.pirates.arms.map((x) => x[0]!);
+  return { cargo: randomCargo(d.roll(2) * 4, GOODS, 1 + Math.ceil(d.d6() / 2), r), cash: d.roll(2) * 10_000, racks: Array.from({ length: d.roll(2) }, (_, i) => arms[i % arms.length]!), held: d.d6() <= 2 ? d.d6() : 0 };
+}
+
+/** What each of those they held is worth to whoever wants them back, Cr: as a captive brought in is to a patron. */
+const RANSOM = 5_000;
+
+/** It is over, or we have slipped back aboard: wounds and losses, what we carried off, and the base left empty if it is ours. */
+export function raidOver(g0: GameState, crew0: readonly CrewMember[], w: World): { g: GameState; crew: CrewMember[] } {
+  const on = raidUnderWay(g0), { raid, ...ship } = g0.ship, bare: GameState = { ...g0, ship: { ...ship, loc: raid ? marked(ship.loc) : ship.loc } };
+  if (!raid || !on || (on.raid.s.quiet && on.raid.s.over === undefined)) return { g: setPaused({ ...g0, ship }, false), crew: [...crew0] };
+  const { b } = on, s = raid.s, won = s.over === 0, mine = s.fighters.filter((f) => f.team === 0), theirs = s.fighters.filter((f) => f.team === 1), base = (bare.ship.corsairs ?? []).find((c) => c.at === raid.at)!, lines: string[] = [];
+  let g = setPaused(bare, false);
+  g = passTime(g, Math.max(s.round, s.quiet?.tick ?? 0, 1) / 600);
+  if (!s.quiet && s.round) g = rouseBase(g, w);
+  // Theirs: the dead, and those in our hands; when the base is taken the rest give up.
+  const dead = theirs.filter((f) => f.down === "dead").length, held = won ? theirs.length - dead : 0;
+  lines.push(won ? `The corsair base on ${raid.name} is taken: ${plural(dead, "corsair")} dead, ${held} taken.` : `The raid on the corsair base on ${raid.name} is over, and the base is still theirs.`);
+  g = { ...g, ship: { ...g.ship, log: loggedInOrder(g, ...lines) } };
+  // Ours: wounds; and, unless the base is ours, those who didn't get back are lost.
+  const lost = new Set(won ? [] : mine.filter((f) => f.down !== "gone").map((f) => f.name));
+  const hits = mine.filter((f) => !lost.has(f.name)).flatMap((f): Hit[] => { const h = costOf(f, raid.before[f.id]!); return h ? [h] : []; });
+  const after = casualties(g, [...crew0], { lost, hits, lostHow: "in the raid on the corsair base", how: "in the raid" });
+  g = corsairsHear(after.g, "raid");
+  const said: string[] = [], reached = (room: number) => s.been[0][room] !== undefined, p = plunderOf(base), prizes: string[] = [];
+  // Cash from the leader's quarters and arms from the racks go with whoever got as far; the stores take time, and the base.
+  const cash = won || reached(b.quarters[0]!) ? p.cash : 0, dropped = won ? theirs.flatMap((f) => [...f.kit.arms.map((c) => c.weapon), ...(f.kit.armour ? [f.kit.armour] : [])]) : [], arms = [...(won || reached(b.armoury) ? p.racks : []), ...dropped].filter((id) => weaponOf(id).id === id || armourOf(id));
+  if (cash) prizes.push(`${cr(cash)} in cash`);
+  if (arms.length) prizes.push(`arms for the locker (${listed(counted(arms))})`);
+  g = { ...g, ship: { ...g.ship, credits: g.ship.credits + cash, books: booked(g.ship, "plunder", cash), ...(arms.length ? { locker: added(g.ship.locker, counted(arms)) } : {}) } };
+  let bonus = 0;
+  if (won) {
+    const worth = (d66: number) => GOODS.find((x) => x.d66 === d66)?.base ?? 0, load = fillHold(g, [...p.cargo].sort((x, y) => worth(y.d66) - worth(x.d66)), (l, tons) => ({ kind: "goods", d66: l.d66, name: l.name, tons, paid: 0, from: g.at, bought: logDate(g), stolen: true }));
+    if (load.took.length) prizes.push(`${andList(load.took)} from the stores`);
+    g = { ...g, ship: { ...g.ship, hold: load.hold } };
+    if (load.rest.length) said.push(`Our hold had no room for the other ${load.rest.reduce((t, x) => t + x.tons, 0)} t in the stores.`);
+    if (load.took.length) g = addTask(g, { kind: "transfer", label: "Loading what was in their stores", hours: spanD(1), hud: true });
+    // A job here wants captives first; the rest are handed over for the bounty, as a pirate ship's crew is.
+    const took = takeCaptives(g, after.crew, held, s.dice), rest = held - took.taken, bounty = rest > 0 ? rest * pirateBounty(raid.seed + g.date) : 0;
+    g = took.g;
+    if (took.taken) said.push(`${plural(took.taken, "corsair")} taken aboard as captives for the job.`);
+    if (bounty) { g = { ...g, ship: { ...g.ship, credits: g.ship.credits + bounty, books: booked(g.ship, "bounties", bounty) } }; said.push(`${took.taken ? "The other " : ""}${plural(rest, "corsair")} handed over for the bounty, ${cr(bounty)}.`); }
+    if (p.held) { const thanks = p.held * RANSOM; g = { ...g, ship: { ...g.ship, credits: g.ship.credits + thanks, books: booked(g.ship, "bounties", thanks) } }; said.push(`${plural(p.held, "captive")} freed from the brig: those who had been asked for a ransom pay us ${cr(thanks)} instead.`); }
+    // A Stop the pirates job against this base pays for it over again.
+    for (const job of running(g).filter((x) => x.mission.anti?.base === raid.at)) {
+      const pay = job.mission.goals!.find((x) => x.id === "base")?.pay ?? 0;
+      if (!pay || job.mission.goals!.some((x) => x.id === "raid")) continue;
+      bonus += pay;
+      g = withPatron(g, job.id, (x) => ({ ...x, mission: { ...x.mission, goals: [...x.mission.goals!, { id: "raid", text: "the pirates' base taken", pay, done: g.date }] } }));
+    }
+    if (bonus) said.push(`The job pays for the base taken as well: ${cr(bonus)} more.`);
+  }
+  if (prizes.length) said.unshift(`We carried off ${andList(prizes)}.`);
+  // Empty for some weeks; or some of its people gone.
+  const gone = theirs.filter((f) => f.down === "dead").length, back = addDays(g.date, 7 * (dice(raid.seed, g.date, "back").roll(EMPTY_DICE) + EMPTY_PLUS));
+  g = { ...g, ship: { ...g.ship, corsairs: (g.ship.corsairs ?? []).map((c) => { if (c.at !== raid.at) return c; const { thin, ...rest } = c; return won ? { ...rest, back } : gone ? { ...rest, thin: { n: gone + (thin && dayOf(g.date) - dayOf(thin.date) < MADE_UP_DAYS ? thin.n : 0), date: g.date } } : c; }) } };
+  if (won) said.push("The base stands empty. Others of their kind will move in, in a few months at most.");
+  return { g: { ...g, ship: { ...g.ship, log: loggedInOrder(g, ...said) } }, crew: after.crew };
+}
+/** Down on their field as an enemy, not a customer. */
+const marked = (l: GameState["ship"]["loc"]): GameState["ship"]["loc"] => (l.spot ? { ...l, spot: { ...l.spot, raid: true } } : l);

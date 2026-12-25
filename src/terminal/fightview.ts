@@ -4,7 +4,8 @@
 import { esc, plural } from "../shared/text";
 import type { GameState } from "../shared/game";
 import { S } from "./session";
-import { content, written } from "./shell";
+import { content, current, show, written } from "./shell";
+import { chooseFoot } from "./boardview";
 import { confirmSink } from "./html";
 import { outcomeText, type CombatState } from "../shared/combat/engine";
 import { fightLine, mountCombat, type CombatView } from "./combatview";
@@ -50,11 +51,14 @@ function leaveFight(): void {
     writeGame(after);
     return;
   }
-  const title = c?.outcome ? outcomeText(c) : "The fight is over";
+  cameThrough(c?.outcome ? outcomeText(c) : "The fight is over", before, after);
+  writeGame(after, crew);
+}
+/** What a fight came to, from the lines it added to the log, for Local to show until OK. */
+export function cameThrough(title: string, before: GameState, after: GameState): void {
   // The outcome's own log line is the box's title (with the fight's length): kept once, as the title.
   const { lines } = cameOf(before, after), own = lines.find((l) => l.startsWith(title));
   fightResult = lines.length ? { title: own ?? title, lines: lines.filter((l) => l !== own), at: after.at } : null;
-  writeGame(after, crew);
 }
 
 /** The fight's screen, in the station's place while there is one. */
@@ -62,7 +66,10 @@ export function showFight(fight: CombatState): void {
   combatUi ??= mountCombat(
     // Surrender asks first, as opening fire without warning does (the user's, 17 December 2026).
     // So does killing a crew that has surrendered (playtest, 17 December 2026).
-    (id) => (id !== "surrender" || confirm(`Surrender? ${combatActions(S.game!.ship.combat!).find((a) => a.id === id)?.detail ?? ""}.`)) && (id !== "scuttle" || confirmSink(S.game!.ship.combat!.ships.pirate.name)) && written(id.startsWith("hush:") ? hushCrew(S.game!, id.slice(5) as "pay" | "threat", S.crew) : id.startsWith("spare:") ? spareHer(S.game!, id === "spare:job") : id === "scuttle" ? scuttleHer(S.game!) : combatAct(S.game!, id)),
+    (id) => {
+      if (id === "foot") { chooseFoot(S.game!.ship.combat!); show(current); return; }
+      void ((id !== "surrender" || confirm(`Surrender? ${combatActions(S.game!.ship.combat!).find((a) => a.id === id)?.detail ?? ""}.`)) && (id !== "scuttle" || confirmSink(S.game!.ship.combat!.ships.pirate.name)) && written(id.startsWith("hush:") ? hushCrew(S.game!, id.slice(5) as "pay" | "threat", S.crew) : id.startsWith("spare:") ? spareHer(S.game!, id === "spare:job") : id === "scuttle" ? scuttleHer(S.game!) : combatAct(S.game!, id)));
+    },
     leaveFight,
     () => bystanders(S.game!, S.crew, S.universe!),
     () => S.game!.ship.credits,

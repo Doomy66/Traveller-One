@@ -8,6 +8,7 @@ import { parsecs, type Universe, type World } from "../shared/universe";
 import { dayOf } from "../shared/calendar";
 import { marqueHere, marqueHand, standingDM, STANDING_DM, STANDING_MAX, powerName, MARQUE_FEE, marqueNow, powers, cargoBase, prizeCourtHere, prizeAward, PRIZE_SHARE, outlawShare, condemnPrize, courtDice, courtTime, type Prize, jobOver, letPrizeGo } from "../shared/marque";
 import { S } from "./session";
+import { polityName, partOfMore, realmName } from "../shared/polity";
 import { authorityOf, nameDM, nameText, lawIds, lawNow, piracySeverity, violenceOf, circumstanceOf, beatenFalls, heavierShips, letGo, PRI_TOP, quarterText, honourTitle } from "../shared/law";
 import { honourOf, levelIn, favoursIn, freeFuelAtBase, baseOpenTo, priorityDocking, freeBerthing, freeYard, heroAt, friendlyTransponder, scoutIntelIn, jobTime, escortDue, type Service } from "../shared/honours";
 import { favourCallsOn, setFavourCalls, noticesIn, wipeNotices, navyBarIn, liftNavyBar } from "../shared/favours";
@@ -22,7 +23,7 @@ import { servesIn } from "../shared/bases";
 /** Asking the Navy for a letter of marque (marque.ts), on Comms at a naval base. */
 export function marqueAsk(g: GameState, u: Universe, here: World): string {
   const h = marqueHere(g, here, u), hand = marqueHand(g, S.crew);
-  if (!h) return `<h3>Letters of marque</h3><p class="note">${esc(authorityOf(here, u).name)} grants no letters of marque.</p>`;
+  if (!h) return `<h3>Letters of marque</h3><p class="note">${esc(authorityOf(here).name)} grants no letters of marque.</p>`;
   const standing = standingDM(h.missions), dm = hand.dm + standing;
   return `<h3>Letters of marque</h3>
     <p><button type="button" class="act" id="mq-apply" ${h.why ? `disabled title="${esc(h.why)}"` : ""}>Ask ${esc(possessive(h.name))} Navy for a letter against ${esc(h.against.map(powerName).join(" and "))}</button>
@@ -80,15 +81,16 @@ function honoursSection(g: GameState, u: Universe): string {
   const regs = (g.ship.regulars ?? []).filter((r) => servesIn(r));
   // A world of each polity we have a contact in, for the privileges (honours.ts works them out at a world).
   const worldOf = new Map<string, World>();
-  for (const r of regs) { const w = u.byHex.get(r.at); if (w && honourOf(r.done)) worldOf.set(authorityOf(w, u).id, w); }
+  for (const r of regs) { const w = u.byHex.get(r.at); if (w && honourOf(r.done)) worldOf.set(authorityOf(w).id, w); }
   const ids = [...new Set([...worldOf.keys(), ...Object.keys(g.ship.favours ?? {})])];
   if (!ids.length) return "";
   const svc = (s: Service) => (s === "naval" ? "Navy" : "Scout");
   const blocks = ids.map((id) => {
-    const w = worldOf.get(id), name = w ? authorityOf(w, u).name : lawNow(g, id).name ?? powerName(id), n = favoursIn(g, id);
+    const w = worldOf.get(id), name = polityName(id, u), n = favoursIn(g, id);
     const lv = { naval: levelIn(g, u, id, "naval"), scout: levelIn(g, u, id, "scout") }, best = Math.max(lv.naval, lv.scout);
     const rows: string[] = [], row = (k: string, v: string) => rows.push(`<dt>${k}</dt><dd>${v}</dd>`);
     for (const s of ["naval", "scout"] as const) if (lv[s]) row(svc(s), `<span class="gain">${honourTitle(s, lv[s])}</span> <span class="m">level ${lv[s]}</span>`);
+    if (best && partOfMore(id, u)) row("Elsewhere", `<span class="m">a level less in the rest of ${esc(realmName(id, u))}: ${(["naval", "scout"] as const).filter((s) => lv[s]).map((s) => (lv[s] > 1 ? honourTitle(s, lv[s] - 1) : `nothing yet from the ${s === "naval" ? "Navy" : "Scouts"}`)).join(", ")}</span>`);
     if (best) row("Renown", `+${best} <span class="m">in our favour on ${esc(possessive(name))} police, customs and court rolls</span>`);
     const notices = noticesIn(g, id), bar = navyBarIn(g, u, id), dn = esc(name);
     const spend = [notices.length ? `<button type="button" class="small" data-favourwipe="${esc(id)}" data-name="${dn}" ${n ? "" : `disabled title="No favour held here"`}>Have ${esc(andList(notices))} wiped</button>` : "",
@@ -106,7 +108,7 @@ function honoursSection(g: GameState, u: Universe): string {
       add(freeYard(g, u, w), "free maintenance, overhaul and yard repairs at its starports");
       add(heroAt(g, u, w), "a hero in its news: +1 on passenger traffic and patrons");
       add(friendlyTransponder(g, u, w), `the Navy's friendly transponder: no Navy inspections, and a Navy ship near a fight joins on our side; its escort once a year (${escortDue(g, id) ? "due" : `last given ${g.ship.navyEscortUsed?.[id] ?? ""}`})`);
-      add(scoutIntelIn(g, u, id), "the Scouts' intelligence: corsair bases in its space marked, and a target ship's next stop told");
+      add(scoutIntelIn(g, u, id), "the Scouts' intelligence: corsair bases in the space of its power marked, and a target ship's next stop told");
       for (const s of ["naval", "scout"] as const) add(lv[s] > 0, `${svc(s)} jobs from its bases have ${timeText(jobTime(g, u, id, s))}`);
       if (has.length) row("Privileges", has.map(esc).join("<br>"));
     }
@@ -166,11 +168,11 @@ export function lawSection(g: GameState, u: Universe, here: World): string {
   const bases = [
     ...found.map((f) => ({ at: f.at, text: `on ${esc(f.name)}`, note: `found ${f.date}` })),
     ...rumoured.map((r) => searched(r.about)
-      ? { at: r.about, text: "searched: none found", note: `a rumour heard at ${esc(r.where)}, ${r.heard}: ${(() => { const w = u.byHex.get(r.about); return w && scoutsCleared(g, u, w) ? "the Scouts' intelligence marks no base there" : "every world and moon scanned, and no base"; })()}` }
+      ? { at: r.about, text: "searched: none found", note: `a rumour heard at ${esc(r.where)}, ${r.heard}: ${(() => { const w = u.byHex.get(r.about); return w && scoutsCleared(g, w) ? "the Scouts' intelligence marks no base there" : "every world and moon scanned, and no base"; })()}` }
       : { at: r.about, text: "somewhere in the system", note: `a rumour heard at ${esc(r.where)}, ${r.heard}: unconfirmed` }),
   ].map((x) => { const w = u.byHex.get(x.at); return { ...x, w, pc: w ? parsecs(here, w) : 99 }; }).sort((a, b) => a.pc - b.pc);
   const basesHtml = bases.length
-    ? `<table class="trade"><tr><th>System</th><th>Where</th><th class="num">Parsecs</th></tr>${bases.map((x) => `<tr><td>${esc(x.w?.name ?? x.at)}<span class="m">${esc(x.w ? authorityOf(x.w, u).name : "")}</span></td><td>${x.text}<span class="m">${x.note}</span></td><td class="num">${x.pc === 0 ? "here" : x.pc}</td></tr>`).join("")}</table>`
+    ? `<table class="trade"><tr><th>System</th><th>Where</th><th class="num">Parsecs</th></tr>${bases.map((x) => `<tr><td>${esc(x.w?.name ?? x.at)}<span class="m">${esc(x.w ? authorityOf(x.w).name : "")}</span></td><td>${x.text}<span class="m">${x.note}</span></td><td class="num">${x.pc === 0 ? "here" : x.pc}</td></tr>`).join("")}</table>`
     : `<p class="note">None known. A Detailed Scan of a world finds one hidden there (Effect 4+), and rumours tell of others.</p>`;
   // Landed at one: its forger (on Comms' Contacts too, with the black market).
   const forger = atCorsairBase(g) ? forgerHtml(g, here, u) : "";

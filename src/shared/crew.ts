@@ -99,7 +99,16 @@ export interface CrewMember {
    * gave it. Kept through every update of their record (keptFrom).
    */
   medals?: Medal[];
+  /** What they go out with on foot, once the player has chosen it; without it, what suits them (ground/locker.ts). */
+  outfit?: Outfit;
 }
+
+/**
+ * What somebody is to go out with on foot, as the player chose it (ground/locker.ts), by Char-Gen's item ids: their own
+ * things, the ship's common ones or those bought for its locker. The first of `arms` is in hand. `spare`: magazines from
+ * the locker, over the two that come with their own or the armoury's guns. `sights`: the guns with a laser sight on.
+ */
+export interface Outfit { armour?: string; arms: string[]; sights?: string[]; spare?: Record<string, number>; grenades?: Record<string, number>; medikit?: string; /** A dose of combat drugs. */ drugs?: true; /** A grav belt. */ belt?: true }
 
 /** A medal worn: "the Imperial Navy Star", the day it was pinned on, and who gave it. */
 export interface Medal { name: string; date: string; from: string }
@@ -464,7 +473,7 @@ function keptFrom(m: CrewMember, f: CrewMember): CrewMember {
     ...(m.posts ? { posts: m.posts } : {}), ...(m.seat ? { seat: m.seat } : {}), ...(m.away ? { away: m.away } : {}),
     ...(m.refusing ? { refusing: m.refusing } : {}), ...(m.dead ? { dead: m.dead } : {}), ...(m.wounds ? { wounds: m.wounds } : {}),
     ...(m.joined ? { joined: m.joined } : {}), ...(m.putBy ? { putBy: m.putBy } : {}), ...(m.termsAboard ? { termsAboard: m.termsAboard } : {}),
-    ...(m.medals?.length ? { medals: m.medals } : {}),
+    ...(m.medals?.length ? { medals: m.medals } : {}), ...(m.outfit ? { outfit: m.outfit } : {}),
     benefits: m.benefits, lookKey: m.lookKey ?? `${m.name}|${m.upp}|${m.age}`,
     ...(m.post ? {} : { level: m.level, salary: m.salary }),
   };

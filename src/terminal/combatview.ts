@@ -13,7 +13,7 @@
  */
 import { esc, signed, cr, plural } from "../shared/text";
 import { canHush, canSpare, hushCost } from "../shared/combat/game";
-import { STEP_NAME, outcomeText, MOVE_COST, thrustNow, wardThrust, ammoText, defencesText, enemiesOf, boardingView, weGaveIn, type Action, type CombatState, type LogLine, type Pair, type Side } from "../shared/combat/engine";
+import { STEP_NAME, outcomeText, MOVE_COST, thrustNow, wardThrust, ammoText, defencesText, enemiesOf, boardingBegun, boardingView, weGaveIn, type Action, type CombatState, type LogLine, type Pair, type Side } from "../shared/combat/engine";
 import { LOCATION_NAME, mountText, type Location } from "../shared/combat/ships";
 import { BAND_NAME, BAND_KM, BANDS } from "../shared/distance";
 import { drawRings, plotRadius } from "./rangeplot";
@@ -38,7 +38,7 @@ const STEP_TAG: Readonly<Record<keyof typeof STEP_NAME, string>> = { hail: "Hail
 const clock = (minutes: number) => { const s = Math.round(minutes * 60); return s % 60 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` : `${s / 60} minutes`; };
 
 /** A roll on a log line: who, for what, and the dice and DMs, opened on a click. */
-const rollText = (l: LogLine) => {
+export const rollText = (l: Pick<LogLine, "roll">): string => {
   const r = l.roll;
   if (!r) return "";
   const dms = r.dms.map((d) => `${signed(d.dm)} ${esc(d.label)}`).join(" ");
@@ -61,6 +61,12 @@ function boardStrip(s: CombatState): string {
   if (!v) return "";
   const cells = v.places.map((p, i) => `<li class="${i < v.at ? "taken" : i === v.at ? "front" : ""}" title="${esc(p)}">${esc(p.replace(/^the /, ""))}</li>`).join("");
   return `<div class="board-strip ${v.ours ? "ours" : "theirs"}"><p class="m">${v.ours ? `Our boarders aboard the ${esc(s.ships.pirate.name)}` : "Boarders aboard us"}: ${plural(v.rounds, "round")} to go</p><ol>${cells}</ol></div>`;
+}
+
+/** A boarding just begun: it can be fought out on foot (boardview.ts), or left to the table, as it is by going on. */
+function footHtml(s: CombatState): string {
+  const b = boardingBegun(s);
+  return b ? `<p>${b.ours ? `Our boarders are aboard the ${esc(b.ship.name)}` : "They have boarded us"}. Fight it out on foot, or go on and the quick rule settles it.</p><p><button type="button" class="act" data-act="foot">Fight it out on foot</button></p>` : "";
 }
 
 export function mountCombat(onAct: (id: string) => void, onClose: () => void, traffic: () => Bystander[] = () => [], credits: () => number = () => 0,
@@ -343,7 +349,7 @@ export function mountCombat(onAct: (id: string) => void, onClose: () => void, tr
     const several = enemiesOf(s).length > 1;
     side.innerHTML = `<h2>Sensors <span class="red-alert">${s.training ? "Combat training" : "Red alert"}</span></h2>
       <p class="combat-range">${several ? `${esc(s.pending ? "Firing on us" : "Target")}: ${esc(s.ships.pirate.name)} · ` : ""}${esc(BAND_NAME[s.range])} range${s.docked ? ", docked" : ""}${s.dogfight?.on ? ` · dogfight: ${s.dogfight.winner === "player" ? `we have the edge (+2${s.dogfight.margin ? `, +${s.dogfight.margin} next round` : ""})` : s.dogfight.winner === "pirate" ? "they have the edge (−2 to us)" : "even"}` : ""}${s.salvos.length ? ` · ${s.salvos.map((v) => `${plural(v.missiles, "missile")} ${v.from === "player" ? "outbound" : "inbound"}${v.roundsLeft > 0 ? ` (${v.roundsLeft})` : ""}`).join(", ")}` : ""}</p>
-      ${boardStrip(s)}
+      ${boardStrip(s)}${footHtml(s)}
       ${s.outcome ? `<div class="event${weGaveIn(s.outcome) || s.outcome === "destroyed" ? " court" : ""}"><p class="world"><b>${esc(outcomeText(s))}</b></p>${scuttleHtml(s)}${spareHtml(s)}${hushHtml(s)}<p><button type="button" class="act" data-act="close">Stand down</button></p></div>` : ""}
       ${who ? `<h3>${esc(who)}</h3>` : ""}
       <div class="combat-actions">

@@ -22,7 +22,7 @@ export const BOOK_KINDS = {
   missions: "Patrons and missions", bounties: "Bounties", prizes: "Prizes", plunder: "Plunder (safes)", salvage: "Salvage and rewards",
   wages: "Salaries", crew: "Crew funds (pooled, paid out, taken)", maintenance: "Maintenance and life support",
   mortgage: "Mortgage", berthing: "Berthing", fuel: "Fuel", yard: "Shipyard (repairs, parts, overhaul)",
-  refits: "Refits", spares: "Spare parts", equipment: "Equipment (drones)", software: "Software",
+  refits: "Refits", spares: "Spare parts", equipment: "Equipment (drones)", arms: "Arms and armour", software: "Software",
   medical: "Medical care", law: "Fines, bribes and fees", losses: "Taken by pirates", ships: "Ships bought, sold and laid up",
   bank: "Paid in and taken out", other: "Other",
 } as const;

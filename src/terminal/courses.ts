@@ -3,6 +3,10 @@
  */
 import { cr, esc, possessive } from "../shared/text";
 import { corsairToll } from "../shared/corsairstanding";
+import { baseHostile } from "../shared/basedefence";
+import { raidable } from "../shared/ground/raid";
+import { baseEmpty } from "../shared/corsair";
+import { planRaid } from "./raidview";
 import { S } from "./session";
 import { showMessage } from "./shell";
 import { systemAtStart } from "../shared/whereabouts";
@@ -91,19 +95,28 @@ export function coursesFrom(c: Chart) {
   const posAttrs = (to: Location) => to.rel ? ` data-rx="${to.rel.x}" data-ry="${to.rel.y}"`
     : to.mode === "space" && to.x !== undefined && to.y !== undefined ? ` data-x="${to.x}" data-y="${to.y}"` : "";
   /** Landing in the wilds: where, on the button (read back by the handler below). */
-  const placeAttrs = (to: Location) => `${to.rock ? ` data-rock="${esc(to.rock)}"` : ""}${to.field ? ` data-farc="${to.field.arc}" data-fname="${esc(to.field.name)}"` : ""}${to.site ? ` data-site="${to.site}"` : ""}${to.spot ? ` data-sx="${to.spot.x}" data-sy="${to.spot.y}" data-st="${to.spot.target}"${to.spot.base ? ` data-sb="1"` : ""}` : ""}`;
+  const placeAttrs = (to: Location) => `${to.rock ? ` data-rock="${esc(to.rock)}"` : ""}${to.field ? ` data-farc="${to.field.arc}" data-fname="${esc(to.field.name)}"` : ""}${to.site ? ` data-site="${to.site}"` : ""}${to.spot ? ` data-sx="${to.spot.x}" data-sy="${to.spot.y}" data-st="${to.spot.target}"${to.spot.base ? ` data-sb="1"` : ""}${to.spot.raid ? ` data-sr="1"` : ""}` : ""}`;
   /** A corsair base's toll on a landing button, while they dislike us. */
   const tollText = corsairToll(g) ? `, ${cr(corsairToll(g))} toll` : "";
+  /** A corsair base here: raid it, down on its field; or come down on the field by force, if it won't have us (ground/raid.ts). */
+  const raidHere = (): string => {
+    if (raidable(g)) return `<button type="button" class="act" data-raid-plan>Raid the corsair base</button>`;
+    if (!baseHostile(g, here.at)) return "";
+    return (g.ship.corsairs ?? []).filter((c) => c.at === here.at && c.x !== undefined && c.y !== undefined && bodyByKey(bodies, c.body) && !cannotLandOn(bodyByKey(bodies, c.body)!))
+      .map((c) => go({ mode: "landed", body: c.body, site: "spot", spot: { x: c.x!, y: c.y!, target: 6, base: true, raid: true } }, `Land on the corsair base's field to raid it (${TARGET_NAME[6]})`)).join("");
+  };
   /** A landing site marked on the Planet map (landing.ts), on a body of this system: land there. */
-  const markHere = (): string => {
+  const markHere = (): string => raidHere() + marksHere();
+  const marksHere = (): string => {
+    const none = baseEmpty(g, here.at), theirs = none ? "the empty corsair base" : "the corsair base", toll = none ? "" : tollText;
     const m = g.ship.mark;
     // The corsair bases found in this system (corsair.ts), whether or not one is marked: their landing fields.
     const bases = (g.ship.corsairs ?? []).filter((c) => c.at === here.at && c.x !== undefined && c.y !== undefined && bodyByKey(bodies, c.body)
       && !(m?.base && m.at === c.at && m.body === c.body) && !cannotLandOn(bodyByKey(bodies, c.body)!))
-      .map((c) => go({ mode: "landed", body: c.body, site: "spot", spot: { x: c.x!, y: c.y!, target: 6, base: true } }, `Land at the corsair base on ${esc(c.name)} (${TARGET_NAME[6]}${tollText})`)).join("");
+      .map((c) => go({ mode: "landed", body: c.body, site: "spot", spot: { x: c.x!, y: c.y!, target: 6, base: true } }, `Land at ${theirs} on ${esc(c.name)} (${TARGET_NAME[6]}${toll})`)).join("");
     if (!m || m.at !== here.at || !bodyByKey(bodies, m.body)) return bases;
     return bases + go({ mode: "landed", body: m.body, site: "spot", spot: { x: m.x, y: m.y, target: m.target, ...(m.base ? { base: true } : {}) } },
-      `Land at ${m.base ? "the corsair base" : m.site ? "the safe site the sensors found" : "the marked site"} on ${esc(m.name)} (${TARGET_NAME[m.base || m.site ? 6 : m.target]}${m.base ? tollText : ""})`);
+      `Land at ${m.base ? theirs : m.site ? "the safe site the sensors found" : "the marked site"} on ${esc(m.name)} (${TARGET_NAME[m.base || m.site ? 6 : m.target]}${m.base ? toll : ""})`);
   };
   /** Wild Refuel (refuel.ts): land in the wilds on a world with water and pump it aboard, or melt its ice. */
   const wildHtml = (b: Body): string => {
@@ -147,7 +160,7 @@ function placeOn(btn: HTMLButtonElement, bodies: Body[]): Location {
   const to: Location = rel && kept && fAt ? { mode: "space", body: kept.key, x: fAt.x + rel.x, y: fAt.y + rel.y, rel, ...(btn.dataset.rock ? { rock: btn.dataset.rock } : {}), ...(field ? { field } : {}) }
     : fixed ? { mode: "space", body: btn.dataset.body!, ...fixed }
     : { mode: btn.dataset.mode as Location["mode"], body: btn.dataset.body!, ...(btn.dataset.site ? { site: btn.dataset.site as "shore" | "ice" | "spot" } : {}),
-      ...(btn.dataset.sx ? { spot: { x: Number(btn.dataset.sx), y: Number(btn.dataset.sy), target: Number(btn.dataset.st) as LandingTarget, ...(btn.dataset.sb ? { base: true } : {}) } } : {}) };
+      ...(btn.dataset.sx ? { spot: { x: Number(btn.dataset.sx), y: Number(btn.dataset.sy), target: Number(btn.dataset.st) as LandingTarget, ...(btn.dataset.sb ? { base: true } : {}), ...(btn.dataset.sr ? { raid: true as const } : {}) } } : {}) };
   // Landing at a mark made at a settlement (Land near it): the town goes with her, its people from the scan, a
   // couple of km off, or as far as the safe site the sensors found (the bridge builds it beside her).
   const mk = S.game!.ship.mark;
@@ -160,6 +173,7 @@ function placeOn(btn: HTMLButtonElement, bodies: Body[]): Location {
 
 /** The course buttons on a panel: each sets its course. */
 export function wireCourses(side: HTMLElement, bodies: Body[]): void {
+  side.querySelector("[data-raid-plan]")?.addEventListener("click", planRaid);
   for (const btn of side.querySelectorAll<HTMLButtonElement>("button[data-mode]")) {
     btn.addEventListener("click", () => {
       // In a fight the ship manoeuvres at Sensors, round by round.

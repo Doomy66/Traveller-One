@@ -34,6 +34,7 @@ import { sheet, type Sheet } from "@shipdesign/engine/sheet";
 import { yardDays } from "./upkeep";
 import { holdAndTanks, countermeasuresOf, flatCount, perTonOf } from "./ship";
 import { KIT_PART, carries, sensorRank as rank, type Kit } from "./honours";
+import { samePower } from "./polity";
 import { SERVICE_BY } from "./honoured";
 import { shipOfDesign } from "./combat/ships";
 import type { Design, WeaponChoice, SystemChoice } from "@shipdesign/engine/design";
@@ -449,7 +450,7 @@ export function kitBy(g: GameState, k: { what: Kit; from: string }): string {
  */
 export function freeKit(g: GameState, d: Design, auth: string): Map<string, string> {
   const out = new Map<string, string>(), now = rank(fitOf(d).sensors);
-  for (const k of kitDue(g, d).filter((x) => x.auth === auth)) {
+  for (const k of kitDue(g, d).filter((x) => samePower(x.auth, auth))) {
     const p = KIT_PART[k.what], by = kitBy(g, k);
     if ("cm" in p) out.set(SUITE[p.cm], by);
     else for (const s of SENSOR_GRADES.filter((x) => rank(x) > now && rank(x) <= rank(p.grade))) out.set(`sensors:${s}`, by);

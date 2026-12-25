@@ -3,7 +3,7 @@
  * station is drawn again or left and come back to, and never saved. What only one station minds is in its own file.
  */
 export type CommsPanel = "market" | "black" | "freight" | "passengers" | "yard";
-export type AdminTab = "accounts" | "crew" | "law" | "log" | "help";
+export type AdminTab = "accounts" | "crew" | "kit" | "law" | "log" | "help";
 
 export const V: {
   /** What the universe's loading is doing (a first run fetches the sector: universe.ts), shown until it is read. */

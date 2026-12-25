@@ -10,6 +10,7 @@ import { S } from "./session";
 import { switchTo } from "./shell";
 import { startFight } from "../shared/fights";
 import { writeGame } from "../shared/store";
+import { groundChoice, groundSetupHtml, startGround } from "./groundsetup";
 
 /** Combat training's choices (Sensors): who they are, how it starts, the range, their crews and their ships. Kept while the game runs. */
 const TRAIN_FOES: [FoeId, string][] = [["pirates", "Pirates"], ["vargr", "Vargr corsairs"], ["raiders", "Raiders"], ["zhodani", "A Zhodani patrol"],
@@ -19,8 +20,17 @@ const TRAIN_FOES: [FoeId, string][] = [["pirates", "Pirates"], ["vargr", "Vargr 
 const trainPick: { foe: FoeId; start: Training["start"]; range: string; chosen: boolean; rows: { design: string; count: number }[]; group: "" | "force" | "none"; tier: number; skill: string } =
   { foe: "pirates", start: "hail", range: "", chosen: false, rows: [{ design: "Free Trader", count: 1 }], group: "", tier: 0, skill: "" };
 
+/** A fight between ships, or one on foot aboard one (groundsetup.ts). */
+let foot = false;
+export const onFoot = (): boolean => foot;
+
 /** The Combat training sheet (Sensors): drawn when something on it changes, not on the panel's timer. */
 export function trainingHtml(): string {
+  return `<h3 class="top">Combat training</h3>
+    <p><label class="inline"><input type="radio" name="tr-kind" value="ship" ${foot ? "" : "checked"}> Ship against ship</label> <label class="inline"><input type="radio" name="tr-kind" value="foot" ${foot ? "checked" : ""}> On foot, aboard a ship</label></p>
+    ${foot ? groundSetupHtml() : shipTrainingHtml()}`;
+}
+function shipTrainingHtml(): string {
   const p = trainPick, law = p.foe === "patrol" || p.foe === "hunters";
   const opt = (v: string, label: string, on: string) => `<option value="${esc(v)}" ${v === on ? "selected" : ""}>${esc(label)}</option>`;
   const sizes: [string, (t: number) => boolean][] = [["Small craft and fighters", (t) => t < 100], ["Ships", (t) => t >= 100 && t <= 2000], ["Capital ships", (t) => t > 2000]];
@@ -29,8 +39,7 @@ export function trainingHtml(): string {
   const starts: [Training["start"], string][] = [["hail", "They hail us"], ["trap", "A trap: they spring it at Close, catching us unawares"], ["demand", "We call on them to heave to"], ["fire", "We open fire without warning"]];
   const tiers: [string, string][] = [["0", "Their usual ones"], ["1", "Escorts and a mercenary cruiser"], ["2", "Frigates and a battle cruiser"], ["3", "A light cruiser"]];
   const skills: [string, string][] = [["", "As theirs would be"], ["0", "Green (skill 0)"], ["1", "Trained (skill 1)"], ["2", "Veterans (skill 2)"], ["3", "Elite (skill 3)"]];
-  return `<h3 class="top">Combat training</h3>
-    <p class="note">A simulation: the ${esc(SHIP.name)} as she is now (her hull, damage, crew and software) against whoever is chosen. Nothing in it touches the game: no damage, wounds, fuel, ammunition, money, cargo or law is kept, and no time passes. There's no jumping out of it.</p>
+  return `<p class="note">A simulation: the ${esc(SHIP.name)} as she is now (her hull, damage, crew and software) against whoever is chosen. Nothing in it touches the game: no damage, wounds, fuel, ammunition, money, cargo or law is kept, and no time passes. There's no jumping out of it.</p>
     <fieldset><legend>Them</legend>
       <label class="row">Who they are <select id="tr-foe">${TRAIN_FOES.map(([v, l]) => opt(v, l, p.foe)).join("")}</select></label>
       <label class="row">How it starts <select id="tr-start">${starts.map(([v, l]) => opt(v, l, p.start)).join("")}</select></label>
@@ -56,7 +65,9 @@ export function trainingHtml(): string {
 export function wireTraining(sheet: HTMLElement, redraw: () => void): void {
   sheet.addEventListener("change", (e) => {
     const el = e.target as HTMLInputElement, p = trainPick;
-    if (el.id === "tr-foe") { p.foe = el.value as FoeId; p.tier = 0; }
+    if (el.name === "tr-kind") foot = el.value === "foot";
+    else if (groundChoice(el)) { /* kept there */ }
+    else if (el.id === "tr-foe") { p.foe = el.value as FoeId; p.tier = 0; }
     else if (el.id === "tr-start") p.start = el.value as Training["start"];
     else if (el.id === "tr-range") p.range = el.value;
     else if (el.id === "tr-skill") p.skill = el.value;
@@ -78,6 +89,7 @@ export function wireTraining(sheet: HTMLElement, redraw: () => void): void {
     if (b.id === "tr-add") { trainPick.rows.push({ design: trainPick.rows.at(-1)?.design ?? "Free Trader", count: 1 }); redraw(); }
     else if (b.dataset.trDel) { trainPick.rows.splice(Number(b.dataset.trDel), 1); redraw(); }
     else if (b.id === "tr-go") startTrainingNow();
+    else if (b.dataset.gsGo !== undefined) { b.disabled = true; void startGround(redraw); }
   });
 }
 

@@ -118,7 +118,7 @@ export function startPirates(g: GameState, crew: readonly CrewMember[], extra = 
   const seed = seedOf(g, extra);
   const rnd = mulberry32(seed);
   const player = ourShip(g, crew);
-  const kind = foeOf(how.foe), space = kind.space ?? how.law?.auth?.id;
+  const kind = foeOf(how.foe), space = kind.space ?? how.law?.space;
   const foe = { ...kind, space, ...(how.ships ? { ships: how.ships } : {}), ...(how.temper ? { temper: how.temper } : {}) };
   // Pirates (raiders.ts): one that got away may be back, under her own name; else no ship is given a name met before.
   // Rolled apart from the fight's own dice, so the fight goes as it would have.
@@ -295,7 +295,7 @@ export function startAttack(g: GameState, crew: readonly CrewMember[], contact: 
   // Each with her own kind (engine.ts ShipKind): an escort is the law (a Police Cutter, the Navy's Patrol Corvette), the
   // pirate's group pirates as she is.
   const escorts = (opts.escort ?? []).map((k, i) => contactShip({ name: `${possessive(contact.name)} escort${(opts.escort?.length ?? 0) > 1 ? ` ${i + 1}` : ""}`, kind: k }, wr));
-  const group = opts.group ? wingOf(wr, companyOf({ ...foeOf(target.foe), space: opts.law?.auth?.id }, contact.danger), target.ship, strengthOf(player), true) : [];
+  const group = opts.group ? wingOf(wr, companyOf({ ...foeOf(target.foe), space: opts.law?.space }, contact.danger), target.ship, strengthOf(player), true) : [];
   const wing: CombatShip[] = [...escorts.map((e) => ({ ...e.ship })), ...group];
   const kinds: ShipKind[] = [...escorts.map((e) => ({ foe: e.foe, lawful: e.lawful })), ...group.map(() => ({ foe: target.foe, lawful: target.lawful }))];
   const theirs = !!opts.theyOpen;

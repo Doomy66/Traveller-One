@@ -101,7 +101,7 @@ const POWER_NAMES: readonly { space: RegExp; a: readonly string[]; whose?: true;
     b: ["rrou", "gz", "ruzeng", "nou", "rrgh", "rz", "gvoun", "llae", "ksogh", "dhang", "rrakh", "ghzoe", "nguer", "kfaeg", "rrogh"] },
 ];
 
-/** A name as ships go by in another power's space (an allegiance code, or its law's key: law.ts authorityOf). Undefined where that has none of its own. */
+/** A name as ships go by in another power's space (an allegiance code). Undefined where that has none of its own. */
 export function powerShipName(r: () => number, space = ""): string | undefined {
   const p = POWER_NAMES.find((x) => x.space.test(space));
   if (!p) return undefined;

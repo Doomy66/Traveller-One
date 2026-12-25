@@ -634,7 +634,7 @@ export function mountStarMap(host: HTMLElement, u: Universe, start: World, opts:
       ctx.font = "600 13px Segoe UI, sans-serif";
       ctx.textAlign = "center";
       // In the Political view, who holds it too.
-      const holder = u.allegianceNames.get(s.allegiance) ?? (s.allegiance && !s.allegiance.startsWith("Na") ? s.allegiance : "Non-aligned");
+      const holder = s.holder ?? u.allegianceNames.get(s.allegiance) ?? (s.allegiance && !s.allegiance.startsWith("Na") ? s.allegiance : "Non-aligned");
       // And its bases by name: "Regina · Naval Base, Scout Base".
       const why = opts.wanted?.()(s);
       const named = [...basesAt(s).map((b) => b.title), ...((opts.corsairs?.() ?? []).some((b) => b.at === s.at) ? ["a corsair base (found)"] : []), ...(why ? [why] : [])].join(", ");

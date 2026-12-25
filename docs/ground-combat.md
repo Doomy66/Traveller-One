@@ -1,0 +1,250 @@
+# Ground combat: the plan (25 December 2026)
+
+Approved on 25 December 2026, all nine of my picks. Stage 1 is built and tested. Most of stage 3, the screen, was brought
+forward at the user's request as a practice fight in Sensors, Combat training. It becomes the base of everything we do out of the ship, so the
+fight is made to run on any ground: a ship's decks, a base, a building, open country. Boarding is only its first use.
+Stages 2, 4 and 5 (kit, the enemy's brain, boarding) were built the same day.
+
+What the user asked for:
+
+- Floor plans from the ship designer. Characters from the character generator, with their equipment kept properly.
+- Enemies from the character generator too, with the brains to fight, stay alive and go after an objective.
+- The books' combat rules as written, with as few house rules as possible. Only the core book's kit for now.
+- Fog of war for both sides.
+- For boarding: a full replacement for the quick rule, but optional.
+- Test on a floor plan that suits. The user will mend faulty plans later.
+- It will be central to adventuring on planets.
+- An armoury gives a basic weapon for every gun and melee skill, and basic armour.
+- A practice fight in the combat simulator: choose the floor plan (our own ship to begin with), the objective, and who the
+  enemy are and how good. A modified ship still uses her own plan. If she has none, or it is faulty, the catalogue's is used.
+
+## What we have, and what is missing
+
+| Part | Have | Missing |
+|---|---|---|
+| Floor plans | 27 of the designer's 44 catalogue ships have one, and so do the Free Trader, Scout, Patrol Corvette and Destroyer Escort. They hold rooms by name, walls, doors, iris valves, lifts and hatches, on the book's 1.5 m squares (Core p73) | 17 ships have none, but the designer can lay one out and fit its doors by itself |
+| Getting about on them | Every one of the 27 was tested, joining decks as the designer does. In 23 all the main rooms can be reached, give or take a cabin | Doors or lifts are missing on the Far Trader, Maul and Rockhound, and to the cockpit of the Wasp. The user will mend plans later |
+| The test ship | Farstrider Scout: two decks, every square reachable, 25 doors, 17 iris valves, 67 pieces of furniture | |
+| Cover | Five plans are well furnished: Farstrider, Lodestar, Roam Pod, Wasp and FOO3 | The rest are bare rooms, or nearly |
+| Characters | Characteristics, skills, wounds, healing, first aid by the book | (Done, stage 2.) What they carry was a line of text. Nothing was worn, held, loaded or weighed |
+| Equipment | Char-Gen has the whole core list: 20 suits of armour and every weapon with its damage, range, magazine and traits | The figures are in text, so the game has to read them |
+| Enemies | Char-Gen makes full characters by career | A ship's crew is only a head count in a fight |
+| Figures | 3D people with uniforms, Aslan and Vargr heads | They only have seated movements. The same free library has walking, aiming, crouching and falling |
+
+## The rules, as written
+
+Core Rulebook 2022 unless said.
+
+- **Order (p73).** Six-second rounds. Everyone rolls DEX or INT for Initiative and keeps it. One Tactics (military) check
+  a side adds its Effect to all of them. A side caught unawares is at DM-6 in the first round, and the side that caught
+  it at DM+6.
+- **A turn (pp74-75).** One Significant and one Minor Action, or three Minor. Anyone may hold their action until later in
+  the round, which is how you cover a door.
+- **Minor Actions.** Move 6 m (half over difficult ground, a quarter prone), aim (DM+1 each, to +6), change stance,
+  draw, reload.
+- **Shooting.** 2D + skill + DEX, 8+. Short range +1, long -2, extreme -4, cover -2, prone -1, fast target -1 for each
+  10 m. Beyond 100 m is extreme range without a scope.
+- **Reactions (pp75-76).** Dodge, dive for cover or parry, as often as you like, each costing DM-1 on your next actions
+  (diving costs all of them).
+- **Close combat (p76).** Within 2 m you are locked in it: one-handed guns only, and moving away gives a free attack at
+  DM+2. Grappling (p78).
+- **Damage (p77).** Dice + Effect, less armour. END first, then STR or DEX. One of those at 0 is unconscious, all three
+  dead. An Effect of 6+ always does at least a point.
+- **Weapon traits (p79).** AP, Auto (burst and full auto), Blast, Bulky, Scope, Smart, Stun, Zero-G, Radiation.
+- **Hiding (pp77-78, 84).** Cover adds to Protection when you are out of sight. Recon against Stealth to spot somebody
+  who is hiding.
+- **Leadership (p74).** The Effect gives that many DM+1s to others, or as many DM-1s if it goes badly.
+- **First aid and coming round (pp82-83).** First aid within a minute. An END check each minute to wake.
+- **The place (pp80-82).** High, low and zero gravity, vacuum, heat and cold, radiation, running out of air.
+- **Weight (p98).** STR + END + Athletics in kilograms, worn armour at a quarter. Over it, DM-2.
+- **Ships' doors (p162).** Iris valves are airtight and cabin doors are not. The checks to open each kind of lock.
+  Gravity off, tranq gas and venting the air, for whoever holds the bridge.
+- **Aboard ship (High Guard pp130-133).** Cutting or blowing a way in, with each door's Resilience. Carbines at DM-1,
+  rifles DM-2, heavy weapons DM-4, combat armour DM-1, battle dress DM-2. The missed shots table: ricochets and
+  damaged systems.
+- **Morale (Companion pp6-7).** An optional rule. First wound 6+, casualties 8+, 30% lost 10+, 60% lost 12+, easier with a
+  trusted leader. Used for enemies only: our crew do as the player says.
+
+## House rules, only where the books leave a gap
+
+1. **What you can see.** A straight line from square to square, stopped by walls and closed doors. The books leave it to
+   the referee.
+2. **Noise.** A shot tells the other side roughly where it came from, if there is a way through for the sound.
+3. **What gives cover.** Furniture, crates and machinery, with Protection from the book's own table (p78), whose
+   values the referee is told to extend.
+4. **Doors.** Opening or closing one is a Minor Action. A locked one takes the book's check.
+5. **Furniture where the plan has none.** Set by the kind of room, the same every time for the same ship.
+6. **What enemies carry.** By who they are, their Tech Level and the law where they live.
+7. **Time.** A fight aboard nearly always lasts less than the six minutes of one ship round, so the fight in space waits for it. Only what runs
+   past six minutes is added to the ship fight's time.
+
+8. **Close quarters.** Within 2 metres takes in the squares that touch at a corner.
+9. **Lifts and ladders.** Going up or down one is a Minor Action. An enemy standing at the far end doesn't bar the way:
+   whoever comes through steps off beside them.
+10. **Prisoners.** A Significant Action beside a stunned enemy disarms them and ties them up, out of the fight. The book has
+    stunners but doesn't say how to finish the job, and without this two sides with stunners never finish.
+11. **Stray stun shots** skip High Guard's missed shots table: they can't hole anything.
+12. **Leaders.** The Companion's trusted leader is one with Leadership 1, its inspiring one Leadership 3. Two of them to one of
+    ours in sight counts as good odds.
+13. **Lost nerve.** Somebody shaken gets out of sight and stays there, or gives up if caught with nowhere to go. Somebody routed, or whose side
+    has lost three in ten, makes for the way out if there is one. They check again each round that nobody of ours is in sight.
+14. **What each Law Level bans.** The book's table (p256) names kinds, not weapons. Rockets and frag grenades are its
+    explosives. Machine guns, launchers, gauss and advanced combat rifles and other grenades are its military weapons. The assault rifle and
+    autorifle are its light assault weapons, and pistols its concealable ones. A vacc suit is never banned.
+15. **Banned arms** can be bought once we have a black market contact, at double. The book prices contraband by the ton only.
+    A corsair base has no law and sells at the book's price, up to its world's Tech Level.
+16. **Spare magazines.** Two come with a gun of their own or the armoury's. One from the ship's locker comes with the magazine in it,
+    and spares are counted.
+17. **What a ship's locker starts with.** The Central Supply Catalogue (p10) lists what her licence calls for, and gives her other kit worth a
+    thousandth of her price. The choice of that kit is ours, from what High Guard (p3) says lockers hold: a cutlass each, pistols and shotguns with spare
+    magazines, laser pistols for those who shoot them better, cloth armour, a little survival gear, then the best vacc suits it runs to. It
+    is stocked once in a game, old or new, and goes with the crew when they change ships.
+18. **Whose kit it is.** The ship buys for her locker from her account. One of the crew buys with their own cash and keeps what they buy. It goes with them
+    if they leave, and into the locker if they die. That goes for what they mustered out with too.
+19. **Nothing runs out for good.** Whatever is used in a fight (rounds, grenades, combat drugs) is back when the fight ends, whoever's it was. It can still run
+    out during one. A fight never takes anything from the locker, the armoury or anybody's own kit.
+20. **Where a breaching tube comes in.** High Guard (p125) has it cut in through the hull anywhere, so ours comes in at least half the way from her airlock to the bridge.
+21. **A ship with no plan to fight on.** Her own plan if she has one, else her class's from the catalogue, else that of the ship nearest her in size that has a
+    good one. The choice of who goes says so when a stand-in is used.
+22. **What a boarding comes to.** The bridge taken is the ship taken. Of ours aboard her, whoever doesn't get back is lost: killed, or captured. If none of ours get
+    back, her crew board us in turn, unless she is a merchant. If none of theirs get back, we go after them as the quick rule has it for a rout. The last of us alive is never lost.
+23. **Slipping past a guard.** The book opposes Recon and Stealth and doesn't say when. Whoever comes into a guard's sight is tested then, again within
+    ten metres, and again each minute in sight. The least stealthy of ours in view rolls for all of them. Nobody is noticed through a wall.
+24. **Caught off guard.** Corsairs off watch have no armour on and nothing in hand. One who is up needs up to 6 rounds to arm, one asleep 2 to 12.
+25. **A base's people.** 2D+4: most with skill 1, a leader and one in five with skill 2, two fewer for each of their ships we have beaten.
+    Those we kill in a raid that fails are made up after eight weeks.
+26. **A base taken** stands empty for 2D+6 weeks, then others move in. The corsairs think 4 less of us, won or lost.
+27. **Grav belts.** The book gives the speed and the skill, not the height. Whoever goes up is 15 metres up, and sees over everything but what is close behind our ship or the block. There
+    is no cover up there, and rocks and crates are none against somebody above. Going up or coming down is a Minor Action. A belt sets down
+    whoever passes out in it. Only out of doors, and only ours have them.
+
+An armoury holds a cutlass, a club, a snub pistol, a laser pistol (a stunner below its Tech Level), and cloth armour (a jack
+below that). Each marine aboard can have a gauss rifle too, or an accelerator rifle below TL12 (High Guard p58). A ton of it serves 25 of the
+crew or five marines (p59), marines first. Each takes the weapon they are best with. A ton also holds 10 stun, 5 smoke and 5 frag grenades and 5 doses of
+combat drugs. The book lists those without numbers, so the numbers are ours. None of it can be sold, and it goes if the armoury does.
+Its communicators do nothing yet, since a fight takes it that everybody can talk to each other.
+
+Combat drugs (Core p115) take a Minor Action. Three rounds later they give DM+4 to Initiative, a Reaction each round for nothing and 2 off all damage.
+They last ten minutes and leave whoever took them fatigued. They count as illegal drugs, so any Law Level above 0 bans them.
+
+Not in yet: dragging somebody held in a grapple, a weapon in each hand and getting used to other gravity.
+
+## The practice fight
+
+Sensors, Combat training, On foot. It is played from above, one of ours at a time, or left to the computer. The game's clock
+stops for it and nothing in it is kept.
+
+- **Where.** Our ship or any design with a floor plan. A plan is refused, saying why, if the bridge can't be reached or less than 60% of
+  it can.
+- **Objectives.** Take the bridge, take engineering, clear the ship, repel boarders. A room is taken when a round ends with one side
+  in it and nobody on the other able to fight there.
+- **Enemies.** A merchant's crew, ship's security, rebels, pirates or marines, from skill 0 to 3, 1 to 12 of them. The character
+  generator makes them, and they carry what suits them at the ship's Tech Level.
+- **Us.** Whoever is fit, as they are fitted out on Admin's Kit page, or as if the ship had an armoury.
+- **The deck.** A key says what each symbol is. A room is named once one of ours has seen into it. On our own ship, or when
+  we are the ones aboard, all of them are named from the start.
+
+## Boarding
+
+Offered at Sensors when a boarding begins, ours or theirs. Going on without it leaves it to the quick rule, which plays as it always has.
+
+- **Who goes.** Anyone fit. Ours aboard her start as the party that went across, and on our own ship as everybody fit.
+- **Who they are.** As many as the ship fight has of them, of the same kind and skill, with what that kind carries.
+- **Leaving it.** Aboard her, "Call them back" sends ours to the way they came in. On our own ship, "Give in" gives her up. "Skip to the end"
+  works out the rest at once, both sides fighting for themselves.
+- **Saving.** It is kept at each of our turns, and goes on from there after loading.
+- **Afterwards.** Wounds, deaths and prisoners go back into the ship fight, with any damage stray shots did to her systems.
+
+Ordinary pirates mostly lose to a crew with a stocked locker. Marines, hunters, Zhodani and Sword Worlders in combat armour nearly always win.
+
+## Raiding a corsair base
+
+From Piloting, once down on the landing field of a base we have found. If they hate us or a job sets us against them, Piloting offers a landing to raid it.
+
+- **The ground.** The Drinaxian Companion's worked example (pp82-89): a landing field among rocks, a small entry block, and the base underground on two levels.
+  Each base has a layout of its own, always the same. Where a world has no air, whoever goes out needs a sealed suit. Gravity is the world's.
+- **Slipping off the ship.** If they take us for a customer there are no turns until we are seen or strike. Strike first and it is the book's ambush
+  (p73): DM+6 to our Initiative and DM-6 to theirs, for the first round. If they know us for an enemy, they are ready.
+- **Winning.** End a round in the power plant with nobody of theirs able to stop us, or beat them all. We can go back aboard at any time. Whoever doesn't get back is lost.
+  Left to themselves, ours fall back once half are down.
+- **What it brings.** The base taken: stolen goods from the stores, cash, arms for the locker, the bounty on those who give up, and sometimes captives freed.
+  A Stop the Pirates job against it pays for the base again. If we are driven off, only the cash or the racks of arms, and only if one of ours saw that room.
+- **Their ships** come 1D hours after the alarm.
+
+Eight of ours, both sides played by the computer, take a base about three times in five, and lose one or two people. Slipping by the guards takes the two or three with the best Stealth. A
+whole party is nearly always seen on the field.
+
+## How it is built
+
+- **The fight** is worked out in one place with no graphics in it (src/shared/ground/), from a seed, as the ship fight is.
+  It can be saved in the middle, replayed, and played thousands of times by itself to test it.
+- **The ground** is one kind of map whatever it came from: squares, walls, doors, cover, light, gravity, air, ways between
+  levels, ways in, and things to reach. A ship's plan is turned into one. Later, so is a base, a building, or open country made
+  from the planet's own terrain.
+- **Two paces.** Exploring, with no turns, until somebody sees somebody. Then rounds. Boarding starts in rounds.
+  Planets need both, so both are in from the start.
+- **Fog of war.** Each side has its own record of what it has seen and where it last saw each enemy. The enemy's brain is
+  given its own side's record and nothing else, so it cannot cheat. Ours share what they see while they can talk. The layout
+  of a standard class is known to both sides, but not who is where.
+- **The enemy's brain.** Three layers:
+  - The side has an aim: hold the bridge, throw us back, take engineering, grab the cargo, get away.
+  - The leader gives each group a part in it, better with a better Tactics skill.
+  - Each person picks the action that does most for the aim at the least risk. They use cover, cover doors, fall back when
+    hurt, help their wounded, don't throw grenades in a corridor, and surrender or run when morale goes.
+- **People and kit.** Each of the crew gets a real kit: worn, in hand and carried, with ammunition. The ship gets a locker.
+  What they mustered out with stays in their record as it was, so nothing is lost. The locker counts what the ship has,
+  and each of the crew keeps only a list of what they go out with. Whoever leaves or dies leaves the ship's things behind.
+  Buying goes by the world's Tech Level and its Law Level's bans (p256), and selling is at half price (p97). Nothing is free or
+  unlimited except an armoury's basic arms. The Kit page marks the ship's own kit in use with a rocket.
+- **Wounds and deaths** are the crew's real ones, healed as they are now.
+
+## Stages
+
+Each one works by itself and is tested before the next.
+
+1. **Rules and ground.** Done. The whole fight with no screen, on the Farstrider Scout's plan, played by itself in bulk and checked against
+   the book.
+2. **Kit.** Done. Items, the ship's locker, buying, weight, and a page to equip each of the crew (Admin, Kit).
+3. **The screen.** Done. The deck from above with the fog, orders, dice and log.
+4. **The enemy's brain.** Done. Those going for a room gather short of it, cover each other and go in together. Those holding one
+   take posts that cover its doors. Searchers go in pairs and look all over a room. The leader gives orders, grenades go only where none
+   of theirs is in reach, and morale makes them fall back, run or give up. Six people attacking a copy of themselves on the
+   Farstrider's bridge win about one time in four: holding a room is still much the easier job.
+5. **Boarding.** Done. Ours and theirs, chosen each time: fight it out, or the quick rule as before.
+6. **On foot.** Raiding a corsair base is done, with moving unnoticed before the fight and grav belts. Still to come: other places on a planet, and
+   missions of their own. Coming in over open country from a landing in the wilds is set aside for now (the user's).
+7. **3D.** The same fight in the main window, with figures.
+8. **Later.** A better fog of war with the ship's sensors behind it (the user's, 25 December 2026). Open country and weather, animals (pp84 on), vehicles, the Central Supply Catalogue's kit.
+
+## Decided
+
+My pick each time ("your picks for all", 25 December 2026).
+
+1. **Your orders in a fight**
+   - 1a. Each of the crew takes their own turn, in Initiative order, as the book has it. (my pick)
+   - 1b. You order the whole team, then the round plays out.
+2. **Dodging and diving.** The book lets the target choose at every shot.
+   - 2a. A standing order for each person (never, in the open, always), which you can change at any turn. (my pick)
+   - 2b. The game asks at every shot.
+3. **The view**
+   - 3a. From above on the terminal first, 3D at stage 7. (my pick: the fight can be played and settled much sooner)
+   - 3b. 3D from the start.
+4. **Who can be sent**
+   - 4a. Anyone fit, up to all of them. Their posts pass to whoever stays, as in boarding now. (my pick)
+   - 4b. A fixed squad size.
+5. **Dying**
+   - 5a. By the book: anyone can be killed. (my pick)
+   - 5b. The last of them always survives, as in ship combat now.
+6. **High Guard's extra rules aboard ship** (long guns at a DM, ricochets, damaged systems)
+   - 6a. All in. (my pick)
+   - 6b. The DMs, but no missed shots table.
+7. **The Companion's morale rule for enemies**
+   - 7a. In. (my pick: without it every enemy fights to the death)
+   - 7b. Core book only.
+8. **Starting kit.** Your crew are thinly armed.
+   - 8a. What they own, plus the vacc suits and cutlasses by the airlocks. The rest is bought. (my pick; replaced by house rule 17)
+   - 8b. A free sidearm and cloth armour each, once.
+9. **The first place on a planet**
+   - 9a. A corsair base raid. (my pick)
+   - 9b. Trouble at a starport.
+   - 9c. A wreck or ruin to search.

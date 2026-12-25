@@ -52,7 +52,7 @@ import { rng, dice } from "./seeded";
 import { clockHours, dayOf, dateAtHour } from "./calendar";
 import { spanD, hoursText } from "./rules";
 import { priorityDocking, renownAt } from "./honours";
-import { authorityOf } from "./law";
+import { authorityOf, independent } from "./polity";
 
 // ---- Dice -------------------------------------------------------------------
 
@@ -83,7 +83,7 @@ export function spaceOf(w: World): { label: string; dm: number } {
 }
 
 /** A Red Zone a power holds, and so watches. */
-const closedOff = (w: World): boolean => w.zone === "R" && !authorityOf(w).id.startsWith("@");
+const closedOff = (w: World): boolean => w.zone === "R" && !independent(authorityOf(w).id);
 
 const cache = new Map<string, Traffic>();
 
@@ -704,7 +704,7 @@ export function trafficControl(g: GameState, u: Universe): { log: string; hold: 
   const d = dice(g.at, g.date, g.hour.toFixed(3), "traffic control");
   const tc = d.roll(2) + (t.arrivals >= 50 ? 2 : t.arrivals >= 20 ? 1 : 0) + ((g.ship.quirks ?? []).includes("blacklisted") ? 2 : 0) - renownAt(g, u, here);
   if (tc < 10) return { log: `${here.name} traffic control cleared us straight in.`, hold: 0 };
-  if (priorityDocking(g, u, here)) return { log: `${here.name} traffic control cleared us straight in, ahead of the ships waiting for a berth: priority docking, for our honours with ${authorityOf(here, u).name}.`, hold: 0 };
+  if (priorityDocking(g, u, here)) return { log: `${here.name} traffic control cleared us straight in, ahead of the ships waiting for a berth: priority docking, for our honours with ${authorityOf(here).name}.`, hold: 0 };
   // 1D half-hours, as a span (rules.ts spanD).
   const hold = spanD(1, d.random) / 2;
   return { log: `${here.name} traffic control had us hold off the port for a berth, ${hoursText(hold)}.`, hold };

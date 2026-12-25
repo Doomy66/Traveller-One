@@ -420,6 +420,11 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         Navy and the Scouts are counted apart, and each counts your best contact there. Contacts shows each regular's
         jobs toward the next level, and the Law tab's Honours section shows where you stand in each polity. The books
         have no table for this: it is a house rule.</p>
+      <p>Some powers have no one government: each Aslan clan answers for itself, and so do the member states of the
+        Julian Protectorate and the Solomani Confederation. There your level is with the clan or state you did the jobs
+        for, and counts one less in the rest of its power. A clan the map doesn't name is known by its world. The law
+        is theirs alone too: a crime against one clan is nothing to the next. The Imperium and the Zhodani Consulate
+        are one throughout.</p>
       <ul>
         <li><b>Renown:</b> +1 a level in your favour on that polity's police checks, searches, boardings, customs,
           Navy inspections and court totals. The better of your Navy and Scout levels counts; they don't add.</li>
@@ -441,10 +446,10 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
           inspect you there, and the nearest Navy patrol ship within Very Long range joins your fights with pirates
           and raiders), and the Navy's escort once a year: ask at Comms at one of its bases, and a Patrol Corvette
           jumps with you and stays until you dock or land at a port in the next system. From the Scouts: advanced
-          sensors (DM+2), their intelligence (every corsair base in the polity marked, and a target ship's next stop
+          sensors (DM+2), their intelligence (every corsair base in the polity, or in the whole of a power like the Hierate, marked, and a target ship's next stop
           there told on the mission), and Scout training: one of the crew gains a level of Astrogation, Pilot or
           Electronics (sensors), to 4 at most.</li>
-        <li><b>Kit</b> is fitted free at a refit at any shipyard in the polity that owes it, whatever the yard's tech level, in the yard's usual time,
+        <li><b>Kit</b> is fitted free at a refit at any shipyard in the polity that owes it, or the rest of its power, whatever the yard's tech level, in the yard's usual time,
           if the hold and the power plant allow it (Engineering, Refits). Kit already aboard isn't fitted twice; sensors
           owed cover any grade up to the one owed.</li>
         <li><b>Medals:</b> the polity's Navy Star or Scout Service Star at 20, its Starburst or Scout Starburst at 30. A
@@ -530,6 +535,19 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         <li><b>Law:</b> the ship's record with each power, letters of marque, and the corsair bases known (see The
         law).</li>
         <li><b>Ship's log:</b> every entry, newest first, every check with its dice, and the salaries and upkeep paid; the newest 500 are kept with the game and older ones archived, to page back through or search.</li>
+        <li><b>Kit:</b> what each of the crew goes out with on foot, and the ship's locker. Every ship starts with
+        what her licence calls for (a softsuit each, rescue bubbles, tools, survival kits, medikits) and other kit worth a thousandth of her price: blades, pistols, shotguns, cloth armour and vacc suits.
+        Kit is bought by the ship, for the locker, or by one of the crew with their own cash: theirs is theirs to keep, goes with them if they leave, and goes into the locker if they die.
+        A rocket marks whatever they are using of the ship's. Each ton of armoury serves 25 of the crew or five marines: basic arms and cloth armour for all of
+        them, a gauss or accelerator rifle for each marine, and a stock of grenades and combat drugs. None of it can be sold.
+        Rounds, grenades and drugs used in a fight are all back when it ends, so there is no need to buy more. Pick somebody to choose what they
+        wear and carry; the first weapon on their list is in hand as a fight begins. <b>Share out the best aboard</b> does it for everybody.
+        Buy arms, armour, grenades, medikits and laser sights for the locker at a starport's shops, up to the world's Tech Level. Its Law Level bans some of them:
+        a black market contact sells those at double. A corsair base has no such law. What the ship sells fetches half its price. A suit
+        needs the Vacc Suit skill, and carrying more than STR and END in kilograms is DM−2 to everything bodily; worn armour counts a quarter.
+        A grav belt (TL12) flies out of doors, with the Flyer (grav) skill: 55 metres to a Minor Action, over anything. Rocks and crates are no cover from somebody up there,
+        and there is none up there either. The faster either flies, the harder both are to hit. It is
+        what they fight with in a boarding fought out on foot, and in practice (Sensors, Combat training, On foot).</li>
       </ul>`,
   },
   {
@@ -591,6 +609,13 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         base (Effect 4+), a gas giant, belt or station by any scan that works. Piloting's map marks each body scanned
         with a dashed violet ring, and the Planet tab's list gives the date: green if scanned closely enough to show a
         corsair base, amber if not.</li>
+        <li><b>Raiding a corsair base:</b> land on the field of a base you have found and press <b>Raid the corsair base</b> at Piloting. If
+        they are already our enemies, Piloting offers a landing to raid it, and they are ready for us. If they take us for a customer, we can slip off the ship:
+        click where to go, with no turns until somebody sees us (their Recon against our Stealth) or we <b>Strike first</b>. Most of them will
+        be unarmed or asleep. Pick one person to go ahead, or everyone. Take the power plant on the lower level or beat them all, and the base is ours: stolen goods,
+        cash, arms for the locker, the bounty on whoever gives up, and sometimes captives to free. Whoever doesn't get back aboard is lost unless we win. Their ships come 1D hours
+        after the alarm, and the corsairs think 4 less of us, won or lost. A base we take stands empty for 2D+6 weeks: no market, yard or work there until others move in.
+        Where there is no air, everyone who goes needs a sealed suit.</li>
         <li><b>Corsair bases:</b> a scan with Effect 4+ finds a corsair base hidden on that body, if there is one (the
         book has them at class D, E and X ports). One that works with less says it was too rough to show a base,
         whether there is one or not. A base rumour reads "searched: none found" once every world and moon in its
@@ -613,7 +638,12 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         the other ship when we jump, she gets away or she blows apart are lost. The fighting aboard costs her hull,
         and can wreck her: then it goes on in the dark until it's settled, and the boarders come back. The fight aboard is
         rolled on the book's table as it begins, and each round says how it is going and where; a strip of her
-        compartments (or ours, when we're boarded) shows how far it has got, and wounds come as the rounds go. Pull the
+        compartments (or ours, when we're boarded) shows how far it has got, and wounds come as the rounds go.
+        <b>Fight it out on foot</b>, offered as a boarding begins, theirs or ours, puts the fight on her deck (or ours) in place of the table: pick
+        who goes, then play it as in Combat training. The fight between the ships waits. Whoever holds the bridge at the end of a round with none of
+        the other side there able to stop them has the ship. Wounds and deaths are real. <b>Call them back</b> sends ours to the way they came in, and
+        anyone who doesn't get back is lost, killed or captured. <b>Give in</b>, when we are boarded, gives up the ship. <b>Leave them to it</b> has
+        ours fight for themselves, and then <b>Skip to the end</b> works out the rest at once. Go on without it and the table settles things as usual. Pull the
         boarders back brings them home and casts off, giving the fight up. If their ship is destroyed or leaves the
         fight while her boarders are aboard us, they give themselves up. An ion cannon does no harm to her hull: each
         hit drains her Power until she has taken her next actions (D3 rounds on Effect 6+). Her crew halve the power to
@@ -636,7 +666,11 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         prize crew are aboard her. Looting a prize takes 1D hours.
         <b>Last fight</b> keeps the most recent fight's log.</li>
         <li><b>Combat training</b> sets up a practice fight of your choosing, and shows how ready the ship is to
-        fight. Nothing that happens in it counts.</li>
+        fight. Nothing that happens in it counts. <b>On foot</b> fights it out on a ship's deck, seen from above: pick the
+        ship, what you are after, who the enemy are and who of ours goes. Click a square to walk there or an enemy to
+        aim at them, and use the buttons for the rest. You see only what your people can see, and a room is named once they have seen into it. <b>Key</b> says what the symbols are. A stunned enemy can be taken
+        prisoner by whoever is beside them. They have a leader and a breaking point: as their losses mount
+        they fall back, run or give up. The game waits until the practice is ended.</li>
       </ul>`,
   },
   {
