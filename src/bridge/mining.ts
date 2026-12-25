@@ -1,8 +1,8 @@
 import { ease } from "../shared/easing";
 import * as B from "@babylonjs/core";
-import { glowMat } from "./make";
+import { glowMat } from "../ui/make";
 import { rockMesh } from "./belt";
-import { flareTexture } from "./blasts";
+import { flareTexture } from "../ui/blasts";
 import { mulberry32 } from "../shared/seeded";
 
 /**

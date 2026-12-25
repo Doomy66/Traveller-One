@@ -2,7 +2,7 @@ import { airSky } from "./airsky";
 import { weighted } from "../shared/seeded";
 import { easeBetween } from "../shared/easing";
 import * as B from "@babylonjs/core";
-import { glowMat, pbrMat, type Rgb } from "./make";
+import { glowMat, pbrMat, type Rgb } from "../ui/make";
 import type { WorldLook } from "./world";
 import type { PortGround } from "../ui/portground";
 import { mergeFixed } from "./merge";

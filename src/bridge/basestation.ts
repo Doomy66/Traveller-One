@@ -1,4 +1,4 @@
-import { ringMesh } from "./make";
+import { ringMesh } from "../ui/make";
 import * as B from "@babylonjs/core";
 import { mergeByMaterial } from "./merge";
 import type { Highport, StationSpec } from "./highport";

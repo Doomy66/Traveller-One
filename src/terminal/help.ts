@@ -668,7 +668,9 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         <li><b>Combat training</b> sets up a practice fight of your choosing, and shows how ready the ship is to
         fight. Nothing that happens in it counts. <b>On foot</b> fights it out on a ship's deck, seen from above: pick the
         ship, what you are after, who the enemy are and who of ours goes. Click a square to walk there or an enemy to
-        aim at them, and use the buttons for the rest. You see only what your people can see, and a room is named once they have seen into it. <b>Key</b> says what the symbols are. A stunned enemy can be taken
+        aim at them, and use the buttons for the rest. You see only what your people can see, and a room is named once they have seen into it. <b>Key</b> says what the symbols are.
+        <b>3D view</b> shows the same fight in 3D, with everybody as themselves: drag to move over the deck, right-drag (or Shift and drag) to turn, and the wheel zooms. <b>From above</b> goes back, and it opens next time as you left it.
+        Everybody acts in Initiative order, ours and theirs alike: <b>Turn order</b> lists ours and any enemy in sight that way, those who have been this round dimmed. A stunned enemy can be taken
         prisoner by whoever is beside them. They have a leader and a breaking point: as their losses mount
         they fall back, run or give up. The game waits until the practice is ended.</li>
       </ul>`,

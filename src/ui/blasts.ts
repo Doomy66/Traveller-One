@@ -27,14 +27,16 @@ export function flareTexture(scene: B.Scene): B.DynamicTexture {
   return t;
 }
 
-export function buildBlasts(scene: B.Scene, addOutside: (m: B.AbstractMesh) => void): Blasts {
+/** `close`: seen from a few metres, where a ball of light would show its edge, so the flash is a soft glare instead. */
+export function buildBlasts(scene: B.Scene, addOutside: (m: B.AbstractMesh) => void, close = false): Blasts {
   const flare = flareTexture(scene);
 
   // Each explosion: a flash (a ball of light swelling and fading), the fireball, and debris flung out burning.
   const slots = Array.from({ length: SLOTS }, (_, i) => {
     const at = new B.TransformNode(`blastAt${i}`, scene);
     const flashMat = glowMat(scene, `blastFlash${i}`, new B.Color3(1, 0.85, 0.6));
-    const flash = B.MeshBuilder.CreateSphere(`blastFlash${i}`, { diameter: 1, segments: 8 }, scene);
+    const flash = close ? B.MeshBuilder.CreatePlane(`blastFlash${i}`, { size: 1.6 }, scene) : B.MeshBuilder.CreateSphere(`blastFlash${i}`, { diameter: 1, segments: 8 }, scene);
+    if (close) { flash.billboardMode = B.Mesh.BILLBOARDMODE_ALL; flashMat.opacityTexture = flare; flashMat.alphaMode = B.Constants.ALPHA_ADD; flashMat.disableDepthWrite = true; }
     flash.material = flashMat;
     flash.isPickable = false;
     flash.setEnabled(false);
@@ -45,12 +47,12 @@ export function buildBlasts(scene: B.Scene, addOutside: (m: B.AbstractMesh) => v
     fire.particleTexture = flare;
     fire.blendMode = B.ParticleSystem.BLENDMODE_ADD;
     fire.emitter = at as unknown as B.AbstractMesh;
-    fire.createSphereEmitter(1, 1);
+    const round = fire.createSphereEmitter(1, 1);
     fire.color1 = new B.Color4(1, 0.85, 0.45, 1);
     fire.color2 = new B.Color4(1, 0.45, 0.12, 1);
     fire.colorDead = new B.Color4(0.25, 0.05, 0.02, 0);
-    fire.addSizeGradient(0, 0.5);
-    fire.addSizeGradient(1, 1.4);
+    // Close to, a puff is as big as its explosion says (blast(), below): a muzzle's flash is a few centimetres of fire.
+    if (!close) { fire.addSizeGradient(0, 0.5); fire.addSizeGradient(1, 1.4); }
     fire.emitRate = 0;
     fire.manualEmitCount = 0;
     fire.minAngularSpeed = -2; fire.maxAngularSpeed = 2;
@@ -60,14 +62,14 @@ export function buildBlasts(scene: B.Scene, addOutside: (m: B.AbstractMesh) => v
     debris.particleTexture = flare;
     debris.blendMode = B.ParticleSystem.BLENDMODE_ADD;
     debris.emitter = at as unknown as B.AbstractMesh;
-    debris.createSphereEmitter(1, 1);
+    const scatter = debris.createSphereEmitter(1, 1);
     debris.color1 = new B.Color4(1, 0.95, 0.75, 1);
     debris.color2 = new B.Color4(1, 0.6, 0.25, 1);
     debris.colorDead = new B.Color4(0.4, 0.1, 0.02, 0);
     debris.emitRate = 0;
     debris.manualEmitCount = 0;
     debris.start();
-    return { at, flash, flashMat, fire, debris, start: 0, r: 0, big: false };
+    return { at, flash, flashMat, fire, debris, round, scatter, start: 0, r: 0, big: false };
   });
   let next = 0;
 
@@ -102,7 +104,7 @@ export function buildBlasts(scene: B.Scene, addOutside: (m: B.AbstractMesh) => v
       if (u >= 1) { b.m.setEnabled(false); continue; }
       // Full at once, flickering, then gone.
       const k = (1 - u * u) * (0.75 + 0.25 * Math.sin(now / 9));
-      b.mat.emissiveColor.copyFrom(b.colour.scale(1.8 * k));
+      b.mat.emissiveColor.copyFrom(b.colour.scale((close ? 1 : 1.8) * k));
       b.mat.alpha = Math.min(1, 1.6 * (1 - u));
     }
   });
@@ -117,6 +119,8 @@ export function buildBlasts(scene: B.Scene, addOutside: (m: B.AbstractMesh) => v
       s.big = big;
       s.flash.setEnabled(true);
       s.flash.scaling.setAll(r * 0.35);
+      // From a place no bigger than itself: a muzzle's flash, or a hit on somebody (terminal/ground3d.ts), is well under a metre.
+      s.round.radius = s.scatter.radius = Math.min(1, r * 0.5);
       // The fireball: puffs flung outwards a little, lasting under a second (longer, and more, for a ship breaking up).
       s.fire.minEmitPower = r * 0.4; s.fire.maxEmitPower = r * (big ? 1.6 : 1.1);
       s.fire.minSize = r * 0.25; s.fire.maxSize = r * (big ? 0.8 : 0.6);

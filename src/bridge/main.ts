@@ -1,7 +1,7 @@
 import { errText } from "../shared/text";
 import { GAME_KEY, WELCOME_KEY, GALAXY_REV_KEY, SETTINGS_KEY } from "../shared/keys";
 import * as B from "@babylonjs/core";
-import { newScene } from "./make";
+import { newScene } from "../ui/make";
 import { STATIONS } from "../shared/stations";
 import { LAYOUTS } from "./layouts";
 import { bridgeOf } from "../shared/bridges";

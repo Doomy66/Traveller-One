@@ -483,11 +483,11 @@ export class Figures {
    * `still` holds it at that frame for good, and fixes the pose into its meshes: they are then
    * plain meshes, not skinned ones, so the GPU no longer bends every vertex to the bones in
    * every pass of every frame for a figure that never moves. It looks the same.
-   * `adjust` may move the bones once the pose is set (and before it is fixed); it is given the bones' turns at rest.
+   * `adjust` may move the bones once the pose is set (and before it is fixed); it is given the bones' turns and places at rest.
    */
   async build(
     look: Look, name: string, animation = "Driving_Loop", offset = 0, still = false,
-    adjust?: (bones: Map<string, B.TransformNode>, root: B.TransformNode, rest: Map<string, B.Quaternion>) => void,
+    adjust?: (bones: Map<string, B.TransformNode>, root: B.TransformNode, rest: Map<string, B.Quaternion>, restAt: Map<string, B.Vector3>) => void,
   ): Promise<Figure> {
     await this.load();
     const src = this.bodies.get(look.body)!;
@@ -554,6 +554,7 @@ export class Figures {
     }
     // How each bone is turned before any pose: the hands' are open.
     const rest = new Map<string, B.Quaternion>();
+    const restAt = new Map([...bones].map(([n, b]) => [n, b.position.clone()]));
     for (const [n, b] of bones) if (b.rotationQuaternion) rest.set(n, b.rotationQuaternion.clone());
     const pose = this.anims!.animationGroups.find((a) => a.name === animation)!
       .clone(`${animation}-${name}`, (t) => bones.get((t as B.Node).name) ?? null);
@@ -571,7 +572,7 @@ export class Figures {
     if (adjust) {
       // Held from here on: a running pose would put the bones back.
       pose.pause();
-      adjust(bones, root, rest);
+      adjust(bones, root, rest, restAt);
     }
     if (still) {
       pose.pause();

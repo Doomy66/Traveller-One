@@ -213,7 +213,9 @@ Each one works by itself and is tested before the next.
 5. **Boarding.** Done. Ours and theirs, chosen each time: fight it out, or the quick rule as before.
 6. **On foot.** Raiding a corsair base is done, with moving unnoticed before the fight and grav belts. Still to come: other places on a planet, and
    missions of their own. Coming in over open country from a landing in the wilds is set aside for now (the user's).
-7. **3D.** The same fight in the main window, with figures.
+7. **3D.** Done. A switch on the fight's own view, between the view from above and 3D. The deck or the base with its walls cut down to be seen into,
+   everybody as their own figure in what they have on and with what they have in hand, and the same clicks and buttons. Both views show each shot,
+   burst, miss, throw and blast. Somebody on a grav belt is shown 5 m up, not to scale. It is on the terminal, not in the bridge window: the orders are there.
 8. **Later.** A better fog of war with the ship's sensors behind it (the user's, 25 December 2026). Open country and weather, animals (pp84 on), vehicles, the Central Supply Catalogue's kit.
 
 ## Decided

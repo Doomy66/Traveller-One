@@ -1,6 +1,6 @@
 import { scattered } from "../shared/seeded";
 import * as B from "@babylonjs/core";
-import { stillMesh } from "./make";
+import { stillMesh } from "../ui/make";
 
 /**
  * Displays set into a round room's wall, between its ribs: readouts of no

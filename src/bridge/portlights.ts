@@ -1,7 +1,7 @@
 import * as B from "@babylonjs/core";
 import { Frames } from "./frames";
 import { ShellBuilder } from "./shell";
-import { meshFrom } from "./make";
+import { meshFrom } from "../ui/make";
 
 /**
  * Windows let into a thick wall: each pane has cut corners, stands at the back of a deep splayed reveal with a line of

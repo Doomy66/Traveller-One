@@ -1,5 +1,5 @@
 import * as B from "@babylonjs/core";
-import { newScene } from "./make";
+import { newScene } from "../ui/make";
 import { buildSpace } from "./space";
 import { buildOutside, driveOutside } from "./outside";
 import { buildOwnShip } from "./ownship";

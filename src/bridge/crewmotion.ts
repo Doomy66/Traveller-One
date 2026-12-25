@@ -12,7 +12,8 @@
  * the GPU (they were fixed in one pose before: docs/design.md, "Rendering review").
  */
 import * as B from "@babylonjs/core";
-import type { ArmPoses, Rig, Side, Turned } from "./crewpose";
+import type { ArmPoses, Rig, Turned } from "./crewpose";
+import type { Side } from "../ui/limbs";
 
 /** A value drawn to a target as a critically damped spring draws it: `rate` is how briskly (about 5 settles in a second). */
 class Spring {

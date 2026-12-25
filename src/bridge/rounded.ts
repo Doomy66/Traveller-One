@@ -7,7 +7,7 @@
  * as before (merge.ts), so nothing more is drawn.
  */
 import * as B from "@babylonjs/core";
-import { meshFrom } from "./make";
+import { meshFrom } from "../ui/make";
 
 /**
  * A box `width` by `height` by `depth`, centred on the origin like MeshBuilder.CreateBox, its edges and corners

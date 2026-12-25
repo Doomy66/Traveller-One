@@ -1,6 +1,6 @@
 import { ease } from "../shared/easing";
 import * as B from "@babylonjs/core";
-import { glowMat, pbrMat, type Rgb } from "./make";
+import { glowMat, pbrMat, type Rgb } from "../ui/make";
 
 /**
  * Cargo coming aboard or going off, seen from the bridge (the user's request, 30 November 2026): landed at a

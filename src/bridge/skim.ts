@@ -1,6 +1,6 @@
 import { easeBetween } from "../shared/easing";
 import * as B from "@babylonjs/core";
-import { softDot } from "./make";
+import { softDot } from "../ui/make";
 import { SKY_REACH, type Space } from "./space";
 import { type GameState } from "../shared/game";
 import { giantColumn, GIANT_COLUMN_U } from "./world";

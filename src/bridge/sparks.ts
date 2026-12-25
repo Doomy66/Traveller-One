@@ -1,5 +1,5 @@
 import * as B from "@babylonjs/core";
-import { flareTexture } from "./blasts";
+import { flareTexture } from "../ui/blasts";
 import type { Console } from "./consoles";
 import type { StationId } from "../shared/stations";
 

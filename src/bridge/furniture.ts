@@ -2,7 +2,7 @@ import * as B from "@babylonjs/core";
 import { station, type StationId } from "../shared/stations";
 import { scattered } from "../shared/seeded";
 import { roundedBox } from "./rounded";
-import { pbrMat } from "./make";
+import { pbrMat } from "../ui/make";
 import type { ConsoleSpec } from "./layout";
 
 /**

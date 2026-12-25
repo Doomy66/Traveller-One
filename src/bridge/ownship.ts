@@ -1,5 +1,5 @@
 import * as B from "@babylonjs/core";
-import { fillLight, glowMat, pbrMat, softDot } from "./make";
+import { fillLight, glowMat, pbrMat, softDot } from "../ui/make";
 import { legsFor, standsAt } from "./legs";
 import { GROUND_Y, PAD } from "./landed";
 import { ShipModels, hullOf, lengthFor, modelFor } from "../ui/shipmodels";

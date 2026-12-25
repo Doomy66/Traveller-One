@@ -1,9 +1,9 @@
 import * as B from "@babylonjs/core";
-import { fillLight, glowMat } from "./make";
+import { fillLight, glowMat } from "../ui/make";
 import { sheIsBeaten, type CombatState, type LogLine } from "../shared/combat/engine";
 import { type CombatShip, type Location } from "../shared/combat/ships";
 import { type Band } from "../shared/distance";
-import { buildBlasts } from "./blasts";
+import { buildBlasts } from "../ui/blasts";
 import { ShipModels, hullOf, lengthFor, modelFor, type ShipBody } from "../ui/shipmodels";
 
 /**

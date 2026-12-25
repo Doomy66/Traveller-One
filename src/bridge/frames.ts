@@ -1,7 +1,7 @@
 import * as B from "@babylonjs/core";
 import { roundedBox } from "./rounded";
 import { mergeByMaterial } from "./merge";
-import { pbrMat } from "./make";
+import { pbrMat } from "../ui/make";
 
 /**
  * Window frames as something built, not bars (the user's, 22 December 2026): each member a rounded beam with a raised

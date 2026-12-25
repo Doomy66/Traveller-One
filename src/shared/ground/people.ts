@@ -2,6 +2,7 @@
 import type { CrewMember } from "../crew";
 import { currentPhys, physOf, type Hit, type Phys } from "../injury";
 import { ehexDigit, skillOf } from "../skills";
+import { personKey } from "../looks";
 import { armourOf, weaponOf, type Kit } from "./kit";
 import { newFighter, type Fighter, type Team } from "./fight";
 
@@ -25,5 +26,6 @@ export function costOf(f: Fighter, was: Readonly<Record<Phys, number>>): Hit | n
 
 export function fighterOf(m: CrewMember, team: Team, at: number, kit: Kit, id = `${team}:${m.name}`): Fighter {
   const d = (i: number) => ehexDigit(m.upp[i]), p = physOf(m), w = m.wounds;
-  return newFighter({ id, name: m.name, team, at, kit, skills: m.skills, chars: { ...p, INT: d(3), EDU: d(4), SOC: d(5) }, ...(w ? { hurt: { STR: w.STR, DEX: w.DEX, END: w.END } } : {}) });
+  const who = { name: m.name, lookKey: personKey(m), upp: m.upp, age: m.age, gender: m.gender, species: m.species, post: m.post };
+  return newFighter({ id, name: m.name, team, at, kit, who, skills: m.skills, chars: { ...p, INT: d(3), EDU: d(4), SOC: d(5) }, ...(w ? { hurt: { STR: w.STR, DEX: w.DEX, END: w.END } } : {}) });
 }
