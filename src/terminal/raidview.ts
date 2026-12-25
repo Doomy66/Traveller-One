@@ -1,8 +1,9 @@
 /**
- * A raid on a corsair base (the user's, 25 December 2026): who goes, then the ground (groundview.ts) at Sensors until it is
- * settled. Begun from Piloting, down on the base's field (courses.ts).
+ * A raid on a corsair base, or on a place a job is about (the user's, 25 December 2026): who goes, then the ground
+ * (groundview.ts) at Sensors until it is settled. Begun from Piloting, down on the base's field (courses.ts) or where the
+ * job has the ship go (pilotevents.ts).
  */
-import { esc, plural, signed } from "../shared/text";
+import { cap, esc, plural, signed } from "../shared/text";
 import type { GameState } from "../shared/game";
 import { writeGame } from "../shared/store";
 import type { CrewMember } from "../shared/crew";
@@ -10,6 +11,19 @@ import { armourOf, weaponOf } from "../shared/ground/kit";
 import { fightingWorth } from "../shared/ground/people";
 import { FOES } from "../shared/ground/practice";
 import { beginRaid, prospect, raidable, raiders, raidNow, raidOver, raidUnderWay, type Prospect } from "../shared/ground/raid";
+import { beginSite, siteGround, siteOver, siteProspect, siteStop, siteUnderWay, type SitePatron, type SiteProspect } from "../shared/ground/siteraid";
+import { howMany, isMany, sitesHere, type SiteJob } from "../shared/sitejobs";
+import type { Ground } from "../shared/ground/fight";
+import { untouched } from "../shared/ground/quiet";
+import type { Built } from "../shared/ground/places";
+import type { Body } from "../shared/bodies";
+import { withPatron } from "../shared/byid";
+import { netTriangle } from "../shared/icosanet";
+import { landingTarget } from "../shared/landing";
+import { powerName } from "../shared/polity";
+import { rng } from "../shared/seeded";
+import type { StarSystem } from "@planethex/gen/system";
+import { probeSpot } from "./planetview";
 import { charDM, currentPhys } from "../shared/injury";
 import { peoplesAt } from "../shared/peoples";
 import { skillOf, untrainedDM } from "../shared/skills";
@@ -17,12 +31,12 @@ import { hereOf, systemNow } from "../shared/whereabouts";
 import { page } from "./boardview";
 import { cameThrough } from "./fightview";
 import { goersHtml, groundHelp } from "./groundsetup";
-import { beginGround, dropGround, groundShown, groundSide, mountGround } from "./groundview";
+import { beginGround, dropGround, groundShown, groundSide, mountGround, type Real } from "./groundview";
 import { actButton } from "./html";
 import { S } from "./session";
 import { current, show } from "./shell";
 
-/** Whether we are choosing who goes: the base's seed; who, by name; and anything that went wrong. */
+/** Whether we are choosing who goes: the base's seed, or the job's id; who, by name; and anything that went wrong. */
 let choosing: { of: string; going: Set<string> | null; note: string } | null = null;
 
 /** Choose who goes. */
@@ -31,41 +45,82 @@ export function planRaid(): void {
   if (base) { choosing = { of: base.seed, going: null, note: "" }; show("sensors"); }
 }
 
+/** The same for a job's (sitejobs.ts). */
+export function planSite(id: string): void { choosing = { of: id, going: null, note: "" }; show("sensors"); }
+
+/** Jobs whose landing is being looked for. */
+const looking = new Set<string>();
+/** Points tried before the best of them will do. */
+const TRIES = 40;
+/**
+ * Somewhere for the ship to set down near a place out in the wilds: dry land, as level as can be found, always the same for the
+ * same place. The ground is read as the Planet map's marks are, and put in the job.
+ */
+export async function findLanding(p: SitePatron, b: Body, system: StarSystem): Promise<void> {
+  if (looking.has(p.id)) return;
+  looking.add(p.id);
+  try {
+    const r = rng("site landing", p.mission.site.seed);
+    let best: { x: number; y: number; target: 8 | 10 | 12; rank: number } | null = null;
+    for (let i = 0; i < TRIES && !(best && best.rank === 8); i++) {
+      const [p0, p1, p2] = netTriangle(Math.floor(r() * 20)), a = Math.sqrt(r()), c = r(), at = (k: 0 | 1) => (1 - a) * p0[k] + a * (1 - c) * p1[k] + a * c * p2[k], x = at(0), y = at(1), t = await probeSpot(b, system, x, y);
+      if (!t) continue;
+      const target = landingTarget(t) as 8 | 10 | 12, rank = target + (t.water ? 20 : t.iced ? 10 : 0);
+      if (!best || rank < best.rank) best = { x, y, target, rank };
+    }
+    if (best && S.game) { const { x, y, target } = best; writeGame(withPatron(S.game, p.id, (q) => (q.mission.site ? { ...q, mission: { ...q.mission, site: { ...q.mission.site, x, y, target } } } : q))); }
+  } finally { looking.delete(p.id); }
+}
+
 /** The raid, or the choice of who is in it, if there is one: false to show Sensors as usual. */
 export function showRaid(): boolean {
   const g = S.game!;
   if (g.ship.raid) {
-    const on = raidUnderWay(g);
+    const on = raidUnderWay(g), job = siteUnderWay(g);
     choosing = null;
+    if (job) { siteDeck(job); return true; }
     // The ground isn't what it was when it was saved: called off, nobody hurt.
     if (!on) { setTimeout(() => { if (S.game?.ship.raid === g.ship.raid) settle(S.game!); }); return false; }
     deck(on);
     return true;
   }
+  const job = choosing && sitesHere(g).find((p) => p.id === choosing!.of);
+  if (job) {
+    const { bodies } = systemNow(g, S.universe!), body = bodies.find((b) => b.key === job.mission.site.body);
+    if (!body || siteStop(g, S.crew, job, bodies)) { choosing = null; return false; }
+    choose(sitePlan(siteProspect(g, job, body), bodies));
+    return true;
+  }
   const base = choosing && raidable(g);
   if (!base || base.seed !== choosing?.of) { choosing = null; return false; }
   const body = systemNow(g, S.universe!).bodies.find((b) => b.key === base.body);
-  choose(prospect(g, base, body?.uwp ?? ""));
+  choose(basePlan(prospect(g, base, body?.uwp ?? "")));
   return true;
 }
 
 /** The raid settled: what it came to in the game and on the crew's records, and told at Local. */
 function settle(before: GameState): void {
-  const fought = !before.ship.raid?.s.quiet || before.ship.raid.s.over !== undefined, r = raidOver(before, S.crew, hereOf(S.universe!, before));
+  const raid = before.ship.raid, fought = !raid || !untouched(raid.s), here = hereOf(S.universe!, before);
+  const r = raid?.job ? siteOver(before, S.crew, S.universe!, here) : raidOver(before, S.crew, here);
   S.crew = r.crew;
-  if (fought) cameThrough("The raid is over", before, r.g);
+  if (fought) cameThrough(raid?.job ? "Back from it" : "The raid is over", before, r.g);
   writeGame(r.g, r.crew);
 }
 
 const AIM = "Take their power plant, down on the lower level: end a round with someone in there and nobody of theirs able to stop them, and the base is ours. Or beat them all.";
 function deck({ raid, ground }: NonNullable<ReturnType<typeof raidUnderWay>>): void {
-  const title = `The corsair base on ${raid.name}`, now = () => hereOf(S.universe!, S.game!);
-  if (groundShown() !== ground.s) beginGround(ground, title, AIM, false, () => {}, {
+  onGround(ground, `The corsair base on ${raid.name}`, AIM, {
     home: "Back aboard our ship",
     off: { label: "Call them back", back: true, ask: "Call them back? They make for our ship's ramp. Anyone who can't walk is left behind, and lost." },
+    after: (won) => (won ? "The base is ours. Load what we want from it, and be gone before their ships come." : "The base is still theirs, and its ships will be coming. Those who got back are aboard; the rest are lost."),
+  });
+}
+/** The ground, real: kept in the game as it goes on, and settled when it is over. */
+function onGround(ground: Ground, title: string, aim: string, o: Pick<Real, "home" | "slip" | "off" | "after">): void {
+  const now = () => hereOf(S.universe!, S.game!);
+  if (groundShown() !== ground.s) beginGround(ground, title, aim, false, () => {}, { ...o,
     keep: () => { if (S.game?.ship.raid) writeGame(raidNow(S.game, ground.s, now())); },
     done: () => { dropGround(); if (S.game?.ship.raid) settle(raidNow(S.game, ground.s, now())); },
-    after: (won) => (won ? "The base is ours. Load what we want from it, and be gone before their ships come." : "The base is still theirs, and its ships will be coming. Those who got back are aboard; the rest are lost."),
   });
   const { sheet, strip, side } = page(title);
   sheet.classList.add("on-deck");
@@ -73,10 +128,43 @@ function deck({ raid, ground }: NonNullable<ReturnType<typeof raidUnderWay>>): v
   mountGround(sheet);
 }
 
+/** What is to be done there, and what a place is called at the head of a page. */
+const siteAim = (s: SiteJob, b: Built): string => {
+  const where = b.goals[s.room]!.name, back = "and get back to the way in with";
+  return s.does === "take" ? `Take ${where}: end a round with someone in there and nobody of theirs able to stop them, and the rest give up. Or beat them all.`
+    : s.does === "rescue" ? `${s.what} is in ${where}. Reach them, ${back} them. If whoever has them falls, another of us must go to them.`
+    : `${cap(s.what!)} ${isMany(s.what!) ? "are" : "is"} in ${where}. Get there, ${back} ${isMany(s.what!) ? "them" : "it"}. If whoever has ${isMany(s.what!) ? "them" : "it"} falls, another of us must take ${isMany(s.what!) ? "them" : "it"} up.${s.does === "explore" ? ` Have a look into ${b.goals[1 - s.room]!.name} as well: a record of it is worth something.` : ""}`;
+};
+function siteDeck({ p, b, ground }: NonNullable<ReturnType<typeof siteUnderWay>>): void {
+  const s = p.mission.site, ship = s.from !== "port";
+  onGround(ground, cap(s.name), siteAim(s, b), {
+    home: ship ? "Back aboard our ship" : "Back to the starport", slip: s.from === "port" ? "Slip away" : "Slip back aboard",
+    off: { label: "Call them back", back: true, ask: "Call them back? They make for the way in. Anyone who can't walk is left behind, and lost." },
+    after: () => (s.does === "take" ? (ground.s.over === 0 ? "It is ours, and the rest give up." : "It is still theirs. Those who got back are with us; the rest are lost.")
+      : ground.s.fetch?.out ? "We have what we came for, and are away." : ground.s.over === 0 ? "There is nobody left to stop us: we have what we came for." : "It is still in there. Those who got back are with us; the rest are lost."),
+  });
+}
+
+/** One raid or another, as the page to choose who goes shows it. */
+interface Going { title: string; ready: boolean; airless: boolean; gravity: number; lead: string; aim: string; them: string; loss: string; go: (names: readonly string[]) => Promise<GameState | string>; still: () => boolean; slip: string }
+const basePlan = (p: Prospect): Going => ({ ...p, title: `Raid the corsair base on ${p.base.name}`, aim: AIM, slip: "Slip off the ship",
+  lead: p.ready ? "They know us for an enemy, and they are ready: there is no slipping off the ship." : "They take us for a customer. We can slip off the ship and be on them before they know it: most of them will be unarmed, or asleep.",
+  them: `Perhaps ${Math.max(3, p.n - 2)} to ${p.n + 2} corsairs, mostly trained, a few of them veterans, with ${FOES.pirates.text}. Their ships come 1D hours after the alarm.`,
+  loss: "Whoever doesn't get back is lost, unless we take the base. Won or lost, the corsairs won't forget it.",
+  go: (names) => beginRaid(S.game!, S.crew, p, names, peoplesAt(S.universe!, hereOf(S.universe!, S.game!))), still: () => !!S.game && !!raidable(S.game) });
+const sitePlan = (q: SiteProspect, bodies: readonly Body[]): Going => {
+  const s = q.p.mission.site, id = q.p.id;
+  return { ...q, title: cap(s.name), aim: siteAim(s, siteGround(s, q)), slip: "Slip in",
+    lead: q.ready ? "They have seen us here before, and they are ready for us: there is no slipping in." : `Nobody expects us. We can slip in and be ${s.does === "take" ? "on them" : "out again"} before they know it.`,
+    them: `${cap(howMany(q.n))} ${s.them}, ${["untrained", "few of them trained", "mostly trained", "veterans", "the best there are"][s.skill + 1]}, with ${FOES[s.foe].text}.`,
+    loss: `Whoever doesn't get back is lost, unless nobody is left to stop us.${s.crime ? ` It is a crime${s.enemy ? ` to ${powerName(s.enemy)}` : ""}: once the alarm is given it is reported, and worse for anyone hurt or killed.` : ""}`,
+    go: (names) => beginSite(S.game!, S.crew, q, names, bodies, hereOf(S.universe!, S.game!), peoplesAt(S.universe!, hereOf(S.universe!, S.game!))), still: () => !!S.game && sitesHere(S.game).some((x) => x.id === id) && !S.game.ship.raid };
+};
+
 /** The most who are ticked to begin with, of those who can use a weapon. */
 const PARTY = 8;
-function choose(p: Prospect): void {
-  const g = S.game!, title = `Raid the corsair base on ${p.base.name}`, { sheet, strip, side } = page(title);
+function choose(p: Going): void {
+  const g = S.game!, { title } = p, { sheet, strip, side } = page(title);
   side.innerHTML = groundHelp();
   strip.innerHTML = `<p class="m">Whatever happens to them out there is real: wounds, and deaths. The game waits while it is fought.</p>`;
   const people = [...raiders(g, S.crew, null, false).fit].sort((x, y) => fightingWorth(y) - fightingWorth(x)), stealth = (m: CrewMember) => { const l = skillOf(m, "Stealth"); return (l >= 0 ? l : untrainedDM(m)) + charDM(currentPhys(m).DEX); };
@@ -90,14 +178,14 @@ function choose(p: Prospect): void {
     const { going, kits, why } = raiders(g, S.crew, [...choosing!.going!], p.airless);
     const carrying = (m: CrewMember) => { const k = kits.get(m); return `Stealth DM${signed(stealth(m))}${k ? `. ${[...k.arms.map((x) => weaponOf(x.weapon).name), armourOf(k.armour)?.name ?? "no armour", ...(k.belt ? ["grav belt"] : [])].join(", ")}` : ""}`; };
     sheet.innerHTML = `<h3 class="top">${esc(title)}</h3>
-      <p>${p.ready ? "They know us for an enemy, and they are ready: there is no slipping off the ship." : "They take us for a customer. We can slip off the ship and be on them before they know it: most of them will be unarmed, or asleep."}</p>
-      <p>${esc(AIM)}</p>
-      <fieldset><legend>Them</legend><p>Perhaps ${Math.max(3, p.n - 2)} to ${p.n + 2} corsairs, mostly trained, a few of them veterans, with ${esc(FOES.pirates.text)}. Their ships come 1D hours after the alarm.</p></fieldset>
+      <p>${esc(p.lead)}</p>
+      <p>${esc(p.aim)}</p>
+      <fieldset><legend>Them</legend><p>${esc(p.them)}</p></fieldset>
       <fieldset><legend>Out there</legend><p>${p.airless ? "Nothing to breathe out of doors: everyone who goes needs a sealed suit." : "Air to breathe."} Gravity ${p.gravity < 0.1 ? "next to nothing" : `${p.gravity} G`}.</p></fieldset>
       <fieldset><legend>Us</legend>${goersHtml(people, going, carrying)}
-      <p class="m">Kit as they are fitted out (Admin, Kit). Whoever doesn't get back is lost, unless we take the base. Won or lost, the corsairs won't forget it.</p></fieldset>
+      <p class="m">Kit as they are fitted out (Admin, Kit). ${esc(p.loss)}</p></fieldset>
       ${choosing!.note ? `<p class="note">${esc(choosing!.note)}</p>` : ""}
-      <p>${actButton({ label: p.ready ? `Go in with ${plural(going.length, "raider")}` : `Slip off the ship with ${plural(going.length, "raider")}`, data: "data-raid-go", why })} ${actButton({ label: "Not now", data: "data-raid-no" }, true)}</p>`;
+      <p>${actButton({ label: p.ready ? `Go in with ${plural(going.length, "raider")}` : `${p.slip} with ${plural(going.length, "raider")}`, data: "data-raid-go", why })} ${actButton({ label: "Not now", data: "data-raid-no" }, true)}</p>`;
   };
   sheet.addEventListener("change", (e) => {
     const el = e.target as HTMLInputElement, going = choosing?.going;
@@ -112,7 +200,7 @@ function choose(p: Prospect): void {
     if (b.dataset.raidGo === undefined) return;
     b.disabled = true;
     const failed = (why: string) => { if (choosing) { choosing.note = why; draw(); } };
-    beginRaid(S.game!, S.crew, p, [...choosing.going!], peoplesAt(S.universe!, hereOf(S.universe!, S.game!))).then((r) => { if (typeof r === "string") failed(r); else if (S.game && raidable(S.game)) writeGame(r); else show(current); }, (x: unknown) => failed(`It could not be set up: ${x instanceof Error ? x.message : String(x)}`));
+    p.go([...choosing.going!]).then((r) => { if (typeof r === "string") failed(r); else if (p.still()) writeGame(r); else show(current); }, (x: unknown) => failed(`It could not be set up: ${x instanceof Error ? x.message : String(x)}`));
   });
   draw();
 }

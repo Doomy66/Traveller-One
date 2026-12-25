@@ -19,7 +19,8 @@ import { namedPolities } from "./oldpolities";
 import { STOCKED, stocked as stockedLocker } from "./ground/locker";
 import { tasksLeft } from "./tasks";
 import { cancelTasks } from "./fastforward";
-import { type MarqueAsk, ENEMIES } from "./marque";
+import type { MarqueAsk } from "./marque";
+import { ENEMIES } from "./polity";
 import { timed, payTimes, FAR_SURVEY, FAR_SURVEY_RAISE, WATCH_DAY_CR, type Patron } from "./patrons";
 
 /** The game put right with the charts to hand, before anything reads where she is. */

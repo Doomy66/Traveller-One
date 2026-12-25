@@ -11,6 +11,7 @@
  * - Reported where the patron was met: paid for the goals met by the due date, however late the report (a goal met
  *   after it, nothing; a trap, nothing), a pardon given for any success, the patron becoming a regular; complete failure, a Naval patron's bar once the ship has left.
  */
+import { siteWhere } from "./sitejobs";
 import { patronOf, withPatron } from "./byid";
 import { keepingStation } from "./chase";
 import { atSensors } from "./scan";
@@ -111,7 +112,7 @@ const withTarget = (g: GameState, id: string, patch: Partial<TargetShip>): GameS
   withPatron(g, id, (p) => (p.mission.target ? { ...p, mission: { ...p.mission, target: { ...p.mission.target, ...patch } } } : p));
 /** Its target ship destroyed: that goal met too. */
 const targetSunk = (g: GameState, id: string, date: string): GameState => withPatron(withTarget(g, id, { destroyed: date }), id, (p) => tick(p, "destroy", date));
-const tick = (p: Patron, goal: string, date: string): Patron =>
+export const tick = (p: Patron, goal: string, date: string): Patron =>
   ({ ...p, mission: { ...p.mission, goals: (p.mission.goals ?? []).map((x) => (x.id === goal && !x.done ? { ...x, done: date } : x)) } });
 // Dated the day the count is reached, as tick dates a goal: inTime judges a goal by that, and an undated one by the day
 // it is reported (the naval rerun, 15 December 2026: two pirate ships sunk in time went unpaid, reported late).
@@ -885,6 +886,11 @@ function deliveredNow(g: GameState, p: Patron, here: boolean): Patron {
     if (here && !t.deliver && t.packetAboard) q = tick(q, "data", g.date);
     if (here && !t.deliver && t.person && captivesOf(g, p.id) > 0) q = tick(q, "person", g.date);
   }
+  // Brought away from a place gone to on foot (sitejobs.ts): what we came for, or somebody freed; or whoever led them.
+  if (m.site && here) {
+    if (m.site.does === "rescue" ? rescuedOf(g, p.id) > 0 : !!m.site.got && m.site.does !== "take") q = tick(q, "site", g.date);
+    if (captivesOf(g, p.id) > 0) q = tick(q, "leader", g.date);
+  }
   if (m.anti) {
     // Done the day the base was found, not today (playtest: the date moved on to each day we looked). Not one another
     // job has paid for already (missions.ts baseSold).
@@ -1386,6 +1392,7 @@ export function missionWorlds(g: GameState, u?: Universe): { at: string; why: st
     if (m.kind === "monitor") out.push({ at: m.to, why: `Keep ${m.watch} days' watch on ${m.toName} from orbit for ${p.who}` });
     if (m.kind === "hunt") out.push({ at: m.to, why: `Find the base in the ${m.toName} system for ${p.who}` });
     if (m.anti) for (const [i, a] of m.anti.area.entries()) out.push({ at: a, why: `Anti-piracy area: ${m.anti.areaNames[i]}` });
+    if (m.site) out.push(m.site.got ? { at: near?.at ?? h.at, why: `Report to ${p.who} at ${near?.name ?? h.name}` } : { at: m.site.at, why: `${m.text}: ${m.site.name}, ${siteWhere(m.site)}` });
     if (m.rescue) out.push({ at: m.rescue.at, why: `Search: the ${m.rescue.ship.name}, ${m.rescue.where}` });
     if (m.target) {
       const first = m.target.route[0]!;

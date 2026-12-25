@@ -1,31 +1,15 @@
 import { type GameState } from "../shared/game";
 import { fastForwarding } from "../shared/fastforward";
+import { tone } from "../ui/sound";
 
 /**
  * The game's first sound (the user's, 23 November 2026): a ping when something on the HUD needs the captain. It
  * plays when a new HUD line is an alert (hudlines.ts HudLine: hull damage, crew hurt, the system all scanned or a corsair base
  * found, a mission's target ship in the system, the annual overhaul 28 days off), or when a fast-forward stops short of where it was going (an
- * encounter, a fight, an ambush), but not when the captain stops it. Two soft sine tones, made here (no sound file).
+ * encounter, a fight, an ambush), but not when the captain stops it. Two soft sine tones, made here (no sound file; ui/sound.ts, at the volume in Settings).
  */
-let ctx: AudioContext | null = null;
-
 export function ping(): void {
-  try {
-    ctx ??= new AudioContext();
-    if (ctx.state === "suspended") void ctx.resume();
-    const t = ctx.currentTime;
-    for (const [freq, at] of [[1046.5, 0], [1568, 0.1]] as const) {
-      const osc = ctx.createOscillator(), gain = ctx.createGain();
-      osc.type = "sine";
-      osc.frequency.value = freq;
-      gain.gain.setValueAtTime(0.0001, t + at);
-      gain.gain.exponentialRampToValueAtTime(0.22, t + at + 0.012);
-      gain.gain.exponentialRampToValueAtTime(0.0001, t + at + 0.7);
-      osc.connect(gain).connect(ctx.destination);
-      osc.start(t + at);
-      osc.stop(t + at + 0.75);
-    }
-  } catch { /* no sound to be had */ }
+  for (const [freq, after] of [[1046.5, 0], [1568, 0.1]] as const) tone(freq, freq, 0.7, 0.22, { after, rise: 0.012 });
 }
 
 /** Set when the captain stops a fast-forward on the bridge: that stop is expected, so no ping. */

@@ -6,7 +6,8 @@
  * has lost their nerve gets out of sight, runs or gives up.
  */
 import { chance, skillOf, totalDM } from "../skills";
-import { able, act, barred, blowDMs, breathless, blowWith, comeDown, fighter, inHand, lockedWith, roundsFor, shotDMs, statDM, type Aim, type Fighter, type Ground, type Mode, type Order, type Plan, type Team } from "./fight";
+import { able, act, barred, blowDMs, breathless, blowWith, comeDown, fighter, inHand, lockedWith, roundsFor, shotDMs, statDM, unaware, type Aim, type Fighter, type Ground, type Mode, type Order, type Plan, type Team } from "./fight";
+import { hushed, play, reached } from "./quiet";
 import { armourOf, MEDIKIT, weaponOf, type Weapon } from "./kit";
 import { above, inAir, type Room } from "./field";
 import { beside, coverAt, line, metres, waysFrom, wayTo } from "./sight";
@@ -39,6 +40,27 @@ export function toward(g: Ground, f: Fighter, to: number): Order | null {
     if (!mates.has(at)) end = at;
   }
   return end === null ? null : { do: "move", to: end };
+}
+
+/** A walk as it would go (goTo in terminal/groundview.ts), nothing done: the squares of it from where they stand, how many of its steps they have the actions for, what those take, and whether their Significant Action is one of them. */
+export interface Stroll { way: number[]; reach: number; acts: number; big: boolean; doors: number[] }
+export function stroll(g: Ground, f: Fighter, to: number): Stroll {
+  const me = { ...f }, open = { ...g.s.open }, here: Ground = { field: g.field, s: { ...g.s, open } }, have = () => me.small + (me.big ? 2 : 0), had = have(), way = [f.at], doors: number[] = [];
+  const spend = () => { if (me.small) me.small--; else { me.big = false; me.small = 1; } };
+  for (let n = 0; n < 12 && me.at !== to; n++) {
+    const o = toward(here, me, to);
+    if (!o) break;
+    if (o.do === "door") { spend(); open[o.door] = true; doors.push(o.door); continue; }
+    if (o.do !== "move") break;
+    const slow = me.stance === "prone" ? 4 : 1, steps = wayTo(waysFrom(g.field, here.s, me.at, { shut: barred(here, me) }), o.to), cost = steps.reduce((t, x) => t + x.cost * slow, 0);
+    if (!steps.length) break;
+    while (me.stride < cost - 1e-9 && have()) { spend(); me.stride += 6; }
+    me.stride = Math.max(0, me.stride - cost); me.at = o.to; way.push(...steps.map((x) => x.to));
+  }
+  const reach = way.length - 1;
+  // What is left of the way there, past what they can do this turn.
+  if (me.at !== to) way.push(...wayTo(waysFrom(g.field, here.s, me.at, { through: true, shut: barred(here, me) }), to).map((x) => x.to));
+  return { way, reach, acts: had - have(), big: f.big && !me.big, doors };
 }
 
 /** Ours, half of them down, where they fall back at that. */
@@ -127,10 +149,15 @@ function throwAt(g: Ground, f: Fighter, foes: readonly Fighter[]): Order | null 
 /** The next order for whoever's turn it is. */
 export function think(g: Ground): Order {
   const { field, s } = g, f = fighter(g, s.now)!, aim: Aim = beaten(g, f) ? { kind: "leave" } : s.aims[f.id] ?? { kind: "hunt" }, known = s.known[f.team], w = inHand(f);
+  // Somebody who can be told is told before anything else; whoever has hold of them has to be got off first.
+  if (s.calm && f.team === 1 && f.big && !f.grip && reached(g, f).length) return { do: "call" };
+  if (f.busy && !f.grip) return { do: "done" };
   if (f.spinning) return f.big || f.small ? { do: "steady" } : { do: "done" };
   // Those who can fight before those stunned, who are to be taken prisoner while it lasts.
   const inSight = s.fighters.filter((t) => t.team !== f.team && !t.down && known[t.id]?.now && !!line(field, s, f.at, t.at)), dazed = inSight.filter((t) => t.stunned);
-  let foes = inSight.filter((t) => !t.stunned);
+  // Ours leave alone whoever hasn't noticed, and keep it quiet, unless we came out to strike at everybody.
+  const hushing = f.team === 0 && !!s.calm && !s.calm.bold;
+  let foes = inSight.filter((t) => !t.stunned && !(hushing && unaware(s, t)));
   const locked = lockedWith(g, f).filter((t) => known[t.id]?.now);
   if (f.shaken) return frightened(g, f, foes, locked.length > 0);
   // In the air with nobody to shoot at, or called back: down again, near the way out if that is where they are bound.
@@ -143,7 +170,7 @@ export function think(g: Ground): Order {
   }
   // Called back: to the way out while there is one and they aren't held up in close combat, else they fight on.
   if (aim.kind === "leave" && !locked.length && !f.grip) { const o = wayOut(g, f); if (o) return o; }
-  if (f.grip) return f.big ? { do: "grapple", at: f.grip, then: w.oneHanded && w.damage && through(w, fighter(g, f.grip)!) > 4 ? "weapon" : "hurt" } : { do: "done" };
+  if (f.grip) return f.big ? { do: "grapple", at: f.grip, then: s.calm && f.team === 1 ? "escape" : s.calm && s.calm.unaware?.length ? "hurt" : w.oneHanded && w.damage && through(w, fighter(g, f.grip)!) > 4 ? "weapon" : "hurt" } : { do: "done" };
   if (locked.length) {
     if (!f.big) return { do: "done" };
     const t = locked.slice().sort((a, b) => through(w, b) - through(w, a))[0]!;
@@ -163,7 +190,7 @@ export function think(g: Ground): Order {
     if (!w.traits.stun) foes = dazed;
   }
   // Something loaded in hand before anything else: the best gun for who is in sight, or the hardest hitting.
-  const guns = f.kit.arms.map((_, i) => i).filter((i) => hasShots(f, i)), value = (i: number) => { const x = weaponOf(f.kit.arms[i]!.weapon); return foes.length ? Math.max(...foes.map((t) => worth(g, { ...f, hand: i }, t, x))) : mean(x) * chance(totalDM(blowDMs(g, f, x)), 8); };
+  const guns = f.kit.arms.map((_, i) => i).filter((i) => hasShots(f, i)), value = (i: number) => { const x = weaponOf(f.kit.arms[i]!.weapon); return foes.length ? Math.max(...foes.map((t) => worth(g, { ...f, hand: i }, t, x))) * (hushing && !hushed(f.kit.arms[i]) ? 0.5 : 1) : mean(x) * chance(totalDM(blowDMs(g, f, x)), 8); };
   if (f.small > 0 || f.big) {
     if (w.range && w.magazine && f.kit.arms[f.hand]!.shots === 0 && (f.kit.spare[w.id] ?? 0) > 0) return { do: "reload" };
     const top = guns.slice().sort((a, b) => value(b) - value(a))[0];
@@ -180,7 +207,7 @@ export function think(g: Ground): Order {
   const near = hurt.find((x) => beside(field, s, f.at, x.at) || x.at === f.at);
   if (near && f.big && !foes.length) return { do: "aid", who: near.id };
   const armed = hasShots(f, f.hand);
-  if (foes.length && f.big && f.small > 0) { const o = throwAt(g, f, foes); if (o) return o; }
+  if (foes.length && f.big && f.small > 0 && !hushing) { const o = throwAt(g, f, foes); if (o) return o; }
   if (foes.length && armed) {
     // Those already hurt first, of those as easily hit: one out of it is worth two wounded.
     const t = foes.map((x) => ({ x, v: worth(g, f, x, w) * (x.hurt.END ? 1.25 : 1) })).sort((a, b) => b.v - a.v)[0]!;
@@ -257,7 +284,7 @@ export function playOut(g: Ground, most = 200): string[] {
     if (!f) break;
     const key = `${g.s.round}|${f.id}`;
     orders = key === turn ? orders + 1 : 0; turn = key;
-    const o = able(f) && orders < ORDERS ? think(g) : ({ do: "done" } as const), no = act(g, o);
+    const o = able(f) && orders < ORDERS ? think(g) : ({ do: "done" } as const), no = play(g, o);
     if (orders === ORDERS) refused.push("going round in circles");
     if (no) { refused.push(`${JSON.stringify(o)}: ${no}`); act(g, { do: "done" }); }
   }

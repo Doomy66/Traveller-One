@@ -47,14 +47,17 @@ export interface Settings {
   /** Fast mode: no waiting at all. Every trip, jump, task and wait is over as soon as it starts (FAST_MS), and the
    * landing, lift-off and skimming are not slowed to be watched. The clock still moves on by all of it. */
   fastMode: boolean;
+  /** How loud the game is, 0 (silent) to 100 (ui/sound.ts). */
+  volume: number;
 }
 
 const KEY = SETTINGS_KEY;
+export const DEFAULT_VOLUME = 60;
 /**
  * A new player's settings (the user's, 28 November 2026, for the first release): the bills paid as they fall due,
  * lenient courts, and medium graphics, safer on a graphics card nobody has tried it on (Q on the bridge changes it).
  */
-const DEFAULTS: Settings = { quality: "medium", terminal: "auto", jumpStyle: 1, autoPaySalaries: true, autoPayMaintenance: true, autoPayMortgage: true, poolShipShares: false, poolCredits: false, showAvatars: true, skipJump: true, fastManoeuvres: false, lenientSentences: true, hudRolls: true, adaptiveQuality: true, checkUpdates: true, bridge: "auto", fastMode: false };
+const DEFAULTS: Settings = { quality: "medium", terminal: "auto", jumpStyle: 1, autoPaySalaries: true, autoPayMaintenance: true, autoPayMortgage: true, poolShipShares: false, poolCredits: false, showAvatars: true, skipJump: true, fastManoeuvres: false, lenientSentences: true, hudRolls: true, adaptiveQuality: true, checkUpdates: true, bridge: "auto", fastMode: false, volume: DEFAULT_VOLUME };
 
 export function readSettings(): Settings {
   try {

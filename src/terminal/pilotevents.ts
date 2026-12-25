@@ -7,6 +7,11 @@ import { esc, possessive, cr, plural } from "../shared/text";
 import type { GameState } from "../shared/game";
 import { areaRel } from "../shared/missions";
 import { scoutWorkHere, workBlock, startWork } from "../shared/scoutjobs";
+import { siteLanding, sitesHere } from "../shared/sitejobs";
+import { siteStop } from "../shared/ground/siteraid";
+import { TARGET_NAME } from "../shared/landing";
+import { bodyByKey } from "../shared/bodies";
+import { findLanding, planSite } from "./raidview";
 import { running, areaCentre, inSearchArea, sweepBlock, uncovered, startSweep, takeBeaten, lootBeaten } from "../shared/missionplay";
 import { S } from "./session";
 import { V } from "./view";
@@ -62,8 +67,8 @@ const prizesLost = (before: readonly { crew: string[] }[], next: GameState): str
   before.filter((p) => !(next.ship.prizes ?? []).some((x) => x === p)).flatMap((p) => p.crew);
 
 export function eventsHtml(c: Chart, q: Courses): string {
-  const { u, main, g, loc, trip, shipAt, here, bodies, system } = c;
-  const { go } = q;
+  const { u, main, g, loc, trip, shipAt, here, bodies, system, highport } = c;
+  const { go, canLand } = q;
   // An encounter waiting on the captain (encounters.ts): answer or salvage, or leave it.
   const ev = g.ship.event;
   // A find on the sensors (a derelict, a pod): the notice asks what to do with her, Close in or Leave her (the user's,
@@ -110,7 +115,20 @@ export function eventsHtml(c: Chart, q: Courses): string {
       <div class="acts"><button type="button" class="act" data-scoutwork="${esc(p.id)}" ${why ? `disabled title="${esc(why)}"` : ""}>${beacon ? "Service the beacon · 1D hours" : `Keep watch · ${m.watch} days`}</button></div>
       <p class="note">${beacon ? "Average (8+) Electronics or Mechanic, EDU, by the best aboard; a failure costs the hours, and it can be tried again." : `Report the watch at a ${p.station ?? "scout"} base afterwards.`}</p>`;
   }).join("");
-  return courtHtml + eventHtml + searchHtml + scoutHtml;
+  // Jobs done on foot here (sitejobs.ts): how to get there, and going in.
+  const siteHtml = sitesHere(g).map((p) => {
+    const s = p.mission.site, b = bodyByKey(bodies, s.body), why = siteStop(g, S.crew, p, bodies), out = siteLanding(p), there = !why;
+    if (!b) return "";
+    if (s.from === "wild" && !out) void findLanding(p, b, system);
+    const way = there || g.ship.raid || trip ? "" : s.from === "orbit" ? go({ mode: "orbit", body: b.key }, `Go into orbit round ${esc(b.name)}`)
+      : s.from === "wild" ? (out ? go(out, `Land out near ${esc(s.name)} (${TARGET_NAME[out.spot!.target]})`) : `<p class="note">Looking for somewhere near it to set down.</p>`)
+      : `${canLand(b) ? go({ mode: "landed", body: b.key }, `Land at ${esc(b.name)} starport`) : ""}${highport ? go({ mode: "docked", body: "highport" }, `Dock at ${esc(highport.name)}`) : ""}`;
+    return `<h3 class="mission-head">${esc(p.mission.text)}: ${esc(s.name)}</h3>
+      <p class="m">${possessive(esc(p.who))} job, on foot${s.from === "orbit" ? ", from alongside it in orbit" : s.from === "wild" ? `, out in the wilds of ${esc(b.name)}` : `, from ${possessive(esc(b.name))} starport`}.</p>
+      ${way}
+      <div class="acts"><button type="button" class="act" data-site-plan="${esc(p.id)}" ${why ? `disabled title="${esc(why)}"` : ""}>Choose who goes</button></div>`;
+  }).join("");
+  return courtHtml + eventHtml + searchHtml + scoutHtml + siteHtml;
 }
 
 /** An Admiral's favour held in the court's polity (favours.ts, honours.ts): the button that has the case quashed. */
@@ -124,6 +142,7 @@ function quashHtml(g: GameState, u: Chart["u"], underWay: boolean): string {
 /** Their buttons, and the SOS's. */
 export function wireEvents(side: HTMLElement, c: Chart): void {
   const { u, here } = c;
+  for (const b of side.querySelectorAll<HTMLButtonElement>("button[data-site-plan]")) b.addEventListener("click", () => planSite(b.dataset.sitePlan!));
   for (const b of side.querySelectorAll<HTMLButtonElement>("button[data-scoutwork]")) b.addEventListener("click", () => {
     did(startWork(S.game!, S.crew, b.dataset.scoutwork!, c.system, c.bodies), (r) => {
       // Only waiting, as a sweep is: started fast-forwarded.

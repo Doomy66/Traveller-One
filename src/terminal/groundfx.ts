@@ -5,13 +5,14 @@
  */
 import type { Fighter, Fx } from "../shared/ground/fight";
 import { inAir, METRES, OPEN, WALL, type Field } from "../shared/ground/field";
+import { mixedUnit } from "../shared/seeded";
 import { line, metres } from "../shared/ground/sight";
 
 /** One to draw: when it starts and how long it lasts, ms; whether it is ours; the squares a blast reached. */
 export interface Shown extends Fx { start: number; lasts: number; ours: boolean; /** Whoever fired is out of our sight: only the last of it is seen. */ unseen: boolean; reach: number[] }
 
 /** Somebody to draw: where, in what colour and with what on them; `ring` for whose turn it is or the target, `hollow` where one was last seen, `gone` out of the fight. */
-export interface Mark { f: Fighter; at: number; fill: string; text: string; ring?: string; hollow?: true; gone?: true; small?: boolean }
+export interface Mark { f: Fighter; at: number; fill: string; text: string; ring?: string; hollow?: true; gone?: true; small?: boolean; /** What ours is called, and the colour they wear, to tell them apart by; the chance of hitting an enemy. */ name?: string; band?: string; odds?: string }
 /** Every edge between two squares of a level that is a wall or a door, once: its ends in squares, what it is (WALL, or a door's id), and the squares either side (-1 for none). */
 export interface Edge { x0: number; y0: number; x1: number; y1: number; what: number; a: number; b: number }
 export function edgesOn(f: Field, level: number): Edge[] {
@@ -47,6 +48,72 @@ export function staged(f: Field, shut: Parameters<typeof line>[1], news: readonl
   }
   return out;
 }
+/** What a shot or a blast left on the floor, or on a wall (`wall`: which way it faces): where, in squares, how big, and when it was made. A blast's goes no further than the blast did. */
+export interface Scar { level: number; x: number; y: number; r: number; burn: boolean; at: number; wall?: [number, number]; reach?: number[] }
+/** Where a shot that missed goes: past its mark to one side, into a wall or down to the floor a few metres on. */
+function strays(f: Field, shut: Parameters<typeof line>[1], x: Shown, jitter: number): Pick<Scar, "x" | "y" | "wall"> | null {
+  const a = f.squares[x.from]!, b = f.squares[x.to]!, far = Math.hypot(b.x - a.x, b.y - a.y);
+  if (!far) return null;
+  const ux = (b.x - a.x) / far, uy = (b.y - a.y) / far, side = missedBy(x) * 0.36 + jitter, STEP = 0.08;
+  let px = b.x + 0.5 - uy * side, py = b.y + 0.5 + ux * side, at = f.at(b.level, Math.floor(px), Math.floor(py));
+  if (at < 0) return null;
+  const stopped = (j: number) => { const e = j < 0 ? WALL : f.between(at, j); return e !== OPEN && !(e >= 0 && shut.open[e]); };
+  for (let gone = 0; gone < 2.6 + jitter * 3; gone += STEP) {
+    const nx = px + ux * STEP, ny = py + uy * STEP, cx = Math.floor(nx) - Math.floor(px), cy = Math.floor(ny) - Math.floor(py), open = f.rooms[f.squares[at]!.room]!.open;
+    if (cx) { const j = f.at(b.level, Math.floor(nx), Math.floor(py)); if (stopped(j)) return j < 0 && open ? null : { x: cx > 0 ? Math.floor(nx) : Math.floor(px), y: py, wall: [-cx, 0] }; at = j; }
+    if (cy) { const j = f.at(b.level, Math.floor(nx), Math.floor(ny)); if (stopped(j)) return j < 0 && open ? null : { x: nx, y: cy > 0 ? Math.floor(ny) : Math.floor(py), wall: [0, -cy] }; at = j; }
+    px = nx; py = ny;
+  }
+  return { x: px, y: py };
+}
+/** The marks one leaves behind it. */
+export function scarsOf(f: Field, shut: Parameters<typeof line>[1], x: Shown): Scar[] {
+  if (inAir(f, x.to) || x.how === "stun" || x.how === "thrown" || x.how === "blow" || x.how === "rocket") return [];
+  const b = f.squares[x.to]!, at = x.start + x.lasts * 0.6, level = b.level;
+  if (x.how === "blast") return [{ level, x: b.x + 0.5, y: b.y + 0.5, r: (x.blast! / METRES) * 0.6, burn: true, at, reach: x.reach }];
+  if (x.hit) return x.how === "plasma" ? [{ level, x: b.x + 0.5, y: b.y + 0.5, r: 0.8, burn: true, at }] : [];
+  const n = x.how === "pellets" ? 5 : Math.min(6, x.rounds ?? 1), spread = x.how === "pellets" ? 0.4 : n > 1 ? 0.55 : 0;
+  return Array.from({ length: n }, (_, i) => strays(f, shut, x, (mixedUnit(`${x.start}|${i}`) - 0.5) * spread)).flatMap((p) => (p ? [{ ...p, level, r: x.how === "plasma" ? 0.7 : x.how === "laser" ? 0.16 : 0.07, burn: x.how === "laser" || x.how === "plasma", at }] : []));
+}
+/** One drawn on the deck. `X` and `Y` turn squares into the canvas's pixels, `k` to a square. */
+export function drawScar(c: CanvasRenderingContext2D, s: Scar, X: (x: number) => number, Y: (y: number) => number, k: number, f: Field): void {
+  const x = X(s.x), y = Y(s.y), r = Math.max(1.5, s.r * k);
+  c.save();
+  if (s.reach) { c.beginPath(); for (const i of s.reach) { const q = f.squares[i]!; c.rect(X(q.x), Y(q.y), k + 0.5, k + 0.5); } c.clip(); }
+  if (s.burn) {
+    const g = c.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, "rgba(6, 5, 4, 0.9)"); g.addColorStop(0.5, "rgba(14, 10, 8, 0.65)"); g.addColorStop(1, "rgba(20, 14, 10, 0)");
+    c.fillStyle = g; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill();
+    // Streaks thrown out from the middle of a blast.
+    if (s.reach) { c.strokeStyle = "rgba(8, 6, 5, 0.4)"; c.lineCap = "round"; for (let n = 0; n < 16; n++) { const u = mixedUnit(`${s.x}|${s.y}|${n}`), v = mixedUnit(`${s.x}|${s.y}|${n}v`), a = (n + u) * (Math.PI / 8); c.lineWidth = Math.max(1, k * (0.05 + 0.1 * v)); c.beginPath(); c.moveTo(x + Math.cos(a) * r * 0.45, y + Math.sin(a) * r * 0.45); c.lineTo(x + Math.cos(a) * r * (0.8 + 0.5 * v), y + Math.sin(a) * r * (0.8 + 0.5 * v)); c.stroke(); } }
+  } else { c.fillStyle = "rgba(210, 215, 220, 0.45)"; c.beginPath(); c.arc(x, y, r * 1.5, 0, 7); c.fill(); c.fillStyle = "#050506"; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); }
+  c.restore();
+}
+
+/** The way somebody would go if they were sent: its squares, how many of its steps they can do this turn, what it comes to in a few words, and whether they would be covered at the end of it. */
+export interface Trace { way: number[]; reach: number; text: string; safe: "none" | "some" | "all" | "empty" }
+const SAFE = { none: "#ff8a7a", some: "#ffc96b", all: "#7dffb0", empty: "#e8f2f8" } as const;
+/** It drawn over the deck: `place` as drawFx's, `k` a square's size there. */
+export function drawTrace(c: CanvasRenderingContext2D, t: Trace, k: number, place: (i: number) => [number, number] | null): void {
+  const at = t.way.map(place), run = (from: number, to: number) => { c.beginPath(); let on = false; for (let i = from; i <= to; i++) { const p = at[i]; if (!p) { on = false; continue; } if (on) c.lineTo(...p); else c.moveTo(...p); on = true; } c.stroke(); };
+  c.save(); c.lineCap = c.lineJoin = "round";
+  for (const [wide, dark] of [[5, true], [2.5, false]] as const) {
+    c.lineWidth = wide; c.setLineDash([]); c.strokeStyle = dark ? "rgba(2, 6, 12, 0.7)" : "#b8ff5c"; run(0, t.reach);
+    if (t.reach < t.way.length - 1) { c.setLineDash([2, 6]); c.strokeStyle = dark ? "rgba(2, 6, 12, 0.5)" : "rgba(214, 232, 245, 0.75)"; run(t.reach, t.way.length - 1); }
+  }
+  c.setLineDash([]);
+  const end = at[t.reach];
+  if (end) {
+    const r = Math.max(5, Math.min(12, k * 0.3)), colour = SAFE[t.safe];
+    c.lineWidth = 2.5; c.strokeStyle = colour; c.fillStyle = "rgba(2, 6, 12, 0.6)"; c.beginPath(); c.arc(end[0], end[1], r, 0, 7); c.fill(); c.stroke();
+    c.font = "600 12px Segoe UI, sans-serif"; c.textAlign = "center"; c.textBaseline = "middle";
+    const w = c.measureText(t.text).width + 14, y = end[1] + r + 15;
+    c.fillStyle = "rgba(2, 6, 12, 0.88)"; c.strokeStyle = colour; c.lineWidth = 1; c.beginPath(); c.roundRect(end[0] - w / 2, y - 10, w, 20, 5); c.fill(); c.stroke();
+    c.fillStyle = colour; c.fillText(t.text, end[0], y + 0.5);
+  }
+  c.restore();
+}
+
 /** When the last of them is over. */
 export const doneBy = (list: readonly Shown[]): number => list.reduce((t, x) => Math.max(t, x.start + x.lasts), 0);
 

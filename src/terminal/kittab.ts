@@ -2,7 +2,7 @@
 import type { CrewMember, Outfit } from "../shared/crew";
 import type { GameState } from "../shared/game";
 import { armouryTons, bannedAt, buyKit, buyOwn, issue, served, outfitOf, ownCash, priceAt, saleAt, sellKit, sellOwn, shopAt, type Issue, type Issued, type Source } from "../shared/ground/locker";
-import { counted, KIND_NAMES, LASER_SIGHT, listed, lockerItem, magOf, owned, THINGS, type Kind, type Thing } from "../shared/ground/things";
+import { counted, KIND_NAMES, LASER_SIGHT, listed, lockerItem, magOf, owned, SUPPRESSOR, suppressible, THINGS, type Kind, type Thing } from "../shared/ground/things";
 import { ARMOURY_CREW_A_TON, ARMOURY_MARINES_A_TON, armoury, armouryStock, armourOf, canCarry, COMBAT_DRUGS, diceText, GRAV_BELT, MEDIKIT, weaponOf, weightOf, type Kit } from "../shared/ground/kit";
 import { skillWith, wears } from "../shared/ground/people";
 import { writeCrew } from "../shared/crewstore";
@@ -40,7 +40,7 @@ const mark = (x: Issued, id: string | undefined): string => { const f = id && x.
 /** What they carry, as a line of the table. */
 function kitLine(x: Issued): string {
   const { kit } = x, spare = (id: string) => (kit.spare[id] ? ` (${kit.spare[id]} spare${x.from[id] === "own" ? mark(x, magOf(id)) : ""})` : "");
-  return [...kit.arms.map((c) => `${esc(nameOf(c.weapon))}${mark(x, c.weapon)}${c.sight ? " (sight)" : ""}${spare(c.weapon)}`), ...Object.entries(kit.grenades).map(([id, n]) => `${n} × ${esc(nameOf(id))}${mark(x, id)}`), kit.medikit ? `${esc(nameOf(kit.medikit))}${mark(x, kit.medikit)}` : "", kit.drugs ? `${esc(nameOf(COMBAT_DRUGS))}${mark(x, COMBAT_DRUGS)}` : "", kit.belt ? `${esc(nameOf(GRAV_BELT))}${mark(x, GRAV_BELT)}` : ""].filter(Boolean).join(", ") || "unarmed";
+  return [...kit.arms.map((c) => `${esc(nameOf(c.weapon))}${mark(x, c.weapon)}${c.sight || c.quiet ? ` (${[c.sight ? "sight" : "", c.quiet ? "suppressor" : ""].filter(Boolean).join(", ")})` : ""}${spare(c.weapon)}`), ...Object.entries(kit.grenades).map(([id, n]) => `${n} × ${esc(nameOf(id))}${mark(x, id)}`), kit.medikit ? `${esc(nameOf(kit.medikit))}${mark(x, kit.medikit)}` : "", kit.drugs ? `${esc(nameOf(COMBAT_DRUGS))}${mark(x, COMBAT_DRUGS)}` : "", kit.belt ? `${esc(nameOf(GRAV_BELT))}${mark(x, GRAV_BELT)}` : ""].filter(Boolean).join(", ") || "unarmed";
 }
 const loadOf = (m: CrewMember, kit: Kit) => { const has = weightOf(kit), can = canCarry(physOf(m), m); return { has, can, over: has > can }; };
 
@@ -116,6 +116,7 @@ function memberHtml(m: CrewMember, iss: Issue, cash: number): string {
       <div>${i ? `<button type="button" class="small" data-kit-first="${id}" title="In hand as a fight begins">Draw first</button>` : `<span class="m">In hand</span>`}
       ${w.magazine && w.reload ? `<span class="m">Spare magazines</span> ${step("mag", id, spare, !!iss.free[magOf(id)], bought > 0)}` : ""}
       ${w.range && (c.sight || iss.free[LASER_SIGHT]) ? `<label><input type="checkbox" data-kit-sight="${id}"${c.sight ? " checked" : ""}> Laser sight</label>` : ""}
+      ${suppressible(id) && (c.quiet || iss.free[SUPPRESSOR]) ? `<label title="Its shots are heard no farther than a scuffle"><input type="checkbox" data-kit-quiet="${id}"${c.quiet ? " checked" : ""}> Suppressor</label>` : ""}
       <button type="button" class="small" data-kit-drop="${id}">Put back</button></div></li>`; }).join("")}</ul>` : `<p class="note">None: fists.</p>`}
     ${arms.length ? `<label class="row">Add <select data-kit-add>${opt("", "Choose…", true)}${arms.map((t) => opt(t.id, `${t.name}: ${weaponText(t.id)}, skill ${dm(t.id)} (${source(t.id)})`)).join("")}</select></label>` : ""}
     ${bombs.length ? `<h4>Grenades</h4><ul class="kit-arms">${bombs.map((t) => `<li>${esc(t.name)} <span class="m">${esc(weaponText(t.id))}</span> <div>${step("bomb", t.id, kit.grenades[t.id] ?? 0, mine.filter((y) => y === t.id).length > (kit.grenades[t.id] ?? 0) || !!iss.stock[t.id] || !!iss.free[t.id], !!kit.grenades[t.id])}</div></li>`).join("")}</ul>` : ""}
@@ -157,6 +158,7 @@ export function wireKit(b: HTMLElement, side: HTMLElement, g: GameState, here: W
     else if (d.kitMedikit !== undefined) change(({ medikit: _m, ...o }) => (v ? { ...o, medikit: v } : o));
     else if (d.kitBelt !== undefined) change(({ belt: _b, ...o }) => (el.checked ? { ...o, belt: true } : o));
     else if (d.kitDrugs !== undefined) change(({ drugs: _d, ...o }) => (el.checked ? { ...o, drugs: true } : o));
+    else if (d.kitQuiet) change((o) => ({ ...o, quiet: el.checked ? [...(o.quiet ?? []), d.kitQuiet!] : (o.quiet ?? []).filter((x) => x !== d.kitQuiet) }));
     else if (d.kitSight) change((o) => ({ ...o, sights: el.checked ? [...(o.sights ?? []), d.kitSight!] : (o.sights ?? []).filter((x) => x !== d.kitSight) }));
   });
   side.addEventListener("click", (e) => {

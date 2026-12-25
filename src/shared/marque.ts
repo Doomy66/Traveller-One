@@ -59,9 +59,8 @@ import { booked } from "./books";
 import { contractWith, safeConductAt } from "./missions";
 import { atCorsairBase } from "./corsair";
 import { corsairsHear, corsairsLike } from "./corsairstanding";
+import { ENEMIES } from "./polity";
 
-/** Who grants letters against whom (authority ids: law.ts authorityOf). */
-export const ENEMIES: Readonly<Record<string, readonly string[]>> = { Im: ["Zh", "Sw"], Sw: ["Im", "Da"], Da: ["Sw"], Zh: ["Im"] };
 /** The fee, paid on asking (the user's, 15 December 2026: ten times the Cr50,000 it was). */
 export const MARQUE_FEE = 500_000;
 /**

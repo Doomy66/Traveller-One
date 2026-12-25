@@ -255,6 +255,7 @@ p.spent button.small[disabled] { opacity: 1; }
 /* Buttons side by side: each as wide as its label. */
 .acts { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 .acts .act { width: auto; flex: 0 1 auto; margin-top: 8px; }
+.acts:has([data-site-plan]) { margin-bottom: 12px; }
 .inline-row { display: flex; gap: 6px; align-items: center; margin: 4px 0; }
 .view canvas { touch-action: none; }
 
@@ -745,6 +746,10 @@ table.books tbody.shut tr.sect .caret::before { content: "\25B8"; }
 .ground-team .mark { display: inline-block; min-width: 20px; padding: 0 3px; box-sizing: border-box; border-radius: 9px; background: #5fd4ff; color: #02060c; font-size: 11px; line-height: 16px; text-align: center; }
 .ground-team .them .mark { background: #ff8a7a; }
 .ground-team .m, .ground-goers .m { color: var(--dim); font-size: 11px; }
+.ground-team .band { display: inline-block; width: 6px; height: 12px; border-radius: 2px; margin-left: 5px; vertical-align: -1px; }
+.act kbd, button.small kbd, .ground-key kbd { margin-left: 6px; padding: 0 4px; border: 1px solid currentColor; border-radius: 3px; font: 600 9px "Segoe UI", system-ui, sans-serif; opacity: 0.65; }
+.ground-key kbd { margin: 0; }
+.panel h3 button.small, .side h3 button.small { margin-left: 8px; }
 .ground-left { margin: 4px 0 8px; }
 .ground-foot { display: flex; gap: 8px; margin-top: 12px; }
 .ground-key { position: absolute; top: 8px; right: 10px; width: 196px; margin: 0; padding: 8px 10px; list-style: none; font-size: 11px; color: var(--dim); background: rgba(2, 6, 12, 0.75); border: 1px solid var(--line); border-radius: 4px; max-height: calc(100% - 34px); overflow: auto; }

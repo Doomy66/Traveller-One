@@ -23,7 +23,7 @@ import { missionText, crimeOf, lateDelivery, reportsAt, regularOf, type Patron }
 import { SALVAGE_SHARE, salvageOf, goalsPay, goalsEarned, hourText, contractWith, cargoWorth, cargoInHer, type Goal } from "../shared/missions";
 import { goalsOf, handInOf, heldFor, missionComplete, reportHere, reportLate, reportPay, captivesOf, rescuedOf, uncovered, fitToMove, besideBlock, wreckOf, neverMoved, TOO_FAR, HER_FAULT, targetWhere, scoutWord } from "../shared/missionplay";
 import { letterCoversStop, prizeCrewFrom } from "../shared/marque";
-import { authorityOf, honourTitle, lawNow, officialName } from "../shared/law";
+import { authorityOf, honourTitle, lawNow, officialName, powerName } from "../shared/law";
 import { honourOf } from "../shared/honours";
 import { isGone } from "../shared/traffic";
 import type { CrewMember } from "../shared/crew";
@@ -127,6 +127,8 @@ export function missionViews(c: MissionContext) {
     const m = p.mission, k = crimeOf(m);
     if (!k) return "";
     const what = k === "smuggling" ? "A crime: smuggling. The goods would not pass a search: found, they are seized and the captain goes before the court."
+      : k === "theft" ? "A crime: theft. Unseen, nobody is the wiser. Once the alarm is given it is reported, and we may be known again."
+      : k === "raid" ? `A crime to ${powerName(m.site!.enemy!)}, not to those who ask it. Once the alarm is given it is reported there.`
       : `A crime: ${k}. An attack on a lawful ship is reported if she gets word out, survives to tell it or other ships see it.`;
     const covered = k === "piracy" ? coveredStops(p) : [];
     const letter = covered.length ? ` Our letter covers her at ${covered.join(" and ")}: no crime there, with the transponder on, and she can be taken as a prize.` : "";

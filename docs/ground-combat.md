@@ -117,6 +117,18 @@ Core Rulebook 2022 unless said.
 27. **Grav belts.** The book gives the speed and the skill, not the height. Whoever goes up is 15 metres up, and sees over everything but what is close behind our ship or the block. There
     is no cover up there, and rocks and crates are none against somebody above. Going up or coming down is a Minor Action. A belt sets down
     whoever passes out in it. Only out of doors, and only ours have them.
+28. **Who holds a place.** The book doesn't say, so it goes by the job's grade (below). Those we kill are not made up. Untrained people have the book's DM-3.
+29. **On their guard.** Once the alarm has been given at a place they are ready for us for 14 days.
+30. **What the law hears.** Nothing, if we are never seen and hurt nobody. If somebody was hurt but nobody living saw us, it is reported with nobody to name. Otherwise it is reported as an attack is (Companion pp69-77): circumstances -4 if nobody was hurt, -2 if somebody was, 0 or worse once anybody is dead. We are named if one of ours was left
+    there, or on 2D 8+ because somebody knew our faces.
+31. **Somewhere to land.** The most level dry ground of forty points looked at, always the same for the same place. The Pilot check is the ordinary one for landing in the wilds.
+32. **Who knows.** There is no alarm for the whole place. Each of theirs knows only what they see, hear or are told; the rest have no turns and carry on with their rounds or their sleep. A gunshot or a grenade is heard by all.
+    A blow, a grapple, a stunner or a gun with a suppressor is heard within 9 metres by a way with no shut door in it, and seen by anybody with a line to either of them.
+33. **Calling for help** takes a whole turn, and nobody held in a grapple can do it. Guards, soldiers, marines, elite troops and the corsairs at their base have radios, and one call tells everybody. The others can shout, to 30 metres.
+34. **Taking somebody down.** An attack on somebody who has noticed nothing gets no reaction, and goes where their armour doesn't cover (the Companion's called shot, p55, at its DM-2), unless they are in a sealed suit.
+    The Companion's Knockout Blow (p50) counts for these attacks only: all their END gone at one blow puts them out. A shot counts as fully aimed. Whoever makes the attack acts first, then Initiative with the ambush DMs.
+35. **Quiet again.** Once everybody who knew is down there are no more turns. Any left unconscious or stunned are tied up, and don't come round.
+36. **Bodies.** One of theirs with a clear line to one of their own on the floor raises the alarm: for certain within ten metres, farther off on a Recon check (8+), once. A body is dragged at half speed.
 
 An armoury holds a cutlass, a club, a snub pistol, a laser pistol (a stunner below its Tech Level), and cloth armour (a jack
 below that). Each marine aboard can have a gauss rifle too, or an accelerator rifle below TL12 (High Guard p58). A ton of it serves 25 of the
@@ -134,8 +146,8 @@ Not in yet: dragging somebody held in a grapple, a weapon in each hand and getti
 Sensors, Combat training, On foot. It is played from above, one of ours at a time, or left to the computer. The game's clock
 stops for it and nothing in it is kept.
 
-- **Where.** Our ship or any design with a floor plan. A plan is refused, saying why, if the bridge can't be reached or less than 60% of
-  it can.
+- **Where.** Our ship, any design with a floor plan, or one of the places below. A ship's plan is refused, saying why, if the bridge can't be
+  reached or less than 60% of it can.
 - **Objectives.** Take the bridge, take engineering, clear the ship, repel boarders. A room is taken when a round ends with one side
   in it and nobody on the other able to fight there.
 - **Enemies.** A merchant's crew, ship's security, rebels, pirates or marines, from skill 0 to 3, 1 to 12 of them. The character
@@ -143,6 +155,61 @@ stops for it and nothing in it is kept.
 - **Us.** Whoever is fit, as they are fitted out on Admin's Kit page, or as if the ship had an armoury.
 - **The deck.** A key says what each symbol is. A room is named once one of ours has seen into it. On our own ship, or when
   we are the ones aboard, all of them are named from the start.
+
+### Places that aren't ships
+
+The user's, 25 December 2026, for naval raids and the like. Each has its own layout, turned about and furnished afresh each time, and two rooms worth
+taking. They are laid out in src/shared/ground/places.ts, with the builder the corsair bases use (build.ts).
+
+| Place | Levels | Worth taking |
+| --- | --- | --- |
+| Science labs | 2 | The main laboratory underground, the security office |
+| Shopping mall | 2 | The security office, the jeweller's |
+| Residential area: six houses on a street | 2 | The safe house, a living room |
+| Offices | 3 | The director's office, the computer room |
+| Secret base: a weather station among rocks | 3 | The control room, the power plant |
+| Rich estate | 3 | The study, the vault in the cellar |
+| Compound: huts in a walled yard | 1 | The command post, the armoury |
+| Ruins, above and below ground | 2 | The tomb, the treasury |
+| Space station | 3 | The control room, the power plant |
+| Highport, class A to D | 3 | Traffic control, the power plant |
+| Downport, class A to D | 2 | The control tower, the power plant |
+| Downport, class E, and no port (X) | 1 | The beacon hut and the port officer's; an old survey hut |
+
+- The better the port, the more berths, shops and yards. None is to scale: High Guard (p69) gives a class A port 100,000 tons of docking.
+- The station and the highports use High Guard's rules for fighting aboard ship. The rest are open ground and buildings, by Core's.
+- Grav belts work at the secret base, the compound, the ruins and the E and X landing grounds. The others have upper floors where the sky would be.
+- Jobs use the labs, the mall, the houses, the offices, the secret base, the estate, the compound, the ruins and the station (below). The ports are for practice only.
+
+## Jobs on foot
+
+The user's picks 1a to 5a, 25 December 2026 (src/shared/sitejobs.ts, ground/siteraid.ts). A job names a place on or round a world within two jumps. Fly to that world and Piloting says how to
+get to the place and has a **Choose who goes** button. From there it is fought as a raid on a corsair base is: in unseen if we can, then fight, then back.
+
+| Job | From | Places | Begun from | A crime? |
+| --- | --- | --- | --- | --- |
+| Raid | The Navy (rows 10, 14 and 20 of its table) | Secret base, compound, labs, space station | A landing out near it; the station, from orbit | Not in the Navy's own space, against rebels, gunrunners and smugglers. In another power's space, yes, to that power, unless our letter of marque covers it |
+| Steal something | A patron who rolls 15, or half the time 14 or 21 | Estate, offices, mall, labs | The starport | Yes. An official's job brings a pardon |
+| Free a captive | A patron who rolls 24 or 64, a third of the time | Houses, estate, compound | The starport; the compound, a landing out near it | No |
+| Explore a ruin | A patron who rolls 54; the Scouts at 12, half the time | Ruins | A landing out near them | No |
+
+- **A raid** is won as a corsair base is: end a round in the room named with nobody of theirs able to stop us, or beat them all. Their leader, if alive, goes in the brig and pays extra.
+- **The others** are for something, or somebody, to be brought away. Whoever of ours gets to the room first, with nobody there to stop them, has it. It must then get back to the way in. If they fall it stays where
+  they fell until another of us reaches it. Get clear unseen and nobody ever knows; guards taken down on the way are found later, and put the place on its guard.
+- **The same place** on the same world always has the same layout.
+- **How hard it is** (the user's picks 1a to 5a, 25 December 2026; sitejobs.ts `HELD` and `ARMED`, ground/strength.ts). Each job has a grade, said in the offer:
+
+| Grade | Who holds it | Skill | Pay | A crew it suits |
+| --- | --- | --- | --- | --- |
+| Lightly guarded | 2 or 3 toughs, pistols and clubs, no armour | Untrained | A third | 3 with skill 0, pistols and old cloth |
+| Guarded | 4 to 6: guards, kidnappers, looters, rebels or smugglers, armed as such | 0 or 1 | As it was | 5 with skill 1, submachine guns and cloth |
+| Strongly guarded | 8 to 12 in cloth with assault rifles and laser carbines, or 6 to 8 of another navy's marines in combat armour | 1, sometimes 2 | Double | 7 with skill 2, gauss rifles and TL12 vacc suits |
+| Guarded like a fortress | 10 to 14 elite troops: gauss rifles, combat armour, one of them perhaps in battle dress with a plasma gun | 2, sometimes 3 | Four times | 8 with skill 3 in combat armour, two in battle dress |
+
+  One in five of theirs, and their leader, is a level better. The offer is at our own grade four times in six, one easier once and one harder once. Our grade is our strength when the offer is made: the best eight who could go, with
+  one left aboard, by the best of their skill and weapon and their armour. A job keeps its grade whatever we hire or buy afterwards. Another power's bases are only offered from strongly guarded up.
+  Tested with both sides played by the game and the guards alerted, those four crews win 100%, 95%, 75% and 73% at their own grade, and about none to one in six a grade above. Corsair bases don't go by this.
+
 
 ## Boarding
 
@@ -163,7 +230,7 @@ From Piloting, once down on the landing field of a base we have found. If they h
 
 - **The ground.** The Drinaxian Companion's worked example (pp82-89): a landing field among rocks, a small entry block, and the base underground on two levels.
   Each base has a layout of its own, always the same. Where a world has no air, whoever goes out needs a sealed suit. Gravity is the world's.
-- **Slipping off the ship.** If they take us for a customer there are no turns until we are seen or strike. Strike first and it is the book's ambush
+- **Slipping off the ship.** If they take us for a customer there are no turns until we are seen or strike. Take guards down one at a time with nobody the wiser (house rules 32 to 36), or strike first at all of them and it is the book's ambush
   (p73): DM+6 to our Initiative and DM-6 to theirs, for the first round. If they know us for an enemy, they are ready.
 - **Winning.** End a round in the power plant with nobody of theirs able to stop us, or beat them all. We can go back aboard at any time. Whoever doesn't get back is lost.
   Left to themselves, ours fall back once half are down.
@@ -211,10 +278,11 @@ Each one works by itself and is tested before the next.
    of theirs is in reach, and morale makes them fall back, run or give up. Six people attacking a copy of themselves on the
    Farstrider's bridge win about one time in four: holding a room is still much the easier job.
 5. **Boarding.** Done. Ours and theirs, chosen each time: fight it out, or the quick rule as before.
-6. **On foot.** Raiding a corsair base is done, with moving unnoticed before the fight and grav belts. Still to come: other places on a planet, and
-   missions of their own. Coming in over open country from a landing in the wilds is set aside for now (the user's).
+6. **On foot.** Raiding a corsair base is done, with moving unnoticed before the fight and grav belts. Nineteen other places are built and can be fought in as practice,
+   and there are jobs that go to nine of them. Coming in over open country from a landing in the wilds is set aside for now (the user's).
 7. **3D.** Done. A switch on the fight's own view, between the view from above and 3D. The deck or the base with its walls cut down to be seen into,
-   everybody as their own figure in what they have on and with what they have in hand, and the same clicks and buttons. Both views show each shot,
+   everybody as their own figure in what they have on and with what they have in hand, and the same clicks and buttons. The way to a square, the odds against each enemy, keys, sounds, scorch marks, dropped
+   weapons and a close-up camera (which can be turned off) came after, at the user's pick. Both views show each shot,
    burst, miss, throw and blast. Somebody on a grav belt is shown 5 m up, not to scale. It is on the terminal, not in the bridge window: the orders are there.
 8. **Later.** A better fog of war with the ship's sensors behind it (the user's, 25 December 2026). Open country and weather, animals (pp84 on), vehicles, the Central Supply Catalogue's kit.
 

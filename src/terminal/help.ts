@@ -323,7 +323,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         carry: a search and rescue, a ship to intercept, a ship to escort, or pirates to stop. A naval base's Naval Intelligence offers
         anti-piracy work; a scout base's Scout Service surveys and searches for lost ships. Asking round at a corsair base's landing
         field turns up work for those outside the law: piracy, assassinations, smuggling, freight, data and passengers
-        carried, and searches for lost ships, taken and reported there. A criminal job (smuggling, piracy, murder)
+        carried, and searches for lost ships, taken and reported there. A criminal job (smuggling, piracy, theft, murder)
         carries a red skull and crossbones; hover it for what the crime means. A contact met at a base has its
         mark from the star map after their name: a red ★ for a naval base, an amber ▲ for a scout base (or a scout met at a naval base), a violet ◆ for a
         corsair base. Contacts lists them in group boxes:
@@ -346,6 +346,13 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         <li><b>The mission colour:</b> a mission's ships and places show in orange everywhere: on Piloting's and
         Sensors' plots and lists, on Astrogation's map (its systems outlined), and on the bridge HUD, where a goal met
         goes up as "Mission: ...". A mission's target can be told from innocent traffic.</li>
+        <li><b>Jobs on foot:</b> some jobs are at a place, not a ship. The Navy wants bases, compounds, laboratories and stations raided. Patrons want something stolen from an estate, offices, a mall or a
+        laboratory, somebody held brought out, or a ruin explored, and so now and then do the Scouts. In the system, Piloting says where to take the ship (the starport, a landing out near the place, or orbit)
+        and then has <b>Choose who goes</b>. Nobody expects us the first time, so we can slip in, and take guards down quietly on the way. In a raid, take the room named. In the others, get to what we came for and carry it, or bring them, back
+        to the way in: click there, then <b>Slip away</b>. If whoever has it falls, send another of us to where it lies. The offer says how hard it is: <b>lightly guarded</b> (two or three toughs), <b>guarded</b>, <b>strongly guarded</b> (a dozen or so soldiers or the like) or <b>guarded like a fortress</b>
+        (elite troops, one perhaps in battle dress). Most are about what we could manage when it is offered, by how many of us could go, how well they fight and what they have; some are a step easier or harder. The pay goes with it. Whoever doesn't get back is lost, unless nobody is left to stop us. Once the alarm
+        has been given they are ready for us for 14 days. A theft is a crime, and a raid on another power's base is one to that power: never seen and nobody hurt, nobody hears of it. Otherwise it is reported, worse for
+        anyone hurt or killed, but if nobody saw us nobody can name us.</li>
         <li><b>Search and rescue:</b> fly to the search area (shaded on Piloting; arriving, the map zooms in on it) and Search it from Piloting's panel, which fast-forwards the hours it takes:
         each sweep is an Average (8+) Electronics (sensors) check of 1D hours, covering a patch, or two on Effect 4+.
         Another ship may come to search too: a rival, shown in purple and labelled "rival", not in the mission's
@@ -542,8 +549,8 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         them, a gauss or accelerator rifle for each marine, and a stock of grenades and combat drugs. None of it can be sold.
         Rounds, grenades and drugs used in a fight are all back when it ends, so there is no need to buy more. Pick somebody to choose what they
         wear and carry; the first weapon on their list is in hand as a fight begins. <b>Share out the best aboard</b> does it for everybody.
-        Buy arms, armour, grenades, medikits and laser sights for the locker at a starport's shops, up to the world's Tech Level. Its Law Level bans some of them:
-        a black market contact sells those at double. A corsair base has no such law. What the ship sells fetches half its price. A suit
+        Buy arms, armour, grenades, medikits, laser sights and suppressors for the locker at a starport's shops, up to the world's Tech Level. Its Law Level bans some of them:
+        a black market contact sells those at double. A suppressor (TL8, Cr250) fits any slug thrower that isn't automatic. A corsair base has no such law. What the ship sells fetches half its price. A suit
         needs the Vacc Suit skill, and carrying more than STR and END in kilograms is DM−2 to everything bodily; worn armour counts a quarter.
         A grav belt (TL12) flies out of doors, with the Flyer (grav) skill: 55 metres to a Minor Action, over anything. Rocks and crates are no cover from somebody up there,
         and there is none up there either. The faster either flies, the harder both are to hit. It is
@@ -611,11 +618,16 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         corsair base, amber if not.</li>
         <li><b>Raiding a corsair base:</b> land on the field of a base you have found and press <b>Raid the corsair base</b> at Piloting. If
         they are already our enemies, Piloting offers a landing to raid it, and they are ready for us. If they take us for a customer, we can slip off the ship:
-        click where to go, with no turns until somebody sees us (their Recon against our Stealth) or we <b>Strike first</b>. Most of them will
+        click where to go, with no turns until somebody sees us (their Recon against our Stealth) or we strike. Most of them will
         be unarmed or asleep. Pick one person to go ahead, or everyone. Take the power plant on the lower level or beat them all, and the base is ours: stolen goods,
         cash, arms for the locker, the bounty on whoever gives up, and sometimes captives to free. Whoever doesn't get back aboard is lost unless we win. Their ships come 1D hours
         after the alarm, and the corsairs think 4 less of us, won or lost. A base we take stands empty for 2D+6 weeks: no market, yard or work there until others move in.
         Where there is no air, everyone who goes needs a sealed suit.</li>
+        <li><b>Taking out a guard quietly:</b> on a raid or a job on foot, get somebody beside a guard who hasn't noticed us. <b>Take down</b> then offers a blow or a grab, with the chance of its working
+        at once, and a shot from any distance with a stunner or a gun with a suppressor. If the guard drops, nobody else knows. If not, only that guard does: ours nearby usually act first, and then the guard spends
+        a turn calling for help. Guards, soldiers, marines, elite troops and corsairs have radios and tell everyone at once; the rest can only shout, to 30 metres. A guard held in a grapple can't call. An ordinary gunshot
+        tells the whole place; a blow, a struggle or a quiet shot only those within 9 metres with no shut door between, or who can see it. Anybody who comes across a body raises the alarm, so <b>Drag</b> it out of sight, at half speed.
+        <b>Strike first</b> is for attacking everybody at once.</li>
         <li><b>Corsair bases:</b> a scan with Effect 4+ finds a corsair base hidden on that body, if there is one (the
         book has them at class D, E and X ports). One that works with less says it was too rough to show a base,
         whether there is one or not. A base rumour reads "searched: none found" once every world and moon in its
@@ -666,10 +678,12 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         prize crew are aboard her. Looting a prize takes 1D hours.
         <b>Last fight</b> keeps the most recent fight's log.</li>
         <li><b>Combat training</b> sets up a practice fight of your choosing, and shows how ready the ship is to
-        fight. Nothing that happens in it counts. <b>On foot</b> fights it out on a ship's deck, seen from above: pick the
-        ship, what you are after, who the enemy are and who of ours goes. Click a square to walk there or an enemy to
+        fight. Nothing that happens in it counts. <b>On foot</b> fights it out on a ship's deck, or in one of nineteen other places
+        (laboratories, a mall, homes, offices, a secret base, an estate, a compound, ruins, a space station, and highports and downports of each class), seen from above: pick the
+        place, what you are after, who the enemy are and who of ours goes. Click a square to walk there or an enemy to
         aim at them, and use the buttons for the rest. You see only what your people can see, and a room is named once they have seen into it. <b>Key</b> says what the symbols are.
         <b>3D view</b> shows the same fight in 3D, with everybody as themselves: drag to move over the deck, right-drag (or Shift and drag) to turn, and the wheel zooms. <b>From above</b> goes back, and it opens next time as you left it.
+        Point at a square to see the way there, how many actions it takes and what cover it gives; each enemy in sight has the chance of hitting them beside their name. <b>Close-ups</b> brings the camera in on shots that tell.
         Everybody acts in Initiative order, ours and theirs alike: <b>Turn order</b> lists ours and any enemy in sight that way, those who have been this round dimmed. A stunned enemy can be taken
         prisoner by whoever is beside them. They have a leader and a breaking point: as their losses mount
         they fall back, run or give up. The game waits until the practice is ended.</li>
@@ -772,7 +786,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
   {
     id: "settings", title: "Settings", html: `
       <p><b>Preferences:</b> graphics, the bridge layout, how the crew are shown, the Jump Space style, fast-forwarding
-      trips and jumps, the terminal window, automatic payments, pooling the crew's benefits, lenient courts, and
+      trips and jumps, sound and how loud it is, the terminal window, automatic payments, pooling the crew's benefits, lenient courts, and
       whether the notices show the dice, and checking for a new version. A new game starts at medium graphics, with bills paid automatically and
       lenient courts.</p>
       <p><b>The game:</b> save, load or start a game, and change the ship and its quirks, the date and place, and the
@@ -808,6 +822,8 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         <li>On the bridge: <b>Q</b> graphics quality, <b>C</b> crew, <b>J</b> Jump Space styles, <b>H</b> frame rate,
         <b>F11</b> full screen.</li>
         <li>On Piloting's map: <b>S</b> the ship, <b>A</b> the whole system.</li>
+        <li>In a fight on foot: <b>N</b> next target, <b>S</b> shoot or strike, <b>B</b> burst, <b>A</b> aim, <b>T</b> strike, <b>R</b> reload,
+        <b>C</b> crouch or stand, <b>X</b> lie down, <b>E</b> end the turn, <b>V</b> change the view.</li>
       </ul>`,
   },
 ];

@@ -27,7 +27,7 @@ export const onFoot = (): boolean => foot;
 /** The Combat training sheet (Sensors): drawn when something on it changes, not on the panel's timer. */
 export function trainingHtml(): string {
   return `<h3 class="top">Combat training</h3>
-    <p><label class="inline"><input type="radio" name="tr-kind" value="ship" ${foot ? "" : "checked"}> Ship against ship</label> <label class="inline"><input type="radio" name="tr-kind" value="foot" ${foot ? "checked" : ""}> On foot, aboard a ship</label></p>
+    <p><label class="inline"><input type="radio" name="tr-kind" value="ship" ${foot ? "" : "checked"}> Ship against ship</label> <label class="inline"><input type="radio" name="tr-kind" value="foot" ${foot ? "checked" : ""}> On foot</label></p>
     ${foot ? groundSetupHtml() : shipTrainingHtml()}`;
 }
 function shipTrainingHtml(): string {

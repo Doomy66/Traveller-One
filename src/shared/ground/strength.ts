@@ -1,0 +1,31 @@
+/**
+ * How strong a party we could send out on foot, as somebody offering a job on foot sizes us up (the user's pick 1a,
+ * 25 December 2026): how many could go, how well they shoot or fight, and what they have on and in hand.
+ */
+import type { CrewMember } from "../crew";
+import type { GameState } from "../game";
+import { SHIP } from "../ship";
+import type { Grade } from "../sitejobs";
+import { armouryTons, issue } from "./locker";
+import { armourOf, weaponOf, type Kit } from "./kit";
+import { skillWith } from "./people";
+import { canGo } from "./practice";
+
+/** The most who are counted: a party's worth. */
+const PARTY = 8;
+/** One of them: 1 is skill 0 with a rifle and no armour. The best of what they carry, with the armour to stay on their feet. */
+export function worthOf(m: Pick<CrewMember, "skills">, kit: Kit): number {
+  const arms = kit.arms.map((c) => { const w = weaponOf(c.weapon), d = w.damage, hurt = d ? (d.destructive ? 35 * d.n : d.n * 3.5 + d.plus) + (w.traits.ap ?? 0) : 0, l = skillWith(m, c.weapon); return (hurt / 10.5) * (l < 0 ? 0.3 : 1 + l * 0.6) * (w.range ? 1 : 0.6); });
+  return Math.sqrt(Math.max(0.1, ...arms) * (1 + (armourOf(kit.armour)?.protection ?? 0) / 5));
+}
+/** A party's strength: numbers count for more than each of them alone, as they do in a fight. */
+export const strengthOf = (each: readonly number[]): number => { const top = [...each].sort((a, b) => b - a).slice(0, PARTY); return top.reduce((t, x) => t + x, 0) * Math.sqrt(top.length); };
+/** The strength from which each grade of job is a fair match (tuned on hundreds of fights: docs/ground-combat.md). */
+const FROM: readonly number[] = [0, 12, 40, 85];
+export const levelFor = (strength: number): Grade => FROM.reduce<Grade>((a, x, i) => (strength >= x ? (i as Grade) : a), 0);
+/** The grade of job our people are a match for now. Somebody has to stay with the ship. */
+export function jobLevel(g: GameState, crew: readonly CrewMember[]): Grade {
+  const fit = canGo(crew), had = issue(g.ship.locker, crew, SHIP.tl, armouryTons(), fit).of, aboard = crew.filter((m) => !m.dead && !m.away).length;
+  const each = fit.map((m) => worthOf(m, had.get(m)!.kit)).sort((a, b) => b - a);
+  return levelFor(strengthOf(each.slice(0, Math.max(1, aboard - 1))));
+}

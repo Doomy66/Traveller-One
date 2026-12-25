@@ -386,19 +386,21 @@ The book's 63, Protect a target (Core p93); it gives no fee.
   | --- | --- | --- |
   | 11 | Assassinate a target | Assassination |
   | 13 | Destroy a target | Assassination; anti-piracy from an anti-piracy patron (below) with a corsair base within 4 parsecs |
-  | 14 | Steal from a target | Targeted piracy, a cargo |
-  | 21 | Retrieve data or an object from a secure facility | Targeted piracy, a data packet (espionage) |
+  | 14 | Steal from a target | Targeted piracy, a cargo; half the time a theft on foot (docs/ground-combat.md, Jobs on foot) |
+  | 15 | Aid in a burglary | A theft on foot |
+  | 21 | Retrieve data or an object from a secure facility | Targeted piracy, a data packet (espionage); half the time a theft on foot |
   | 23 | Find a lost cargo | Search and rescue, the cargo |
-  | 24 | Find a lost person | Search and rescue, the crew |
+  | 24 | Find a lost person | Search and rescue, the crew; a third of the time somebody held is freed on foot |
   | 31-36 | The six transport jobs | As now |
   | 52 | Survey a planet | As now |
+  | 54 | Explore a ruin | On foot |
   | 55 | Salvage a ship | Search and rescue, the vessel |
   | 61 | Hijack a ship | Targeted piracy, the ship |
   | 63 | Protect a target | Anti-piracy, from an anti-piracy patron (below) with a corsair base within 4 parsecs; else an escort (rolled again after a 66) |
-  | 64 | Save a target | An escort; with none to be had, search and rescue, the crew |
+  | 64 | Save a target | An escort; with none to be had, as 24 |
   | 66 | It is a trap | As now: the job is rolled again, and a trap waits |
 
-  Still rolled again: the ground missions (frame, burgle, investigate, explore a ruin, capture a creature,
+  Still rolled again: the other ground missions (frame, stop a burglary, investigate, capture a creature,
   entertain a noble and the like).
 - **Espionage** is not a roll of its own: a mission rolled for 33 Spy, 45 Corporate Agent, 65 Agent of a Foreign
   Power or 66 Imperial Agent is briefed as espionage, its cargo a data packet or a person where it fits.
@@ -464,19 +466,19 @@ offers and running missions only (the user's pick 1a).
 
 | Total | Job | Total | Job |
 | --- | --- | --- | --- |
-| 3 or less | Sealed dispatch | 14 | Stop the pirates |
+| 3 or less | Sealed dispatch | 14 | Raid on foot |
 | 4 | Munitions | 15 | Escort a transport |
 | 5 | Agent or defector | 16 | Salvage a lost ship |
 | 6 | Quiet cargo | 17 | Hijack a ship |
 | 7 | Reconnaissance | 18 | Escort a transport |
 | 8 | Data packet | 19 | Hunt a renowned pirate |
-| 9 | Find a lost crew | 20 | Hijack a ship |
-| 10 | Seize a foreign agent | 21 | Escort a transport |
+| 9 | Find a lost crew | 20 | Raid on foot |
+| 10 | Raid on foot | 21 | Escort a transport |
 | 11 | Destroy a courier | 22 | Hunt a renowned pirate |
 | 12 | Hijack a ship | 23 | Hijack a ship |
 | 13 | Salvage a lost cargo | 24 up | Hunt a renowned pirate |
 
-Rows 17, 20 and 23 are meant for a commerce raid (a short letter against one enemy, prizes and a Navy fee); until
+Rows 10, 14 and 20 were a foreign agent, the pirates and a ship to destroy until 25 December 2026 (docs/ground-combat.md, Jobs on foot). Rows 17 and 23 are meant for a commerce raid (a short letter against one enemy, prizes and a Navy fee); until
 that is built they are hijacks. Old saves' closed bases become failures (a base closed until a date failed 84 days
 before it).
 

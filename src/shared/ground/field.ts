@@ -13,7 +13,7 @@ import { mixedUnit } from "../seeded";
 export const METRES = 1.5;
 
 /** Something on a square: whether it can be walked over (slowly) or not at all, seen over, and what it stops hidden behind (Core p78). */
-export interface Thing { what: string; solid: boolean; tall: boolean; protection: number; /** How high it stands, m, where somebody might look over it from the air. */ height?: number }
+export interface Thing { what: string; solid: boolean; tall: boolean; protection: number; /** How high it stands, m, where somebody might look over it from the air. */ height?: number; /** What it looks like in 3D, where that isn't plain from what it is and the room it is in (terminal/groundthings.ts): a kind of model, or the designer's piece. */ look?: string; /** Which way its back is, in quarter turns from north, where it matters. */ turn?: number }
 export interface Square { i: number; level: number; x: number; y: number; room: number; thing?: Thing }
 export interface Room { id: number; /** The plan's component ("bridge", "cargo", "~corridor"). */ kind: string; name: string; level: number; squares: number[]; /** Out of doors, or open to it, where there is nothing to breathe. */ airless?: true; /** Nothing overhead: somebody with a grav belt can go up. */ open?: true }
 /** A door or an iris valve (airtight: Core p162), the pairs of squares it stands between. `outer`: one side is outside. */
@@ -214,7 +214,7 @@ function furnish(f: Field, plan: FloorPlan): void {
   for (const p of plan.fixtures) {
     const way: boolean = joinsDecks(p);
     if (way || p.kind !== "symbol") continue;
-    const s = symbolById(p.symbol), t = thingFor(p.symbol);
+    const s = symbolById(p.symbol), a = thingFor(p.symbol), t = a && s ? { ...a, look: s.id } : null;
     if (!s) continue;
     const [w, h] = footprint(s, p.rotation);
     for (let x = Math.round(p.x); x < Math.round(p.x + w); x++) for (let y = Math.round(p.y); y < Math.round(p.y + h); y++) { const i = f.at(p.deck, x, y); if (i >= 0 && t) { drawn.add(f.squares[i]!.room); lay(i, t); } }

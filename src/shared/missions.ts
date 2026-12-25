@@ -5,7 +5,7 @@
  *
  * The book's Random Mission table decides (CRB p93), rolled again only where the ship still can't play it out:
  * 11 assassinate, 13 destroy a target (anti-piracy from an anti-piracy patron with a corsair base within 4 parsecs),
- * 14 steal from a target, 21 retrieve data (a data packet off a ship), 23 find a lost cargo, 24 find a lost person,
+ * 14 steal from a target, 15 aid in a burglary (sitejobs.ts, as 14 and 21 are half the time, and 24 and 64 a third), 21 retrieve data (a data packet off a ship), 23 find a lost cargo, 24 find a lost person, 54 explore a ruin (sitejobs.ts),
  * 55 salvage a ship, 61 hijack a ship, 63 protect a target (anti-piracy, as 13, or in port an escort: escort.ts), 64 save a target (in port an escort too, or a ship to find). Everything about
  * how they run is house rules, the user's, each marked in docs/missions.md.
  */
@@ -26,6 +26,7 @@ import { AU_KM } from "@planethex/gen/jump";
 import { SHIP } from "./ship";
 import { jobCourse, jobDays, jobSystems, reachOf } from "./route";
 import type { ContactKind } from "./traffic";
+import { siteMission, type Grade, type SiteJob, type SiteWork } from "./sitejobs";
 import { kindValue, kindTons, kindStats } from "./combat/targets";
 
 const round100 = (n: number) => Math.round(n / 100) * 100;
@@ -267,12 +268,14 @@ export interface Offerer {
   station?: "naval" | "scout" | "corsair";
   /** The kind of base they are met at, where it isn't their service's own: a scout at a naval base (bases.ts scoutsAtNaval). */
   berth?: "naval";
+  /** The grade of job on foot we are a match for (ground/strength.ts); not said where there are none to be had. */
+  level?: Grade;
   trap: boolean;
 }
 
 /** A mission of the new kinds, ready for a patron. */
 export interface NewMission {
-  kind: "rescue" | "target" | "anti";
+  kind: "rescue" | "target" | "anti" | "site";
   text: string;
   to: string;
   toName: string;
@@ -283,6 +286,7 @@ export interface NewMission {
   rescue?: Rescue;
   target?: TargetShip;
   anti?: AntiPiracy;
+  site?: SiteJob;
   official?: string;
   pardon?: boolean;
   spy?: "espionage" | "counter";
@@ -304,14 +308,18 @@ export function newMission(u: Universe, g: GameState, here: World, d: Dice, roll
   const spy = SPY.has(who.roll) ? "espionage" as const : COUNTER.has(who.roll) || who.station === "naval" ? "counter" as const : undefined;
   // A base we've found counts: what we know is ours, and the navy may still be looking for it (the user's, 6 December 2026).
   const baseNear = u.worlds.some((w) => parsecs(here, w) <= 4 && hasHiddenBase(w));
+  // On foot instead (sitejobs.ts): always for a burglary or a ruin, half the time for a theft, a third for somebody lost. None of the Navy's or the Scouts' (they have their own rows), nor a trap.
+  const foot = (does: SiteWork, on: number) => (who.trap || d.d6() < on ? null : onFoot(u, g, here, d, does, who));
   let m: NewMission | null = null;
   switch (roll) {
+    case 15: m = foot("steal", 1); break;
+    case 54: m = foot("explore", 1); break;
     case 11: m = anti ? targetMission(u, g, here, d, "pirate", who) : spy && d.d6() <= 3 ? targetMission(u, g, here, d, "person", who) : targetMission(u, g, here, d, "destroy", who); break;
     case 13: m = anti && baseNear ? antiMission(u, g, here, d, who) : targetMission(u, g, here, d, spy ? "person" : "destroy", who); break;
-    case 14: m = targetMission(u, g, here, d, spy ? "data" : d.d6() <= 2 ? "cargo+destroy" : "cargo", who); break;
-    case 21: m = targetMission(u, g, here, d, "data", who); break;
+    case 14: m = foot("steal", 4) ?? targetMission(u, g, here, d, spy ? "data" : d.d6() <= 2 ? "cargo+destroy" : "cargo", who); break;
+    case 21: m = foot("steal", 4) ?? targetMission(u, g, here, d, "data", who); break;
     case 23: m = rescueMission(u, g, here, d, "cargo", who); break;
-    case 24: case 64: m = rescueMission(u, g, here, d, WANTS[who.roll] === "vessel" || WANTS[who.roll] === "cargo" ? WANTS[who.roll]! : "crew", who); break;
+    case 24: case 64: m = foot("rescue", 5) ?? rescueMission(u, g, here, d, WANTS[who.roll] === "vessel" || WANTS[who.roll] === "cargo" ? WANTS[who.roll]! : "crew", who); break;
     case 55: m = rescueMission(u, g, here, d, WANTS[who.roll] ?? (["vessel", "crew", "cargo"] as const)[Math.floor((d.d6() - 1) / 2)]!, who); break;
     case 61: m = targetMission(u, g, here, d, "ship", who); break;
     case 63: m = anti && baseNear ? antiMission(u, g, here, d, who) : null; break;
@@ -319,12 +327,17 @@ export function newMission(u: Universe, g: GameState, here: World, d: Dice, roll
   return finished(m, who);
 }
 
+/** A job done on foot at a place that isn't a ship (sitejobs.ts), for this patron; null if there is nowhere for it round here. */
+const onFoot = (u: Universe, g: GameState, here: World, d: Dice, does: SiteWork, who: Offerer): NewMission | null =>
+  siteMission(u, g, here, d, does, { back: backText(here, who), lasts: LAST, person: `${pickOf(d, FIRST)} ${pickOf(d, LAST)}`, level: who.level ?? 1 });
+
 /** Naval Intelligence's own table's fuller jobs (patrons.ts navalPatronAt): each by name, not by the book's d66. */
-export type NavalJob = "data" | "agent" | "destroy" | "ship" | "pirate" | "crew" | "cargo" | "vessel" | "anti" | "whole";
+export type NavalJob = "data" | "agent" | "destroy" | "ship" | "pirate" | "crew" | "cargo" | "vessel" | "anti" | "whole" | "raid" | "ruin";
 
 /** One of Naval Intelligence's fuller jobs for this officer, or null if it can't be played from here. */
 export function navalMission(u: Universe, g: GameState, here: World, d: Dice, job: NavalJob, who: Offerer): NewMission | null {
-  const m = job === "anti" ? (u.worlds.some((w) => parsecs(here, w) <= 4 && hasHiddenBase(w)) ? antiMission(u, g, here, d, who) : null)
+  const m = job === "raid" ? onFoot(u, g, here, d, "take", who) : job === "ruin" ? (d.d6() <= 3 ? onFoot(u, g, here, d, "explore", who) : null) ?? rescueMission(u, g, here, d, "cargo", who)
+    : job === "anti" ? (u.worlds.some((w) => parsecs(here, w) <= 4 && hasHiddenBase(w)) ? antiMission(u, g, here, d, who) : null)
     : job === "crew" || job === "cargo" || job === "vessel" || job === "whole" ? rescueMission(u, g, here, d, job === "whole" ? "vessel" : job, who, job === "whole")
     : targetMission(u, g, here, d, job === "agent" ? "person" : job, who);
   return finished(m, who);
@@ -338,7 +351,7 @@ function finished(m: NewMission | null, who: Offerer): NewMission | null {
   if (mult !== 1) m = { ...m, goals: m.goals.map((x) => ({ ...x, pay: round100(x.pay * mult) })) };
   m.pay = goalsPay(m);
   // A pardon only where the job means an attack (N2's and S2's playtests: offered on Scout surveys and rescues).
-  if (who.official) { m.official = who.official; if (m.target || m.anti) m.pardon = true; }
+  if (who.official) { m.official = who.official; if (m.target || m.anti || m.site?.crime === "theft") m.pardon = true; }
   if (who.trap) m.trap = true;
   return m;
 }

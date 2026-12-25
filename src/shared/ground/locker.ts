@@ -26,7 +26,7 @@ import { canTrade } from "../trade/market";
 import type { World } from "../universe";
 import { armoury, ARMOURS, ARMOURY_CREW_A_TON, ARMOURY_MARINES_A_TON, armouryStock, armourOf, canCarry, COMBAT_DRUGS, GRAV_BELT, loaded, MEDIKIT, weaponOf, WEAPONS, weightOf, type Kit } from "./kit";
 import { fightingWorth, hits, skillWith, wears } from "./people";
-import { added, counted, LASER_SIGHT, lockerItem, magOf, NEVER, owned, recordOf, thingCalled, THINGS } from "./things";
+import { added, counted, LASER_SIGHT, lockerItem, magOf, NEVER, owned, recordOf, SUPPRESSOR, suppressible, thingCalled, THINGS } from "./things";
 
 // ---- What a ship starts with ----
 
@@ -113,7 +113,7 @@ function best(m: CrewMember, mine: readonly string[], has: (id: string) => boole
   const arms = [gun, blade].filter((x): x is string => !!x).sort((a, b) => worth(b) - worth(a) || (weaponOf(b).range ? 1 : -1));
   // Nobody is sent out overloaded for the sake of a second weapon.
   if (arms.length > 1 && weightOf({ ...(armour ? { armour } : {}), arms: arms.map(loaded), spare: {}, grenades: {} }) > canCarry(physOf(m), m)) arms.length = 1;
-  return { ...(armour ? { armour } : {}), arms, sights: arms.filter((id) => weaponOf(id).range > 0), spare: Object.fromEntries(arms.map((id) => [id, mine.includes(id) ? mine.filter((x) => x === magOf(id)).length : SPARES])), grenades: counted(mine.filter((id) => weaponOf(id).thrown)) };
+  return { ...(armour ? { armour } : {}), arms, sights: arms.filter((id) => weaponOf(id).range > 0), quiet: arms.filter(suppressible), spare: Object.fromEntries(arms.map((id) => [id, mine.includes(id) ? mine.filter((x) => x === magOf(id)).length : SPARES])), grenades: counted(mine.filter((id) => weaponOf(id).thrown)) };
 }
 
 /**
@@ -136,10 +136,10 @@ export function issue(locker: Readonly<Record<string, number>> | undefined, crew
     };
     if (o.armour && ARMOURS.has(o.armour) && take(o.armour)) kit.armour = o.armour;
     for (const id of o.arms) if (WEAPONS.has(id) && take(id)) {
-      const w = weaponOf(id), sight = o.sights?.includes(id) && w.range > 0 && take(LASER_SIGHT);
+      const w = weaponOf(id), sight = o.sights?.includes(id) && w.range > 0 && take(LASER_SIGHT), hush = o.quiet?.includes(id) && suppressible(id) && take(SUPPRESSOR);
       let n = from[id] === "locker" || !w.magazine ? 0 : SPARES;
       for (let k = auto && from[id] === "armoury" ? 0 : o.spare?.[id] ?? 0; k > 0 && w.magazine && take(magOf(id)); k--) n++;
-      kit.arms.push({ ...loaded(id), ...(sight ? { sight: true as const } : {}) });
+      kit.arms.push({ ...loaded(id), ...(sight ? { sight: true as const } : {}), ...(hush ? { quiet: true as const } : {}) });
       if (n) kit.spare[id] = n;
     }
     for (const [id, n] of Object.entries(o.grenades ?? {})) for (let k = 0; k < n; k++) if (weaponOf(id).thrown && take(id)) kit.grenades[id] = (kit.grenades[id] ?? 0) + 1;
@@ -173,9 +173,9 @@ export function issue(locker: Readonly<Record<string, number>> | undefined, crew
 
 /** The player's choice as it stands, to change: what they have now, whoever picked it. */
 export function outfitOf(x: Issued): Outfit {
-  const { kit } = x, sights = kit.arms.filter((c) => c.sight).map((c) => c.weapon);
+  const { kit } = x, sights = kit.arms.filter((c) => c.sight).map((c) => c.weapon), quiet = kit.arms.filter((c) => c.quiet).map((c) => c.weapon);
   const spare = Object.fromEntries(Object.entries(kit.spare).map(([id, n]) => [id, n - (x.from[id] === "locker" ? 0 : SPARES)] as const).filter(([, n]) => n > 0));
-  return { ...(kit.armour ? { armour: kit.armour } : {}), arms: kit.arms.map((c) => c.weapon), ...(sights.length ? { sights } : {}), ...(Object.keys(spare).length ? { spare } : {}), ...(Object.keys(kit.grenades).length ? { grenades: { ...kit.grenades } } : {}), ...(kit.medikit ? { medikit: kit.medikit } : {}), ...(kit.drugs ? { drugs: true as const } : {}), ...(kit.belt ? { belt: true as const } : {}) };
+  return { ...(kit.armour ? { armour: kit.armour } : {}), arms: kit.arms.map((c) => c.weapon), ...(sights.length ? { sights } : {}), ...(quiet.length ? { quiet } : {}), ...(Object.keys(spare).length ? { spare } : {}), ...(Object.keys(kit.grenades).length ? { grenades: { ...kit.grenades } } : {}), ...(kit.medikit ? { medikit: kit.medikit } : {}), ...(kit.drugs ? { drugs: true as const } : {}), ...(kit.belt ? { belt: true as const } : {}) };
 }
 
 // ---- Buying and selling ----

@@ -95,7 +95,7 @@ export function coursesFrom(c: Chart) {
   const posAttrs = (to: Location) => to.rel ? ` data-rx="${to.rel.x}" data-ry="${to.rel.y}"`
     : to.mode === "space" && to.x !== undefined && to.y !== undefined ? ` data-x="${to.x}" data-y="${to.y}"` : "";
   /** Landing in the wilds: where, on the button (read back by the handler below). */
-  const placeAttrs = (to: Location) => `${to.rock ? ` data-rock="${esc(to.rock)}"` : ""}${to.field ? ` data-farc="${to.field.arc}" data-fname="${esc(to.field.name)}"` : ""}${to.site ? ` data-site="${to.site}"` : ""}${to.spot ? ` data-sx="${to.spot.x}" data-sy="${to.spot.y}" data-st="${to.spot.target}"${to.spot.base ? ` data-sb="1"` : ""}${to.spot.raid ? ` data-sr="1"` : ""}` : ""}`;
+  const placeAttrs = (to: Location) => `${to.rock ? ` data-rock="${esc(to.rock)}"` : ""}${to.field ? ` data-farc="${to.field.arc}" data-fname="${esc(to.field.name)}"` : ""}${to.site ? ` data-site="${to.site}"` : ""}${to.spot ? ` data-sx="${to.spot.x}" data-sy="${to.spot.y}" data-st="${to.spot.target}"${to.spot.base ? ` data-sb="1"` : ""}${to.spot.raid ? ` data-sr="1"` : ""}${to.spot.near ? ` data-sn="${esc(to.spot.near)}"` : ""}` : ""}`;
   /** A corsair base's toll on a landing button, while they dislike us. */
   const tollText = corsairToll(g) ? `, ${cr(corsairToll(g))} toll` : "";
   /** A corsair base here: raid it, down on its field; or come down on the field by force, if it won't have us (ground/raid.ts). */
@@ -160,7 +160,7 @@ function placeOn(btn: HTMLButtonElement, bodies: Body[]): Location {
   const to: Location = rel && kept && fAt ? { mode: "space", body: kept.key, x: fAt.x + rel.x, y: fAt.y + rel.y, rel, ...(btn.dataset.rock ? { rock: btn.dataset.rock } : {}), ...(field ? { field } : {}) }
     : fixed ? { mode: "space", body: btn.dataset.body!, ...fixed }
     : { mode: btn.dataset.mode as Location["mode"], body: btn.dataset.body!, ...(btn.dataset.site ? { site: btn.dataset.site as "shore" | "ice" | "spot" } : {}),
-      ...(btn.dataset.sx ? { spot: { x: Number(btn.dataset.sx), y: Number(btn.dataset.sy), target: Number(btn.dataset.st) as LandingTarget, ...(btn.dataset.sb ? { base: true } : {}), ...(btn.dataset.sr ? { raid: true as const } : {}) } } : {}) };
+      ...(btn.dataset.sx ? { spot: { x: Number(btn.dataset.sx), y: Number(btn.dataset.sy), target: Number(btn.dataset.st) as LandingTarget, ...(btn.dataset.sb ? { base: true } : {}), ...(btn.dataset.sr ? { raid: true as const } : {}), ...(btn.dataset.sn ? { near: btn.dataset.sn } : {}) } } : {}) };
   // Landing at a mark made at a settlement (Land near it): the town goes with her, its people from the scan, a
   // couple of km off, or as far as the safe site the sensors found (the bridge builds it beside her).
   const mk = S.game!.ship.mark;

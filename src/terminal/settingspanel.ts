@@ -15,6 +15,7 @@ import { showPay } from "./header";
 import { crewPart, withSharesPooled, SHARE_CR } from "../shared/funds";
 import { mortgageState } from "../shared/mortgage";
 import { cr, plural } from "../shared/text";
+import { sampleSound } from "./groundsound";
 
 /**
  * Asked before the crew's ship shares are pooled (the user's, 16 December 2026: ticking it paid off a whole mortgage with
@@ -70,6 +71,9 @@ export function settingsPanel(): () => void {
       ${check("adaptiveQuality", "Ease the graphics when the frame rate drops", "on: the bridge gives up ambient shadowing, then fine anti-aliasing, then some sharpness while it cannot keep up, and takes them back when it can. Off: it keeps the quality chosen, whatever the frame rate")}
       ${check("hudRolls", "Show the rolls on the HUD", "on: each check's dice, DMs and Effect; off: just what came of it (success or failure, and what happened). The log keeps the rolls either way")}
     </fieldset>
+    <fieldset><legend>Sound</legend>
+      <label class="opt">Volume <input type="range" class="slider" name="volume" min="0" max="100" step="5" value="${s.volume}"><span class="m">the HUD's ping, and shots, blasts, doors and footsteps in a fight on foot; all the way down is silence</span></label>
+    </fieldset>
     <fieldset><legend>Updates</legend>
       ${check("checkUpdates", "Check for a new version at start-up", "on: when the game starts it asks GitHub for the latest release, and if it is newer the HUD says so, with its release notes and the download; off: the only thing the game fetches is a sector you choose")}
     </fieldset>
@@ -119,6 +123,7 @@ export function settingsPanel(): () => void {
     if ((key === "poolShipShares" || key === "poolCredits") && !input.checked && !unpoolSure(key)) { input.checked = true; return; }
     const value = input.type === "checkbox" ? input.checked : typeof now0[key] === "number" ? Number(input.value) : input.value;
     writeSettings({ ...now0, [key]: value } as Settings);
+    if (key === "volume") sampleSound();
     // The pooled funds and auto-pay follow at once; the bridge picks up the rest from storage.
     poolFunds(S);
     payday(S);

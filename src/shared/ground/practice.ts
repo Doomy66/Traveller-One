@@ -10,6 +10,7 @@ import type { Peoples } from "../peoples";
 import { rng } from "../seeded";
 import { skillOf } from "../skills";
 import type { Field } from "./field";
+import { PLACES } from "./places";
 import { shipField } from "./shipground";
 import { waysFrom } from "./sight";
 import { armourOf, loaded, weaponOf, type Kit } from "./kit";
@@ -21,7 +22,8 @@ import { startFight, type Aim, type Fighter, type Ground } from "./fight";
 // ---- The ground ----
 
 /** A plan as ground: `main`, the most of it that can be walked between; `fault`, why it won't do to fight on. */
-export interface Place { name: string; field: Field; main: ReadonlySet<number>; fault: string | null }
+export interface Place { name: string; field: Field; main: ReadonlySet<number>; fault: string | null;
+  /** For a place built, not a ship: where people come in, and the two rooms worth taking. */ built?: { ways: number[]; goals: { name: string; room: number }[] } }
 const places = new Map<string, Place | null>();
 /** A design's plan (its text) as ground, by the name asked for, worked out once; null with no plan. */
 export function placeOf(name: string, text: string): Place | null {
@@ -80,6 +82,15 @@ export function planned(): { good: string[]; bad: { name: string; fault: string 
   return { good: all.filter((p) => !p.fault).map((p) => p.name), bad: all.filter((p) => p.fault).map((p) => ({ name: p.name, fault: p.fault! })) };
 }
 
+/** One of the places that aren't ships (places.ts), laid out by its seed. */
+export function placeBuilt(id: string, seed: number, tons: number): Place | null {
+  const p = PLACES.find((x) => x.id === id), key = `${id}|${seed}|${tons}`;
+  if (!p) return null;
+  let had = places.get(key);
+  if (!had) { const { field, ways, goals } = p.make(seed, tons); places.set(key, had = { name: p.name, field, main: new Set(waysFrom(field, { open: {}, locked: {} }, ways[0]!, { through: true }).cost.keys()), fault: null, built: { ways, goals } }); }
+  return had;
+}
+
 // ---- What for, and against whom ----
 
 export type Objective = "bridge" | "engineering" | "clear" | "repel";
@@ -90,8 +101,20 @@ export const OBJECTIVES: readonly { id: Objective; name: string; text: string }[
   { id: "repel", name: "Repel boarders", text: "They come in by the airlock, after your bridge. Stop them all." },
 ];
 
-export type FoeKind = "crew" | "security" | "rebels" | "pirates" | "marines";
-interface Outfit { name: string; /** What each is called: "Pirate 2". */ one: string; /** Their morale (Companion p6: 2 to 12 or so), before how experienced they are. */ mrl: number; text: string; arms: string[][]; armour: string[]; grenades?: string; /** Fewer of them than this carry one. */ throwers?: number }
+/** What there is to do at a place: aboard a ship as above, elsewhere by the rooms worth taking there. */
+export function objectivesOf(p: Place | null): typeof OBJECTIVES {
+  const b = p?.built;
+  if (!b) return OBJECTIVES;
+  const [first, second] = b.goals.map((g) => g.name) as [string, string], held = (what: string) => `End a round with someone in ${what} and nobody there able to stop them.`;
+  return [
+    { id: "bridge", name: `Take ${first}`, text: `You come in from outside. ${held(first)}` }, { id: "engineering", name: `Take ${second}`, text: `You come in from outside. ${held(second)}` },
+    { id: "clear", name: "Clear the place", text: "You come in from outside. They are all over the place: put every one of them out of the fight." }, { id: "repel", name: "Hold it", text: `They come in from outside, after ${first}. Stop them all.` },
+  ];
+}
+
+export type FoeKind = "crew" | "security" | "rebels" | "pirates" | "marines" | "toughs" | "soldiers" | "elite";
+interface Outfit { name: string; /** What each is called: "Pirate 2". */ one: string; /** Their morale (Companion p6: 2 to 12 or so), before how experienced they are. */ mrl: number; text: string; arms: string[][]; armour: string[]; grenades?: string; /** One in so many carries one. */ throwers?: number;
+  /** One in so many has these instead. */ heavy?: { every: number; arm: string; armour: string } }
 /** What each kind carries (house rule 6: who they are, by the ship's Tech Level): one from each list, the first the ship's Tech Level has. */
 export const FOES: Readonly<Record<FoeKind, Outfit>> = {
   crew: { name: "A merchant's crew", one: "Crew", mrl: 5, text: "pistols and cutlasses, no armour", arms: [["snub-pistol", "revolver"], ["cutlass"], ["shotgun"], ["autopistol"], ["stunner-tl8", "revolver"]], armour: [] },
@@ -99,6 +122,9 @@ export const FOES: Readonly<Record<FoeKind, Outfit>> = {
   rebels: { name: "Rebels", one: "Rebel", mrl: 8, text: "rifles and pistols, flak jackets", arms: [["rifle"], ["autopistol"], ["autorifle", "rifle"], ["revolver"]], armour: ["flak-jacket-tl8", "flak-jacket-tl7"], grenades: "frag-grenade", throwers: 5 },
   pirates: { name: "Pirates", one: "Pirate", mrl: 6, text: "pistols, shotguns, laser carbines and cutlasses, cloth armour", arms: [["autopistol"], ["shotgun"], ["laser-carbine-tl9", "autopistol"], ["submachine-gun"]], armour: ["cloth-tl7", "jack"], grenades: "frag-grenade", throwers: 6 },
   marines: { name: "Marines", one: "Marine", mrl: 10, text: "gauss or accelerator rifles, combat armour", arms: [["gauss-rifle", "accelerator-rifle", "assault-rifle"], ["accelerator-rifle", "assault-rifle"]], armour: ["combat-armour-tl12", "combat-armour-tl10", "cloth-tl7"], grenades: "stun-grenade", throwers: 4 },
+  toughs: { name: "Toughs", one: "Tough", mrl: 4, text: "pistols and clubs, no armour", arms: [["revolver"], ["club"], ["autopistol", "revolver"]], armour: [] },
+  soldiers: { name: "Soldiers", one: "Soldier", mrl: 8, text: "assault rifles and laser carbines, cloth armour", arms: [["assault-rifle", "autorifle"], ["laser-carbine-tl11", "laser-carbine-tl9", "assault-rifle"]], armour: ["cloth-tl10", "flak-jacket-tl8", "cloth-tl7"], grenades: "frag-grenade", throwers: 5 },
+  elite: { name: "Elite troops", one: "Trooper", mrl: 11, text: "gauss rifles and combat armour, and a few in battle dress with plasma guns", arms: [["gauss-rifle", "accelerator-rifle", "assault-rifle"], ["accelerator-rifle", "assault-rifle"]], armour: ["combat-armour-tl12", "combat-armour-tl10", "cloth-tl7"], grenades: "frag-grenade", throwers: 4, heavy: { every: 8, arm: "pghp-13", armour: "battle-dress-tl13" } },
 };
 export const STRENGTHS: readonly { level: number; name: string }[] = [{ level: 0, name: "Green (skill 0)" }, { level: 1, name: "Trained (skill 1)" }, { level: 2, name: "Veterans (skill 2)" }, { level: 3, name: "Elite (skill 3)" }];
 
@@ -116,15 +142,15 @@ export const autoKits = (ours: readonly CrewMember[], tons: number, tl: number):
 
 /** What the `i`th of a kind carries, at a Tech Level. */
 export function theirKit(foe: FoeKind, i: number, tl: number): Kit {
-  const f = FOES[foe], pick = (ids: readonly string[]) => ids.find((id) => (weaponOf(id).id === id ? weaponOf(id).tl : armourOf(id)?.tl ?? 99) <= tl), arm = pick(f.arms[i % f.arms.length]!) ?? "cutlass", armour = pick(f.armour);
+  const f = FOES[foe], pick = (ids: readonly string[]) => ids.find((id) => (weaponOf(id).id === id ? weaponOf(id).tl : armourOf(id)?.tl ?? 99) <= tl), big = f.heavy && i % f.heavy.every === f.heavy.every - 1 ? f.heavy : null, arm = (big && pick([big.arm])) ?? pick(f.arms[i % f.arms.length]!) ?? "cutlass", armour = (big && pick([big.armour])) ?? pick(f.armour);
   const w = weaponOf(arm);
-  return { ...(armour ? { armour } : {}), arms: [loaded(arm), ...(w.range ? [loaded(foe === "marines" || foe === "pirates" ? "cutlass" : "dagger")] : [])], spare: w.magazine ? { [arm]: 3 } : {}, grenades: f.grenades && i % f.throwers! === f.throwers! - 1 ? { [f.grenades]: 1 } : {} };
+  return { ...(armour ? { armour } : {}), arms: [loaded(arm), ...(w.range ? [loaded(foe === "marines" || foe === "pirates" || foe === "elite" ? "cutlass" : "dagger")] : [])], spare: w.magazine ? { [arm]: 3 } : {}, grenades: f.grenades && i % f.throwers! === f.throwers! - 1 ? { [f.grenades]: 1 } : {} };
 }
 
 /** Somebody Char-Gen rolled as one of the enemy: at least `level` with all they carry, able to wear what they have on, and, leading, as good at that. */
 export function enemyOf(m: CrewMember, e: { id: string; name: string; at: number; kit: Kit; level: number; leads: boolean }): Fighter {
   const skills = { ...m.skills }, suit = armourOf(e.kit.armour)?.needs;
-  const atLeast = (skill: string, spec: string | undefined, level: number) => { if (skillOf({ skills }, skill, spec) >= level) return; const had = skills[skill] ?? { level: 0, specs: {} }; skills[skill] = spec && level > 0 ? { ...had, specs: { ...had.specs, [spec]: level } } : { ...had, level: Math.max(had.level, level) }; };
+  const atLeast = (skill: string, spec: string | undefined, level: number) => { if (level < 0 || skillOf({ skills }, skill, spec) >= level) return; const had = skills[skill] ?? { level: 0, specs: {} }; skills[skill] = spec && level > 0 ? { ...had, specs: { ...had.specs, [spec]: level } } : { ...had, level: Math.max(had.level, level) }; };
   for (const c of e.kit.arms) atLeast(weaponOf(c.weapon).skill, weaponOf(c.weapon).spec, e.level);
   if (suit !== undefined) atLeast("Vacc Suit", undefined, suit);
   if (e.leads) { atLeast("Tactics", "military", e.level); atLeast("Leadership", undefined, e.level); }
@@ -136,11 +162,11 @@ export async function practice(o: Setup): Promise<Ground> {
   const { field, main } = o.place, random = rng("practice", o.seed), rolled = await rollApplicants("marine", o.seed, o.peoples ?? null, o.count);
   const free = (i: number) => main.has(i) && !field.squares[i]!.thing;
   const room = (kinds: string[]) => { for (const k of kinds) { const r = field.rooms.filter((x) => x.kind === k && x.squares.some((i) => main.has(i))).sort((a, b) => b.squares.length - a.squares.length)[0]; if (r) return r; } return undefined; };
-  const bridge = room(["bridge"])!, goal = o.objective === "engineering" ? room(["powerPlant", "manoeuvre", "jump"]) ?? bridge : bridge;
+  const at = o.place.built, bridge = at ? field.rooms[at.goals[0]!.room]! : room(["bridge"])!, goal = o.objective !== "engineering" ? bridge : at ? field.rooms[at.goals[1]!.room]! : room(["powerPlant", "manoeuvre", "jump"]) ?? bridge;
   const shut = { open: {}, locked: {} }, from = (i: number) => waysFrom(field, shut, i, { through: true }).cost, goalAt = goal.squares.find((i) => main.has(i))!, away = from(goalAt);
   // The way in: an outer door of hers, the farthest from what they are after; else the hold; else wherever is farthest.
   const locks = field.doors.filter((d) => d.outer).map((d) => d.between[0]![0]).filter((i) => main.has(i)), hold = room(["cargo"])?.squares.filter((i) => main.has(i)) ?? [];
-  const lock = [...(locks.length ? locks : hold.length ? hold : main)].sort((a, b) => (away.get(b) ?? 0) - (away.get(a) ?? 0))[0]!;
+  const lock = at ? at.ways[Math.floor(random() * at.ways.length)]! : [...(locks.length ? locks : hold.length ? hold : main)].sort((a, b) => (away.get(b) ?? 0) - (away.get(a) ?? 0))[0]!;
   // A breaching tube goes through her hull anywhere (High Guard): house rule 20, as near as half the way from the lock.
   const hull = (i: number) => { const q = field.squares[i]!; return free(i) && q.room !== goal.id && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([x, y]) => field.at(q.level, q.x + x!, q.y + y!) < 0); };
   const entry = (o.tube ? [...main].filter((i) => hull(i) && (away.get(i) ?? 0) >= (away.get(lock) ?? 0) / 2).sort((a, b) => away.get(a)! - away.get(b)!)[0] : undefined) ?? lock;

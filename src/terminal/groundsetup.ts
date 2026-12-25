@@ -3,33 +3,35 @@ import { esc } from "../shared/text";
 import { SHIP } from "../shared/ship";
 import { armouryTons, issue } from "../shared/ground/locker";
 import { fightingWorth } from "../shared/ground/people";
-import { armsOf, canGo, FOES, OBJECTIVES, ourPlace, placeNamed, practice, STRENGTHS, withPlans, type FoeKind, type Objective, type Place } from "../shared/ground/practice";
+import { armsOf, canGo, FOES, objectivesOf, ourPlace, placeBuilt, placeNamed, practice, STRENGTHS, withPlans, type FoeKind, type Objective, type Place } from "../shared/ground/practice";
+import { PLACES } from "../shared/ground/places";
 import { skillOf } from "../shared/skills";
 import type { CrewMember } from "../shared/crew";
 import { S } from "./session";
 import { beginGround } from "./groundview";
 import { actButton } from "./html";
 
-/** The choices, kept while the game runs. `ship`: "" for ours. `going`: who goes, by name; null until changed (the best six). */
-const pick: { ship: string; objective: Objective; foe: FoeKind; strength: number; count: number; arms: "fitted" | "armoury"; going: string[] | null; note: string } =
-  { ship: "", objective: "bridge", foe: "pirates", strength: 1, count: 6, arms: "fitted", going: null, note: "" };
+/** The choices, kept while the game runs. `ship`: "" for ours, a design's name, or "@" and one of the places that aren't ships, laid out by `seed`. `going`: who goes, by name; null until changed (the best six). */
+const pick: { ship: string; seed: number; objective: Objective; foe: FoeKind; strength: number; count: number; arms: "fitted" | "armoury"; going: string[] | null; note: string } =
+  { ship: "", seed: 1 + (Date.now() % 9999), objective: "bridge", foe: "pirates", strength: 1, count: 6, arms: "fitted", going: null, note: "" };
 const MOST = 12;
 
 const goers = () => { const all = canGo(S.crew).sort((a, b) => fightingWorth(b) - fightingWorth(a)); return { all, going: pick.going ? all.filter((m) => pick.going!.includes(m.name)) : all.slice(0, 6) }; };
 function ground(): { place: Place | null; note: string } {
   if (!pick.ship) return ourPlace();
+  if (pick.ship.startsWith("@")) return { place: placeBuilt(pick.ship.slice(1), pick.seed, SHIP.tons), note: "" };
   const p = placeNamed(pick.ship);
   return !p ? { place: null, note: "Her floor plan can't be read." } : p.fault ? { place: null, note: `Something is wrong with her floor plan: ${p.fault}.` } : { place: p, note: "" };
 }
 
 export function groundSetupHtml(): string {
   const opt = (v: string | number, label: string, on: string | number) => `<option value="${esc(String(v))}"${v === on ? " selected" : ""}>${esc(label)}</option>`;
-  const where = ground(), { all, going } = goers(), tons = armouryTons(), what = OBJECTIVES.find((o) => o.id === pick.objective)!;
+  const where = ground(), { all, going } = goers(), tons = armouryTons(), todo = objectivesOf(where.place), what = todo.find((o) => o.id === pick.objective)!;
   return `<p class="note">A simulation, by the book's rules for a fight on foot: our crew as they are, wounds and all, one turn each in a six-second round. Nobody is hurt, nothing is used up, and the game waits.</p>
     <fieldset><legend>Where and what for</legend>
-      <label class="row">Aboard <select data-gs="ship">${opt("", `Our own ship, the ${SHIP.name}`, pick.ship)}${withPlans().map((n) => opt(n, n, pick.ship)).join("")}</select></label>
+      <label class="row">Where <select data-gs="ship">${opt("", `Our own ship, the ${SHIP.name}`, pick.ship)}${[...new Set(PLACES.map((p) => p.group))].map((g) => `<optgroup label="${esc(g)}">${PLACES.filter((p) => p.group === g).map((p) => opt(`@${p.id}`, p.name, pick.ship)).join("")}</optgroup>`).join("")}<optgroup label="Aboard a ship">${withPlans().map((n) => opt(n, n, pick.ship)).join("")}</optgroup></select></label>
       ${where.note ? `<p class="note">${esc(where.note)}</p>` : ""}
-      <label class="row">Objective <select data-gs="objective">${OBJECTIVES.map((o) => opt(o.id, o.name, pick.objective)).join("")}</select></label>
+      <label class="row">Objective <select data-gs="objective">${todo.map((o) => opt(o.id, o.name, pick.objective)).join("")}</select></label>
       <p class="m">${esc(what.text)}</p>
     </fieldset>
     <fieldset><legend>Them</legend>
@@ -72,11 +74,11 @@ export async function startGround(shown: () => void): Promise<void> {
   if (!where.place || !going.length || S.game?.ship.combat) return;
   // As they are fitted out now, or what they would have from an armoury of a ton.
   const had = issue(S.game?.ship.locker, S.crew, SHIP.tl, armouryTons(), going).of;
-  const pretend = pick.arms === "armoury" && !armouryTons(), o = OBJECTIVES.find((x) => x.id === pick.objective)!;
+  const pretend = pick.arms === "armoury" && !armouryTons(), o = objectivesOf(where.place).find((x) => x.id === pick.objective)!;
   try {
     const g = await practice({ place: where.place, objective: pick.objective, foe: pick.foe, strength: pick.strength, count: pick.count, ours: going, armoury: pretend ? 1 : 0, ...(pretend ? {} : { kits: going.map((m) => had.get(m)!.kit) }), tl: SHIP.tl, seed: Date.now() % 1_000_000 });
     pick.note = "";
-    beginGround(g, `${o.name}: ${where.place.name}`, o.text, !pick.ship || pick.objective === "repel", () => void startGround(shown));
+    beginGround(g, `${o.name}: ${where.place.name}`, o.text, !pick.ship || pick.objective === "repel", () => { pick.seed++; void startGround(shown); });
   } catch (e) { pick.note = `The practice could not be set up: ${e instanceof Error ? e.message : String(e)}`; }
   shown();
 }

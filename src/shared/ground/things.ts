@@ -7,12 +7,14 @@ import { ARMOURS, armourOf, COMBAT_DRUGS, GRAV_BELT, MEDIKIT, SOFTSUIT, weaponOf
 // ---- What there is to carry ----
 
 export type Kind = "guns" | "heavy" | "blades" | "grenades" | "armour" | "other" | "gear";
-export const KIND_NAMES: Readonly<Record<Kind, string>> = { guns: "Guns", heavy: "Heavy weapons", blades: "Blades and clubs", grenades: "Grenades", armour: "Armour and suits", other: "Medikits, drugs, sights and grav belts", gear: "Tools, survival gear and sensors" };
+export const KIND_NAMES: Readonly<Record<Kind, string>> = { guns: "Guns", heavy: "Heavy weapons", blades: "Blades and clubs", grenades: "Grenades", armour: "Armour and suits", other: "Medikits, drugs, sights, suppressors and grav belts", gear: "Tools, survival gear and sensors" };
 /** Something sold and carried. `mag`: a magazine for it, what another costs. */
 export interface Thing { id: string; name: string; kind: Kind; tl: number; cost: number; kg: number; stats: string; ban: number; mag?: number }
 /** No Law Level bans it. */
 export const NEVER = 99;
-export const LASER_SIGHT = "laser-sight";
+export const LASER_SIGHT = "laser-sight", SUPPRESSOR = "suppressor";
+/** Whether a suppressor goes on it (Core p135): any slug thrower that isn't automatic. */
+export const suppressible = (id: string): boolean => { const w = weaponOf(id); return w.range > 0 && w.skill === "Gun Combat" && w.spec === "slug" && !w.traits.auto; };
 /** A magazine for a weapon, as the locker counts it. */
 export const magOf = (weapon: string): string => `mag:${weapon}`;
 
@@ -26,7 +28,7 @@ export const magOf = (weapon: string): string => `mag:${weapon}`;
 function banLevel(id: string): number {
   const a = armourOf(id);
   if (a) return /^battle-dress/.test(id) ? 1 : /^combat-armour/.test(id) ? 2 : /^flak/.test(id) ? 3 : /^cloth/.test(id) ? 4 : id === "mesh" ? 5 : a.sealed ? NEVER : 8;
-  if (id in MEDIKIT || id === LASER_SIGHT) return NEVER;
+  if (id in MEDIKIT || id === LASER_SIGHT || id === SUPPRESSOR) return NEVER;
   if (id === COMBAT_DRUGS) return 1;
   if (id === GRAV_BELT) return NEVER;
   const w = weaponOf(id);
@@ -47,7 +49,7 @@ const GEAR: Thing[] = ([
 ] as const).map(([id, name, tl, cost, kg, stats]) => ({ id, name, kind: "gear" as const, tl, cost, kg, stats, ban: NEVER }));
 /** Everything sold for going out on foot: the Core Rulebook's, and what a ship must carry to keep her licence. */
 export const THINGS: ReadonlyMap<string, Thing> = new Map([...ITEMS, SOFTSUIT].flatMap((i): Thing[] => {
-  const w = WEAPONS.get(i.id), kind: Kind | null = ARMOURS.has(i.id) ? "armour" : i.id in MEDIKIT || i.id === LASER_SIGHT || i.id === COMBAT_DRUGS || i.id === GRAV_BELT ? "other" : ["toolkit", "survival", "sensor"].includes(i.category) ? "gear"
+  const w = WEAPONS.get(i.id), kind: Kind | null = ARMOURS.has(i.id) ? "armour" : i.id in MEDIKIT || i.id === LASER_SIGHT || i.id === SUPPRESSOR || i.id === COMBAT_DRUGS || i.id === GRAV_BELT ? "other" : ["toolkit", "survival", "sensor"].includes(i.category) ? "gear"
     : !w ? null : w.thrown ? "grenades" : w.range === 0 ? "blades" : w.skill === "Heavy Weapons" ? "heavy" : "guns";
   return kind ? [{ id: i.id, name: i.name, kind, tl: i.tl, cost: i.cost, kg: i.kg ?? 0, stats: i.stats ?? "", ban: kind === "gear" ? NEVER : banLevel(i.id), ...(w?.magazine && w.reload ? { mag: w.reload } : {}) }] : [];
 }).concat(GEAR).map((t) => [t.id, t]));

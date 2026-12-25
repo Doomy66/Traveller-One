@@ -50,6 +50,7 @@ import { clearOf, runHours } from "./travel";
 import { kmBetween } from "./distance";
 import { bestHand, type Hand } from "./skills";
 import type { CrewMember } from "./crew";
+import type { Grade } from "./sitejobs";
 import type { Regular } from "./missionplay";
 import { heroAt, jobTime, levelAt, type Service } from "./honours";
 import { newMission, navalMission, reportedAt, FIRST, LAST, corsairMission, officialOf, targetAt, goalsPay, type NavalJob, type Goal, type Rescue, type TargetShip, type AntiPiracy, type Offerer, type NewMission } from "./missions";
@@ -87,6 +88,8 @@ export interface Rumour {
 export type MissionKind = "goods" | "quick" | "secret" | "dangerous" | "person" | "data" | "survey" | "courier" | "hunt"
   /** The fuller missions (missions.ts): search and rescue, a target ship (piracy, assassination), anti-piracy. */
   | "rescue" | "target" | "anti"
+  /** One done on foot, at a place that isn't a ship (sitejobs.ts). */
+  | "site"
   /** A ship in our charge, seen safely to a world (escort.ts). */
   | "escort"
   /** The Scouts' (the user's, 21 December 2026): a hazard beacon serviced, a world watched from orbit (scoutjobs.ts). */
@@ -121,6 +124,7 @@ export interface Mission {
   rescue?: Rescue;
   target?: TargetShip;
   anti?: AntiPiracy;
+  site?: import("./sitejobs").SiteJob;
   escort?: Escort;
   /** An official patron's (an authority id): a pardon offered for the mission's crimes, and safe conduct while it runs. */
   official?: string;
@@ -366,13 +370,13 @@ function strangerAt(g: GameState, d: Dice, seed: string): string {
 
 /** A patron met here, with a job, rolled from `seed`; null if no job here fits (nowhere to send it). A scout base's job has the Scouts' time (timed). */
 export function patronAt(u: Universe, g: GameState, here: World, seed: string, scoutBase = false, route: readonly World[] = [],
-  regular?: { roll: number; who: string; title: string }): Patron | null {
-  const p = rolledPatron(u, g, here, seed, scoutBase, route, regular);
+  regular?: { roll: number; who: string; title: string }, level?: Grade): Patron | null {
+  const p = rolledPatron(u, g, here, seed, scoutBase, route, regular, level);
   return p && timed(u, g, p);
 }
 
 function rolledPatron(u: Universe, g: GameState, here: World, seed: string, scoutBase: boolean, route: readonly World[],
-  regular?: { roll: number; who: string; title: string }): Patron | null {
+  regular: { roll: number; who: string; title: string } | undefined, level: Grade | undefined): Patron | null {
   const d = dice(seed, "patron");
   const roll = regular ? regular.roll : scoutBase ? 0 : d66(d);
   const title = regular?.title ?? (scoutBase ? "Scout Service surveyor" : PATRONS[roll]!);
@@ -391,7 +395,7 @@ function rolledPatron(u: Universe, g: GameState, here: World, seed: string, scou
     if (r === 66) { trap = true; continue; }
     m = MISSIONS[r];
     if (!m) {
-      const off: Offerer = { roll, title, official: officialOf(roll, here), trap };
+      const off: Offerer = { roll, title, official: officialOf(roll, here), level, trap };
       const escort = () => (trap ? null : escortMission(u, g, here, d));
       // 64, save a target: a ship to see safely there (escort.ts), for twice as many escorts (the user's, 17 December 2026), or one lost.
       const saved = r === 64 ? escort() : null;
@@ -436,8 +440,8 @@ function transportMission(u: Universe, g: GameState, here: World, d: Dice, m: { 
 
 /** A patron with one of the fuller missions (missions.ts). */
 function patronFor(nm: NewMission, o: { seed: string; here: World; g: GameState; who: string; title: string; roll: number; station?: Station; service?: "scout"; regular?: boolean }): Patron {
-  const { kind, text, to, toName, days, pay, goals, brief, rescue, target, anti, official, pardon, spy, trap } = nm;
-  const mission: Mission = { kind, text, to, toName, days, pay, goals, brief, ...(rescue ? { rescue } : {}), ...(target ? { target } : {}), ...(anti ? { anti } : {}),
+  const { kind, text, to, toName, days, pay, goals, brief, rescue, target, anti, site, official, pardon, spy, trap } = nm;
+  const mission: Mission = { kind, text, to, toName, days, pay, goals, brief, ...(rescue ? { rescue } : {}), ...(target ? { target } : {}), ...(anti ? { anti } : {}), ...(site ? { site } : {}),
     ...(official ? { official } : {}), ...(pardon ? { pardon } : {}), ...(spy ? { spy } : {}), ...(trap ? { trap } : {}) };
   return { id: `${o.seed}|${o.station === "naval" ? "n" : o.station === "corsair" ? "c" : "p"}`, at: o.here.at, where: o.here.name, who: o.who, title: o.title, met: o.g.date, until: addDays(o.g.date, CONTACT_DAYS),
     mission, roll: o.roll, ...(o.station ? { station: o.station } : {}), ...(o.service ? { service: o.service } : {}), ...(servesIn(o) === "naval" ? { navy: authorityOf(o.here).id } : {}),
@@ -507,11 +511,12 @@ function serviceOf(crew: readonly CrewMember[], only: "Scout" | null = null): { 
 type Row = "courier" | "dangerous" | "person" | "secret" | "survey" | "escort" | "hunt" | ScoutRow | NavalJob;
 /** The Scouts' own (the user's picks, 21 December 2026): a dispatch or survey further out, a whole system, a beacon, a watch. */
 type ScoutRow = "farCourier" | "beacon" | "system" | "farSurvey" | "monitor" | "farSystem";
+// Raids on foot (sitejobs.ts) at 10, 14 and 20 (the user's pick 1a, 25 December 2026).
 // The surveys and the rescues went to the Scouts' table (the user's, 18 December 2026): each such row is the next job down.
 const NAVAL_ROWS: readonly Row[] = [
   /* 3 or less */ "courier", /* 4 */ "dangerous", /* 5 */ "person", /* 6 */ "secret", /* 7 */ "data", /* 8 */ "data",
-  /* 9 */ "agent", /* 10 */ "agent", /* 11 */ "destroy", /* 12 */ "ship", /* 13 */ "anti", /* 14 */ "anti", /* 15 */ "escort",
-  /* 16 */ "destroy", /* 17 */ "ship", /* 18 */ "escort", /* 19 */ "pirate", /* 20 */ "destroy", /* 21 */ "escort", /* 22 */ "pirate",
+  /* 9 */ "agent", /* 10 */ "raid", /* 11 */ "destroy", /* 12 */ "ship", /* 13 */ "anti", /* 14 */ "raid", /* 15 */ "escort",
+  /* 16 */ "destroy", /* 17 */ "ship", /* 18 */ "escort", /* 19 */ "pirate", /* 20 */ "raid", /* 21 */ "escort", /* 22 */ "pirate",
   /* 23 */ "ship", /* 24 or more */ "pirate",
 ];
 
@@ -523,9 +528,10 @@ const NAVAL_ROWS: readonly Row[] = [
 // Widened (the user's, 18 December 2026: with good standing nearly every job was a lost ship): surveys stay common.
 // More kinds (the user's picks, 21 December 2026: at DM+4 eleven jobs in twelve were rescues): a dispatch further
 // out, a beacon, a whole system surveyed, a survey further out, a watch, a whole system further out.
+// At 12 a ruin to explore half the time, else a lost cargo (the user's pick 2a, 25 December 2026).
 const SCOUT_ROWS: readonly Row[] = [
   /* 3 or less */ "courier", /* 4 */ "farCourier", /* 5 */ "person", /* 6 */ "beacon", /* 7 */ "survey", /* 8 */ "system",
-  /* 9 */ "farSurvey", /* 10 */ "monitor", /* 11 */ "crew", /* 12 */ "cargo", /* 13 */ "vessel", /* 14 */ "hunt",
+  /* 9 */ "farSurvey", /* 10 */ "monitor", /* 11 */ "crew", /* 12 */ "ruin", /* 13 */ "vessel", /* 14 */ "hunt",
   /* 15 */ "farSystem", /* 16 or more */ "whole",
 ];
 /**
@@ -563,19 +569,19 @@ const SERVICE: Readonly<Record<Service, { rows: readonly Row[]; title: string; b
  * line saying they have one but we're not up to it. Null if nothing fits round here, and a line too while the power has a Warning out on us.
  */
 export function navalPatronAt(u: Universe, g: GameState, here: World, seed: string, crew: readonly CrewMember[], route: readonly World[] = [],
-  regular?: { who: string; done: number }, effect = 0): Patron | string | null {
-  return servicePatronAt("naval", u, g, here, seed, crew, route, regular, effect);
+  regular?: { who: string; done: number }, effect = 0, level?: Grade): Patron | string | null {
+  return servicePatronAt("naval", u, g, here, seed, crew, route, regular, effect, level);
 }
 
 /** A service's officer at its base: a job from its table (NAVAL_ROWS, SCOUT_ROWS), a line, or null; with the service's time (timed). */
 export function servicePatronAt(service: Service, u: Universe, g: GameState, here: World, seed: string, crew: readonly CrewMember[], route: readonly World[] = [],
-  regular?: { who: string; done: number }, effect = 0): Patron | string | null {
-  const p = serviceRolled(service, u, g, here, seed, crew, route, regular, effect);
+  regular?: { who: string; done: number }, effect = 0, level?: Grade): Patron | string | null {
+  const p = serviceRolled(service, u, g, here, seed, crew, route, regular, effect, level);
   return p && typeof p === "object" ? timed(u, g, p) : p;
 }
 
 function serviceRolled(service: Service, u: Universe, g: GameState, here: World, seed: string, crew: readonly CrewMember[], route: readonly World[],
-  regular: { who: string; done: number } | undefined, effect: number): Patron | string | null {
+  regular: { who: string; done: number } | undefined, effect: number, level: Grade | undefined): Patron | string | null {
   const sv = SERVICE[service];
   // Where they are berthed: their service's own base, but for scouts working out of the navy's (bases.ts scoutsAtNaval).
   const berth: BaseKind = service === "scout" && !hasScoutBase(here) ? "naval" : service, lent = berth !== service;
@@ -669,7 +675,7 @@ function serviceRolled(service: Service, u: Universe, g: GameState, here: World,
       const to = pickOf(d, suspects);
       return ours({ kind: "hunt", text: "Find a suspected corsair base", to: to.at, toName: to.name, days: jobDays(42, twoJumps.get(to) ?? 2, 5, true), pay: Math.round(d.roll(4) * 20_000 / 100) * 100 });
     }
-    const nm = navalMission(u, g, here, d, row, { roll: 0, title, official: navy, station: service, ...(lent ? { berth: "naval" as const } : {}), trap: false });
+    const nm = navalMission(u, g, here, d, row, { roll: 0, title, official: navy, station: service, ...(lent ? { berth: "naval" as const } : {}), level, trap: false });
     if (!nm || (nm.anti && hunted.has(nm.anti.base))) return null;
     return patronFor(nm, { seed, here, g, who, title, roll: 0, station: berth, ...(lent ? { service: "scout" as const } : {}), regular: !!regular });
   };
@@ -686,7 +692,7 @@ function serviceRolled(service: Service, u: Universe, g: GameState, here: World,
   // The same kind of job as the last from this base: rolled once more (the user's picks 2a and 3c, 21 December 2026).
   // The Navy's by what it is (a hijack, a ship destroyed, a pirate hunted are all targets), the Scouts' by kind (any
   // rescue).
-  const sort = (x: Patron) => (service === "naval" ? x.mission.text : x.mission.kind);
+  const sort = (x: Patron) => (service === "naval" && x.mission.kind !== "site" ? x.mission.text : x.mission.kind);
   const last = (g.ship.patrons ?? []).filter((x) => servesIn(x) === service && x.at === here.at).reduce<Patron | null>((a, x) => (!a || dayOf(x.met) >= dayOf(a.met) ? x : a), null);
   if (p && last && sort(p) === sort(last)) p = pick(d.roll(2) + rowDm) ?? p;
   return p && dm > rowDm ? payTimes(p, 1 + (dm - rowDm) / 10) : p;
@@ -760,7 +766,8 @@ export function serviceLetDown(g0: GameState, p: Patron): { g: GameState; line: 
  * cargo, a data packet or a person taken off her, the ship hijacked or destroyed). Hunting a pirate is no crime (her
  * ship isn't lawful). A pardon offered doesn't change what it is: the attack is reported all the same until it's given.
  */
-export function crimeOf(m: Mission): "smuggling" | "murder" | "piracy" | null {
+export function crimeOf(m: Mission): "smuggling" | "murder" | "piracy" | "theft" | "raid" | null {
+  if (m.site) return m.site.crime ?? null;
   if (m.kind === "secret") return "smuggling";
   if (m.kind !== "target" || !m.target || m.target.goal === "pirate") return null;
   return m.target.murder ? "murder" : "piracy";
@@ -957,7 +964,7 @@ export function declineJob(g: GameState, id: string): GameState {
 }
 
 /** Jobs that put nothing in the hold or a stateroom: a dispatch, data, a report. They can be handed over during an inspection. */
-export const NOTHING_ABOARD: ReadonlySet<MissionKind> = new Set<MissionKind>(["survey", "data", "courier", "hunt", "rescue", "target", "anti", "escort", "beacon", "monitor"]);
+export const NOTHING_ABOARD: ReadonlySet<MissionKind> = new Set<MissionKind>(["survey", "data", "courier", "hunt", "rescue", "target", "anti", "site", "escort", "beacon", "monitor"]);
 /**
  * The power whose bases take a base job's report (the user's pick 1a, 15 December 2026): a naval base's job at any naval
  * base of it, a scout base's at any scout base of it, not only where it was given. Null for a job from the starport or a
@@ -996,7 +1003,7 @@ export function nearestReportBase(u: Universe, from: World, p: Patron): World | 
 }
 
 /** The fuller missions' kinds (missions.ts): played out and reported by missionplay.ts, not delivered here. */
-export const NEW_KINDS: ReadonlySet<MissionKind> = new Set<MissionKind>(["rescue", "target", "anti"]);
+export const NEW_KINDS: ReadonlySet<MissionKind> = new Set<MissionKind>(["rescue", "target", "anti", "site"]);
 
 /**
  * Jobs done at this port (in port, at `here`): goods, a passenger or data delivered at the world they were for; a

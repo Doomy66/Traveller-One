@@ -13,29 +13,35 @@ import { buildBlasts } from "../ui/blasts";
 import { glowMat, pbrMat, ringMesh, softDot } from "../ui/make";
 import { hullOf, ShipModels, type ShipBody } from "../ui/shipmodels";
 import { inAir, METRES, under, WALL, type Field } from "../shared/ground/field";
-import type { Fight } from "../shared/ground/fight";
+import { unaware, type Fight, type Fighter } from "../shared/ground/fight";
 import { waysFrom, wayTo } from "../shared/ground/sight";
 import { mixedUnit } from "../shared/seeded";
 import { readSettings } from "../shared/settings";
 import { readShipChoice, SHIP } from "../shared/ship";
 import { Actor } from "./groundpeople";
 import { kindOf, Models, type Kind } from "./groundthings";
-import { edgesOn, missedBy, type Mark, type Shown } from "./groundfx";
+import { doneBy, drawTrace, edgesOn, missedBy, type Mark, type Scar, type Shown, type Trace } from "./groundfx";
 
 /** What there is to show, as our side knows it. */
 export interface Stage {
   /** The fight it is of: another begins afresh. */
   key: object; field: Field; s: Fight; level: number; lit: ReadonlySet<number>; people: Mark[];
+  /** The rooms we know for what they are; the way to the square pointed at; and what shots have left in the walls. */
+  known: ReadonlySet<number>; trace: Trace | null; pits: readonly Scar[];
   /** Whom to keep in view. */
   eye: string | null;
   /** The floor and its marks: `k` pixels to a square, its corner at (x, y). */
   paint(c: CanvasRenderingContext2D, at: { x: number; y: number; k: number }): void;
 }
-interface Hooks { click(square: number): void; /** The tip for a square, "" for none. */ tip(square: number): string }
+interface Hooks { click(square: number): void; /** The tip for a square, "" for none. */ tip(square: number): string; /** The pointer over a square, or -1. */ over(square: number): void }
 
 const M = METRES;
 /** The walls' height, cut away so the deck can be seen into; and how high somebody on a grav belt is shown: not to scale, or they would be past the eye. */
 const WALL_HIGH = 1.25, ALOFT = 5;
+/** How long the camera takes to go in for a close-up, and to come back out, ms. */
+const CLOSE_IN = 520, CLOSE_OUT = 450;
+/** The four sides of a square, and the quarter turn that puts a thing's back to each. */
+const BACKS = [[0, -1, 0], [1, 0, 1], [0, 1, 2], [-1, 0, 3]] as const;
 const DIM = 0.26, NONE = new B.Color4(0.008, 0.016, 0.03, 1);
 const lin = (hex: string) => B.Color3.FromHexString(hex).toLinearSpace();
 const CAP = lin("#a9c9dc"), SIDE = lin("#5d6b78"), DOOR = { door: lin("#ffc96b"), iris: lin("#7dffb0"), locked: lin("#ff6b6b") };
@@ -76,6 +82,11 @@ export class Ground3d {
   private ship: ShipBody | null = null; private shipKey = "";
   private todo: { at: number; run: () => void }[] = [];
   private flying: { mesh: B.Mesh; from: B.Vector3; to: B.Vector3; start: number; ms: number; arc: number }[] = [];
+  /** Weapons dropped, and the level each lies on. */
+  private litter: { mesh: B.AbstractMesh; level: number; whose: string }[] = [];
+  private pits: Many;
+  /** The camera in behind whoever is firing: where it looks from and at, where it was, and until when. */
+  private close: { from: B.Vector3; to: B.Vector3; wasFrom: B.Vector3; wasTo: B.Vector3; start: number; until: number } | null = null;
   private until = 0; private running = false; private last = 0;
   private eye: string | null = null; private eased = false;
 
@@ -95,7 +106,7 @@ export class Ground3d {
     this.models = new Models(scene); this.figures = new Figures(scene); this.ships = new ShipModels(scene);
     const box = (name: string, mat: B.Material) => { const m = B.MeshBuilder.CreateBox(name, { size: 1 }, scene); m.material = mat; return new Many(m); };
     const plate = pbrMat(scene, "groundWall", [1, 1, 1], 0.1, 0.55, 0), bright = glowMat(scene, "groundCap", [0.75, 0.75, 0.75]);
-    this.walls = box("walls", plate); this.caps = box("caps", bright); this.leaves = box("doors", plate);
+    this.walls = box("walls", plate); this.caps = box("caps", bright); this.leaves = box("doors", plate); this.pits = box("pits", pbrMat(scene, "groundPit", [1, 1, 1], 0, 0.9, 0));
     this.floorMat = pbrMat(scene, "groundFloor", [1, 1, 1], 0, 0.8, 0);
     // Nothing where there is no floor; and no shine, which showed the dark squares grey.
     this.floorMat.useAlphaFromAlbedoTexture = true; this.floorMat.transparencyMode = B.PBRMaterial.PBRMATERIAL_ALPHATEST; this.floorMat.alphaCutOff = 0.5; this.floorMat.metallicF0Factor = 0;
@@ -134,17 +145,44 @@ export class Ground3d {
     if (st.eye && (st.eye !== this.eye || moved)) { this.eye = st.eye; this.eased = true; }
     if (moved) { const a = this.eye ? this.actors.get(this.eye) : undefined; if (a?.shown) this.cam.target.copyFrom(this.aimAt(a)); else this.cam.target.set((this.box.x0 + this.box.w / 2) * M, 0, -(this.box.y0 + this.box.h / 2) * M); }
     this.clouds();
+    this.pits.clear();
+    for (const p of st.pits) { const [nx, ny] = p.wall!, u = mixedUnit(`${p.x}|${p.y}`), size = p.burn ? 0.2 : 0.09, y = 0.62 + u * 0.5; this.pits.add(p.x * M + nx * 0.063, y, -p.y * M - ny * 0.063, nx ? 0.012 : size, size, ny ? 0.012 : size, lin(p.burn ? "#120c09" : "#050506")); if (!p.burn) this.pits.add(p.x * M + nx * 0.061, y, -p.y * M - ny * 0.061, nx ? 0.01 : size * 1.7, size * 1.7, ny ? 0.01 : size * 1.7, lin("#9aa3aa")); }
+    this.pits.done();
+    for (const l of this.litter) l.mesh.setEnabled(l.level === st.level);
     this.wake(80);
   }
+  /** The way to the square pointed at, or none. */
+  trace(t: Trace | null): void { if (this.stage) { this.stage.trace = t; this.wake(0); } }
+  /**
+   * The camera taken in behind whoever fires, for a big shot: one that fells somebody or goes off, a plasma bolt, or full
+   * auto. How long the shot should wait for it, ms; 0 if it stays where it is.
+   */
+  closeUp(list: readonly Shown[], felled: boolean): number {
+    const st = this.stage, x = list.find((s) => s.how !== "blast" && s.how !== "blow"), by = x && this.actors.get(x.by);
+    if (!st || !x || !by?.shown || x.unseen || !this.canvas.isConnected || !(felled || list.some((s) => s.how === "blast" || s.how === "plasma" || (s.rounds ?? 1) >= 6))) return 0;
+    const on = inAir(st.field, x.to) ? st.field.sky!.over : st.field.squares[x.to]!.level, at = by.holder.position, to = this.place(x.to).add(new B.Vector3(0, 0.9, 0)), dir = new B.Vector3(to.x - at.x, 0, to.z - at.z), far = dir.length();
+    if (on !== st.level || far < 2.5) return 0;
+    dir.scaleInPlace(1 / far);
+    const eye = at.add(dir.scale(-2.5)).add(new B.Vector3(dir.z, 0, -dir.x).scale(0.85)); eye.y = at.y + by.crown().y - at.y + 0.35;
+    const c = this.close, now = performance.now();
+    this.close = { from: eye, to, wasFrom: c?.wasFrom ?? this.cam.position.clone(), wasTo: c?.wasTo ?? this.cam.target.clone(), start: now, until: now + CLOSE_IN + doneBy(list) - now + 850 };
+    return CLOSE_IN;
+  }
+  /** The camera put to look from one place at another. */
+  private look(from: B.Vector3, at: B.Vector3): void { const d = from.subtract(at), r = Math.max(0.5, d.length()); this.cam.target.copyFrom(at); this.cam.radius = r; this.cam.beta = Math.acos(Math.max(-1, Math.min(1, d.y / r))); this.cam.alpha = Math.atan2(d.z, d.x); }
+  /** Back where it was, at once. */
+  private leaveClose(): void { const c = this.close; if (!c) return; this.close = null; this.cam.lowerRadiusLimit = 5; this.look(c.wasFrom, c.wasTo); }
   /** Shots and blasts, each at its time. */
   fire(list: readonly Shown[]): void { for (const x of list) this.todo.push({ at: x.start, run: () => this.let(x) }); this.wake(80); }
   /** How long until nobody is still on their way, ms. */
-  busy(): number { return Math.max(0, ...[...this.actors.values()].filter((a) => a.shown).map((a) => a.busy())); }
+  busy(): number { return Math.max(0, this.close ? this.close.until + CLOSE_OUT - performance.now() : 0, ...[...this.actors.values()].filter((a) => a.shown).map((a) => a.busy())); }
   /** The canvas laid out at another size, or put back on the page. */
   resize(): void { if (this.canvas.clientWidth) { this.engine.resize(); this.wake(80); } }
   /** The fight is off the screen for good. */
   empty(): void {
     for (const a of this.actors.values()) { for (const m of a.meshes()) this.shade?.removeShadowCaster(m, false); a.dispose(); }
+    for (const l of this.litter.splice(0)) l.mesh.dispose();
+    this.leaveClose();
     this.actors.clear(); this.todo = []; this.stage = null; this.eye = null; this.smoked = "";
     for (const f of this.flying.splice(0)) f.mesh.dispose();
     for (const m of this.smoke.splice(0)) m.dispose();
@@ -199,12 +237,14 @@ export class Ground3d {
     this.hang(edges);
     for (const m of this.things.values()) m.clear();
     for (const q of field.squares) {
-      const kind = q.level === level && q.thing ? kindOf(q.thing) : null;
+      const kind = q.level === level && q.thing ? kindOf(q.thing, field.rooms[q.room]!.kind, mixedUnit(`${field.name}|${q.i}|kind`)) : null;
       if (!kind) continue;
+      // Its back to a wall, if it stands by one.
+      const wall = BACKS.find(([dx, dy]) => { const j = field.at(q.level, q.x + dx, q.y + dy); return (j < 0 || field.between(q.i, j) === WALL) && !field.rooms[q.room]!.open; });
       let m = this.things.get(kind);
       if (!m) { const mesh = this.models.model(kind).clone(`things-${kind}`, null)!; mesh.material = this.models.paint; this.things.set(kind, m = new Many(mesh)); mesh.receiveShadows = true; this.shade?.addShadowCaster(mesh, false); }
       const u = mixedUnit(`${field.name}|${q.i}`), stone = kind === "rock" || kind === "crag", big = stone ? 0.8 + u * 0.4 : 1;
-      m.add((q.x + 0.5) * M, 0, -(q.y + 0.5) * M, big, big, big, B.Color3.White(), light(q.i), stone ? u * 6.28 : Math.floor(u * 4) * Math.PI / 2);
+      m.add((q.x + 0.5) * M, 0, -(q.y + 0.5) * M, big, big, big, B.Color3.White(), light(q.i), stone || kind === "tree" ? u * 6.28 : (q.thing!.turn ?? (wall ? wall[2] : Math.floor(u * 4))) * (Math.PI / 2));
     }
     for (const m of this.things.values()) m.done();
   }
@@ -268,11 +308,7 @@ export class Ground3d {
       let a = this.actors.get(p.f.id);
       const on = (inAir(field, p.at) ? field.sky!.over : field.squares[p.at]!.level) === st.level, from = moved ? undefined : was?.people.find((x) => x.f.id === p.f.id && !x.hollow)?.at;
       if (!a) {
-        a = new Actor(this.scene, this.models, p.f, this.place(p.at));
-        this.actors.set(p.f.id, a);
-        const one = a;
-        // One at a time, so the fight isn't held up while they are dressed.
-        this.dressing = this.dressing.then(() => one.dress(this.figures)).then(() => { for (const m of one.meshes()) this.shade?.addShadowCaster(m, false); this.wake(120); }).catch((err: unknown) => console.warn("[ground] a figure", err));
+        a = this.enter(p.f, p.at, p.band);
       } else if (!a.shown || from === undefined) a.put(this.place(p.at));
       else if (from !== p.at) {
         const steps = inAir(field, p.at) || inAir(field, from) ? [] : wayTo(waysFrom(field, s, from, { through: true }), p.at).map((x) => x.to);
@@ -280,12 +316,30 @@ export class Ground3d {
       }
       a.show(on);
     }
+    // Everybody else made ready out of sight, so nothing is held up when one comes into it.
+    for (const f of s.fighters) if (!this.actors.has(f.id) && f.down !== "gone") this.enter(f, f.at).show(false);
     // Weapons up, and facing whoever is nearest, while there is an enemy to be seen.
     for (const p of seen.values()) {
       const a = this.actors.get(p.f.id)!, foes = [...seen.values()].filter((q) => q.f.team !== p.f.team && !q.f.down), d = (q: Mark) => B.Vector3.Distance(this.place(q.at), this.place(p.at)), near = foes.sort((x, y) => d(x) - d(y))[0];
-      a.set(p.f, !!near && !s.quiet);
+      const fallen = a.set(p.f, !!near && !s.quiet && !unaware(s, p.f));
+      // Somebody brought round has theirs back.
+      if (fallen) this.litter.push({ mesh: fallen, level: inAir(field, p.at) ? field.sky!.over : field.squares[p.at]!.level, whose: p.f.id });
+      else if (!p.f.down && p.f.hand >= 0) this.litter = this.litter.filter((l) => { if (l.whose === p.f.id) l.mesh.dispose(); return l.whose !== p.f.id; });
       if (near && !p.f.down && !a.busy()) a.face(this.place(near.at));
     }
+  }
+
+  /** Somebody new, dressed as there is time: one at a time, with a breath between those nobody has seen, so the fight isn't held up. */
+  private enter(f: Fighter, at: number, band?: string): Actor {
+    const one = new Actor(this.scene, this.models, f, this.place(at), band);
+    this.actors.set(f.id, one);
+    this.dressing = this.dressing.then(async () => {
+      if (!one.shown) await new Promise((done) => setTimeout(done, 250));
+      await one.dress(this.figures);
+      for (const m of one.meshes()) this.shade?.addShadowCaster(m, false);
+      if (one.shown) this.wake(120);
+    }).catch((err: unknown) => console.warn("[ground] a figure", err));
+    return one;
   }
 
   // ---- Shots and blasts ----
@@ -300,8 +354,8 @@ export class Ground3d {
     const floor = this.place(x.to), b = to?.chest() ?? floor.add(new B.Vector3(0, 1, 0));
     if (x.how === "blast") {
       const r = x.blast ?? 3;
-      this.blasts.blast(floor.add(new B.Vector3(0, 0.7, 0)), Math.min(5, r * 0.7), r >= 6);
-      this.light(floor.add(new B.Vector3(0, 2.2, 0)), 140);
+      this.blasts.blast(floor.add(new B.Vector3(0, 0.15 + Math.min(5, r * 0.7) * 0.24, 0)), Math.min(5, r * 0.7), r >= 6);
+      this.light(floor.add(new B.Vector3(0, 2.2, 0)), 90);
       this.reached.clear();
       for (const i of x.reach) this.reached.add(this.x(i), 0.04, this.z(i), M, 1, M, B.Color3.White());
       this.reached.done(); (this.reached.mesh.material as B.StandardMaterial).alpha = 0.85;
@@ -359,7 +413,11 @@ export class Ground3d {
     if (swung) { this.hang(); on = true; }
     this.flashed = this.flashed < 1 ? 0 : this.flashed * Math.exp(-dt * 7); this.flash.intensity = this.flashed;
     const fire = this.reached.mesh.material as B.StandardMaterial; fire.alpha = Math.max(0, fire.alpha - dt * 1.6); if (fire.alpha <= 0) this.reached.mesh.setEnabled(false);
-    if (this.eased) { const a = this.eye ? this.actors.get(this.eye) : undefined; if (a?.shown) { const d = this.aimAt(a).subtract(this.cam.target); if (d.length() > 0.05) { this.cam.target.addInPlace(d.scale(Math.min(1, dt * 5))); on = true; } else if (!a.busy()) this.eased = false; } else this.eased = false; }
+    if (this.close) {
+      const c = this.close, ease = (t: number) => { const u = Math.max(0, Math.min(1, t)); return u * u * (3 - 2 * u); }, k = Math.min(ease((now - c.start) / CLOSE_IN), 1 - ease((now - c.until) / CLOSE_OUT));
+      on = true; this.cam.lowerRadiusLimit = 0.5;
+      if (now > c.until + CLOSE_OUT) this.leaveClose(); else this.look(B.Vector3.Lerp(c.wasFrom, c.from, k), B.Vector3.Lerp(c.wasTo, c.to, k));
+    } else if (this.eased) { const a = this.eye ? this.actors.get(this.eye) : undefined; if (a?.shown) { const d = this.aimAt(a).subtract(this.cam.target); if (d.length() > 0.05) { this.cam.target.addInPlace(d.scale(Math.min(1, dt * 5))); on = true; } else if (!a.busy()) this.eased = false; } else this.eased = false; }
     // Under everybody: their shadow, and a ring in their side's colour, brighter for whose turn it is and the target.
     this.rings.clear(); this.shadows.clear();
     for (const p of st.people) {
@@ -383,7 +441,9 @@ export class Ground3d {
     if (this.over.width !== w || this.over.height !== h) { this.over.width = w; this.over.height = h; }
     c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, H);
     c.textAlign = "center"; c.textBaseline = "middle"; c.font = "700 11px Segoe UI, sans-serif";
-    const m = this.scene.getTransformMatrix(), view = this.cam.viewport.toGlobal(W, H), st = this.stage!;
+    const m = this.scene.getTransformMatrix(), view = this.cam.viewport.toGlobal(W, H), st = this.stage!, flat = (p: B.Vector3): [number, number] | null => { const at = B.Vector3.Project(p, B.Matrix.IdentityReadOnly, m, view); return at.z < 0 || at.z > 1 ? null : [at.x, at.y]; };
+    if (st.trace && !this.close) { const end = this.place(st.trace.way[st.trace.reach]!), a = flat(end), b = flat(end.add(new B.Vector3(M, 0, 0))); drawTrace(c, st.trace, a && b ? Math.hypot(b[0] - a[0], b[1] - a[1]) : 24, (i) => ((inAir(st.field, i) ? st.field.sky!.over : st.field.squares[i]!.level) === st.level ? flat(this.place(i)) : null)); }
+    c.textAlign = "center"; c.textBaseline = "middle"; c.font = "700 11px Segoe UI, sans-serif";
     for (const p of st.people) {
       const a = this.actors.get(p.f.id);
       if (p.hollow ? st.field.squares[p.at]!.level !== st.level && !inAir(st.field, p.at) : !a?.shown) continue;
@@ -395,6 +455,15 @@ export class Ground3d {
       if (p.hollow) { c.setLineDash([3, 3]); c.strokeStyle = p.fill; c.lineWidth = 1.5; c.stroke(); c.setLineDash([]); c.fillStyle = p.fill; }
       else { c.fillStyle = p.fill; c.fill(); if (p.ring) { c.strokeStyle = p.ring; c.lineWidth = 2.5; c.stroke(); } c.fillStyle = "#02060c"; }
       c.fillText(p.text, at.x, at.y + 0.5);
+      // Beside it: our people's names, with the colour they wear; the chance of hitting an enemy.
+      const more = p.gone || p.hollow ? undefined : [p.name, p.odds].filter(Boolean).join(" ");
+      if (more) {
+        const x = at.x + wide / 2 + (p.band ? 13 : 5);
+        c.textAlign = "left"; c.lineWidth = 3; c.strokeStyle = "rgba(2, 6, 12, 0.85)"; c.fillStyle = p.odds ? "#ffe2a8" : "#e8f2f8";
+        c.strokeText(more, x, at.y + 0.5); c.fillText(more, x, at.y + 0.5);
+        if (p.band) { c.fillStyle = p.band; c.strokeStyle = "rgba(2, 6, 12, 0.85)"; c.lineWidth = 1; c.beginPath(); c.roundRect(at.x + wide / 2 + 3, at.y - 6, 6, 12, 2); c.fill(); c.stroke(); }
+        c.textAlign = "center";
+      }
       c.globalAlpha = 1;
     }
   }
@@ -424,12 +493,13 @@ export class Ground3d {
     let drag: { x: number; y: number; from: B.Vector3 | null; turn: boolean; moved: boolean } | null = null;
     const xy = (e: MouseEvent): [number, number] => { const r = el.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
     el.addEventListener("contextmenu", (e) => e.preventDefault());
-    el.addEventListener("pointerdown", (e) => { const [x, y] = xy(e); drag = { x, y, from: this.ground(x, y)?.at ?? null, turn: e.button !== 0 || e.shiftKey, moved: false }; try { el.setPointerCapture(e.pointerId); } catch { /* a made-up pointer, in a test */ } });
+    el.addEventListener("pointerdown", (e) => { this.leaveClose(); const [x, y] = xy(e); drag = { x, y, from: this.ground(x, y)?.at ?? null, turn: e.button !== 0 || e.shiftKey, moved: false }; try { el.setPointerCapture(e.pointerId); } catch { /* a made-up pointer, in a test */ } });
     el.addEventListener("pointermove", (e) => {
       const [x, y] = xy(e);
       if (!drag) {
         const i = this.pointed(x, y);
         el.title = i >= 0 ? this.hooks.tip(i) : "";
+        this.hooks.over(i);
         this.hover.setEnabled(i >= 0);
         if (i >= 0) this.hover.position.set(this.x(i), 0.035, this.z(i));
         this.wake(0);
@@ -442,7 +512,7 @@ export class Ground3d {
       this.wake(0);
     });
     el.addEventListener("pointerup", (e) => { const was = drag; drag = null; if (!was || was.moved || was.turn) return; const i = this.pointed(...xy(e)); if (i >= 0) this.hooks.click(i); });
-    el.addEventListener("pointerleave", () => { this.hover.setEnabled(false); this.wake(0); });
+    el.addEventListener("pointerleave", () => { this.hover.setEnabled(false); this.hooks.over(-1); this.wake(0); });
     el.addEventListener("wheel", (e) => { e.preventDefault(); this.cam.radius = Math.max(5, Math.min(this.cam.upperRadiusLimit ?? 80, this.cam.radius * (e.deltaY < 0 ? 1 / 1.15 : 1.15))); this.wake(0); }, { passive: false });
   }
 }

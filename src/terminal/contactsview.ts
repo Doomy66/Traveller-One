@@ -16,6 +16,7 @@ import { V } from "./view";
 import { workHand, workTries, workDM, WORK_TARGET, serviceStanding, patronsNow, cannotTake, CONTACT_DAYS, takeJob, declineJob, navalPatronAt, servicePatronAt, corsairPatronAt, patronAt, rumourAt } from "../shared/patrons";
 import { berthsOf } from "../shared/trade/passengers";
 import { askRound } from "../shared/askround";
+import { jobLevel } from "../shared/ground/strength";
 import { chance as chance2D } from "../shared/skills";
 import { moraleDM } from "../shared/payroll";
 import { workHer } from "./contacts";
@@ -168,9 +169,10 @@ Report it anyway?`)) return;
       const reg = (g0.ship.regulars ?? []).find((x) => x.id === set.callon);
       if (!reg) return;
       const route = routeStopsOf(u, g0, astroTarget);
-      redo(callOn(g0, reg, (seed) => servesIn(reg) === "naval" ? navalPatronAt(u, g0, here, seed, S.crew, route, { who: reg.who, done: reg.done })
-        : servesIn(reg) === "scout" ? servicePatronAt("scout", u, g0, here, seed, S.crew, route, { who: reg.who, done: reg.done })
-        : reg.station === "corsair" ? corsairPatronAt(u, g0, here, seed, route, { who: reg.who, title: reg.title }) : patronAt(u, g0, here, seed, reg.station === "scout", route, { roll: reg.roll, who: reg.who, title: reg.title }),
+      const level = jobLevel(g0, S.crew);
+      redo(callOn(g0, reg, (seed) => servesIn(reg) === "naval" ? navalPatronAt(u, g0, here, seed, S.crew, route, { who: reg.who, done: reg.done }, undefined, level)
+        : servesIn(reg) === "scout" ? servicePatronAt("scout", u, g0, here, seed, S.crew, route, { who: reg.who, done: reg.done }, undefined, level)
+        : reg.station === "corsair" ? corsairPatronAt(u, g0, here, seed, route, { who: reg.who, title: reg.title }) : patronAt(u, g0, here, seed, reg.station === "scout", route, { roll: reg.roll, who: reg.who, title: reg.title }, level),
         (seed) => rumourAt(u, g0, here, seed), u));
     } else if (set.astro) { V.astroFocus = set.astro; switchTo("astrogation"); }
     else if (set.pilot !== undefined) switchTo("piloting");

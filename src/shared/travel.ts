@@ -60,6 +60,8 @@ export interface Location {
     raid?: true;
     /** Down on open sea, or out on a frozen one: water to pump or ice to melt (refuel.ts). */
     on?: "water" | "ice";
+    /** Down near a place a job is about, for going to on foot (sitejobs.ts): what it is. */
+    near?: string;
     /** Set down at a settlement the detailed scan found (planetview.ts Land near it): its people, and how far off it stands, km. */
     town?: { name: string; people: number; km: number } };
 }
@@ -309,7 +311,7 @@ export function describe(loc: Location, bodies: readonly Body[]): string {
   const name = bodyAt(loc, bodies).name;
   switch (loc.mode) {
     case "docked": return `Docked at ${name}`;
-    case "landed": return loc.site === "shore" ? `Landed on the shore, ${name}` : loc.site === "ice" ? `Landed on the ice, ${name}` : loc.site === "spot" ? (loc.spot?.base ? `Landed at the corsair base, ${name}` : loc.spot?.town ? `Landed near ${loc.spot.town.name}, ${name}` : `Landed in the wilds, ${name}`) : `Landed at ${name} starport`;
+    case "landed": return loc.site === "shore" ? `Landed on the shore, ${name}` : loc.site === "ice" ? `Landed on the ice, ${name}` : loc.site === "spot" ? (loc.spot?.base ? `Landed at the corsair base, ${name}` : loc.spot?.town ? `Landed near ${loc.spot.town.name}, ${name}` : loc.spot?.near ? `Landed out near ${loc.spot.near}, ${name}` : `Landed in the wilds, ${name}`) : `Landed at ${name} starport`;
     case "orbit": return bodyAt(loc, bodies).kind === "belt" && !bodyAt(loc, bodies).main ? `At ${name}` : `In orbit round ${name}`;
     case "clear": return `Clear of the jump shadows near ${name}`;
     default: return name;
@@ -641,7 +643,7 @@ export function destination(to: Location, bodies: readonly Body[]): string {
   const round = centreOf(b);
   switch (to.mode) {
     case "docked": return b.name;
-    case "landed": return to.site === "shore" ? `the shore of ${b.name}` : to.site === "ice" ? `the ice of ${b.name}` : to.site === "spot" ? (to.spot?.base ? `the corsair base on ${b.name}` : `the marked site on ${b.name}`) : `${b.name} starport`;
+    case "landed": return to.site === "shore" ? `the shore of ${b.name}` : to.site === "ice" ? `the ice of ${b.name}` : to.site === "spot" ? (to.spot?.base ? `the corsair base on ${b.name}` : to.spot?.near ? `the landing near ${to.spot.near}, ${b.name}` : `the marked site on ${b.name}`) : `${b.name} starport`;
     case "orbit": return `orbit round ${b.name}`;
     case "clear": return `deep space, clear of ${possessive(round.name)} jump shadow`;
     default: return "open space";
@@ -687,7 +689,7 @@ export function manoeuvre(trip: Trip, bodies: readonly Body[]): string | null {
   if (trip.km >= LOCAL_KM) return null;
   const from = bodyAt(trip.from, bodies), to = bodyAt(trip.to, bodies);
   // In the wilds (a Wild Refuel): on the shore, or out on the ice.
-  const wild = (loc: Location) => (loc.site === "ice" ? "the ice" : loc.site === "spot" ? (loc.spot?.base ? "the corsair base" : "the marked site") : "the shore");
+  const wild = (loc: Location) => (loc.site === "ice" ? "the ice" : loc.site === "spot" ? (loc.spot?.base ? "the corsair base" : loc.spot?.near ? `the ground near ${loc.spot.near}` : "the marked site") : "the shore");
   if (trip.to.mode === "landed") return trip.to.site ? `Landing on ${wild(trip.to)}, ${to.name}` : `Landing at ${to.name} starport`;
   if (trip.from.mode === "landed") return trip.from.site ? `Lifting off from ${wild(trip.from)}, ${from.name}` : `Lifting off from ${from.name} starport`;
   if (trip.to.mode === "docked") return `Docking at ${to.name}`;

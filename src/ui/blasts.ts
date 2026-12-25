@@ -27,7 +27,7 @@ export function flareTexture(scene: B.Scene): B.DynamicTexture {
   return t;
 }
 
-/** `close`: seen from a few metres, where a ball of light would show its edge, so the flash is a soft glare instead. */
+/** `close`: seen from a few metres, where a ball of light would show its edge, so the flash is a soft glare instead; and over a floor (terminal/ground3d.ts). */
 export function buildBlasts(scene: B.Scene, addOutside: (m: B.AbstractMesh) => void, close = false): Blasts {
   const flare = flareTexture(scene);
 
@@ -36,7 +36,7 @@ export function buildBlasts(scene: B.Scene, addOutside: (m: B.AbstractMesh) => v
     const at = new B.TransformNode(`blastAt${i}`, scene);
     const flashMat = glowMat(scene, `blastFlash${i}`, new B.Color3(1, 0.85, 0.6));
     const flash = close ? B.MeshBuilder.CreatePlane(`blastFlash${i}`, { size: 1.6 }, scene) : B.MeshBuilder.CreateSphere(`blastFlash${i}`, { diameter: 1, segments: 8 }, scene);
-    if (close) { flash.billboardMode = B.Mesh.BILLBOARDMODE_ALL; flashMat.opacityTexture = flare; flashMat.alphaMode = B.Constants.ALPHA_ADD; flashMat.disableDepthWrite = true; }
+    if (close) { flash.billboardMode = B.Mesh.BILLBOARDMODE_ALL; flashMat.opacityTexture = flare; flashMat.alphaMode = B.Constants.ALPHA_ADD; flashMat.disableDepthWrite = true; flashMat.depthFunction = B.Constants.ALWAYS; }
     flash.material = flashMat;
     flash.isPickable = false;
     flash.setEnabled(false);
@@ -47,7 +47,8 @@ export function buildBlasts(scene: B.Scene, addOutside: (m: B.AbstractMesh) => v
     fire.particleTexture = flare;
     fire.blendMode = B.ParticleSystem.BLENDMODE_ADD;
     fire.emitter = at as unknown as B.AbstractMesh;
-    const round = fire.createSphereEmitter(1, 1);
+    // Close to, there is a floor under it: the fire goes up and out, so none of it is cut off where it would go through.
+    const round = close ? fire.createHemisphericEmitter(1, 1) : fire.createSphereEmitter(1, 1);
     fire.color1 = new B.Color4(1, 0.85, 0.45, 1);
     fire.color2 = new B.Color4(1, 0.45, 0.12, 1);
     fire.colorDead = new B.Color4(0.25, 0.05, 0.02, 0);
@@ -62,7 +63,8 @@ export function buildBlasts(scene: B.Scene, addOutside: (m: B.AbstractMesh) => v
     debris.particleTexture = flare;
     debris.blendMode = B.ParticleSystem.BLENDMODE_ADD;
     debris.emitter = at as unknown as B.AbstractMesh;
-    const scatter = debris.createSphereEmitter(1, 1);
+    const scatter = close ? debris.createHemisphericEmitter(1, 1) : debris.createSphereEmitter(1, 1);
+    if (close) debris.gravity = new B.Vector3(0, -7, 0);
     debris.color1 = new B.Color4(1, 0.95, 0.75, 1);
     debris.color2 = new B.Color4(1, 0.6, 0.25, 1);
     debris.colorDead = new B.Color4(0.4, 0.1, 0.02, 0);
@@ -93,8 +95,8 @@ export function buildBlasts(scene: B.Scene, addOutside: (m: B.AbstractMesh) => v
       if (t > life) { s.flash.setEnabled(false); continue; }
       // Swelling fast, then fading as it goes on swelling a little.
       const grow = Math.min(1, t / 0.12), fade = 1 - Math.max(0, (t - 0.08) / (life - 0.08));
-      s.flash.scaling.setAll(s.r * (0.35 + 0.65 * grow) * (1 + 0.3 * t / life));
-      s.flashMat.alpha = Math.max(0, fade);
+      s.flash.scaling.setAll(s.r * (0.35 + 0.65 * grow) * (1 + 0.3 * t / life) * (close && s.r > 1 ? 0.7 : 1));
+      s.flashMat.alpha = Math.max(0, fade) * (close && s.r > 1 ? 0.6 : 1);
       const k = 0.6 + 0.4 * fade;
       s.flashMat.emissiveColor.set(k * 1.6, k * 1.25, k * 0.8);
     }
@@ -125,6 +127,8 @@ export function buildBlasts(scene: B.Scene, addOutside: (m: B.AbstractMesh) => v
       s.fire.minEmitPower = r * 0.4; s.fire.maxEmitPower = r * (big ? 1.6 : 1.1);
       s.fire.minSize = r * 0.25; s.fire.maxSize = r * (big ? 0.8 : 0.6);
       s.fire.minLifeTime = big ? 0.8 : 0.35; s.fire.maxLifeTime = big ? 2.2 : 0.9;
+      // Puffs as big as a room, seen from inside it, would come to nothing but white: each is thinner.
+      if (close) { const thin = r > 1 ? 0.3 : 1; s.fire.color1.a = s.fire.color2.a = thin; }
       s.fire.manualEmitCount = big ? 110 : 40;
       // The debris: small bright bits flung further and faster, burning out.
       s.debris.minEmitPower = r * 1.5; s.debris.maxEmitPower = r * (big ? 5 : 3);

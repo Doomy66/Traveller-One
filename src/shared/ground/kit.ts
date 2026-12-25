@@ -98,7 +98,7 @@ export const armourOf = (id: string | undefined): Armour | undefined => ARMOURS.
 export const MEDIKIT: Readonly<Record<string, number>> = { "medikit-tl8": 0, "medikit-tl10": 1, "medikit-tl12": 2, "medikit-tl14": 3 };
 
 /** What one person has with them: armour worn, arms carried with the shots in each, and spare magazines by weapon. */
-export interface Carried { weapon: string; shots: number; /** A laser sight fitted (Core p74). */ sight?: true }
+export interface Carried { weapon: string; shots: number; /** A laser sight fitted (Core p74). */ sight?: true; /** A suppressor on (Core p135). */ quiet?: true }
 export interface Kit { armour?: string; arms: Carried[]; spare: Record<string, number>; grenades: Record<string, number>; medikit?: string; /** A dose of combat drugs. */ drugs?: boolean; /** A grav belt on (Core p118). */ belt?: boolean }
 export const loaded = (id: string): Carried => ({ weapon: id, shots: weaponOf(id).magazine });
 

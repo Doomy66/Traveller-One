@@ -64,6 +64,8 @@ export function authorityOf(w: World): Authority {
   return a;
 }
 
+/** The powers at odds, each with whom it is against: whom it grants letters of marque against, and whose bases its navy raids. */
+export const ENEMIES: Readonly<Record<string, readonly string[]>> = { Im: ["Zh", "Sw"], Sw: ["Im", "Da"], Da: ["Sw"], Zh: ["Im"] };
 /** An independent world, answering for itself. */
 export const independent = (id: string): boolean => id.startsWith("@");
 /** An authority of one world: an independent one, or one whose part of its power the map doesn't name. */

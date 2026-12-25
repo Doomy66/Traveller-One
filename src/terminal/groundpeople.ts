@@ -26,6 +26,8 @@ function dressed(f: Fighter): Look {
   const look = lookOf(who), worn = WORN.find(([re]) => f.kit.armour && re.test(f.kit.armour)), stout = worn?.[2] ?? 1, s = look.shape;
   return { ...look, ...(armourOf(f.kit.armour)?.sealed ? { fur: "#30353b" } : {}), uniform: worn?.[1] ?? (f.team === 1 ? "#4a3430" : look.uniform), ...(s ? { shape: { ...s, torso: s.torso * stout, shoulders: s.shoulders * stout, arms: s.arms * stout, legs: s.legs * stout } } : {}) };
 }
+/** What our people wear a band of over their armour, by their number, to be told apart by. */
+export const BANDS = ["#ffd23f", "#ff5a4a", "#53d769", "#c77dff", "#ff9a3c", "#4ad8e8", "#ff8ac4", "#f4f7fa", "#b8e04a", "#8a7dff"] as const;
 /** Which way a weapon is held. */
 type Hold = "long" | "pistol" | "blade" | "fists";
 const holdOf = (w: Weapon): Hold => (w.id === "unarmed" ? "fists" : !w.range || w.thrown ? "blade" : w.oneHanded ? "pistol" : "long");
@@ -42,6 +44,7 @@ export class Actor {
   private gun: B.AbstractMesh | null = null;
   private gunId = "";
   private helmet: B.AbstractMesh | null = null;
+  private trim: B.AbstractMesh[] = [];
   private way: B.Vector3[] = [];
   private speed = 7;
   private yaw = 0; private toYaw = 0;
@@ -53,7 +56,7 @@ export class Actor {
   private gone = false;
   shown = true;
 
-  constructor(private scene: B.Scene, private models: Models, public f: Fighter, at: B.Vector3) {
+  constructor(private scene: B.Scene, private models: Models, public f: Fighter, at: B.Vector3, private band?: string) {
     this.holder = new B.TransformNode(`actor-${f.id}`, scene);
     this.holder.position.copyFrom(at);
     this.tilt = new B.TransformNode(`tilt-${f.id}`, scene);
@@ -86,27 +89,45 @@ export class Actor {
       this.helmet.position.set(at.x, at.y + 0.095, at.z + 0.02);
       if (look.head) this.helmet.scaling.scaleInPlace(1.35);
       this.helmet.computeWorldMatrix(true);
+      // The band goes over the top of it, front to back, where it is seen from above.
+      if (this.band) { const over = B.MeshBuilder.CreateSphere(`crest-${this.f.id}`, { diameterX: 0.07, diameterY: 0.335, diameterZ: 0.322, segments: 10 }, this.scene); over.material = this.models.plain(this.band); over.isPickable = false; over.parent = this.helmet; this.trim.push(over); }
       this.helmet.setParent(head);
       // Whatever hair, mane or muzzle would come through it.
       for (const m of fig.meshes) if (m !== this.helmet && (m.isDescendantOf(head) || m.metadata?.animalHead)) m.setEnabled(false);
+    }
+    if (this.band) for (const side of ["l", "r"] as Side[]) {
+      const from = place(`upperarm_${side}`), along = place(`lowerarm_${side}`).subtract(from), thick = 0.158 * (look.shape?.arms ?? 1);
+      const m = B.MeshBuilder.CreateCylinder(`band-${this.f.id}`, { height: 0.085, diameter: thick, tessellation: 14 }, this.scene);
+      m.material = this.models.plain(this.band); m.isPickable = false;
+      m.position.copyFrom(from.add(along.scale(0.5))); m.rotationQuaternion = B.Quaternion.FromUnitVectorsToRef(B.Axis.Y, along.normalizeToNew(), new B.Quaternion());
+      m.computeWorldMatrix(true); m.setParent(bones.get(`upperarm_${side}`)!);
+      this.trim.push(m);
     }
     still();
     this.stand.setEnabled(false);
     this.stale = true; this.trunk = "";
   }
 
-  /** What they are doing now: how they stand, and whether an enemy has them ready to fire. */
-  set(f: Fighter, alert: boolean): void {
+  /** What they are doing now: how they stand, and whether an enemy has them ready to fire. Gives back a weapon they have let fall, to be left where it lies. */
+  set(f: Fighter, alert: boolean): B.AbstractMesh | null {
+    let fallen: B.AbstractMesh | null = null;
     this.f = f;
     const down = f.down !== undefined && f.down !== "yielded";
     this.want = { low: f.down === "yielded" || f.stance === "crouched" ? 1 : 0, lie: !down && f.stance === "prone" ? 1 : 0, fall: down ? 1 : 0, aim: alert && !f.down ? 1 : 0 };
-    const w = weaponOf(f.hand >= 0 ? f.kit.arms[f.hand]?.weapon : undefined), id = f.down === "yielded" ? "unarmed" : w.id;
+    const w = weaponOf(f.hand >= 0 ? f.kit.arms[f.hand]?.weapon : undefined), id = f.down ? "unarmed" : w.id;
     if (id !== this.gunId) {
+      const lost = this.gun && (f.down || !f.kit.arms.some((a) => a.weapon === this.gunId));
       this.gunId = id;
-      this.gun?.dispose(); this.gun = null;
+      if (lost) {
+        fallen = this.gun!; fallen.parent = null;
+        const u = this.yaw + 0.9;
+        fallen.position.copyFrom(this.holder.position).addInPlaceFromFloats(Math.sin(u) * 0.5, 0.05, Math.cos(u) * 0.5); fallen.rotationQuaternion = pointing(v3(Math.sin(u + 1.4), 0, Math.cos(u + 1.4)), v3(Math.cos(u + 1.4), 0.15, -Math.sin(u + 1.4)));
+      } else this.gun?.dispose();
+      this.gun = null;
       if (id !== "unarmed") { this.gun = this.models.weapon(w, `gun-${f.id}`); this.gun.parent = this.tilt; }
       this.stale = true; this.trunk = "";
     }
+    return fallen;
   }
   /** Set down somewhere at once. */
   put(at: B.Vector3): void { this.holder.position.copyFrom(at); this.way = []; this.stale = true; }
@@ -246,11 +267,12 @@ export class Actor {
   }
 
   /** What casts their shadow. */
-  meshes(): B.AbstractMesh[] { return [...(this.rig?.fig.meshes ?? []), ...(this.helmet ? [this.helmet] : [])]; }
+  meshes(): B.AbstractMesh[] { return [...(this.rig?.fig.meshes ?? []), ...(this.helmet ? [this.helmet] : []), ...this.trim]; }
 
   dispose(): void {
     this.gone = true;
     // The helmet and the weapon wear shared materials: gone before the figure takes its own with it.
+    for (const m of this.trim) m.dispose();
     this.helmet?.dispose(); this.gun?.dispose();
     this.rig?.fig.dispose(); this.rig = null;
     this.stand.dispose(); this.holder.dispose();

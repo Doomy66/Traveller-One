@@ -1,0 +1,186 @@
+/**
+ * A job done on foot (sitejobs.ts), fought as the raid on a corsair base is (raid.ts, whose record it shares): in unseen if
+ * we can, take the place or bring away what we came for, and back to the way in. The place is one of those in places.ts.
+ * What it came to is given back here: wounds and losses, the job's goals, and what the law hears of it.
+ */
+import { withPatron } from "../byid";
+import { dayOf } from "../calendar";
+import { rollApplicants, type CrewMember } from "../crew";
+import type { GameState } from "../game";
+import { passTime, setPaused } from "../gameclock";
+import { authorityOf, lawless, reportAttack } from "../law";
+import { coverOf } from "../marque";
+import { captivesAboard, tick } from "../missionplay";
+import type { Patron } from "../patrons";
+import type { Peoples } from "../peoples";
+import { dice, hashByChar, rng } from "../seeded";
+import { ON_GUARD_DAYS, siteBlock, siteWhere, type SiteJob } from "../sitejobs";
+import type { Body } from "../bodies";
+import { logDate, loggedInOrder } from "../shiplog";
+import { starportOf } from "../starport";
+import { cap } from "../text";
+import type { Universe, World } from "../universe";
+import type { Field } from "./field";
+import { look, opened, setDown, type Aim, type Fighter, type Ground } from "./fight";
+import type { Kit } from "./kit";
+import { fighterOf } from "./people";
+import { PLACES, type Built } from "./places";
+import { enemyOf, FOES, theirKit } from "./practice";
+import { seenBy, spent, unseen, untouched } from "./quiet";
+import { hurtsBefore, leftBehind, outThere, posts, raiders, upIn, whatItCost, type Raid } from "./raid";
+import { line, waysFrom } from "./sight";
+import { added, counted, listed } from "./things";
+
+export type SitePatron = Patron & { mission: { site: SiteJob } };
+
+/** How it would be: how many there may be, whether they are ready for us, and the ground outside. `b`, the body it is on. */
+export interface SiteProspect { p: SitePatron; n: number; ready: boolean; gravity: number; airless: boolean }
+export function siteProspect(g: GameState, p: SitePatron, b: Body): SiteProspect {
+  const s = p.mission.site, out = outThere(b.uwp ?? "");
+  // Aboard a station there is gravity and air; in a town there is air, under a dome if need be.
+  return { p, n: Math.max(2, s.n - (s.dead ?? 0)), ready: !!s.roused && dayOf(g.date) - dayOf(s.roused) < ON_GUARD_DAYS, gravity: s.from === "orbit" ? 1 : out.gravity, airless: s.from === "wild" && out.airless };
+}
+
+let made: { key: string; b: Built } | null = null;
+/** The place itself, with the gravity and the air there; made once. */
+export function siteGround(s: Pick<SiteJob, "place" | "seed" | "name">, o: { gravity: number; airless: boolean }): Built {
+  const key = `${s.place}|${s.seed}|${o.gravity}|${o.airless}`;
+  if (made?.key !== key) {
+    const b = PLACES.find((x) => x.id === s.place)!.make(s.seed, 200), f = b.field;
+    const field: Field = { ...f, name: s.name, gravity: o.gravity, rooms: o.airless ? f.rooms.map((r) => (r.open ? { ...r, airless: true } : r)) : f.rooms };
+    made = { key, b: { ...b, field } };
+  }
+  return made.b;
+}
+
+/** Where people sleep, where they sit about, and where they walk their rounds, by the kind of room. */
+const BUNKS = ["staterooms", "chamber"], ABOUT = ["security", "mess", "commonAreas", "lobby", "armoury", "concourse", "warehouse", "cargo", "office", "temple", "lab", "hangar"];
+const ROUNDS = /corridor|concourse|lobby|plaza|dust|street|lawn|overgrown|docks|temple/;
+
+/** One of theirs, no better in a fight than the place's people are: below 0, never trained. */
+function noBetter(m: CrewMember, level: number): CrewMember {
+  const skills = { ...m.skills };
+  for (const k of ["Gun Combat", "Heavy Weapons", "Melee", "Tactics"]) { const had = skills[k]; if (!had) continue; if (level < 0) delete skills[k]; else skills[k] = { ...had, level: Math.min(had.level, level), specs: Object.fromEntries(Object.entries(had.specs).map(([s, l]) => [s, Math.min(l, level)])) }; }
+  return { ...m, skills };
+}
+
+/** Both sides set down: ours by the way in; theirs at their posts if they are ready for us, else two or three on their rounds and the rest about the place or, but for guards on their shift, asleep. */
+export async function siteFight(b: Built, s: SiteJob, o: { n: number; ready: boolean; airless: boolean; tl: number; seed: number; ours: readonly CrewMember[]; kits: readonly Kit[]; peoples?: Peoples | null }): Promise<Ground> {
+  const { field } = b, random = rng("site", o.seed), rolled = await rollApplicants("marine", o.seed, o.peoples ?? null, o.n), { near, somewhere } = posts(field, random), way = b.ways[0]!, goal = b.goals[s.room]!.room;
+  const starts = near(way, o.ours.length, (j) => field.squares[j]!.level !== field.sky?.level), aims: Record<string, Aim> = {}, fighters: Fighter[] = o.ours.map((m, i) => fighterOf(m, 0, starts[i]!, o.kits[i]!, `us${i}`));
+  for (const f of fighters) aims[f.id] = { kind: "take", room: goal };
+  // Nobody of theirs begins in sight of the way in, or near it.
+  const shut = { open: {}, locked: {} }, from = waysFrom(field, shut, way, { through: true }).cost, fromGoal = waysFrom(field, shut, field.rooms[goal]!.squares.find((i) => from.has(i) && !field.squares[i]!.thing)!, { through: true }).cost;
+  const hidden = (i: number) => (from.get(i) ?? 0) > 18 && !field.squares[i]!.thing && field.squares[i]!.level !== field.sky?.level && !line(field, shut, way, i);
+  const rooms = (kinds: readonly string[]) => field.rooms.filter((r) => kinds.includes(r.kind) && r.id !== goal && r.squares.some((i) => from.has(i) && hidden(i))).map((r) => r.id);
+  const bunks = rooms(BUNKS), about = rooms(ABOUT), rounds = [...from.keys()].filter((i) => ROUNDS.test(field.rooms[field.squares[i]!.room]!.kind) && hidden(i));
+  const any = <T,>(l: readonly T[]): T | undefined => l[Math.floor(random() * l.length)];
+  const shift = s.does === "steal", onWatch = Math.max(1, Math.min(3, Math.round(o.n / (shift ? 2 : 4)))), watch: Record<string, { beat: number[]; to: number }> = {}, asleep: string[] = [];
+  const outside = (i: number) => !!field.rooms[field.squares[i]!.room]!.open, suited = (k: Kit, at: number): Kit => (o.airless && outside(at) ? { ...k, armour: "vacc-suit-tl12" } : k);
+  rolled.slice(0, o.n).forEach((m, i) => {
+    const id = `them${i}`, kit = theirKit(s.foe, i, o.tl), leads = i === o.n - 1, level = Math.min(4, s.skill + (leads || i % 5 === 4 ? 1 : 0)), sentry = i < onWatch;
+    let at: number | undefined, beat: number[] = [], bare = false, aim: Aim = { kind: "hunt" };
+    if (o.ready) {
+      const k = i % 3, by = k === 0 ? goal : k === 1 ? any(about) : undefined;
+      at = by !== undefined ? somewhere(by) : near(any(rounds.filter((j) => (fromGoal.get(j) ?? 99) < 25)) ?? any(rounds) ?? field.rooms[goal]!.squares[0]!, 1, hidden)[0];
+      if (at !== undefined) aim = { kind: "hold", room: field.squares[at]!.room };
+    } else if (sentry) {
+      // The first by where we are going, the second by the way in, the third anywhere.
+      const by = i === 0 ? rounds.filter((j) => (fromGoal.get(j) ?? 99) < 25) : i === 1 ? rounds.filter((j) => (from.get(j) ?? 99) < 45) : rounds, post = any(by.length ? by : rounds);
+      if (post !== undefined) {
+        at = near(post, 1, hidden)[0];
+        const round = waysFrom(field, shut, at ?? post, { through: true }).cost, on = rounds.filter((j) => field.squares[j]!.level === field.squares[post]!.level && (round.get(j) ?? 99) > 8 && (round.get(j) ?? 99) < 30 && outside(j) === outside(post));
+        if (at !== undefined) beat = [at, any(on), any(on)].filter((x): x is number => x !== undefined);
+      }
+    } else {
+      const sleeps = !shift && bunks.length > 0 && (i - onWatch) % 2 === 1, room = any(sleeps ? bunks : about);
+      at = room === undefined ? undefined : somewhere(room); bare = !shift; aim = i % 3 === 0 ? { kind: "take", room: goal } : { kind: "hunt" };
+      if (sleeps && at !== undefined) asleep.push(id);
+    }
+    // Nowhere for them: with the others in the first room there is, or out on the rounds.
+    at ??= about.map(somewhere).find((x) => x !== undefined) ?? near(any(rounds) ?? field.rooms[goal]!.squares[0]!, 1, (j) => field.squares[j]!.level !== field.sky?.level && (from.get(j) ?? 0) > 18)[0];
+    if (at === undefined) return;
+    const { armour: _off, ...light } = kit, f = enemyOf(noBetter(m, level), { id, name: leads ? "Their leader" : `${s.called} ${i + 1}`, at, kit: suited(bare && !(o.airless && outside(at)) ? light : kit, at), level, leads });
+    if (bare) { f.hand = -1; f.busy = upIn(random, asleep.includes(id)); }
+    if (beat.length > 1) watch[id] = { beat, to: 1 };
+    fighters.push(f); aims[id] = aim;
+  });
+  const g = setDown(field, fighters, o.seed, { aims, morale: [null, { mrl: FOES[s.foe].mrl, leader: `them${o.n - 1}`, tested: 0 }], exits: [way, null], goal: { team: 0, room: goal },
+    ...(s.does === "take" ? {} : { fetch: { what: s.what!, ...(s.does === "rescue" ? { person: true as const } : {}) } }) });
+  g.s.fallBack = true;
+  if (o.ready) opened(g); else { g.s.quiet = { tick: 0, watch, asleep, tried: {}, ...(RADIOS.has(s.foe) ? { radio: true as const } : {}) }; look(g, [0]); }
+  return g;
+}
+
+/** Who carries a radio, so that one call tells them all (the user's, 25 December 2026); the rest can only shout. */
+const RADIOS: ReadonlySet<string> = new Set(["security", "soldiers", "marines", "elite"]);
+
+/** Why it can't be begun now, or null: where the ship is, or no room aboard for whoever is to be brought out. */
+export function siteStop(g: GameState, crew: readonly CrewMember[], p: SitePatron, bodies: readonly Body[]): string | null {
+  const why = siteBlock(g, p.mission.site, bodies);
+  if (why || p.mission.site.does !== "rescue") return why;
+  return brought(g, crew, p) ? null : `No room aboard for ${p.mission.site.what}`;
+}
+/** Whoever was held, aboard; null if there is nowhere to put them. */
+function brought(g: GameState, crew: readonly CrewMember[], p: SitePatron): GameState | null {
+  const after = captivesAboard(g, crew, p, 1, false, "rescued", () => g, p.mission.site.what!);
+  return (after.ship.passengers ?? []).length > (g.ship.passengers ?? []).length ? after : null;
+}
+
+/** Begin it, with these of ours. The game's clock stops for it. */
+export async function beginSite(g: GameState, crew: readonly CrewMember[], q: SiteProspect, names: readonly string[], bodies: readonly Body[], w: World, peoples: Peoples | null): Promise<GameState | string> {
+  const s = q.p.mission.site, stop = siteStop(g, crew, q.p, bodies), { going, kits, why } = raiders(g, crew, names, q.airless);
+  if (stop ?? why) return `${stop ?? why}.`;
+  const ground = await siteFight(siteGround(s, q), s, { n: q.n, ready: q.ready, airless: q.airless, tl: s.foe === "elite" ? 13 : s.foe === "marines" ? 12 : Math.max(8, Math.min(12, w.profile.tech)), seed: hashByChar(`${q.p.id}|site|${g.date}|${g.hour.toFixed(3)}`), ours: going, kits: going.map((m) => kits.get(m)!), peoples });
+  const raid: Raid = { job: q.p.id, at: g.at, body: s.body, name: s.bodyName, seed: String(s.seed), tons: 0, gravity: q.gravity, airless: q.airless, ready: q.ready, s: ground.s, before: hurtsBefore(ground.s) };
+  return setPaused({ ...g, ship: { ...g.ship, raid } }, true);
+}
+
+/** The job's raid under way, on its ground; null if there is none, or its ground has changed since it was saved. */
+export function siteUnderWay(g: GameState): { raid: Raid; p: SitePatron; b: Built; ground: Ground } | null {
+  const raid = g.ship.raid, p = raid?.job ? (g.ship.patrons ?? []).find((x): x is SitePatron => x.id === raid.job && !!x.mission.site) : undefined;
+  if (!raid || !p) return null;
+  const b = siteGround(p.mission.site, raid);
+  return raid.s.fighters.every((f) => f.at < b.field.squares.length) ? { raid, p, b, ground: { field: b.field, s: raid.s } } : null;
+}
+
+/** 2D for one of those we got away from to know us again (house rule). */
+const KNOWN_ON = 8;
+/** How bad it was, as the law weighs an attack (Companion p70): -4 nobody hurt, up to +2. */
+const circumstance = (dead: number, hurt: number): number => (dead ? Math.min(2, Math.floor((dead - 1) / 2)) : hurt ? -2 : -4);
+
+/** It is over, or we have slipped away: what it cost us, what we got, and what the law hears of it. */
+export function siteOver(g0: GameState, crew0: readonly CrewMember[], u: Universe, w: World): { g: GameState; crew: CrewMember[] } {
+  const on = siteUnderWay(g0), { raid, ...ship } = g0.ship, clear = setPaused({ ...g0, ship }, false);
+  const s = raid?.s;
+  if (!raid || !on || !s || untouched(s)) return { g: clear, crew: [...crew0] };
+  const slipped = unseen(s), { p, b } = on, site = p.mission.site, theirs = s.fighters.filter((f) => f.team === 1), beaten = theirs.every((f) => !!f.down), take = site.does === "take";
+  // Ours to look round at leisure: the place taken, or nobody of theirs left in it.
+  const ours = s.over === 0 && (take || beaten), got = (slipped && !!s.fetch?.by) || ours || !!s.fetch?.out, seen = seenBy(s), harm = theirs.some((f) => f.down);
+  const dead = theirs.filter((f) => f.down === "dead").length, hurt = theirs.filter((f) => f.down === "out").length;
+  let g = passTime(clear, spent(s) / 600);
+  const cost = whatItCost(g, crew0, raid, ours || slipped, site.name), where = siteWhere(site), said: string[] = [];
+  g = cost.g;
+  said.push(take ? (ours ? `${cap(site.name)} ${where} is taken: ${dead ? `${dead} of the ${site.them} dead, the other ${theirs.length - dead} in our hands` : `all ${theirs.length} of the ${site.them} in our hands`}.` : `The raid on ${site.name} ${where} has failed.`)
+    : got ? `We have ${site.what} out of ${site.name} ${where}${seen ? "" : harm ? ", and nobody can say who did it" : ", and nobody saw us"}.` : `We came away from ${site.name} ${where} without ${site.what}.`);
+  // Only once it is ours are their arms for the taking.
+  const arms = ours ? counted(leftBehind(s)) : {};
+  if (Object.keys(arms).length) { g = { ...g, ship: { ...g.ship, locker: added(g.ship.locker, arms) } }; said.push(`Arms for the locker: ${listed(arms)}.`); }
+  g = { ...g, ship: { ...g.ship, log: loggedInOrder(g, ...said) } };
+  const change = (f: (x: SiteJob) => SiteJob, ...done: string[]) => { g = withPatron(g, p.id, (x) => done.reduce<Patron>((y, id) => tick(y, id, g.date), { ...x, mission: { ...x.mission, site: f(x.mission.site!) } })); };
+  const other = b.goals[1 - site.room]!.room;
+  change((x) => ({ ...x, ...(dead ? { dead: (x.dead ?? 0) + dead } : {}), ...(seen || harm ? { roused: g.date } : {}), ...(got ? { got: g.date } : {}) }),
+    ...(got && take ? ["site"] : []), ...(site.does === "explore" && (ours || s.been[0][other] !== undefined) ? ["seen"] : []));
+  if (got && site.does === "rescue") g = brought(g, cost.crew, p) ?? g;
+  // Whoever led them, alive, for the brig; the rest are left for those who sent us.
+  if (ours && take && theirs.some((f) => f.id === s.morale[1]?.leader && f.down !== "dead" && f.down !== "gone")) g = captivesAboard(g, cost.crew, p, 1, false, "captive", () => g, "their leader");
+  if (site.crime && (seen || harm)) {
+    // Their word against us: named if one of ours was left there, or somebody would know our faces again.
+    const left = cost.lost > 0, faces = !left && seen && dice(p.id, g.date, g.hour.toFixed(3), "faces").roll(2) >= KNOWN_ON, cover = site.crime === "raid" ? coverOf(g, u, w, {}) : null;
+    const r = reportAttack(g, { auth: authorityOf(w), at: w.at, where: w.name, port: starportOf(w.uwp, w.seed).cls, victim: site.name.replace(/^the /, ""), fight: raid.s.fighters.length * 1000 + s.round, survived: true, reporters: site.them, distress: false, witnesses: 0,
+      named: left || faces, foot: true, ...(left ? { sighting: `${cost.lost === 1 ? "one of ours was" : `${cost.lost} of ours were`} left there` } : faces ? { sighting: "somebody there knew our faces" } : {}), circumstance: circumstance(dead, hurt), lawLevel: w.profile.law, mission: p.id,
+      ...(p.mission.official ? { jobFor: p.mission.official } : {}), ...(cover ? { marque: true, marqueBy: cover.issuer } : {}), ...(lawless(w) ? { lawless: true } : {}) });
+    g = { ...r.g, ship: { ...r.g.ship, log: loggedInOrder({ ...r.g, date: logDate(g) }, ...r.lines) } };
+  }
+  return { g, crew: cost.crew };
+}

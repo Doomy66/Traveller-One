@@ -106,9 +106,9 @@ export interface CrewMember {
 /**
  * What somebody is to go out with on foot, as the player chose it (ground/locker.ts), by Char-Gen's item ids: their own
  * things, the ship's common ones or those bought for its locker. The first of `arms` is in hand. `spare`: magazines from
- * the locker, over the two that come with their own or the armoury's guns. `sights`: the guns with a laser sight on.
+ * the locker, over the two that come with their own or the armoury's guns. `sights` and `quiet`: the guns with a laser sight on, and with a suppressor.
  */
-export interface Outfit { armour?: string; arms: string[]; sights?: string[]; spare?: Record<string, number>; grenades?: Record<string, number>; medikit?: string; /** A dose of combat drugs. */ drugs?: true; /** A grav belt. */ belt?: true }
+export interface Outfit { armour?: string; arms: string[]; sights?: string[]; quiet?: string[]; spare?: Record<string, number>; grenades?: Record<string, number>; medikit?: string; /** A dose of combat drugs. */ drugs?: true; /** A grav belt. */ belt?: true }
 
 /** A medal worn: "the Imperial Navy Star", the day it was pinned on, and who gave it. */
 export interface Medal { name: string; date: string; from: string }

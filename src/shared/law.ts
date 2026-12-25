@@ -540,6 +540,8 @@ export interface Attack {
   jobFor?: string;
   /** Where there is no law to report it to (lawless). */
   lawless?: boolean;
+  /** Done on foot, not with the ship (ground/siteraid.ts): our transponder had nothing to do with it. */
+  foot?: true;
 }
 
 /** An attack reported (or not) to the authority whose space it was in: the watch lists, the response roll, and what comes of it. Lines for the log. */
@@ -570,7 +572,7 @@ export function reportAttack(g: GameState, a: Attack): { g: GameState; lines: st
     const dm = law.advisory.dm;
     record(law.advisory.until);
     const till = runsText(law.advisory.until, until, months);
-    lines.push(`The attack is known (${how}). Running dark, we weren't named${a.sighting ? `: ${a.sighting}` : ""}. A ship of our description is on ${their} watch lists: Advisory DM+${dm}, ${till}.`);
+    lines.push(`The attack is known (${how}). ${a.foot ? "We" : "Running dark, we"} weren't named${a.sighting ? `: ${a.sighting}` : ""}. A ship of our description is on ${their} watch lists: Advisory DM+${dm}, ${till}.`);
   }
   // Moving on: an attack far from the last may convince them the trouble has gone elsewhere (p71).
   if (a.parsecs !== undefined && a.parsecs >= 6 && law.pri > 0 && twoDice(r) + a.parsecs >= 12) {
