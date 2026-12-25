@@ -55,7 +55,7 @@ export class Builder {
   }
   /** Nothing between two rooms there: a way through with no door. */
   gap(a: number, b: number): void { this.edge.set(pair(a, b), OPEN); }
-  join(a: number, b: number, how: Link["how"] = "stairs"): void { this.links.push({ a, b, how }); this.clear.add(a); this.clear.add(b); }
+  join(a: number, b: number, how: Link["how"] = "stairs", up = false): void { this.links.push({ a, b, how, ...(up ? { up: true } : {}) }); this.clear.add(a); this.clear.add(b); }
   /** A thing on this share of a room's squares. */
   fill(r: Room, t: Thing, share: number, random: () => number): void { for (const i of r.squares) if (!this.clear.has(i) && !this.squares[i]!.thing && random() < share) this.squares[i]!.thing = t; }
 

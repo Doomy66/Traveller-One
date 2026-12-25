@@ -5,6 +5,7 @@ import { armouryTons, issue } from "../shared/ground/locker";
 import { fightingWorth } from "../shared/ground/people";
 import { armsOf, canGo, FOES, objectivesOf, ourPlace, placeBuilt, placeNamed, practice, STRENGTHS, withPlans, type FoeKind, type Objective, type Place } from "../shared/ground/practice";
 import { PLACES } from "../shared/ground/places";
+import { camerasFor, scanFor } from "../shared/ground/shipscan";
 import { skillOf } from "../shared/skills";
 import type { CrewMember } from "../shared/crew";
 import { S } from "./session";
@@ -77,6 +78,7 @@ export async function startGround(shown: () => void): Promise<void> {
   const pretend = pick.arms === "armoury" && !armouryTons(), o = objectivesOf(where.place).find((x) => x.id === pick.objective)!;
   try {
     const g = await practice({ place: where.place, objective: pick.objective, foe: pick.foe, strength: pick.strength, count: pick.count, ours: going, armoury: pretend ? 1 : 0, ...(pretend ? {} : { kits: going.map((m) => had.get(m)!.kit) }), tl: SHIP.tl, seed: Date.now() % 1_000_000 });
+    if (S.game) { if (pick.objective === "repel") camerasFor(g); else scanFor(g, S.game, S.crew, going, "Adjacent", g.s.dice); }
     pick.note = "";
     beginGround(g, `${o.name}: ${where.place.name}`, o.text, !pick.ship || pick.objective === "repel", () => { pick.seed++; void startGround(shown); });
   } catch (e) { pick.note = `The practice could not be set up: ${e instanceof Error ? e.message : String(e)}`; }

@@ -123,6 +123,10 @@ export interface Fight extends Doors {
   quiet?: import("./quiet").Quiet;
   /** There are rounds, but some of theirs still know nothing of it: they have no turns, and see no enemy (quiet.ts). */
   calm?: import("./quiet").Quiet;
+  /** What our ship's sensors show those of ours who are out there (scanned.ts). */
+  scan?: import("./scanned").Scan;
+  /** The squares ours have seen or the scan laid out, kept by the screen (terminal/groundview.ts): the rest isn't drawn, nor walked to. */
+  mapped?: number[];
   /** Our side, left to itself, makes for the way out once half of it is down. */
   fallBack?: true;
   /** Which side caught the other unawares, and in which round, if not the first. */
@@ -135,13 +139,13 @@ export interface Ground { field: Field; s: Fight }
 // ---- Dice and checks ----
 
 const STEP = 0x6d2b79f5;
-export function die(s: Fight): number { const r = mulberry32(s.dice)(); s.dice = (s.dice + STEP) | 0; return 1 + Math.floor(r * 6); }
-const throwDice = (s: Fight, n: number): number[] => Array.from({ length: n }, () => die(s));
+export function die(s: Pick<Fight, "dice">): number { const r = mulberry32(s.dice)(); s.dice = (s.dice + STEP) | 0; return 1 + Math.floor(r * 6); }
+const throwDice = (s: Pick<Fight, "dice">, n: number): number[] => Array.from({ length: n }, () => die(s));
 const sum = (a: readonly number[]) => a.reduce((t, x) => t + x, 0);
 const pick = <T>(s: Fight, a: readonly T[]): T => a[Math.floor(mulberry32(s.dice)() * a.length)]!;
 
 export type DMs = { label: string; dm: number }[];
-export function check(s: Fight, who: string, what: string, dms: DMs, target = 8): Roll & { effect: number } {
+export function check(s: Pick<Fight, "dice">, who: string, what: string, dms: DMs, target = 8): Roll & { effect: number } {
   const dice = throwDice(s, 2), real = dms.filter((d) => d.dm), total = sum(dice) + totalDM(real);
   return { who, what, dice, dms: real, total, target, effect: total - target };
 }

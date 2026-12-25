@@ -68,7 +68,7 @@ class Site {
    * Built. `doors`: which parts have one between them, wherever they meet: "hall-lab"; "+" after it a double one, "!" an
    * iris valve, "~" no door, but the whole of the side open. `ways`: where people come in; `goals`: the parts worth taking.
    */
-  make(name: string, levels: string[], doors: string, o: { ways: [number, number, number][]; goals: [string, string]; aboard?: boolean; gravity?: number; sky?: boolean }): Built {
+  make(name: string, levels: string[], doors: string, o: { ways: [number, number, number][]; goals: [string, string]; /** The levels over the one we go in by; the rest are under it. */ up?: number[]; aboard?: boolean; gravity?: number; sky?: boolean }): Built {
     const flipX = this.random() < 0.5, flipY = this.random() < 0.5, built = new Builder((_l, x, y) => [flipX ? -x : x, flipY ? -y : y]), { squares, clear } = built, open = new Set<number>(), keys = new Map<number, string>();
     const base = (k: string) => k.replace(/[:'].*$/, "");
     this.levels.forEach((m, l) => {
@@ -99,7 +99,7 @@ class Site {
         built.hang(squares[run[0]!.p[0]]!.level, how!.includes("!"), run.slice(at, at + wide).map((e) => e.p));
       }
     }
-    for (const f of this.flights) { const a = built.get(f.l, f.x, f.y), b = built.get(f.to, f.x, f.y); if (a < 0 || b < 0) throw new Error(`${this.id}: no stairs at ${f.l} ${f.x},${f.y}`); built.join(a, b, f.how); }
+    for (const f of this.flights) { const a = built.get(f.l, f.x, f.y), b = built.get(f.to, f.x, f.y); if (a < 0 || b < 0) throw new Error(`${this.id}: no stairs at ${f.l} ${f.x},${f.y}`); built.join(a, b, f.how, o.up?.includes(f.to)); }
     // What is put somewhere, then what each kind of room has.
     for (const { l, x, y, t, turn } of this.set) { const i = built.get(l, x, y); if (i >= 0 && !clear.has(i)) squares[i]!.thing = turn === undefined ? t : { ...t, turn: (turn % 2 ? flipX : flipY) ? (turn + 2) % 4 : turn }; }
     const ways = o.ways.map(([l, x, y]) => { const i = built.get(l, x, y); if (i < 0) throw new Error(`${this.id}: no way in at ${l} ${x},${y}`); return i; });
@@ -147,7 +147,7 @@ function mall(seed: number): Built {
   s.paint(1, "concourse:the gallery", 4, 3, 38, 26).none(1, 17, 13, 12, 6).row(1, "shop", 5, 9, 3, 6, 7).paint(1, "lounge:the picture house", 4, 10, 7, 12).paint(1, "shop:the jeweller's", 35, 10, 7, 6).paint(1, "security", 35, 16, 7, 6).row(1, "office", 4, 9, 22, 7, 7).paint(1, "office:the manager's office", 4, 22, 5, 7).fence(1, PARAPET, 16, 12, 14, 8);
   s.stairs(0, 14, 15).stairs(0, 31, 15).stairs(0, 41, 26);
   s.paint(1, "hall:the back stairs", 37, 22, 5, 7).paint(0, "hall:the back stairs", 38, 22, 4, 7);
-  return s.make("A shopping mall", ["Ground floor", "The gallery"], "plaza-concourse+ concourse-shop+ concourse-mess~ concourse-store concourse-lounge+ concourse-security concourse-office concourse-hall street-hall mess-shop mess-store lounge-office", { ways: [[0, 22, 33], [0, 2, 6], [0, 44, 30]], goals: ["security", "shop:the jeweller's"] });
+  return s.make("A shopping mall", ["Ground floor", "The gallery"], "plaza-concourse+ concourse-shop+ concourse-mess~ concourse-store concourse-lounge+ concourse-security concourse-office concourse-hall street-hall mess-shop mess-store lounge-office", { ways: [[0, 22, 33], [0, 2, 6], [0, 44, 30]], goals: ["security", "shop:the jeweller's"], up: [1] });
 }
 
 /** A street of six houses, each of two floors. */
@@ -163,7 +163,7 @@ function homes(seed: number): Built {
     // A hedge along the back.
     s.put(0, HEDGE, x - 1, y(13, 1), 6, 1).put(0, HEDGE, x + 7, y(13, 1), 6, 1);
   }
-  return s.make("Homes", ["Ground floor", "Upstairs"], "lawn-hall hall-living hall-kitchen hall-bath hall-office hall-bed living-kitchen", { ways, goals: ["living:the safe house", "living"] });
+  return s.make("Homes", ["Ground floor", "Upstairs"], "lawn-hall hall-living hall-kitchen hall-bath hall-office hall-bed living-kitchen", { ways, goals: ["living:the safe house", "living"], up: [1] });
 }
 
 /** Three floors of offices round a core of stairs. */
@@ -174,7 +174,7 @@ function offices(seed: number): Built {
   s.paint(0, "lobby", 10, 17, 20, 8).paint(0, "security", 6, 17, 4, 8).paint(0, "mess", 24, 5, 10, 8).row(0, "office", 2, 6, 5, 6, 7).paint(0, "store:the post room", 30, 15, 4, 10);
   s.paint(1, "office:the open office", 6, 5, 28, 6).row(1, "office:a meeting room", 3, 6, 18, 6, 7).paint(1, "office:the accounts office", 24, 18, 10, 7).paint(1, "kitchen", 30, 12, 4, 5);
   s.paint(2, "office:the director's office", 6, 5, 9, 9).paint(2, "lounge:the boardroom", 17, 5, 17, 5).paint(2, "server", 24, 17, 10, 8).row(2, "office", 2, 6, 18, 8, 7);
-  return s.make("Offices", ["Ground floor", "First floor", "Top floor"], "plaza-lobby+ lobby-hall+ lobby-security hall-office hall-mess hall-store hall-kitchen hall-lounge+ hall-server street-store", { ways: [[0, 20, 32], [0, 2, 10], [0, 37, 20]], goals: ["office:the director's office", "server"] });
+  return s.make("Offices", ["Ground floor", "First floor", "Top floor"], "plaza-lobby+ lobby-hall+ lobby-security hall-office hall-mess hall-store hall-kitchen hall-lounge+ hall-server street-store", { ways: [[0, 20, 32], [0, 2, 10], [0, 37, 20]], goals: ["office:the director's office", "server"], up: [1, 2] });
 }
 
 /** A hut among the rocks, and what is under it. */
@@ -195,7 +195,7 @@ function estate(seed: number): Built {
   s.paint(1, "hall:the upper gallery", 21, 11, 10, 16).none(1, 24, 15, 4, 7).fence(1, PARAPET, 23, 14, 6, 9).paint(1, "bed:the master suite", 9, 11, 12, 9).paint(1, "office:the study", 9, 20, 12, 7).paint(1, "hall:the upper gallery", 31, 17, 12, 2).row(1, "bed", 2, 31, 11, 6, 6).paint(1, "bath", 31, 19, 5, 8).paint(1, "bed:a guest room", 36, 19, 6, 8);
   s.paint(2, "hall:the cellar passage", 31, 13, 11, 3).paint(2, "store:the wine cellar", 22, 10, 9, 9).paint(2, "vault", 31, 16, 7, 7).paint(2, "security", 38, 16, 4, 7).paint(2, "power", 31, 9, 11, 4);
   s.stairs(0, 22, 12).stairs(0, 40, 14, 2);
-  return s.make("A rich estate", ["Ground floor", "Upstairs", "The cellar"], "lawn-lobby+ street-lobby+ garden-lobby+ lobby-lounge+ lobby-office lobby-mess+ mess-kitchen lobby-kitchen kitchen-store garden-garage garden-store hall-bed hall-office hall-bath hall-store hall-vault! hall-security hall-power", { ways: [[0, 25, 40], [0, 50, 9], [0, 1, 31]], goals: ["office:the study", "vault"] });
+  return s.make("A rich estate", ["Ground floor", "Upstairs", "The cellar"], "lawn-lobby+ street-lobby+ garden-lobby+ lobby-lounge+ lobby-office lobby-mess+ mess-kitchen lobby-kitchen kitchen-store garden-garage garden-store hall-bed hall-office hall-bath hall-store hall-vault! hall-security hall-power", { ways: [[0, 25, 40], [0, 50, 9], [0, 1, 31]], goals: ["office:the study", "vault"], up: [1] });
 }
 
 /** A walled yard with huts in it, and a tower at each end. */
@@ -228,7 +228,7 @@ function station(seed: number): Built {
   s.none(1, 23, 14, 1, 1).paint(1, "hall:the lift", 22, 14, 3, 6);
   s.paint(2, "hall:the lower deck", 13, 15, 20, 6).paint(2, "power", 13, 6, 20, 9).paint(2, "workshop:life support", 13, 21, 10, 8).paint(2, "warehouse:the fuel refinery", 23, 21, 10, 8).stairs(0, 23, 21, 2, "lift").stairs(0, 14, 17, 2, "lift");
   s.paint(2, "hall:the lift", 22, 20, 3, 3);
-  return s.make("A space station", ["The main deck", "The command deck", "The lower deck"], "hall-hall~ hall-concourse+! concourse-shop concourse-mess~ concourse-customs concourse-medical hall-dock! hall-bed hall-warehouse hall-workshop hall-lounge hall-store hall-lab hall-brig hall-control! hall-office hall-security hall-power!", { ways: [[0, 19, 1], [0, 26, 34], [0, 19, 34]], goals: ["control", "power"], aboard: true });
+  return s.make("A space station", ["The main deck", "The command deck", "The lower deck"], "hall-hall~ hall-concourse+! concourse-shop concourse-mess~ concourse-customs concourse-medical hall-dock! hall-bed hall-warehouse hall-workshop hall-lounge hall-store hall-lab hall-brig hall-control! hall-office hall-security hall-power!", { ways: [[0, 19, 1], [0, 26, 34], [0, 19, 34]], goals: ["control", "power"], up: [1], aboard: true });
 }
 
 /** The ports' classes; and how much each has of what a port has: berths and shops, by its class. */
@@ -251,7 +251,7 @@ function highport(cls: "A" | "B" | "C" | "D", seed: number): Built {
   s.stairs(0, 3, 10, 1, "lift").stairs(0, W - 3, 10, 1, "lift");
   s.paint(2, "hall", 0, 9, W, 3).paint(2, "power", 0, 12, 14, 9).paint(2, "warehouse", 14, 12, W - 14, 9).paint(2, "workshop:life support", 0, 3, 12, 6).paint(2, "warehouse:the fuel store", 12, 3, W - 12, 6).stairs(0, 5, 11, 2, "lift").stairs(0, W - 5, 11, 2, "lift");
   if (cls !== "D") s.paint(2, "hangar:the repair yard", W, 3, cls === "C" ? 12 : 22, 18);
-  return s.make(`A highport, class ${cls}`, ["The concourse", "The upper deck", "The works"], "concourse-shop+ concourse-store concourse-customs+ customs-lock! lock-dock! concourse-security concourse-mess~ customs-medical concourse-lounge+ lounge-bed concourse-bed hall-control! hall-office hall-power! hall-warehouse+ hall-workshop hall-hangar+ warehouse-hangar", { ways: Array.from({ length: berths }, (_, n): [number, number, number] => [0, n * 11 + 5, 28]), goals: ["control:traffic control", "power"], aboard: true });
+  return s.make(`A highport, class ${cls}`, ["The concourse", "The upper deck", "The works"], "concourse-shop+ concourse-store concourse-customs+ customs-lock! lock-dock! concourse-security concourse-mess~ customs-medical concourse-lounge+ lounge-bed concourse-bed hall-control! hall-office hall-power! hall-warehouse+ hall-workshop hall-hangar+ warehouse-hangar", { ways: Array.from({ length: berths }, (_, n): [number, number, number] => [0, n * 11 + 5, 28]), goals: ["control:traffic control", "power"], up: [1], aboard: true });
 }
 
 /** A port on the ground, our ship down on its pad: from a great port with a yard of its own to bare rock, or nothing at all. */
@@ -279,7 +279,7 @@ function downport(cls: PortClass, seed: number, tons: number): Built {
   if (cls === "D") s.paint(0, "store:the fuel shed", 32, 2, 5, 5).paint(0, "power:the generator", 32, T - 7, 5, 5);
   else s.paint(0, "warehouse", 0, T, 16, 10).paint(0, "power", 16, T, 10, 10).paint(0, cls === "C" ? "workshop:the repair shed" : "hangar:the repair yard", 26, T, cls === "C" ? 14 : 26, 10);
   if (cls === "A") s.paint(0, "lounge:the Travellers' Aid Society's hostel", 60, 3, 8, 12).row(0, "bed:a hostel room", 4, 60, 15, 8, 4, true);
-  return s.make(`A downport, class ${cls}`, ["The port", "The upper floor"], "dust-customs+ customs-concourse+ concourse-shop concourse-mess~ customs-security concourse-security customs-medical concourse-medical street-mess+ street-shop dust-store dust-power dust-warehouse+ dust-workshop+ dust-hangar+ warehouse-power shop-lounge mess-lounge lounge-bed street-lounge+ street-bed hall-control! hall-office", { ways: [[0, 33, 11], [0, 66, T - 2], [0, 1, 1]], goals: ["control:the control tower", "power"] });
+  return s.make(`A downport, class ${cls}`, ["The port", "The upper floor"], "dust-customs+ customs-concourse+ concourse-shop concourse-mess~ customs-security concourse-security customs-medical concourse-medical street-mess+ street-shop dust-store dust-power dust-warehouse+ dust-workshop+ dust-hangar+ warehouse-power shop-lounge mess-lounge lounge-bed street-lounge+ street-bed hall-control! hall-office", { ways: [[0, 33, 11], [0, 66, T - 2], [0, 1, 1]], goals: ["control:the control tower", "power"], up: [1] });
 }
 
 const CLASSES = ["A", "B", "C", "D"] as const;

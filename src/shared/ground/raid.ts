@@ -36,6 +36,7 @@ import { armouryTons, issue } from "./locker";
 import { armourOf, weaponOf, type Kit } from "./kit";
 import { costOf, fighterOf } from "./people";
 import { canGo, enemyOf, FOES, theirKit } from "./practice";
+import { scanFor } from "./shipscan";
 import { waysFrom } from "./sight";
 import { added, counted, listed } from "./things";
 
@@ -135,6 +136,7 @@ export async function beginRaid(g: GameState, crew: readonly CrewMember[], p: Pr
   if (why) return `${why}.`;
   const r = { at: g.at, body: p.base.body, name: p.base.name, seed: p.base.seed, tons: SHIP.tons, gravity: p.gravity, airless: p.airless, ready: p.ready };
   const ground = await raidFight(raidGround(r), { n: p.n, ready: p.ready, airless: p.airless, seed: hashByChar(`${p.base.seed}|raid|${g.date}|${g.hour.toFixed(3)}`), ours: going, kits: going.map((m) => kits.get(m)!), peoples });
+  scanFor(ground, g, crew, going, "Adjacent", ground.s.dice);
   const raid: Raid = { ...r, s: ground.s, before: hurtsBefore(ground.s) };
   return setPaused({ ...g, ship: { ...g.ship, raid } }, true);
 }

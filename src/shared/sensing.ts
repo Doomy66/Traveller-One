@@ -76,6 +76,16 @@ function sensorKinds(grade: string, dark: boolean): SensorKind[] {
 /** The detail one kind of sensor gives at a range band. */
 const detailOf = (kind: SensorKind, band: RangeBand): Detail => TARGET[band][kind];
 
+/**
+ * What our suite makes of a place on the ground or a station `band` off, `steps` levels better or worse than the table
+ * (ground/shipscan.ts): of what is in the open, of how it is laid out inside (a densitometer), and of who is indoors (a
+ * neural activity scanner). What a sensor can't show at that range at all, no roll makes it show.
+ */
+export function groundDetail(band: RangeBand, steps: number): Record<"open" | "plan" | "minds", Detail> {
+  const kinds = sensorKinds(SHIP.sensors, false), of = (k: SensorKind): Detail => { const d = kinds.includes(k) ? RANK[detailOf(k, band)] : 0; return d ? LEVELS[Math.max(0, Math.min(3, d + steps))]! : "None"; };
+  return { open: of("thermal"), plan: of("densitometer"), minds: of("nas") };
+}
+
 /** The kinds our own ship has and uses now. */
 const ourKinds = (g: GameState) => sensorKinds(SHIP.sensors, !!g.ship.dark);
 

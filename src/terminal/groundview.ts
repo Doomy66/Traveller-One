@@ -14,13 +14,14 @@ import { above, inAir, under, WALL, type Field, type Thing } from "../shared/gro
 import { able, barred, blowDMs, blowWith, fighter, giveUp, hasActed, inHand, initiative, lockedWith, look, overOrUnder, physNow, roundsFor, shotDMs, turnOrder, unaware, type Fighter, type Ground, type Hold, type Mode, type Nerve, type Order } from "../shared/ground/fight";
 import { ORDERS, playOut, stroll, think, toward } from "../shared/ground/brain";
 import { creep, drag as dragOff, hushed, play, stealthDMs, strikeFirst, takeDown, takedowns, toDrag, witnesses, type Takedown } from "../shared/ground/quiet";
-import { doneBy, drawFx, drawScar, drawTrace, edgesOn, lifted, scarsOf, staged, type Mark, type Scar, type Shown, type Trace } from "./groundfx";
+import { doneBy, drawBlip, drawFx, drawScar, drawTrace, edgesOn, lifted, scarsOf, staged, type Mark, type Scar, type Shown, type Trace } from "./groundfx";
 import { BANDS } from "./groundpeople";
 import { floorOf } from "./groundthings";
 import { doorSound, fallSound, feet, shotSound } from "./groundsound";
 import { ground3d, ground3dMade, type Ground3d } from "./ground3d";
 import { GROUND_CLOSE_KEY, GROUND_VIEW_KEY } from "../shared/keys";
 import { armourOf, diceText, weaponOf } from "../shared/ground/kit";
+import { charted, darkIn, learnt, scanText, shown } from "../shared/ground/scanned";
 import { beside, coverAt, line, metres, seenFrom, waysFrom } from "../shared/ground/sight";
 import { mixedUnit } from "../shared/seeded";
 import { S } from "./session";
@@ -48,8 +49,8 @@ interface View {
   fx: Shown[];
   /** What they have done to the place, until it is over; and the square pointed at, and what going there would be. */
   scars: Scar[]; hover: number; trace: Trace | null; hint: string;
-  /** The rooms our side knows for what they are: seen into, or the ship is ours. */
-  rooms: Set<number>;
+  /** The squares our side knows: seen, laid out by the ship's sensors, or the ship is ours; the rooms they are in; and the squares there is no setting out for yet. */
+  known: Set<number>; rooms: Set<number>; dark: ReadonlySet<number>;
   again: () => void;
   real: Real | null;
 }
@@ -73,9 +74,19 @@ export function dropGround(): void { if (V?.real) { clearTimeout(V.timer); V = n
 export function beginGround(g: Ground, title: string, aim: string, home: boolean, again: () => void, real: Real | null = null): void {
   const held = V?.held ?? false;
   if (V) clearTimeout(V.timer);
-  V = { g, title, aim, pick: null, throwing: null, who: null, heading: null, auto: false, eye: null, level: 0, zoom: 1, dx: 0, dy: 0, held, note: "", timer: 0, turn: "", orders: 0, fx: [], scars: [], hover: -1, trace: null, hint: "", rooms: new Set(home ? g.field.rooms.map((r) => r.id) : g.s.goal ? [g.s.goal.room] : []), again, real };
+  V = { g, title, aim, pick: null, throwing: null, who: null, heading: null, auto: false, eye: null, level: 0, zoom: 1, dx: 0, dy: 0, held, note: "", timer: 0, turn: "", orders: 0, fx: [], scars: [], hover: -1, trace: null, hint: "", known: new Set(), rooms: new Set(), dark: new Set(), again, real };
+  chart(home ? g.field.squares.map((q) => q.i) : [...(g.s.mapped ?? []), ...charted(g)]);
+  chart();
   // A fight between ships holds the clock already, and so does a raid.
   if (!real && S.game && S.game.ship.pausedAt === undefined) { V.held = true; writeGame(setPaused(S.game, true)); }
+}
+/** What ours see now, or `more`, added to what they know of the place. */
+function chart(more: Iterable<number> = inSight()): void {
+  const v = V!, { field, s } = v.g;
+  if (!learnt(field, v.known, more)) return;
+  for (const i of v.known) v.rooms.add(field.squares[i]!.room);
+  v.dark = darkIn(field, v.known);
+  if (s.over === undefined) s.mapped = [...v.known];
 }
 function endGround(): void {
   if (!V) return;
@@ -208,6 +219,7 @@ function order(o: Order): boolean {
   if (!V || !f) return false;
   const lines = V.g.s.log.length, heard = listen(f), no = play(V.g, o);
   V.note = no ?? (V.g.s.quiet ? "Nobody else has noticed." : "");
+  chart();
   seen(V.g.s.log.slice(lines).filter((l) => l.known[0])); heard();
   return !no;
 }
@@ -216,6 +228,7 @@ const after = (): void => { panels(); draw(); if (V && !ordered()) V.timer = win
 /** Nobody has seen us: those picked go on toward a square, six seconds at a time, until they are there or something happens. */
 function sneak(to: number): void {
   if (!V) return;
+  if (V.dark.has(to)) { V.note = UNSEEN; words(); return; }
   const was = V.heading;
   V.heading = to; V.note = "";
   if (was === null) onward();
@@ -223,8 +236,8 @@ function sneak(to: number): void {
 function onward(): void {
   if (!V || V.heading === null || !root.isConnected) return;
   const s = V.g.s, us = s.fighters.filter((f) => f.team === 0 && !f.down), who = V.who ? us.filter((f) => f.id === V!.who) : us, lines = s.log.length;
-  const heard = who[0] ? listen(who[0]) : null, now = creep(V.g, V.heading, who.map((f) => f.id));
-  heard?.();
+  const heard = who[0] ? listen(who[0]) : null, now = creep(V.g, V.heading, who.map((f) => f.id), V.dark);
+  heard?.(); chart();
   seen(s.log.slice(lines).filter((l) => l.known[0]));
   if (who[0]) { V.level = levelAt(who[0].at); V.eye = who[0].id; }
   if (now === null) { panels(); draw(); V.timer = window.setTimeout(onward, Math.max(280, three()?.busy() ?? 0)); return; }
@@ -234,17 +247,20 @@ function onward(): void {
   V.real?.keep(); panels(); draw();
 }
 
+/** Said of a square nobody knows a way to. */
+const UNSEEN = "Nobody has seen what is there yet.";
 /** Walk to a square, opening doors on the way, until there, out of actions, or an enemy comes into sight. */
 function goTo(to: number): void {
   const f = ordered();
   if (!V || !f) return;
   if (inAir(V.g.field, f.at)) to = above(V.g.field, to);
-  const { g } = V, inSight = () => Object.entries(g.s.known[0]).filter(([, c]) => c.now).map(([id]) => id), before = new Set(inSight());
+  if (V.dark.has(to)) { V.note = UNSEEN; words(); return; }
+  const { g } = V, sighted = () => Object.entries(g.s.known[0]).filter(([, c]) => c.now).map(([id]) => id), before = new Set(sighted());
   for (let i = 0; i < 12 && f.at !== to && ordered() === f; i++) {
-    const o = toward(g, f, to);
+    const o = toward(g, f, to, V.dark);
     if (!o) { if (!i) V.note = f.small || f.big ? "No way there." : "No actions left to walk with."; break; }
     if (!order(o)) break;
-    if (inSight().some((id) => !before.has(id))) { V.note = "An enemy comes into sight."; break; }
+    if (sighted().some((id) => !before.has(id))) { V.note = "An enemy comes into sight."; break; }
   }
   after();
 }
@@ -377,6 +393,7 @@ function quietPanel(): void {
   const dm = (f: Fighter) => signed(Math.max(-9, totalDM(stealthDMs(g, f))));
   writeLive(side!, `<h2>Sensors</h2><h3>${esc(V!.title)}</h3><p class="note">Nobody has noticed us. Click where to go: there are no turns until somebody does, or we strike.</p>
     <p class="note">${esc(V!.aim)}</p>
+    ${scanNote()}
     <p class="m">Whoever comes into a guard's sight risks being seen: their Recon against our Stealth, the clumsiest of ours in view rolling for all, and again within ten metres. Keep behind things, and leave the clumsy behind. Whoever has seen us tells the others ${s.quiet!.radio ? "by radio, all at once" : "by shouting, to thirty metres"}, given a turn to do it.</p>
     <h3>Who goes</h3><ul class="ground-team"><li class="${who ? "" : "on"}"><button type="button" class="small${who ? "" : " due"}" data-gr="who|">Everyone</button></li>${us.map((f) => `<li class="${who === f.id ? "on" : ""}"><button type="button" class="small${who === f.id ? " due" : ""}" data-gr="who|${f.id}">${badge(f)}</button> ${esc(f.name)} <span class="m">Stealth DM${dm(f)}${inAir(g.field, f.at) ? " · in the air" : ""}</span></li>`).join("")}</ul>
     ${downButtons()}
@@ -387,15 +404,23 @@ function quietPanel(): void {
     ${foes.length ? `<p class="m">In sight: ${foes.map((f) => `${esc(badge(f))} ${esc(f.name)}${s.quiet!.asleep.includes(f.id) ? ", asleep" : ""}`).join("; ")}.</p>` : ""}`);
 }
 
+/** What the ship's sensors go on telling us, under what we are there for. */
+const scanNote = (): string => { const x = V!.g.s.scan; return x || V!.known.size < V!.g.field.squares.length ? `<p class="m">${esc([x ? scanText(x) : "", x?.cameras || x?.plan === "all" ? "" : "The rest of the plan fills in as our people see it: go up to a door, or just past it, to look beyond."].filter(Boolean).join(" "))}</p>` : ""; };
+
 function condition(f: Fighter): string {
   return f.down === "dead" ? "Dead" : f.down === "out" ? "Unconscious" : f.down === "gone" ? "Got away" : f.down === "yielded" ? "Taken" : [f.stunned ? `Stunned, ${plural(f.stunned, "round")}` : "", f.stance === "standing" ? "" : f.stance === "prone" ? "Prone" : "Crouched", f.hidden ? "Hidden" : "", f.grip ? "Grappling" : "", f.spinning ? "Spinning" : "", f.fatigued ? "Fatigued" : "", f.shaken === "routed" ? "Panicking" : f.shaken ? "Shaken" : "", f.team === 1 && V!.g.s.calm?.asleep.includes(f.id) ? "Asleep" : unaware(V!.g.s, f) ? "Hasn't noticed" : ""].filter(Boolean).join(", ");
+}
+/** Whether there is anything to show of a level: some of it known, or somebody there by the ship's sensors or by the noise. */
+function levelKnown(i: number): boolean {
+  const { g, known } = V!, { field, s } = g, told = shown(g), rooms = [...told.rooms, ...s.noise[0].map((n) => n.room)];
+  return i === V!.level || [...known].some((q) => field.squares[q]!.level === i) || told.people.some((f) => levelAt(f.at) === i) || rooms.some((r) => field.rooms[r]!.level === i);
 }
 /** The line at the foot of the deck: where going to the square pointed at would leave them, else what just happened. */
 function words(): void { if (V) overText.textContent = [V.note, V.hint].filter(Boolean).join(" ") || (deep ? "Drag to move, right-drag to turn, the wheel to zoom" : ""); }
 function panels(): void {
   if (!V || !side || !status) return;
   const { g } = V, s = g.s, f = ordered(), levels = g.field.levels;
-  bar.innerHTML = `${levels.length > 1 ? levels.map((l, i) => `<button type="button" class="small${i === V!.level ? " due" : ""}" data-gr="level|${i}">${esc(l)}</button>`).join("") : ""}<button type="button" class="small" data-gr="view" title="${deep ? "The deck from straight above, as a plan" : "The same fight in three dimensions"}">${deep ? "From above" : "3D view"}</button>${deep ? `<button type="button" class="small${closeUps ? " due" : ""}" data-gr="close" aria-pressed="${closeUps}" title="${closeUps ? "The camera goes in behind whoever fires a big shot" : "The camera stays where it is, however big the shot"}">Close-ups</button>` : ""}<button type="button" class="small${keyOpen ? " due" : ""}" data-gr="key">Key</button>`;
+  bar.innerHTML = `${levels.length > 1 ? levels.map((l, i) => !levelKnown(i) ? "" : `<button type="button" class="small${i === V!.level ? " due" : ""}" data-gr="level|${i}">${esc(l)}</button>`).join("") : ""}<button type="button" class="small" data-gr="view" title="${deep ? "The deck from straight above, as a plan" : "The same fight in three dimensions"}">${deep ? "From above" : "3D view"}</button>${deep ? `<button type="button" class="small${closeUps ? " due" : ""}" data-gr="close" aria-pressed="${closeUps}" title="${closeUps ? "The camera goes in behind whoever fires a big shot" : "The camera stays where it is, however big the shot"}">Close-ups</button>` : ""}<button type="button" class="small${keyOpen ? " due" : ""}" data-gr="key">Key</button>`;
   key.hidden = !keyOpen;
   if (keyOpen) writeLive(key, keyHtml());
   words();
@@ -408,7 +433,7 @@ function panels(): void {
     return `<li class="${x.team ? "them" : ""}${x.down ? " gone" : acted ? " acted" : ""}${x.id === s.now ? " on" : ""}" title="Initiative ${signed(initiative(s, x))}${acted ? ", acted this round" : ""}"><b class="mark">${badge(x)}</b>${deep && bandOf(x) ? `<i class="band" style="background:${bandOf(x)}" title="The colour they wear"></i>` : ""} ${esc(x.name)} <span class="m">${has}${c ? ` · ${c}` : ""}</span></li>`; }).join("")}</ul>`;
   if (s.quiet && s.over === undefined) { quietPanel(); return; }
   const foot = `<div class="ground-foot">${actButton({ label: V.auto ? "Give the orders" : "Leave them to it", data: `data-gr="auto"`, title: V.auto ? "Take the crew's turns yourself again" : "Our side fights for itself until you take over again" }, true)} ${V.auto ? `${actButton({ label: "Skip to the end", data: `data-gr="skip"`, title: "The rest of it worked out at once, both sides fighting for themselves" }, true)} ` : ""}${V.real ? actButton({ label: V.real.off.label, data: `data-gr="off"` }, true) : actButton({ label: "End the practice", data: `data-gr="leave"` }, true)}</div>`;
-  const head = `<h2>Sensors</h2><h3>${esc(V.title)}</h3><p class="note">${esc(V.aim)}</p>`;
+  const head = `<h2>Sensors</h2><h3>${esc(V.title)}</h3><p class="note">${esc(V.aim)}</p>${s.over === undefined ? scanNote() : ""}`;
   if (s.over !== undefined) {
     const fate = (t: 0 | 1) => { const x = team(t), n = (k: string) => x.filter((y) => y.down === k).length; return `${n("dead")} dead, ${n("out")} out of it, ${n("yielded") ? `${n("yielded")} taken, ` : ""}${n("gone") ? `${n("gone")} got away, ` : ""}${x.filter((y) => !y.down).length} on their feet`; };
     writeLive(side, `${head}<p class="world"><b>${s.over === 0 ? "We won." : s.over === 1 ? "They won." : "Nobody is left standing."}</b> ${plural(s.round, "round")}, ${s.round * 6} seconds.</p><dl><dt>Ours</dt><dd>${fate(0)}</dd><dt>Theirs</dt><dd>${fate(1)}</dd></dl>
@@ -468,7 +493,7 @@ function panels(): void {
 
 const C = { lit: "#24506f", dark: "#070f18", goal: "#ffd23f", noise: "#ff4d4d", step: "#b8ff5c", tall: "#8d99a5", low: "#b9793a", furniture: "#c79be8", smoke: "rgba(235, 240, 245, 0.55)", gas: "rgba(150, 255, 170, 0.45)",
   locked: "#ff6b6b", iris: "#7dffb0", door: "#ffc96b", ours: "#5fd4ff", theirs: "#ff8a7a", turn: "#ffffff", target: "#ffc96b" } as const;
-type Tile = "rock" | "crag" | "hull" | "step" | "far" | "goal" | "noise" | "tall" | "low" | "furniture" | "smoke" | "gas";
+type Tile = "blip" | "busy" | "rock" | "crag" | "hull" | "step" | "far" | "goal" | "noise" | "tall" | "low" | "furniture" | "smoke" | "gas";
 /** A square's symbol, `k` across from (x, y): the deck and its key draw the same ones, each told apart by its shape as well as its colour. */
 function tile(c: CanvasRenderingContext2D, what: Tile, x: number, y: number, k: number): void {
   const line = (...p: number[]) => { c.beginPath(); for (let i = 0; i < p.length; i += 2) c[i ? "lineTo" : "moveTo"](x + p[i]! * k, y + p[i + 1]! * k); c.stroke(); };
@@ -479,6 +504,9 @@ function tile(c: CanvasRenderingContext2D, what: Tile, x: number, y: number, k: 
   else if (what === "far") { c.strokeStyle = C.step; c.globalAlpha = 0.75; round(0.5, 0.5, 0.12); c.stroke(); }
   else if (what === "goal") { c.strokeStyle = C.goal; c.globalAlpha = 0.4; c.lineCap = "butt"; line(0, 0.5, 0.5, 0); line(0.5, 1, 1, 0.5); }
   else if (what === "noise") { c.strokeStyle = C.noise; c.globalAlpha = 0.8; for (const r of [0.14, 0.27, 0.4]) { c.beginPath(); c.arc(x + 0.28 * k, y + 0.5 * k, r * k, -0.8, 0.8); c.stroke(); } }
+  else if (what === "blip") drawBlip(c, x + 0.5 * k, y + 0.5 * k, 0.36 * k, C.theirs);
+  // Somebody in this room: the trace of a mind at work.
+  else if (what === "busy") { c.strokeStyle = C.theirs; c.globalAlpha = 0.6; line(0.08, 0.5, 0.3, 0.5, 0.42, 0.2, 0.58, 0.8, 0.7, 0.5, 0.92, 0.5); }
   // Machinery: a steel block, crossed. Crates: a box with its lid's planks. Furniture: a seat with its back.
   else if (what === "tall") { c.fillStyle = C.tall; c.fillRect(x + 0.04 * k, y + 0.04 * k, 0.92 * k, 0.92 * k); c.strokeStyle = "#2b343d"; line(0.2, 0.2, 0.8, 0.8); line(0.8, 0.2, 0.2, 0.8); }
   // Rocks: a low boulder, and a peak too big to see over. Our ship: her plating.
@@ -504,10 +532,11 @@ const KEY_WIDTH = 226;
 /** What everything on the deck means, in its own colours. */
 function keyHtml(): string {
   const disc = (fill: string, text: string, more = "") => `<i class="disc" style="background:${fill};${more}">${text}</i>`, sq = (fill: string) => `<i class="sq" style="background:${fill}"></i>`, door = (fill: string) => `<i class="door" style="background:${fill}"></i>`;
-  const stands = new Set(V!.g.field.squares.flatMap((q) => (q.thing ? [tileOf(q.thing)] : [])));
+  const scan = V!.g.s.scan, stands = new Set(V!.g.field.squares.flatMap((q) => (q.thing ? [tileOf(q.thing)] : [])));
   const rows: [string, string][] = [[disc(C.ours, "1"), "Ours, by number"], [disc(C.ours, "1", `box-shadow:0 0 0 2px #02060c, 0 0 0 4px ${C.turn}`), "Whose turn it is"], [disc(C.theirs, "P2"), "An enemy in sight"], [disc(C.theirs, "P2", `box-shadow:0 0 0 2px #02060c, 0 0 0 4px ${C.target}`), "The target"],
+    ...(scan && (scan.cameras || scan.open || scan.minds === "each") ? [[icon("blip", C.dark), scan.cameras ? "Somebody on our cameras" : "Somebody the ship's sensors show"]] as [string, string][] : []), ...(scan?.minds === "rooms" ? [[icon("busy", C.dark), "Somebody in there, by the ship's sensors"]] as [string, string][] : []),
     [disc("transparent", "?", `border:1px dashed ${C.theirs};color:${C.theirs}`), "Where one was last seen"], [disc(C.ours, "×", "opacity:0.4"), "Out of the fight"],
-    ...(deep ? [] : [[sq(C.lit), "In our sight now"], [sq(C.dark), "Out of our sight"]] as [string, string][]), [icon("step", C.lit), "One action's walk"], [icon("far", C.lit), "All their actions' walk"], [icon("goal", C.dark), "The objective"], [icon("noise", C.dark), "Shooting heard there"],
+    ...(deep ? [] : [[sq(C.lit), "In our sight now"], [sq(C.dark), "Known, out of our sight"]] as [string, string][]), [icon("step", C.lit), "One action's walk"], [icon("far", C.lit), "All their actions' walk"], [icon("goal", C.dark), "The objective"], [icon("noise", C.dark), "Shooting heard there"],
     // What can be seen for itself in 3D needs no key there.
     ...(deep ? [] : [[icon("tall", C.dark), "Tall things: block way and view"], [icon("low", C.dark), "Low things: cover, block the way"], [icon("furniture", C.dark), "Furniture: cover, slow going"], [icon("smoke", C.lit), "Smoke"], [icon("gas", C.lit), "Gas"]] as [string, string][]),
     ...(!deep && stands.has("rock") ? [[icon("rock", C.lit), "Rock: cover, blocks the way"], [icon("crag", C.lit), "Crag: blocks way and view"]] as [string, string][] : []), ...(!deep && stands.has("hull") ? [[icon("hull", C.lit), "Our ship"]] as [string, string][] : []),
@@ -555,20 +584,26 @@ const inSight = (): Set<number> => { const { field, s } = V!.g; return s.over !=
 const dozing = (t: Fighter): string | undefined => { const { s } = V!.g, q = s.quiet ?? s.calm; return q?.asleep.includes(t.id) ? "Asleep" : unaware(s, t) ? "Unaware" : undefined; };
 /** Everybody to draw, the fallen first so the rest are over them. */
 function marks(lit: ReadonlySet<number>): Mark[] {
-  const { s } = V!.g, over = s.over !== undefined, out: Mark[] = [], turn = ordered();
+  const { s } = V!.g, over = s.over !== undefined, out: Mark[] = [], turn = ordered(), told = new Set(shown(V!.g).people);
   for (const t of s.fighters) if (t.down && t.down !== "gone" && (t.team === 0 || s.known[0][t.id] || over)) out.push({ f: t, at: t.at, fill: t.team === 0 ? C.ours : C.theirs, text: "\u00d7", gone: true });
   for (const t of s.fighters) {
     if (t.down) continue;
     const c = s.known[0][t.id], ring = t.id === s.now && t.team === 0 ? C.turn : t.id === V!.pick ? C.target : undefined, how = { f: t, text: badge(t), small: t.stance !== "standing", ...(ring ? { ring } : {}) };
     if (t.team === 0) out.push({ ...how, at: t.at, fill: t.stunned ? "#7a93a5" : C.ours, name: t.name.split(/\s+/)[0]!, ...(bandOf(t) ? { band: bandOf(t)! } : {}) });
     else if (c?.now || over) { const d = c?.now && turn ? hitDMs(turn, t) : null; out.push({ ...how, at: t.at, fill: t.stunned ? "#a5807a" : C.theirs, ...(d ? { odds: odds(d) } : {}), ...(!over && dozing(t) ? { name: dozing(t)! } : {}) }); }
+    else if (told.has(t)) out.push({ ...how, at: t.at, fill: C.theirs, text: "", hollow: true, blip: true, ...(s.scan!.minds === "each" && dozing(t) === "Asleep" ? { name: "Asleep" } : {}) });
     else if (c && !lit.has(c.at)) out.push({ ...how, at: c.at, fill: C.theirs, text: "?", hollow: true });
   }
   return out;
 }
 /** The floor of the level: what is in sight, what they are after, shots heard, and how far whoever's turn it is can walk. */
 function floor(ctx: CanvasRenderingContext2D, q: Shape, lit: ReadonlySet<number>): void {
-  const { g, level } = V!, { field, s } = g, k = q.k, X = (x: number) => q.x + x * k, Y = (y: number) => q.y + y * k, here = field.squares.filter((x) => x.level === level), f = ordered();
+  const { g, level, known } = V!, { field, s } = g, k = q.k, X = (x: number) => q.x + x * k, Y = (y: number) => q.y + y * k, here = field.squares.filter((x) => x.level === level && known.has(x.i)), f = ordered();
+  /** A sign over what we know of a room out of sight, or one of them where it is if we know nothing of it. */
+  const over = (room: number, what: Tile, some: (c: Field["squares"][number]) => boolean = () => true) => {
+    const all = field.rooms[room]!.squares.map((i) => field.squares[i]!).filter((c) => c.level === level), mine = all.filter((c) => known.has(c.i));
+    for (const c of mine.length ? mine.filter((c) => !lit.has(c.i) && some(c)) : all.slice(all.length >> 1, (all.length >> 1) + 1)) tile(ctx, what, X(c.x), Y(c.y), k);
+  };
   for (const c of here) {
     const look = deep ? floorOf(V!.rooms.has(c.room) ? field.rooms[c.room]!.kind : "", !!field.rooms[c.room]!.open) : null, out = look?.rough;
     ctx.fillStyle = look ? (lit.has(c.i) ? look.lit : look.dark) : lit.has(c.i) ? C.lit : C.dark; ctx.fillRect(X(c.x), Y(c.y), k + 0.5, k + 0.5);
@@ -580,38 +615,40 @@ function floor(ctx: CanvasRenderingContext2D, q: Shape, lit: ReadonlySet<number>
   const now = performance.now();
   for (const x of V!.scars) if (x.level === level && x.at <= now && !(deep && x.wall)) drawScar(ctx, x, X, Y, k, field);
   // What they are after.
-  if (s.fetch?.by && s.exits[0] !== null) { const o = field.squares[s.exits[0]]!; if (o.level === level) for (const c of field.squares) if (c.level === level && Math.hypot(c.x - o.x, c.y - o.y) < 2) tile(ctx, "goal", X(c.x), Y(c.y), k); }
-  if (s.goal) { for (const i of field.rooms[s.goal.room]!.squares) { const c = field.squares[i]!; if (c.level === level) tile(ctx, "goal", X(c.x), Y(c.y), k); } }
+  if (s.fetch?.by && s.exits[0] !== null) { const o = field.squares[s.exits[0]]!; if (o.level === level) for (const c of here) if (Math.hypot(c.x - o.x, c.y - o.y) < 2) tile(ctx, "goal", X(c.x), Y(c.y), k); }
+  if (s.goal) for (const c of here) if (c.room === s.goal.room) tile(ctx, "goal", X(c.x), Y(c.y), k);
+  // The rooms the ship's sensors have somebody in.
+  if (s.over === undefined) for (const r of shown(g).rooms) over(r, "busy", (c) => !c.thing && (c.x + 2 * c.y) % 4 === 0);
   // Shots heard: the room they came from.
-  for (const n of s.noise[0]) if (n.round >= s.round - 1) { for (const i of field.rooms[n.room]!.squares) { const c = field.squares[i]!; if (c.level === level && !lit.has(i)) tile(ctx, "noise", X(c.x), Y(c.y), k); } }
+  for (const n of s.noise[0]) if (n.round >= s.round - 1) over(n.room, "noise");
   // How far they can walk: with one Minor Action, and with all they have left.
   if (f && levelAt(f.at) === level && !V!.throwing && !f.grip) {
     const slow = f.stance === "prone" ? 4 : 1, one = (f.stride >= 1.5 ? f.stride : f.small || f.big ? 6 : 0) / slow, most = (f.stride + 6 * (f.small + (f.big ? 2 : 0))) / slow;
-    const foes = barred(g, f), friends = new Set(s.fighters.filter((e) => e.team === 0 && !e.down).map((e) => e.at));
-    for (const [i, c] of waysFrom(field, s, f.at, { most, shut: foes, through: true }).cost) { const o = field.squares[under(field, i)]!; if (o.level !== level || friends.has(i)) continue; if (o.thing) continue; ctx.globalAlpha = deep ? 0.6 : 1; tile(ctx, c <= one + 1e-9 ? "step" : "far", X(o.x), Y(o.y), k); ctx.globalAlpha = 1; }
+    const foes = new Set([...barred(g, f), ...V!.dark]), friends = new Set(s.fighters.filter((e) => e.team === 0 && !e.down).map((e) => e.at));
+    for (const [i, c] of waysFrom(field, s, f.at, { most, shut: foes, through: true }).cost) { const o = field.squares[under(field, i)]!; if (o.level !== level || friends.has(i) || !known.has(o.i)) continue; if (o.thing) continue; ctx.globalAlpha = deep ? 0.6 : 1; tile(ctx, c <= one + 1e-9 ? "step" : "far", X(o.x), Y(o.y), k); ctx.globalAlpha = 1; }
   }
 }
 /** The rooms' names, once somebody of ours has seen into them, and the ways up and down. */
 function names(ctx: CanvasRenderingContext2D, q: Shape): void {
-  const { field } = V!.g, k = q.k, X = (x: number) => q.x + x * k, Y = (y: number) => q.y + y * k;
+  const { known } = V!, { field } = V!.g, k = q.k, X = (x: number) => q.x + x * k, Y = (y: number) => q.y + y * k;
   ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.lineCap = ctx.lineJoin = "round";
-  for (const r of V!.rooms) nameRoom(ctx, field, field.rooms[r]!.name, field.aboard ? field.rooms[r]!.squares : field.rooms[r]!.squares.filter((i) => !isShip(field, i)), k, X, Y);
+  for (const r of V!.rooms) nameRoom(ctx, field, field.rooms[r]!.name, field.rooms[r]!.squares.filter((i) => known.has(i) && (field.aboard || !isShip(field, i))), k, X, Y);
   if (!field.aboard) nameRoom(ctx, field, "our ship", field.squares.filter((s) => isShip(field, s.i)).map((s) => s.i), k, X, Y);
-  for (const l of field.links) for (const i of [l.a, l.b]) { const c = field.squares[i]!; if (c.level !== V!.level) continue; ctx.fillStyle = C.iris; ctx.font = `600 ${Math.max(9, k * 0.7)}px Segoe UI, sans-serif`; ctx.fillText(l.a === i ? "\u25bc" : "\u25b2", X(c.x + 0.5), Y(c.y + 0.5)); }
+  for (const l of field.links) for (const i of [l.a, l.b]) { const c = field.squares[i]!; if (c.level !== V!.level || !known.has(i)) continue; ctx.fillStyle = C.iris; ctx.font = `600 ${Math.max(9, k * 0.7)}px Segoe UI, sans-serif`; ctx.fillText((l.a === i) === !!l.up ? "\u25b2" : "\u25bc", X(c.x + 0.5), Y(c.y + 0.5)); }
 }
 
 function draw(): void {
   if (!V || !root.isConnected) return;
-  const { g } = V, { field, s } = g, level = V.level, lit = inSight(), t = three();
-  for (const i of lit) V.rooms.add(field.squares[i]!.room);
+  const { g, known } = V, { field, s } = g, level = V.level, lit = inSight(), t = three();
+  chart(lit);
   plan();
-  if (t) { const now = performance.now(); t.show({ key: g, field, s, level, lit, known: V.rooms, people: marks(lit), eye: V.eye ?? (s.quiet ? s.fighters.find((f) => f.team === 0)?.id ?? null : null), trace: V.trace, pits: V.scars.filter((x) => x.wall && x.level === level && x.at <= now), paint: (c, q) => { floor(c, q, lit); names(c, q); } }); return; }
+  if (t) { const now = performance.now(); t.show({ key: g, field, s, level, lit, known: V.known, people: marks(lit), eye: V.eye ?? (s.quiet ? s.fighters.find((f) => f.team === 0)?.id ?? null : null), trace: V.trace, pits: V.scars.filter((x) => x.wall && x.level === level && x.at <= now), paint: (c, q) => { floor(c, q, lit); names(c, q); } }); return; }
   if (!canvas.clientWidth) return;
   const dpr = devicePixelRatio, w = Math.round(canvas.clientWidth * dpr), h = Math.round(canvas.clientHeight * dpr);
   if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, canvas.clientWidth, canvas.clientHeight);
-  const q = shape(field, level), k = q.k, X = (x: number) => q.x + x * k, Y = (y: number) => q.y + y * k, here = field.squares.filter((x) => x.level === level);
+  const q = shape(field, level), k = q.k, X = (x: number) => q.x + x * k, Y = (y: number) => q.y + y * k, here = field.squares.filter((x) => x.level === level && known.has(x.i));
   floor(ctx, q, lit);
   for (const c of here) {
     if (!c.thing) continue;
@@ -623,7 +660,8 @@ function draw(): void {
   // Walls, and doors, drawn over the walls they meet.
   const stroke = (x0: number, y0: number, x1: number, y1: number) => { ctx.beginPath(); ctx.moveTo(X(x0), Y(y0)); ctx.lineTo(X(x1), Y(y1)); ctx.stroke(); };
   ctx.lineCap = "round";
-  for (const { x0, y0, x1, y1, what: e } of edgesOn(field, level)) {
+  for (const { x0, y0, x1, y1, what: e, a, b } of edgesOn(field, level)) {
+    if (!known.has(a) && !known.has(b)) continue;
     if (e === WALL) { ctx.strokeStyle = "#8fb4cc"; ctx.lineWidth = Math.max(1.5, k * 0.09); stroke(x0, y0, x1, y1); continue; }
     const d = field.doors[e]!, open = !!s.open[e];
     ctx.strokeStyle = s.locked[e] ? C.locked : d.iris ? C.iris : C.door; ctx.lineWidth = Math.max(2.5, k * 0.17);
@@ -635,8 +673,9 @@ function draw(): void {
     const x = X(c.x + 0.5), y = Y(c.y + 0.5) - lifted(field, o.at) * k, r = Math.max(5, k * (o.small ? 0.33 : 0.42));
     // Up on a grav belt: raised, with a shadow on the ground.
     if (air) { ctx.fillStyle = "rgba(0, 0, 0, 0.55)"; ctx.beginPath(); ctx.ellipse(x, Y(c.y + 0.75), r * 0.9, r * 0.45, 0, 0, 7); ctx.fill(); ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(x, y, r + 1, 0, 7); ctx.stroke(); }
+    if (o.blip) drawBlip(ctx, x, y, Math.max(8, r), o.fill);
     ctx.beginPath(); ctx.arc(x, y, r, 0, 7);
-    if (o.hollow) { ctx.setLineDash([3, 3]); ctx.strokeStyle = o.fill; ctx.lineWidth = 1.5; ctx.stroke(); ctx.setLineDash([]); } else { ctx.globalAlpha = o.gone ? 0.35 : 1; ctx.fillStyle = o.fill; ctx.fill(); ctx.globalAlpha = 1; }
+    if (o.blip) { /* drawn */ } else if (o.hollow) { ctx.setLineDash([3, 3]); ctx.strokeStyle = o.fill; ctx.lineWidth = 1.5; ctx.stroke(); ctx.setLineDash([]); } else { ctx.globalAlpha = o.gone ? 0.35 : 1; ctx.fillStyle = o.fill; ctx.fill(); ctx.globalAlpha = 1; }
     if (o.ring) { ctx.strokeStyle = o.ring; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, r + 3, 0, 7); ctx.stroke(); }
     ctx.fillStyle = o.hollow ? o.fill : "#02060c"; ctx.font = `700 ${Math.max(7, r * 0.95)}px Segoe UI, sans-serif`; ctx.fillText(o.text, x, y + 0.5);
     if (o.name && o.f.team === 1) { ctx.font = "600 11px Segoe UI, sans-serif"; ctx.lineWidth = 3; ctx.strokeStyle = "rgba(2, 6, 12, 0.9)"; ctx.fillStyle = "#cfe6f5"; ctx.strokeText(o.name, x, y + r + 8); ctx.fillText(o.name, x, y + r + 8); }
@@ -653,12 +692,18 @@ function hovering(i: number): void {
   if (t) { plan(); t.trace(V.trace); } else draw();
   words();
 }
+/** The square of the ground somebody is marked on, by what ours have seen; none where the ship's sensors show them somewhere else now. */
+function markedAt(x: Fighter): number | undefined {
+  const { g } = V!, c = g.s.known[0][x.id], at = x.team === 0 ? x.at : c && (c.now || !shown(g).people.includes(x)) ? c.at : undefined;
+  return at === undefined ? undefined : under(g.field, at);
+}
 /** What going to the square pointed at would be for whoever's turn it is: the way, the actions, and who could see them there. */
 function plan(): void {
   const v = V!, f = ordered(), { field, s } = v.g, i = v.hover, q = i >= 0 ? field.squares[i] : undefined;
   v.trace = null; v.hint = "";
-  if (!f || !q || s.quiet || v.throwing || f.grip || f.spinning || i === under(field, f.at) || (q.thing?.solid && !inAir(field, f.at)) || s.fighters.some((x) => !x.down && (x.team === 0 || s.known[0][x.id]) && under(field, x.team === 0 ? x.at : s.known[0][x.id]!.at) === i)) return;
-  const p = stroll(v.g, f, inAir(field, f.at) ? above(field, i) : i);
+  if (!f || !q || s.quiet || v.throwing || f.grip || f.spinning || i === under(field, f.at) || (q.thing?.solid && !inAir(field, f.at)) || s.fighters.some((x) => !x.down && markedAt(x) === i)) return;
+  if (v.dark.has(i)) { v.hint = UNSEEN; return; }
+  const p = stroll(v.g, f, inAir(field, f.at) ? above(field, i) : i, v.dark);
   if (p.way.length < 2 || (inAir(field, f.at) && above(field, i) < 0)) { v.hint = "No way there."; return; }
   if (!p.reach) { v.hint = "No actions left to walk with."; return; }
   const end = p.way[p.reach]!, all = p.reach === p.way.length - 1, then = { open: { ...s.open, ...Object.fromEntries(p.doors.map((d) => [d, true as const])) }, locked: s.locked };
@@ -673,8 +718,9 @@ function plan(): void {
 /** What is at a square, in words, for the pointer over it. */
 function tip(i: number): string {
   if (!V) return "";
-  const c = i >= 0 ? V.g.field.squares[i]! : undefined, who = c && V.g.s.fighters.find((f) => { const at = f.team === 0 ? f.at : V!.g.s.known[0][f.id]?.at; return at !== undefined && under(V!.g.field, at) === i && f.down !== "gone"; });
-  return c ? `${who ? `${who.name}, ` : ""}${V.rooms.has(c.room) ? roomName(V.g.field.rooms[c.room]!.name) : "Not seen yet"}${c.thing && V.rooms.has(c.room) ? `: ${c.thing.what}` : ""}` : "";
+  const c = i >= 0 ? V.g.field.squares[i]! : undefined, who = c && V.g.s.fighters.find((f) => f.down !== "gone" && markedAt(f) === i);
+  const told = c && !who && V.g.s.over === undefined ? shown(V.g) : null, word = !told ? "" : told.people.some((f) => under(V!.g.field, f.at) === i) ? `Somebody, by ${V.g.s.scan!.cameras ? "our cameras" : "the ship's sensors"}, ` : told.rooms.has(c!.room) ? "Somebody in there, by the ship's sensors: " : "";
+  return c ? `${who ? `${who.name}, ` : word}${V.known.has(i) ? roomName(V.g.field.rooms[c.room]!.name) : "Not seen yet"}${c.thing && V.known.has(i) ? `: ${c.thing.what}` : ""}` : "";
 }
 /** A square clicked: where to go, whom to attack, or where to throw. */
 function clicked(i: number): void {
@@ -682,7 +728,7 @@ function clicked(i: number): void {
   const f = ordered(), { s } = V.g;
   if (s.quiet && s.over === undefined) { sneak(i); return; }
   if (V.throwing && f) { const id = V.throwing; V.throwing = null; order({ do: "grenade", id, to: i }); after(); return; }
-  const foe = s.fighters.find((x) => x.team === 1 && !x.down && s.known[0][x.id] !== undefined && under(V!.g.field, s.known[0][x.id]!.at) === i);
+  const foe = s.fighters.find((x) => x.team === 1 && !x.down && markedAt(x) === i);
   if (foe) { V.pick = foe.id; V.note = ""; panels(); draw(); return; }
   if (f && i !== under(V.g.field, f.at)) goTo(i);
 }

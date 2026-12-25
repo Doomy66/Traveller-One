@@ -11,8 +11,16 @@ import { line, metres } from "../shared/ground/sight";
 /** One to draw: when it starts and how long it lasts, ms; whether it is ours; the squares a blast reached. */
 export interface Shown extends Fx { start: number; lasts: number; ours: boolean; /** Whoever fired is out of our sight: only the last of it is seen. */ unseen: boolean; reach: number[] }
 
-/** Somebody to draw: where, in what colour and with what on them; `ring` for whose turn it is or the target, `hollow` where one was last seen, `gone` out of the fight. */
-export interface Mark { f: Fighter; at: number; fill: string; text: string; ring?: string; hollow?: true; gone?: true; small?: boolean; /** What ours is called, and the colour they wear, to tell them apart by; the chance of hitting an enemy. */ name?: string; band?: string; odds?: string }
+/** Somebody to draw: where, in what colour and with what on them; `ring` for whose turn it is or the target, `hollow` where one was last seen, `blip` somebody the ship's sensors show, whom nobody of ours can see; `gone` out of the fight. */
+export interface Mark { f: Fighter; at: number; fill: string; text: string; ring?: string; hollow?: true; blip?: true; gone?: true; small?: boolean; /** What ours is called, and the colour they wear, to tell them apart by; the chance of hitting an enemy. */ name?: string; band?: string; odds?: string }
+/** Somebody the ship's sensors show, in either view and in the key: a diamond with a dot in it, `r` from the middle to each point. */
+export function drawBlip(c: CanvasRenderingContext2D, x: number, y: number, r: number, colour: string): void {
+  c.save();
+  c.beginPath(); c.moveTo(x, y - r); c.lineTo(x + r, y); c.lineTo(x, y + r); c.lineTo(x - r, y); c.closePath();
+  c.fillStyle = "rgba(2, 6, 12, 0.75)"; c.fill(); c.strokeStyle = colour; c.lineWidth = Math.max(1.5, r * 0.2); c.lineJoin = "round"; c.stroke();
+  c.beginPath(); c.arc(x, y, r * 0.28, 0, 7); c.fillStyle = colour; c.fill();
+  c.restore();
+}
 /** Every edge between two squares of a level that is a wall or a door, once: its ends in squares, what it is (WALL, or a door's id), and the squares either side (-1 for none). */
 export interface Edge { x0: number; y0: number; x1: number; y1: number; what: number; a: number; b: number }
 export function edgesOn(f: Field, level: number): Edge[] {

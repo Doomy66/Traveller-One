@@ -28,6 +28,7 @@ import { PLACES, type Built } from "./places";
 import { enemyOf, FOES, theirKit } from "./practice";
 import { seenBy, spent, unseen, untouched } from "./quiet";
 import { hurtsBefore, leftBehind, outThere, posts, raiders, upIn, whatItCost, type Raid } from "./raid";
+import { scanFor, siteBand } from "./shipscan";
 import { line, waysFrom } from "./sight";
 import { added, counted, listed } from "./things";
 
@@ -132,6 +133,7 @@ export async function beginSite(g: GameState, crew: readonly CrewMember[], q: Si
   const s = q.p.mission.site, stop = siteStop(g, crew, q.p, bodies), { going, kits, why } = raiders(g, crew, names, q.airless);
   if (stop ?? why) return `${stop ?? why}.`;
   const ground = await siteFight(siteGround(s, q), s, { n: q.n, ready: q.ready, airless: q.airless, tl: s.foe === "elite" ? 13 : s.foe === "marines" ? 12 : Math.max(8, Math.min(12, w.profile.tech)), seed: hashByChar(`${q.p.id}|site|${g.date}|${g.hour.toFixed(3)}`), ours: going, kits: going.map((m) => kits.get(m)!), peoples });
+  scanFor(ground, g, crew, going, siteBand(g, s), ground.s.dice);
   const raid: Raid = { job: q.p.id, at: g.at, body: s.body, name: s.bodyName, seed: String(s.seed), tons: 0, gravity: q.gravity, airless: q.airless, ready: q.ready, s: ground.s, before: hurtsBefore(ground.s) };
   return setPaused({ ...g, ship: { ...g.ship, raid } }, true);
 }

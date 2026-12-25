@@ -39,11 +39,11 @@ export interface Quiet {
 const WALK = 6, DRAG = 3, STROLL = 3, NEAR = 10, AGAIN = 10, SHOUT = 30, SCUFFLE = 9;
 
 /** Walk toward a square, `most` metres of it, opening a door in the way (which takes the rest of the time). Nobody ends on another's square. */
-function walk(g: Ground, f: Fighter, to: number, most: number): boolean {
+function walk(g: Ground, f: Fighter, to: number, most: number, dark?: ReadonlySet<number>): boolean {
   const { field, s } = g, held = new Set(s.fighters.filter((x) => x !== f && !x.down).map((x) => x.at)), foes = new Set(s.fighters.filter((x) => x.team !== f.team && !x.down).map((x) => x.at));
   const from = f.at;
   let left = most, behind = f.at;
-  for (const st of wayTo(waysFrom(field, s, f.at, { through: true }), to)) {
+  for (const st of wayTo(waysFrom(field, s, f.at, { through: true, ...(dark ? { shut: dark } : {}) }), to)) {
     if (st.door !== undefined && !s.open[st.door]) { s.open[st.door] = true; return true; }
     left -= st.cost;
     // One square at least, however slow the going.
@@ -250,9 +250,9 @@ export function drag(g: Ground, f: Fighter): void { if (f.drags) delete f.drags;
  * Six seconds: those of ours in `who` toward a square, side by side when they get there; the sentries on their rounds; and
  * who sees whom. "there" when nobody has farther to go, "seen" if one of theirs has noticed us, or one of their own lying there, "sighted" if somebody new
  * comes into view, "won" if we stand in the room we came for with nobody there to stop us, "got" if one of us has what
- * we came to bring away.
+ * we came to bring away. `dark`: squares they know nothing of, so no way goes by them.
  */
-export function creep(g: Ground, to: number, who: readonly string[]): "there" | "seen" | "sighted" | "won" | "got" | null {
+export function creep(g: Ground, to: number, who: readonly string[], dark?: ReadonlySet<number>): "there" | "seen" | "sighted" | "won" | "got" | null {
   const { field, s } = g, q = s.quiet;
   if (!q) return "there";
   q.tick++;
@@ -263,13 +263,13 @@ export function creep(g: Ground, to: number, who: readonly string[]): "there" | 
   // Those on foot, then those in the air, over the same place.
   for (const [party, goal] of [[going.filter((f) => !inAir(field, f.at)), under(field, to)], [going.filter((f) => inAir(field, f.at)), above(field, under(field, to))]] as const) {
     if (!party.length || goal < 0) continue;
-    const ways = waysFrom(field, s, goal, { through: true });
+    const ways = waysFrom(field, s, goal, { through: true, ...(dark ? { shut: dark } : {}) });
     const spots = [...ways.cost].filter(([i]) => !held.has(i)).sort((a, b) => a[1] - b[1]).slice(0, party.length).map(([i]) => i), free = new Set(spots.filter((i) => !party.some((f) => f.at === i)));
     for (const f of party.filter((x) => !spots.includes(x.at)).sort((a, b) => (ways.cost.get(a.at) ?? 1e9) - (ways.cost.get(b.at) ?? 1e9))) {
       const spot = [...free][0];
       if (spot === undefined) break;
       free.delete(spot);
-      if (walk(g, f, spot, f.drags ? DRAG : WALK)) moved = true;
+      if (walk(g, f, spot, f.drags ? DRAG : WALK, dark)) moved = true;
     }
   }
   patrol(g);

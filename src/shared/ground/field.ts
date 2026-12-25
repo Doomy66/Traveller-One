@@ -18,7 +18,8 @@ export interface Square { i: number; level: number; x: number; y: number; room: 
 export interface Room { id: number; /** The plan's component ("bridge", "cargo", "~corridor"). */ kind: string; name: string; level: number; squares: number[]; /** Out of doors, or open to it, where there is nothing to breathe. */ airless?: true; /** Nothing overhead: somebody with a grav belt can go up. */ open?: true }
 /** A door or an iris valve (airtight: Core p162), the pairs of squares it stands between. `outer`: one side is outside. */
 export interface Door { id: number; iris: boolean; level: number; outer: boolean; between: [number, number][] }
-export interface Link { a: number; b: number; how: "lift" | "hatch" | "stairs" }
+/** A way between levels. `up`: `b` is the higher end, not the lower. */
+export interface Link { a: number; b: number; how: "lift" | "hatch" | "stairs"; up?: true }
 
 export interface Field {
   name: string;
@@ -170,7 +171,7 @@ export function fieldFromPlan(name: string, plan: FloorPlan, where: { gravity?: 
   for (const a of ways) for (const b of ways) {
     if (b.deck !== a.deck + 1) continue;
     const theirs = placesOf(b), shared = [...placesOf(a)].find((p) => theirs.has(p) && at(a.deck, ...(p.split(",").map(Number) as [number, number])) >= 0 && at(b.deck, ...(p.split(",").map(Number) as [number, number])) >= 0);
-    if (shared) { const [x, y] = shared.split(",").map(Number) as [number, number]; links.push({ a: at(a.deck, x, y), b: at(b.deck, x, y), how: kindOf(a) }); }
+    if (shared) { const [x, y] = shared.split(",").map(Number) as [number, number]; links.push({ a: at(a.deck, x, y), b: at(b.deck, x, y), how: kindOf(a), ...(plan.firstDeck === "bottom" ? { up: true } : {}) }); }
   }
   const field: Field = { name, levels: plan.decks.map((d) => d.name), squares, rooms, doors: doors, links, aboard: true, gravity: where.gravity ?? 1, air: where.air ?? true, at, between: (a, b) => edge.get(pair(a, b)) ?? WALL };
   furnish(field, plan);

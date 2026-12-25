@@ -623,6 +623,10 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         cash, arms for the locker, the bounty on whoever gives up, and sometimes captives to free. Whoever doesn't get back aboard is lost unless we win. Their ships come 1D hours
         after the alarm, and the corsairs think 4 less of us, won or lost. A base we take stands empty for 2D+6 weeks: no market, yard or work there until others move in.
         Where there is no air, everyone who goes needs a sealed suit.</li>
+        <li><b>The ship's sensors, for those on foot:</b> as people go in on a raid, a job or a boarding, the best sensor operator left aboard scans the place, once: Electronics (sensors) 6+. What it shows lasts the whole fight. A <b>diamond</b>
+        is somebody the sensors show whom nobody of ours can see, where they are now. Any ship's sensors show people out of doors. Improved or Advanced ones also lay out the plan indoors; without that, the map shows only what your people have seen, and fills in as they go. Advanced ones show people through walls: each of them
+        from within a kilometre (a corsair base's field, a boarding, a station), and from farther off only which rooms have somebody in them, marked with a red trace. A good roll shows more and a failure less. Nobody can be shot at until one of ours sees them. When we are boarded,
+        our own cameras show anyone in the corridors, the hold and the common areas.</li>
         <li><b>Taking out a guard quietly:</b> on a raid or a job on foot, get somebody beside a guard who hasn't noticed us. <b>Take down</b> then offers a blow or a grab, with the chance of its working
         at once, and a shot from any distance with a stunner or a gun with a suppressor. If the guard drops, nobody else knows. If not, only that guard does: ours nearby usually act first, and then the guard spends
         a turn calling for help. Guards, soldiers, marines, elite troops and corsairs have radios and tell everyone at once; the rest can only shout, to 30 metres. A guard held in a grapple can't call. An ordinary gunshot
@@ -681,7 +685,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         fight. Nothing that happens in it counts. <b>On foot</b> fights it out on a ship's deck, or in one of nineteen other places
         (laboratories, a mall, homes, offices, a secret base, an estate, a compound, ruins, a space station, and highports and downports of each class), seen from above: pick the
         place, what you are after, who the enemy are and who of ours goes. Click a square to walk there or an enemy to
-        aim at them, and use the buttons for the rest. You see only what your people can see, and a room is named once they have seen into it. <b>Key</b> says what the symbols are.
+        aim at them, and use the buttons for the rest. You see only what your people can see, and the plan fills in as they see it: click a door, or the first square past it, to look beyond. Your own ship is all known from the start. <b>Key</b> says what the symbols are.
         <b>3D view</b> shows the same fight in 3D, with everybody as themselves: drag to move over the deck, right-drag (or Shift and drag) to turn, and the wheel zooms. <b>From above</b> goes back, and it opens next time as you left it.
         Point at a square to see the way there, how many actions it takes and what cover it gives; each enemy in sight has the chance of hitting them beside their name. <b>Close-ups</b> brings the camera in on shots that tell.
         Everybody acts in Initiative order, ours and theirs alike: <b>Turn order</b> lists ours and any enemy in sight that way, those who have been this round dimmed. A stunned enemy can be taken

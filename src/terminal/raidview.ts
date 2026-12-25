@@ -12,6 +12,8 @@ import { fightingWorth } from "../shared/ground/people";
 import { FOES } from "../shared/ground/practice";
 import { beginRaid, prospect, raidable, raiders, raidNow, raidOver, raidUnderWay, type Prospect } from "../shared/ground/raid";
 import { beginSite, siteGround, siteOver, siteProspect, siteStop, siteUnderWay, type SitePatron, type SiteProspect } from "../shared/ground/siteraid";
+import { scanOffer, siteBand } from "../shared/ground/shipscan";
+import type { RangeBand } from "../shared/distance";
 import { howMany, isMany, sitesHere, type SiteJob } from "../shared/sitejobs";
 import type { Ground } from "../shared/ground/fight";
 import { untouched } from "../shared/ground/quiet";
@@ -146,15 +148,15 @@ function siteDeck({ p, b, ground }: NonNullable<ReturnType<typeof siteUnderWay>>
 }
 
 /** One raid or another, as the page to choose who goes shows it. */
-interface Going { title: string; ready: boolean; airless: boolean; gravity: number; lead: string; aim: string; them: string; loss: string; go: (names: readonly string[]) => Promise<GameState | string>; still: () => boolean; slip: string }
-const basePlan = (p: Prospect): Going => ({ ...p, title: `Raid the corsair base on ${p.base.name}`, aim: AIM, slip: "Slip off the ship",
+interface Going { title: string; /** How far off the ship is, for her sensors. */ band: RangeBand; outdoors: boolean; ready: boolean; airless: boolean; gravity: number; lead: string; aim: string; them: string; loss: string; go: (names: readonly string[]) => Promise<GameState | string>; still: () => boolean; slip: string }
+const basePlan = (p: Prospect): Going => ({ ...p, band: "Adjacent", outdoors: true, title: `Raid the corsair base on ${p.base.name}`, aim: AIM, slip: "Slip off the ship",
   lead: p.ready ? "They know us for an enemy, and they are ready: there is no slipping off the ship." : "They take us for a customer. We can slip off the ship and be on them before they know it: most of them will be unarmed, or asleep.",
   them: `Perhaps ${Math.max(3, p.n - 2)} to ${p.n + 2} corsairs, mostly trained, a few of them veterans, with ${FOES.pirates.text}. Their ships come 1D hours after the alarm.`,
   loss: "Whoever doesn't get back is lost, unless we take the base. Won or lost, the corsairs won't forget it.",
   go: (names) => beginRaid(S.game!, S.crew, p, names, peoplesAt(S.universe!, hereOf(S.universe!, S.game!))), still: () => !!S.game && !!raidable(S.game) });
 const sitePlan = (q: SiteProspect, bodies: readonly Body[]): Going => {
   const s = q.p.mission.site, id = q.p.id;
-  return { ...q, title: cap(s.name), aim: siteAim(s, siteGround(s, q)), slip: "Slip in",
+  return { ...q, band: siteBand(S.game!, s), outdoors: s.from !== "orbit", title: cap(s.name), aim: siteAim(s, siteGround(s, q)), slip: "Slip in",
     lead: q.ready ? "They have seen us here before, and they are ready for us: there is no slipping in." : `Nobody expects us. We can slip in and be ${s.does === "take" ? "on them" : "out again"} before they know it.`,
     them: `${cap(howMany(q.n))} ${s.them}, ${["untrained", "few of them trained", "mostly trained", "veterans", "the best there are"][s.skill + 1]}, with ${FOES[s.foe].text}.`,
     loss: `Whoever doesn't get back is lost, unless nobody is left to stop us.${s.crime ? ` It is a crime${s.enemy ? ` to ${powerName(s.enemy)}` : ""}: once the alarm is given it is reported, and worse for anyone hurt or killed.` : ""}`,
@@ -183,6 +185,7 @@ function choose(p: Going): void {
       <fieldset><legend>Them</legend><p>${esc(p.them)}</p></fieldset>
       <fieldset><legend>Out there</legend><p>${p.airless ? "Nothing to breathe out of doors: everyone who goes needs a sealed suit." : "Air to breathe."} Gravity ${p.gravity < 0.1 ? "next to nothing" : `${p.gravity} G`}.</p></fieldset>
       <fieldset><legend>Us</legend>${goersHtml(people, going, carrying)}
+      <p class="m">${esc(scanOffer(g, S.crew, going, p.band, p.outdoors))}</p>
       <p class="m">Kit as they are fitted out (Admin, Kit). ${esc(p.loss)}</p></fieldset>
       ${choosing!.note ? `<p class="note">${esc(choosing!.note)}</p>` : ""}
       <p>${actButton({ label: p.ready ? `Go in with ${plural(going.length, "raider")}` : `${p.slip} with ${plural(going.length, "raider")}`, data: "data-raid-go", why })} ${actButton({ label: "Not now", data: "data-raid-no" }, true)}</p>`;

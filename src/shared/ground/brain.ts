@@ -9,7 +9,8 @@ import { chance, skillOf, totalDM } from "../skills";
 import { able, act, barred, blowDMs, breathless, blowWith, comeDown, fighter, inHand, lockedWith, roundsFor, shotDMs, statDM, unaware, type Aim, type Fighter, type Ground, type Mode, type Order, type Plan, type Team } from "./fight";
 import { hushed, play, reached } from "./quiet";
 import { armourOf, MEDIKIT, weaponOf, type Weapon } from "./kit";
-import { above, inAir, type Room } from "./field";
+import { above, inAir, under, type Room } from "./field";
+import { shown } from "./scanned";
 import { beside, coverAt, line, metres, waysFrom, wayTo } from "./sight";
 
 const mean = (w: Weapon, plus = 0): number => (w.damage ? (w.damage.n * 3.5 + w.damage.plus) * (w.damage.destructive ? 10 : 1) + plus : 0);
@@ -22,13 +23,15 @@ function worth(g: Ground, f: Fighter, t: Fighter, w: Weapon, mode: Mode = "singl
 }
 const hasShots = (f: Fighter, i: number): boolean => { const c = f.kit.arms[i], w = weaponOf(c?.weapon); return !!c && w.range > 0 && !!w.damage && (!w.magazine || c.shots > 0); };
 
+const NONE: ReadonlySet<number> = new Set();
 /**
  * Toward a square: open the door in the way, or walk as far as one action goes, or as many as it takes to get past
  * friends to a square with nobody on it. Up to an enemy who fills the only way. Null if there is no getting nearer.
+ * `dark`: squares they know nothing of, so no way goes by them.
  */
-export function toward(g: Ground, f: Fighter, to: number): Order | null {
+export function toward(g: Ground, f: Fighter, to: number, dark: ReadonlySet<number> = NONE): Order | null {
   const { field, s } = g, mates = new Set(s.fighters.filter((x) => x !== f && !x.down && x.team === f.team).map((x) => x.at)), acts = f.small + (f.big ? 2 : 0), slow = f.stance === "prone" ? 4 : 1;
-  const foes = barred(g, f), out = breathless(g, f);
+  const foes = barred(g, f), out = [...breathless(g, f), ...dark];
   let way = wayTo(waysFrom(field, s, f.at, { through: true, shut: new Set([...foes, ...out]) }), to);
   if (!way.length && foes.size) way = wayTo(waysFrom(field, s, f.at, { through: true, shut: new Set(out) }), to);
   let spent = 0, end: number | null = null, at = f.at;
@@ -44,22 +47,22 @@ export function toward(g: Ground, f: Fighter, to: number): Order | null {
 
 /** A walk as it would go (goTo in terminal/groundview.ts), nothing done: the squares of it from where they stand, how many of its steps they have the actions for, what those take, and whether their Significant Action is one of them. */
 export interface Stroll { way: number[]; reach: number; acts: number; big: boolean; doors: number[] }
-export function stroll(g: Ground, f: Fighter, to: number): Stroll {
+export function stroll(g: Ground, f: Fighter, to: number, dark: ReadonlySet<number> = NONE): Stroll {
   const me = { ...f }, open = { ...g.s.open }, here: Ground = { field: g.field, s: { ...g.s, open } }, have = () => me.small + (me.big ? 2 : 0), had = have(), way = [f.at], doors: number[] = [];
   const spend = () => { if (me.small) me.small--; else { me.big = false; me.small = 1; } };
   for (let n = 0; n < 12 && me.at !== to; n++) {
-    const o = toward(here, me, to);
+    const o = toward(here, me, to, dark);
     if (!o) break;
     if (o.do === "door") { spend(); open[o.door] = true; doors.push(o.door); continue; }
     if (o.do !== "move") break;
-    const slow = me.stance === "prone" ? 4 : 1, steps = wayTo(waysFrom(g.field, here.s, me.at, { shut: barred(here, me) }), o.to), cost = steps.reduce((t, x) => t + x.cost * slow, 0);
+    const slow = me.stance === "prone" ? 4 : 1, steps = wayTo(waysFrom(g.field, here.s, me.at, { shut: new Set([...barred(here, me), ...dark]) }), o.to), cost = steps.reduce((t, x) => t + x.cost * slow, 0);
     if (!steps.length) break;
     while (me.stride < cost - 1e-9 && have()) { spend(); me.stride += 6; }
     me.stride = Math.max(0, me.stride - cost); me.at = o.to; way.push(...steps.map((x) => x.to));
   }
   const reach = way.length - 1;
   // What is left of the way there, past what they can do this turn.
-  if (me.at !== to) way.push(...wayTo(waysFrom(g.field, here.s, me.at, { through: true, shut: barred(here, me) }), to).map((x) => x.to));
+  if (me.at !== to) way.push(...wayTo(waysFrom(g.field, here.s, me.at, { through: true, shut: new Set([...barred(here, me), ...dark]) }), to).map((x) => x.to));
   return { way, reach, acts: had - have(), big: f.big && !me.big, doors };
 }
 
@@ -258,6 +261,11 @@ export function think(g: Ground): Order {
     const round = room.squares.filter((i) => cost.has(i) && free(i) && !line(field, s, f.at, i)).sort((x, y) => cost.get(x)! - cost.get(y)!)[0];
     if (round === undefined) return { do: "done" };
     goals.push(round);
+  }
+  // Ours with nothing else to go on: whoever the ship's sensors show, the nearest first.
+  if (!goals.length && f.team === 0 && s.scan) {
+    const told = shown(g), at = [...told.people.map((x) => under(field, x.at)), ...[...told.rooms].flatMap((r) => field.rooms[r]!.squares.filter((i) => cost.has(i)).sort((x, y) => cost.get(x)! - cost.get(y)!).slice(0, 1))];
+    goals.push(...at.filter((i) => cost.has(i) && i !== f.at).sort((x, y) => cost.get(x)! - cost.get(y)!).slice(0, 1));
   }
   // With nothing to go on, a room nobody of theirs has looked over, or the one longest left: the nearest, but each with their
   // own leaning, so they don't all go to the same one (and one who sets off for a room gets there).

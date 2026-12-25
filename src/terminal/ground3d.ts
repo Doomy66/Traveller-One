@@ -20,13 +20,13 @@ import { readSettings } from "../shared/settings";
 import { readShipChoice, SHIP } from "../shared/ship";
 import { Actor } from "./groundpeople";
 import { kindOf, Models, type Kind } from "./groundthings";
-import { doneBy, drawTrace, edgesOn, missedBy, type Mark, type Scar, type Shown, type Trace } from "./groundfx";
+import { doneBy, drawBlip, drawTrace, edgesOn, missedBy, type Mark, type Scar, type Shown, type Trace } from "./groundfx";
 
 /** What there is to show, as our side knows it. */
 export interface Stage {
   /** The fight it is of: another begins afresh. */
   key: object; field: Field; s: Fight; level: number; lit: ReadonlySet<number>; people: Mark[];
-  /** The rooms we know for what they are; the way to the square pointed at; and what shots have left in the walls. */
+  /** The squares we know, all there is to draw; the way to the square pointed at; and what shots have left in the walls. */
   known: ReadonlySet<number>; trace: Trace | null; pits: readonly Scar[];
   /** Whom to keep in view. */
   eye: string | null;
@@ -218,7 +218,7 @@ export class Ground3d {
 
   /** The floor painted, and everything on it as light as it is seen. */
   private colour(): void {
-    const { field, level, lit } = this.stage!, { x0, y0, k } = this.box, light = (i: number) => (i >= 0 && lit.has(i) ? 1 : DIM);
+    const { field, level, lit, known } = this.stage!, { x0, y0, k } = this.box, light = (i: number) => (i >= 0 && lit.has(i) ? 1 : DIM);
     const c = this.picture.getContext("2d")!;
     c.clearRect(0, 0, this.picture.width, this.picture.height);
     this.stage!.paint(c, { x: -x0 * k, y: -y0 * k, k });
@@ -226,9 +226,9 @@ export class Ground3d {
     const edges = edgesOn(field, level), shade = (x: number, y: number, w: number, h: number, dx: number, dy: number) => { const g = c.createLinearGradient(x + (dx < 0 ? w : 0), y + (dy < 0 ? h : 0), x + (dx < 0 ? 0 : dx > 0 ? w : 0), y + (dy < 0 ? 0 : dy > 0 ? h : 0)); g.addColorStop(0, "rgba(0, 0, 0, 0.5)"); g.addColorStop(1, "rgba(0, 0, 0, 0)"); c.fillStyle = g; c.fillRect(x, y, w, h); };
     this.walls.clear(); this.caps.clear();
     for (const e of edges) {
-      if (e.what !== WALL || (e.b < 0 && field.rooms[field.squares[e.a]!.room]!.open)) continue;
+      if (e.what !== WALL || !(known.has(e.a) || known.has(e.b)) || (e.b < 0 && field.rooms[field.squares[e.a]!.room]!.open)) continue;
       const px = (e.x0 - x0) * k, py = (e.y0 - y0) * k, l = Math.max(light(e.a), light(e.b)), along = e.x0 !== e.x1, d = k * 0.38;
-      for (const i of [e.a, e.b]) { if (i < 0) continue; const q = field.squares[i]!; if (along) shade(px, q.y < e.y0 ? py - d : py, k, d, 0, q.y < e.y0 ? -1 : 1); else shade(q.x < e.x0 ? px - d : px, py, d, k, q.x < e.x0 ? -1 : 1, 0); }
+      for (const i of [e.a, e.b]) { if (i < 0 || !known.has(i)) continue; const q = field.squares[i]!; if (along) shade(px, q.y < e.y0 ? py - d : py, k, d, 0, q.y < e.y0 ? -1 : 1); else shade(q.x < e.x0 ? px - d : px, py, d, k, q.x < e.x0 ? -1 : 1, 0); }
       const x = ((e.x0 + e.x1) / 2) * M, z = -((e.y0 + e.y1) / 2) * M, w = along ? M + 0.12 : 0.12, t = along ? 0.12 : M + 0.12;
       this.walls.add(x, WALL_HIGH / 2, z, w, WALL_HIGH, t, SIDE, l); this.caps.add(x, WALL_HIGH + 0.02, z, w, 0.04, t, CAP, l);
     }
@@ -237,7 +237,7 @@ export class Ground3d {
     this.hang(edges);
     for (const m of this.things.values()) m.clear();
     for (const q of field.squares) {
-      const kind = q.level === level && q.thing ? kindOf(q.thing, field.rooms[q.room]!.kind, mixedUnit(`${field.name}|${q.i}|kind`)) : null;
+      const kind = q.level === level && q.thing && known.has(q.i) ? kindOf(q.thing, field.rooms[q.room]!.kind, mixedUnit(`${field.name}|${q.i}|kind`)) : null;
       if (!kind) continue;
       // Its back to a wall, if it stands by one.
       const wall = BACKS.find(([dx, dy]) => { const j = field.at(q.level, q.x + dx, q.y + dy); return (j < 0 || field.between(q.i, j) === WALL) && !field.rooms[q.room]!.open; });
@@ -251,10 +251,10 @@ export class Ground3d {
 
   /** The doors, as far open as they have got: two leaves, drawn back into their jambs. */
   private hang(edges = edgesOn(this.stage!.field, this.stage!.level)): void {
-    const { field, lit, s } = this.stage!;
+    const { field, lit, known, s } = this.stage!;
     this.leaves.clear();
     for (const e of edges) {
-      if (e.what < 0) continue;
+      if (e.what < 0 || !(known.has(e.a) || known.has(e.b))) continue;
       const d = field.doors[e.what]!, ajar = this.doors.get(d.id) ?? (s.open[d.id] ? 1 : 0), along = e.x0 !== e.x1, l = lit.has(e.a) || (e.b >= 0 && lit.has(e.b)) ? 1 : DIM + 0.14, c = s.locked[d.id] ? DOOR.locked : d.iris ? DOOR.iris : DOOR.door;
       this.doors.set(d.id, ajar);
       const x = ((e.x0 + e.x1) / 2) * M, z = -((e.y0 + e.y1) / 2) * M, wide = M / 2 * (1 - 0.84 * ajar), out = (M - wide) / 2;
@@ -449,6 +449,7 @@ export class Ground3d {
       if (p.hollow ? st.field.squares[p.at]!.level !== st.level && !inAir(st.field, p.at) : !a?.shown) continue;
       const at = B.Vector3.Project(p.hollow ? this.place(p.at).add(new B.Vector3(0, 0.9, 0)) : a!.crown(), B.Matrix.IdentityReadOnly, m, view);
       if (at.z < 0 || at.z > 1) continue;
+      if (p.blip) { drawBlip(c, at.x, at.y, 9, p.fill); if (p.name) { c.lineWidth = 3; c.strokeStyle = "rgba(2, 6, 12, 0.85)"; c.fillStyle = "#e8f2f8"; c.strokeText(p.name, at.x, at.y + 17); c.fillText(p.name, at.x, at.y + 17); } continue; }
       const wide = Math.max(18, c.measureText(p.text).width + 9);
       c.globalAlpha = p.gone ? 0.55 : 1;
       c.beginPath(); c.roundRect(at.x - wide / 2, at.y - 9, wide, 18, 9);

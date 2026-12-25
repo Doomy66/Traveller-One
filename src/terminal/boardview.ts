@@ -11,6 +11,8 @@ import { aboardNow, fightOnFoot, fitNow, footLost, footNow, footOver, footUnderW
 import { armouryTons, issue } from "../shared/ground/locker";
 import { armourOf, weaponOf } from "../shared/ground/kit";
 import { FOES, STRENGTHS } from "../shared/ground/practice";
+import { scanOffer } from "../shared/ground/shipscan";
+import { sensorsHit } from "../shared/combat/ships";
 import { fightingWorth } from "../shared/ground/people";
 import { S } from "./session";
 import { content, current, show } from "./shell";
@@ -79,6 +81,7 @@ function choose(c: CombatState, a: Aboard): void {
       <p>${esc(aimOf(a))}</p>${a.note ? `<p class="note">${esc(a.note)}</p>` : ""}
       <fieldset><legend>Them</legend><p>${a.n} of ${a.ours ? "hers who can fight" : "them came aboard"}: ${esc((a.called ? `${a.called}s` : f.name).toLowerCase())}, ${esc(STRENGTHS[a.strength]!.name.toLowerCase())}, with ${esc(f.text)}.</p></fieldset>
       <fieldset><legend>Us</legend>${goersHtml(people, going, (m) => (going.includes(m) ? carrying(m) : ""))}
+      ${a.ours ? `<p class="m">${esc(scanOffer(S.game!, fit, going, "Adjacent", false, [sensorsHit(c.ships.player)]))}</p>` : ""}
       <p class="m">Kit as they are fitted out (Admin, Kit).${a.ours ? " If it is lost, whoever doesn't get back is lost with her." : ""}</p></fieldset>
       ${pick.note ? `<p class="note">${esc(pick.note)}</p>` : ""}
       <p>${actButton({ label: `Fight it out with ${going.length === 1 ? "one of ours" : `${going.length} of ours`}`, data: "data-foot-go", why: !a.place ? a.note : !a.n ? "Nobody aboard her will fight" : !going.length ? "Nobody is going" : null })} ${actButton({ label: "Leave it to the quick rule", data: "data-foot-back" }, true)}</p>`;

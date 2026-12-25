@@ -129,6 +129,16 @@ Core Rulebook 2022 unless said.
     The Companion's Knockout Blow (p50) counts for these attacks only: all their END gone at one blow puts them out. A shot counts as fully aimed. Whoever makes the attack acts first, then Initiative with the ambush DMs.
 35. **Quiet again.** Once everybody who knew is down there are no more turns. Any left unconscious or stunned are tied up, and don't come round.
 36. **Bodies.** One of theirs with a clear line to one of their own on the floor raises the alarm: for certain within ten metres, farther off on a Recon check (8+), once. A body is dragged at half speed.
+37. **The ship's scan** (the user's, 25 December 2026: one roll for the whole encounter). As people go in, whoever is best at it of those left aboard makes a detailed scan: Electronics (sensors), INT or EDU, Routine (6+) (Core p67).
+    What it reaches is Core p160's table for our suite and the ship's distance: within a kilometre at a corsair base, a boarding or a station, within 10 km at a job in town or out from a wild landing, and Short range from a highport.
+    An Effect of 6 or more shows a level more than the table, a failure a level less, -6 or worse two less. What it shows lasts the whole fight, and people show where they are now. Nobody can be shot at by it alone: that still takes somebody of ours who can see them.
+38. **What the scan shows.** Every suite: anyone out of doors. Improved and Advanced (a densitometer): the floor plan, or at Limited detail only the level we go in by. Advanced (a neural activity scanner):
+    everyone indoors at Full detail, asleep or awake, and at Limited detail which rooms have somebody in them. The book gives no limit for depth underground, so there is none.
+39. **Boarded.** A ship can't make out life signs in her own hull, but has cameras in her public areas and none in the staterooms (Core p161). Ours show any boarder in a corridor, the hold, the galley or a common area. There is no roll.
+
+40. **The plan of a place** (the user's, 25 December 2026) isn't known until it is seen or scanned. The map shows what our people have seen, and what the scan laid out: the open ground, and the inside with a densitometer. Our own ship is known from the start.
+    Nobody can be sent farther than the first square beyond what is known, through a door or an open way. Seeing the foot of a ladder or a lift shows where it comes out. A shot heard in a room nobody has seen shows as one sign, where the room is.
+    The enemy know their own ground, and boarders the inside of our ship. Ours left to fight for themselves find their way as if they knew the place.
 
 An armoury holds a cutlass, a club, a snub pistol, a laser pistol (a stunner below its Tech Level), and cloth armour (a jack
 below that). Each marine aboard can have a gauss rifle too, or an accelerator rifle below TL12 (High Guard p58). A ton of it serves 25 of the
@@ -153,8 +163,8 @@ stops for it and nothing in it is kept.
 - **Enemies.** A merchant's crew, ship's security, rebels, pirates or marines, from skill 0 to 3, 1 to 12 of them. The character
   generator makes them, and they carry what suits them at the ship's Tech Level.
 - **Us.** Whoever is fit, as they are fitted out on Admin's Kit page, or as if the ship had an armoury.
-- **The deck.** A key says what each symbol is. A room is named once one of ours has seen into it. On our own ship, or when
-  we are the ones aboard, all of them are named from the start.
+- **The deck.** A key says what each symbol is. The deck is drawn, and its rooms named, as ours see it or by the ship's scan. Our own
+  ship is all there from the start.
 
 ### Places that aren't ships
 
@@ -252,7 +262,7 @@ whole party is nearly always seen on the field.
   Planets need both, so both are in from the start.
 - **Fog of war.** Each side has its own record of what it has seen and where it last saw each enemy. The enemy's brain is
   given its own side's record and nothing else, so it cannot cheat. Ours share what they see while they can talk. The layout
-  of a standard class is known to both sides, but not who is where.
+  of a place is hidden from ours until they see it or the ship's sensors lay it out (house rule 40).
 - **The enemy's brain.** Three layers:
   - The side has an aim: hold the bridge, throw us back, take engineering, grab the cargo, get away.
   - The leader gives each group a part in it, better with a better Tactics skill.
@@ -284,7 +294,8 @@ Each one works by itself and is tested before the next.
    everybody as their own figure in what they have on and with what they have in hand, and the same clicks and buttons. The way to a square, the odds against each enemy, keys, sounds, scorch marks, dropped
    weapons and a close-up camera (which can be turned off) came after, at the user's pick. Both views show each shot,
    burst, miss, throw and blast. Somebody on a grav belt is shown 5 m up, not to scale. It is on the terminal, not in the bridge window: the orders are there.
-8. **Later.** A better fog of war with the ship's sensors behind it (the user's, 25 December 2026). Open country and weather, animals (pp84 on), vehicles, the Central Supply Catalogue's kit.
+8. **The ship's sensors.** Done (house rules 37 to 40; src/shared/ground/scanned.ts and shipscan.ts). The enemy gets nothing of the kind, there is no jamming, and there are no scanners to carry: the user's choices.
+9. **Later.** Open country and weather, animals (pp84 on), vehicles, the Central Supply Catalogue's kit.
 
 ## Decided
 
