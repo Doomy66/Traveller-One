@@ -38,6 +38,8 @@ export interface Settings {
   bridge: BridgeChoice;
   /** Courts go easy on smugglers: no sentence worse than a fine or exile. Off, the book's sentences, prison and death included. */
   lenientSentences: boolean;
+  /** What people can carry on foot before it slows them (ground/kit.ts canCarry), ours and theirs: the book's weight, twice it, or any. */
+  carrying: "book" | "double" | "ignore";
   /** The bridge HUD shows each check's dice and DMs; off, just what came of it (plainroll.ts). The log keeps them. */
   hudRolls: boolean;
   /** The bridge gives up some of its graphics while the frame rate is low, and takes them back when it can (bridge/picture.ts). */
@@ -57,7 +59,7 @@ export const DEFAULT_VOLUME = 60;
  * A new player's settings (the user's, 28 November 2026, for the first release): the bills paid as they fall due,
  * lenient courts, and medium graphics, safer on a graphics card nobody has tried it on (Q on the bridge changes it).
  */
-const DEFAULTS: Settings = { quality: "medium", terminal: "auto", jumpStyle: 1, autoPaySalaries: true, autoPayMaintenance: true, autoPayMortgage: true, poolShipShares: false, poolCredits: false, showAvatars: true, skipJump: true, fastManoeuvres: false, lenientSentences: true, hudRolls: true, adaptiveQuality: true, checkUpdates: true, bridge: "auto", fastMode: false, volume: DEFAULT_VOLUME };
+const DEFAULTS: Settings = { quality: "medium", terminal: "auto", jumpStyle: 1, autoPaySalaries: true, autoPayMaintenance: true, autoPayMortgage: true, poolShipShares: false, poolCredits: false, showAvatars: true, skipJump: true, fastManoeuvres: false, lenientSentences: true, carrying: "book", hudRolls: true, adaptiveQuality: true, checkUpdates: true, bridge: "auto", fastMode: false, volume: DEFAULT_VOLUME };
 
 export function readSettings(): Settings {
   try {

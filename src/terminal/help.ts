@@ -154,7 +154,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
       <p>Astrogation shows the sector. Click a system, or find one by name, and the course appears: the fewest jumps
       the drive and the fuel allow, refuelling on the way where it can. Where several courses take as few, it keeps to the
       trade lanes (the Trade view draws them), the busiest of them. A Red Zone is closed to travel, so no lanes run there. Turn off <b>Trade lanes</b>, beside the zoom, for the
-      shortest of them instead, which burns the least fuel. Each stop opens to show its world and what fuel there is. The buttons at the top right colour the map by star, population, trade or Law Level; Political colours
+      shortest of them instead, which burns the least fuel. Each stop opens to show its world and what fuel there is. The buttons at the top right colour the map by star, population, trade, Law Level or Tech Level; Political colours
       each system by who holds it. A red ⚠ at a system's bottom right means its ports will try to arrest us: a Warning
       out on us from whoever holds it, or another world's extradition request reaching it. Hover the system, or pick
       it, for whose and until when.</p>
@@ -442,8 +442,8 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
           on the Law tab (on by default) a favour also calls off a search, a police boarding or an inspection before it
           starts, but only one that would have found something. Pirate hunters' inspections are called off if there is
           anything they could find.</li>
-        <li><b>10 jobs:</b> military sensors fitted free; the service's bases in the polity open to you; free fuel at
-          them; priority docking (traffic control never holds you off a port).</li>
+        <li><b>10 jobs:</b> military sensors fitted free; the service's bases in the polity open to you (for the Scouts, the naval bases
+          they work out of where a polity has no scout bases); free fuel at them; priority docking (traffic control never holds you off a port).</li>
         <li><b>20 jobs:</b> a countermeasures suite fitted free (DM+4 on all jamming and electronic warfare, High Guard
           p54); free berthing and fuel at the polity's starports, and free maintenance, overhaul, yard repairs and
           replacement parts at their yards (life support and spare parts are still paid); a medal.</li>
@@ -459,6 +459,10 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         <li><b>Kit</b> is fitted free at a refit at any shipyard in the polity that owes it, or the rest of its power, whatever the yard's tech level, in the yard's usual time,
           if the hold and the power plant allow it (Engineering, Refits). Kit already aboard isn't fitted twice; sensors
           owed cover any grade up to the one owed.</li>
+        <li><b>Arms:</b> with good standing the polity's starports sell you what they would keep from others. Each level counts as three off the
+          Law Level and three onto the Tech Level from the Navy, or two from the Scouts, whichever is the better, up to the polity's average Tech Level (TL12 in the Imperium).
+          What the world can't make itself is imported, at double the price, or triple if it is three Tech Levels or more over the world's.
+          A base whose service knows you sells arms too: a naval base at the polity's highest Tech Level (TL15 in the Imperium), a scout base at one less, or either at its system's if that is higher (Admin, Kit).</li>
         <li><b>Medals:</b> the polity's Navy Star or Scout Service Star at 20, its Starburst or Scout Starburst at 30. A
           ceremony card on Comms asks who wears it: +1 SOC, to 15 at most (anyone at 15 may still wear it, for no
           gain). Nobody wears the same medal twice. Medals worn are on the crew member's record.</li>
@@ -545,13 +549,15 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         <li><b>Kit:</b> what each of the crew goes out with on foot, and the ship's locker. Every ship starts with
         what her licence calls for (a softsuit each, rescue bubbles, tools, survival kits, medikits) and other kit worth a thousandth of her price: blades, pistols, shotguns, cloth armour and vacc suits.
         Kit is bought by the ship, for the locker, or by one of the crew with their own cash: theirs is theirs to keep, goes with them if they leave, and goes into the locker if they die.
-        A rocket marks whatever they are using of the ship's. Each ton of armoury serves 25 of the crew or five marines: basic arms and cloth armour for all of
+        <b>Buying for</b> sets which, and <b>Buy for the ship again</b> goes back to the locker. The shop shows the skill each thing is used with, and the buyer's level in it, or that of whoever you have picked when the ship is buying.
+        Whatever they are using of the ship's is in a gold colour. Each ton of armoury serves 25 of the crew or five marines: basic arms and cloth armour for all of
         them, a gauss or accelerator rifle for each marine, and a stock of grenades and combat drugs. None of it can be sold.
         Rounds, grenades and drugs used in a fight are all back when it ends, so there is no need to buy more. Pick somebody to choose what they
         wear and carry; the first weapon on their list is in hand as a fight begins. <b>Share out the best aboard</b> does it for everybody.
         Buy arms, armour, grenades, medikits, laser sights and suppressors for the locker at a starport's shops, up to the world's Tech Level. Its Law Level bans some of them:
-        a black market contact sells those at double. A suppressor (TL8, Cr250) fits any slug thrower that isn't automatic. A corsair base has no such law. What the ship sells fetches half its price. A suit
-        needs the Vacc Suit skill, and carrying more than STR and END in kilograms is DM−2 to everything bodily; worn armour counts a quarter.
+        good standing with the Navy or the Scouts eases both, and opens their bases' own stores to you (see Honours from the Navy and the Scouts), and
+        a black market contact sells what is banned at double. A suppressor (TL8, Cr250) fits any slug thrower that isn't automatic. A corsair base has no such law. What the ship sells fetches half its price. A suit
+        needs the Vacc Suit skill, and carrying more than STR and END in kilograms is DM−2 to everything bodily (Settings can double that or ignore it, for both sides); worn armour counts a quarter.
         A grav belt (TL12) flies out of doors, with the Flyer (grav) skill: 55 metres to a Minor Action, over anything. Rocks and crates are no cover from somebody up there,
         and there is none up there either. The faster either flies, the harder both are to hit. It is
         what they fight with in a boarding fought out on foot, and in practice (Sensors, Combat training, On foot).</li>
@@ -790,7 +796,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
   {
     id: "settings", title: "Settings", html: `
       <p><b>Preferences:</b> graphics, the bridge layout, how the crew are shown, the Jump Space style, fast-forwarding
-      trips and jumps, sound and how loud it is, the terminal window, automatic payments, pooling the crew's benefits, lenient courts, and
+      trips and jumps, sound and how loud it is, the terminal window, automatic payments, pooling the crew's benefits, encumbrance, lenient courts, and
       whether the notices show the dice, and checking for a new version. A new game starts at medium graphics, with bills paid automatically and
       lenient courts.</p>
       <p><b>The game:</b> save, load or start a game, and change the ship and its quirks, the date and place, and the

@@ -765,9 +765,15 @@ table.books tbody.shut tr.sect .caret::before { content: "\25B8"; }
 
 /* Admin's Kit tab (kittab.ts): what each goes out with, and the ship's locker. */
 table.kit-crew tr[data-kit-who] { cursor: pointer; }
+/* Kit that is the ship's, not their own. */
+.ships, label.row select.ships, option.ships { color: #ffc96b; }
+select.ships option:not(.ships) { color: var(--text); }
 table.kit-crew tr.on td { background: rgba(125, 255, 176, 0.08); }
 table.kit-crew td .m, table.kit-shop td .m { display: block; color: var(--dim); font-size: 11px; }
 table.kit-shop td.num .m { display: inline; }
+table.kit-shop [data-kit-skill] .lv { font-family: Consolas, monospace; }
+table.kit-shop [data-kit-skill] .bad { color: #ff8a7a; }
+table.kit-shop th [data-kit-reader] { display: block; font-size: 11px; letter-spacing: 0; text-transform: none; color: var(--text); }
 table .num.bad, .kit-arms .bad, .num .bad { color: #ff8a7a; }
 ul.kit-arms { list-style: none; margin: 4px 0 8px; padding: 0; }
 ul.kit-arms li { margin: 0 0 8px; }

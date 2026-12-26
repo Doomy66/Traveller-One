@@ -16,6 +16,7 @@ import { allLanes } from "../shared/lanes";
 import { politiesOf } from "./polities";
 import { basesAt, BASE_MARK } from "../shared/bases";
 import { hashOf } from "../shared/seeded";
+import { worldTL } from "../shared/software";
 import { PORT_INK } from "./inks";
 import { zoomSlider } from "./html";
 export { plotCourse, plotFuelledCourse, type FuelPlan };
@@ -64,11 +65,11 @@ const MARK_DOT = 4.2;
 const row = (sw: string, text: string) => `<li>${sw}<span>${text}</span></li>`;
 
 /**
- * What the dots' colours show: the star, the population, the world's trade, or its Law Level; or Political, the dot
+ * What the dots' colours show: the star, the population, the world's trade, its Law Level or its Tech Level; or Political, the dot
  * coloured by who holds the world (the washes' colours) and sized by its population rather than its starport.
  */
-export type MapView = "star" | "population" | "trade" | "law" | "political";
-const VIEW_NAMES: Record<MapView, string> = { star: "Star type", population: "Population", trade: "Trade", law: "Law Level", political: "Political" };
+export type MapView = "star" | "population" | "trade" | "law" | "tech" | "political";
+const VIEW_NAMES: Record<MapView, string> = { star: "Star type", population: "Population", trade: "Trade", law: "Law Level", tech: "Tech Level", political: "Political" };
 
 /**
  * Law Level 0 to A+, each step a colour of its own (the user's, 21 December 2026: the shades of one violet couldn't be
@@ -79,6 +80,12 @@ const LAW_RAMP = ["#8d99a6", "#3f7dff", "#22a5e0", "#19cdb4", "#4fd35c", "#a8e03
 /** What each level bans, by its weapons (Core Rulebook p251): the rest of the law tightens with it. */
 const LAW_TEXT = ["no law", "poison gas, explosives, undetectable weapons", "portable energy weapons", "military weapons", "light assault weapons, submachine guns",
   "concealable weapons", "all firearms but shotguns and stunners", "shotguns", "bladed weapons, stunners", "all weapons", "all weapons, and much more besides"];
+
+/** Tech Level 0 to 16 and up, each a colour of its own: grey and browns, then red round to violet as it rises, and nearly white past the best the Imperium has. */
+const TECH_RAMP = ["#6b7480", "#7d5f4e", "#96604a", "#b0563f", "#e0463a", "#ff6a2c", "#ff9226", "#ffb92e", "#f0e23a", "#a8e03c", "#4fd35c", "#19cdb4", "#22a5e0", "#3f7dff", "#8a6bff", "#d05cff", "#ffe3fb"];
+/** What a Tech Level is, and brings (Core Rulebook pp6-7), for the rows of the key. */
+const TECH_TEXT: readonly [number, string][] = [[0, "0: primitive"], [3, "3: primitive"], [5, "5: industrial"], [7, "7: pre-stellar, satellites"], [8, "8: pre-stellar, fusion power"], [9, "9: gravity control, the first jump drives"], [10, "10: early stellar, colonies and trade"],
+  [11, "11: Jump-2"], [12, "12: average stellar, Jump-3"], [13, "13: Jump-4, battle dress"], [14, "14: Jump-5"], [15, "15: high stellar"], [16, "16 and up"]];
 
 /** Population digit 0 to A as one orange, dark (few) to pale (billions): not blue, which the Imperium's wash is. */
 const POP_RAMP = ["#4a2410", "#5e2d12", "#783915", "#93461a", "#ae531f", "#c96227", "#dc7637", "#e8904f", "#f0ab72", "#f6c79c", "#fbe3c9"];
@@ -133,6 +140,7 @@ function colourIn(view: MapView, w: World, u: Universe): string {
   if (view === "population") return POP_RAMP[Math.max(0, Math.min(10, w.profile.population))]!;
   if (view === "trade") return tradeOf(w).colour;
   if (view === "law") return LAW_RAMP[Math.max(0, Math.min(10, w.profile.law))]!;
+  if (view === "tech") return TECH_RAMP[Math.max(0, Math.min(16, worldTL(w.uwp)))]!;
   return SPECTRAL[w.stars.primary.spectral] ?? "#ffffff";
 }
 
@@ -180,6 +188,7 @@ function colourSection(view: MapView): string {
   if (view === "law") {
     return `<h4>Law Level (what it bans, on top of the levels below)</h4><ul>${[0, 1, 3, 5, 7, 9, 10].map((d) => row(swatch("dot", LAW_RAMP[d]!), `${d === 10 ? "A+" : d}: ${LAW_TEXT[d]}`)).join("")}</ul>`;
   }
+  if (view === "tech") return `<h4>Tech Level</h4><ul>${TECH_TEXT.map(([d, text]) => row(swatch("dot", TECH_RAMP[d]!), text)).join("")}</ul>`;
   if (view === "trade") {
     return `<h4>Trade (first that applies)</h4><ul>${[...TRADE, { code: "", name: "None of these", colour: TRADE_OTHER }]
       .map((t) => row(swatch("dot", t.colour), t.code ? `${t.name} (${t.code})` : t.name)).join("")}</ul>

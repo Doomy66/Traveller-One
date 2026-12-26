@@ -13,6 +13,7 @@ import { atCorsairBase } from "../corsair";
 import { rolesOf, type CrewMember, type Outfit } from "../crew";
 import { memberKey } from "../funds";
 import type { GameState } from "../game";
+import { servicesAt, type Service } from "../honours";
 import { physOf } from "../injury";
 import { exiledFrom } from "../ports";
 import { fitOf } from "../refit";
@@ -23,8 +24,9 @@ import { worldTL } from "../software";
 import { cr } from "../text";
 import { dealing } from "../trade/contraband";
 import { canTrade } from "../trade/market";
-import type { World } from "../universe";
+import type { Universe, World } from "../universe";
 import { armoury, ARMOURS, ARMOURY_CREW_A_TON, ARMOURY_MARINES_A_TON, armouryStock, armourOf, canCarry, COMBAT_DRUGS, GRAV_BELT, loaded, MEDIKIT, weaponOf, WEAPONS, weightOf, type Kit } from "./kit";
+import { termsAt } from "./permits";
 import { fightingWorth, hits, skillWith, wears } from "./people";
 import { added, counted, LASER_SIGHT, lockerItem, magOf, NEVER, owned, recordOf, SUPPRESSOR, suppressible, thingCalled, THINGS } from "./things";
 
@@ -180,15 +182,30 @@ export function outfitOf(x: Issued): Outfit {
 
 // ---- Buying and selling ----
 
-export interface Shop { /** Why nothing is for sale here, or null. */ why: string | null; name: string; tl: number; law: number; /** A black market open to us, which sells what is banned. */ black: boolean; base: boolean }
+export interface Shop { /** Why nothing is for sale here, or null. */ why: string | null; name: string; tl: number; law: number; /** A black market open to us, which sells what is banned. */ black: boolean; base: boolean;
+  /** The service whose good word sets the Tech and Law Levels (permits.ts), and what the world's own are. */ by?: Service; own?: { tl: number; law: number };
+  /** At a starport that sells more than its world makes: the best the world does make, over which goods are brought in (importedAt). */ makes?: number }
 /** What the black market asks for a banned thing, times its price (house rule: the book prices contraband by the ton, not by the piece). */
 export const BLACK_PRICE = 2;
+/**
+ * What a starport asks for a thing its world can't make, times its price: double, or triple from three Tech Levels up (the
+ * user's, 26 December 2026). The books price no imports; this is what the Central Supply Catalogue (p4) has a buyer pay to
+ * make up for its Availability DMs, -1 over the world's Tech Level and more from three over. 1 for anything made there.
+ */
+export function importedAt(s: Shop, id: string): number {
+  const over = s.makes === undefined ? 0 : lockerItem(id)!.tl - s.makes;
+  return over <= 0 ? 1 : over < 3 ? 2 : 3;
+}
 
-/** Whether arms can be had where the ship is: at a starport's shops, or a corsair base's, which has no law. */
-export function shopAt(g: GameState, w: World | null): Shop {
-  const base = atCorsairBase(g);
-  if (!w || (!base && !atStarport(g.ship.loc)) || (!base && !canTrade(w))) return { why: atBaseStation(g.ship.loc) ? "The base sells no arms: dock at the highport or land at the starport." : "Only at a starport, docked or landed, or at a corsair base.", name: w?.name ?? "", tl: 0, law: 0, black: false, base };
-  const out = { why: null, name: base ? "The corsair base" : w.name, tl: worldTL(w.uwp), law: base ? 0 : w.profile.law, black: !base && dealing(g, w), base };
+/**
+ * Whether arms can be had where the ship is: at a starport's shops, a corsair base's, which has no law, or a naval or
+ * scout base's where its service knows us. `u`: the charts, for what our standing with the services is worth.
+ */
+export function shopAt(g: GameState, w: World | null, u: Universe | null = null): Shop {
+  const base = atCorsairBase(g), terms = w && u && !base ? termsAt(g, u, w) : null, station = atBaseStation(g.ship.loc) ? g.ship.loc.body : null;
+  if (w && station && terms?.base) return { why: null, name: `The ${station} base`, tl: terms.tl, law: terms.law, black: false, base: false, by: terms.by, own: { tl: worldTL(w.uwp), law: w.profile.law } };
+  if (!w || (!base && !atStarport(g.ship.loc)) || (!base && !canTrade(w))) return { why: station ? `The base sells arms only to those in good standing with the ${(w && u ? servicesAt(g, u, w, station) : [station]).map((s) => (s === "naval" ? "Navy" : "Scouts")).join(" or the ")}: ten jobs done for one of their contacts. Otherwise dock at the highport or land at the starport.` : "Only at a starport, docked or landed, or at a corsair base.", name: w?.name ?? "", tl: 0, law: 0, black: false, base };
+  const out = { why: null, name: base ? "The corsair base" : w.name, tl: terms?.tl ?? worldTL(w.uwp), law: base ? 0 : terms?.law ?? w.profile.law, black: !base && dealing(g, w), base, ...(terms ? { by: terms.by, own: { tl: worldTL(w.uwp), law: w.profile.law }, makes: worldTL(w.uwp) } : {}) };
   return !base && exiledFrom(g, w) ? { ...out, why: `Exiled from ${w.name}.` } : out;
 }
 /** Whether a thing is banned at a shop's world. */
@@ -196,7 +213,7 @@ export const bannedAt = (s: Shop, id: string): boolean => (lockerItem(id)?.ban ?
 /** The price of one here, and why it can't be bought. */
 export function priceAt(s: Shop, id: string): { cost: number; why: string | null } {
   const t = lockerItem(id)!, banned = bannedAt(s, id);
-  return { cost: Math.round(t.cost * (banned ? BLACK_PRICE : 1)), why: s.why ?? (t.tl > s.tl ? `Made at TL${t.tl}; ${s.name} is TL${s.tl}` : banned && !s.black ? `Banned at Law Level ${t.ban} and up: only a black market here would sell it` : null) };
+  return { cost: Math.round(t.cost * (banned ? BLACK_PRICE : 1) * importedAt(s, id)), why: s.why ?? (t.tl > s.tl ? `Made at TL${t.tl}; ${s.name} is TL${s.tl}` : banned && !s.black ? `Banned at Law Level ${t.ban} and up: only a black market here would sell it` : null) };
 }
 /** Buy some for the ship's locker. */
 export function buyKit(g: GameState, s: Shop, id: string, n = 1): GameState | string {

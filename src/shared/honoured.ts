@@ -10,7 +10,7 @@
 import { type GameState } from "./game";
 import { type Universe, type World } from "./universe";
 import { atBaseStation, atStarport } from "./bases";
-import { freeBerthing, freeFuelAtBase, levelAt, type Service } from "./honours";
+import { freeBerthing, freeFuelAtBase, levelAt, vouchedBy, type Service } from "./honours";
 import { cr } from "./text";
 
 /** What a service is called in the log and on the page. */
@@ -31,7 +31,8 @@ export function honouredHere(g: GameState): string | null {
 export function freeFuelBy(g: GameState, u: Universe, here: World): string | null {
   const l = g.ship.loc;
   if (!atBaseStation(l)) return honouredHere(g);
-  return levelAt(g, u, here, l.body) >= 1 ? SERVICE_BY[l.body] : freeFuelAtBase(g, u, here, l.body) ? honouredBy(g, u, here) : null;
+  const by = vouchedBy(g, u, here, l.body);
+  return by ? SERVICE_BY[by] : freeFuelAtBase(g, u, here, l.body) ? honouredBy(g, u, here) : null;
 }
 
 /** What is free says why: "free, as honoured by the Navy". */

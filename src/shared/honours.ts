@@ -22,7 +22,7 @@
 import { type GameState } from "./game";
 import { type Universe, type World } from "./universe";
 import { authorityOf, polityName, realmName, samePower } from "./polity";
-import { servesIn } from "./bases";
+import { scoutsAtNaval, servesIn } from "./bases";
 import { logged, loggedInOrder } from "./shiplog";
 import { dayOf } from "./calendar";
 import type { Regular } from "./missionplay";
@@ -70,9 +70,15 @@ export const levelAt = (g: GameState, u: Universe, w: World, service: Service): 
 /** Renown at a world: the DM in our favour on its police, customs and court rolls (+1 a level). */
 export const renownAt = (g: GameState, u: Universe | null | undefined, w: World): number => (u ? bestAt(g, u, w) : 0);
 
+/** The services at a base: its own, and the Scouts at a naval base where the power has no scout bases, or where a scout we work for is found. */
+export const servicesAt = (g: GameState, u: Universe, w: World, base: Service): Service[] =>
+  base === "naval" && (scoutsAtNaval(u, w) || (g.ship.regulars ?? []).some((r) => r.at === w.at && r.station === "naval" && servesIn(r) === "scout")) ? ["naval", "scout"] : [base];
+/** Which service at a base honours us, its own first; null if none does. */
+export const vouchedBy = (g: GameState, u: Universe, w: World, base: Service): Service | null => servicesAt(g, u, w, base).find((s) => levelAt(g, u, w, s) >= 1) ?? null;
+
 /** The privileges, each while our contacts stand (none is kept once its level is lost). */
-export const freeFuelAtBase = (g: GameState, u: Universe, w: World, kind: Service): boolean => levelAt(g, u, w, kind) >= 1 || bestAt(g, u, w) >= 2;
-export const baseOpenTo = (g: GameState, u: Universe, w: World, kind: Service): boolean => levelAt(g, u, w, kind) >= 1;
+export const freeFuelAtBase = (g: GameState, u: Universe, w: World, kind: Service): boolean => baseOpenTo(g, u, w, kind) || bestAt(g, u, w) >= 2;
+export const baseOpenTo = (g: GameState, u: Universe, w: World, kind: Service): boolean => vouchedBy(g, u, w, kind) !== null;
 export const priorityDocking = (g: GameState, u: Universe, w: World): boolean => bestAt(g, u, w) >= 1;
 export const freeBerthing = (g: GameState, u: Universe, w: World): boolean => bestAt(g, u, w) >= 2;
 export const freeYard = (g: GameState, u: Universe, w: World): boolean => bestAt(g, u, w) >= 2;

@@ -71,7 +71,7 @@ export const independent = (id: string): boolean => id.startsWith("@");
 /** An authority of one world: an independent one, or one whose part of its power the map doesn't name. */
 export const oneWorld = (id: string): boolean => id.includes("@");
 /** The power an authority is, or is part of; null for an independent world. */
-const powerOf = (id: string): string | null => (independent(id) ? null : id.split(/, |@/)[0]!);
+export const powerOf = (id: string): string | null => (independent(id) ? null : id.split(/, |@/)[0]!);
 /** Whether two authorities are the same, or parts of one power. */
 export const samePower = (a: string, b: string): boolean => a === b || (powerOf(a) !== null && powerOf(a) === powerOf(b));
 

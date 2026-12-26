@@ -99,6 +99,12 @@ export function settingsPanel(): () => void {
       ${check("poolShipShares", "Pool ship shares", "the crew's mustering-out ship shares count towards the ship while they are aboard; they take them when they leave")}
       ${check("poolCredits", "Pool credits", "the crew's mustering-out cash buys them a part of the ship's account; they take that part, profit or loss, when they leave")}
     </fieldset>
+    <h3>On foot</h3>
+    <fieldset><legend>Encumbrance</legend>
+      ${radio("carrying", "book", "By the book", "STR and END in kilograms, and Athletics; over that, DM−2 to everything bodily")}
+      ${radio("carrying", "double", "Double", "twice as much before it counts")}
+      ${radio("carrying", "ignore", "Ignored", "nobody is ever overloaded")}
+    </fieldset>
     <h3>Law</h3>
     <fieldset>
       ${check("lenientSentences", "Lenient courts", "a smuggler caught is fined or exiled, never worse; off, the book's sentences, prison, life and death among them")}

@@ -19,6 +19,7 @@ import { corsairStanding, corsairStep, STEP_TEXT } from "../shared/corsairstandi
 import { forgerHtml, wireForger } from "./blackview";
 import { written } from "./shell";
 import { servesIn } from "../shared/bases";
+import { baseTL, basesOf, permitAt, polityTL } from "../shared/ground/permits";
 
 /** Asking the Navy for a letter of marque (marque.ts), on Comms at a naval base. */
 export function marqueAsk(g: GameState, u: Universe, here: World): string {
@@ -100,9 +101,13 @@ function honoursSection(g: GameState, u: Universe): string {
       const has: string[] = [];
       const add = (on: boolean, text: string) => { if (on) has.push(text); };
       add(baseOpenTo(g, u, w, "naval"), "its naval bases open to us");
-      add(baseOpenTo(g, u, w, "scout"), "its scout bases open to us");
-      add(freeFuelAtBase(g, u, w, "naval") && freeFuelAtBase(g, u, w, "scout"), "free fuel at its naval and scout bases");
-      add(freeFuelAtBase(g, u, w, "naval") !== freeFuelAtBase(g, u, w, "scout"), `free fuel at its ${freeFuelAtBase(g, u, w, "naval") ? "naval" : "scout"} bases`);
+      const scouts = basesOf(u, w, "scout") === "scout";
+      add(scouts && baseOpenTo(g, u, w, "scout"), "its scout bases open to us");
+      add(scouts && freeFuelAtBase(g, u, w, "naval") && freeFuelAtBase(g, u, w, "scout"), "free fuel at its naval and scout bases");
+      add(scouts ? freeFuelAtBase(g, u, w, "naval") !== freeFuelAtBase(g, u, w, "scout") : freeFuelAtBase(g, u, w, "naval"), `free fuel at its ${freeFuelAtBase(g, u, w, "naval") ? "naval" : "scout"} bases`);
+      const permit = permitAt(g, u, w);
+      add(!!permit, `arms sold to us at its starports as if the Law Level were ${permit?.worth} lower and the Tech Level ${permit?.worth} higher, up to its average, TL${polityTL(u, w).average}`);
+      for (const s of ["naval", "scout"] as const) add(lv[s] > 0, `arms to TL${baseTL(u, w, s)} at its ${basesOf(u, w, s)} bases${basesOf(u, w, s) === s ? "" : ", where its Scouts work"}, or the system's own Tech Level if that is higher`);
       add(priorityDocking(g, u, w), "priority docking: traffic control never holds us off a port");
       add(freeBerthing(g, u, w), "free berthing and fuel at its starports");
       add(freeYard(g, u, w), "free maintenance, overhaul and yard repairs at its starports");

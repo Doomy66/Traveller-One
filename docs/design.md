@@ -683,6 +683,11 @@ is the better of the two (bestIn).
 - Kit: refit.ts Fit.countermeasures (0, 4, 6) and RefitContext.free; owed kit is free at a yard in the owing polity,
   sensors covering any grade up to the one owed, and leaves kitOwed when fitted. CombatShip.countermeasures (ship.ts
   countermeasuresOf) adds DM+4 or +6 to breaking a lock, jamming missiles and Broad Spectrum EW (High Guard p54).
+- Whose word opens a base (honours.ts vouchedBy): its own service's, or the Scouts' at a naval base they work out of, where
+  the polity has no scout bases or we have a scout contact there (servicesAt; the user's, 26 December 2026). The same for
+  its free fuel and its arms.
+- Arms: ground/permits.ts eases the Law and Tech Levels of the kit shop by our level, and opens a base's own stores (house
+  rule 41, ground-combat.md; the user's, 26 December 2026).
 - Medals: CrewMember.medals, kept through every rebuild (crew.ts keptFrom). medals.ts pinMedal and giveTraining change
   the member's Char-Gen character and rebuild the record (UPP, DMs, sheet, history), rekeying their money; Comms shows
   a card for each (terminal/honourcards.ts).

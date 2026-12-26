@@ -140,6 +140,14 @@ Core Rulebook 2022 unless said.
     Nobody can be sent farther than the first square beyond what is known, through a door or an open way. Seeing the foot of a ladder or a lift shows where it comes out. A shot heard in a room nobody has seen shows as one sign, where the room is.
     The enemy know their own ground, and boarders the inside of our ship. Ours left to fight for themselves find their way as if they knew the place.
 
+41. **Arms through the services** (the user's, 26 December 2026). The Central Supply Catalogue (p5) sells paramilitary and military kit only to those who can show a need or a good record, but gives no figures.
+    Ours, for each level of our honours with a service in the polity (10, 20 and 30 jobs): the Navy's word takes 3 off the Law Level and adds 3 to the Tech Level at its starports, the Scouts' 2. The better of the two counts; they don't add.
+    The Tech Level goes no higher than the polity's average, unless the world's own is. A base whose own service knows us sells arms too: a naval base at the polity's highest Tech Level, a scout base at one less, or either at its system's if that is higher. Scouts who work out of a naval base, where their polity has no scout bases, sell there on their own terms.
+    At a starport, what is over the world's own Tech Level is imported: double the price, or triple from three levels over (the user's). The books price no imports; this is what the Catalogue (p4) has a buyer pay to make up for its Availability DMs. Bases charge the plain price.
+    The books have no table, but their forces are near the top of what their polity makes: High Guard's Imperial warships are TL14 and 15 and its scout ships TL12 to 14, and the Glorious Empire's shock troops TL14. Core p259 sells navy-surplus weapons at naval bases, and the Field Catalogue (p65) puts what mercenaries can commonly get at TL12.
+    Average and highest, mostly from the Traveller Wiki: the Imperium and the Hive Federation 12 and 15, the Solomani 11 and 15, the Zhodani 10 and 15, the Aslan Hierate 10 and 14, the Darrians 12 and 16, the Sword Worlds 11 and 12. Any other polity's are both the best of its systems, and an independent world's its own. src/shared/ground/permits.ts.
+42. **Encumbrance** is a setting (the user's, 26 December 2026): by the book (Core p98, the default), twice as much before it counts, or ignored. It is the same for both sides.
+
 An armoury holds a cutlass, a club, a snub pistol, a laser pistol (a stunner below its Tech Level), and cloth armour (a jack
 below that). Each marine aboard can have a gauss rifle too, or an accelerator rifle below TL12 (High Guard p58). A ton of it serves 25 of the
 crew or five marines (p59), marines first. Each takes the weapon they are best with. A ton also holds 10 stun, 5 smoke and 5 frag grenades and 5 doses of

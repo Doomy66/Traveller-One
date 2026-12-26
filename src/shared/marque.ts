@@ -43,7 +43,7 @@ import { atStarport, dockedBase, type BaseKind, served, servesIn, SERVICE } from
 import type { Universe, World } from "./universe";
 import { dayOf, addDays, clockHours, dateAfter } from "./calendar";
 import { authorityOf, warningOf, type Authority, powerName, lawNow, honourTitle } from "./law";
-import { baseOpenTo, levelAt, bestAt } from "./honours";
+import { vouchedBy, levelAt, bestAt } from "./honours";
 import { starportOf } from "./starport";
 import { skillOf, type CrewMember, backAboard } from "./crew";
 import { bestHand, canAct } from "./skills";
@@ -431,7 +431,8 @@ export { powerName };
 /**
  * Whether the ship may dock at a world's base, and on whose word (house rule, the user's): someone aboard who served
  * in that service (any navy's: the crew's records don't say whose), or a letter of marque from the world's power. With
- * the universe, our honours with the service in the polity open its bases too (honours.ts, the user's, 18 December 2026).
+ * the universe, our honours with the service in the polity open its bases too (honours.ts, the user's, 18 December 2026), and with the
+ * Scouts the naval bases they work out of (the user's, 26 December 2026).
  */
 export function baseAccess(g: GameState, w: World, kind: BaseKind, crew: readonly CrewMember[], u?: Universe): { ok: true; by: string } | { ok: false; why: string } {
   // A Navy job let down no longer closes a base to us: it counts against us on Naval Intelligence's table instead
@@ -443,7 +444,8 @@ export function baseAccess(g: GameState, w: World, kind: BaseKind, crew: readonl
   const law = lawNow(g, auth);
   if ((law.warning || law.wanted) && !contract) return { ok: false, why: `Closed to us: ${auth.name} has ${law.warning ? "a Warning" : "an extradition request"} out on us` };
   if (contract) return { ok: true, by: `our contract with ${contract.who} (${contract.title})` };
-  if (u && baseOpenTo(g, u, w, kind)) return { ok: true, by: `our name as ${honourTitle(kind, levelAt(g, u, w, kind))} in ${auth.name}` };
+  const by = u && vouchedBy(g, u, w, kind);
+  if (by) return { ok: true, by: `our name as ${honourTitle(by, levelAt(g, u, w, by))} in ${auth.name}` };
   const vet = crew.find((c) => served(c, SERVICE[kind]));
   if (vet) return { ok: true, by: `${vet.name}, ex-${kind === "naval" ? (served(vet, ["marine"]) && !served(vet, ["navy"]) ? "Marines" : "Navy") : "Scouts"}` };
   const m = marqueNow(g);

@@ -4,6 +4,7 @@
  */
 import { ITEMS, type Item } from "@chargen/rules/equipment";
 import { skillOf, type Skilled } from "../skills";
+import { readSettings } from "../settings";
 
 export interface Dice { n: number; plus: number; /** Destructive (Core p78, "2DD"): the total times 10. */ destructive?: true }
 /** How awkward a weapon is aboard a ship (High Guard p131): pistols and blades not at all, the rest DM-1, -2 and -4. */
@@ -108,8 +109,10 @@ export function weightOf(k: Kit): number {
   return (a ? (a.powered ? 0 : a.kg / 4) : 0) + k.arms.reduce((t, c) => t + weaponOf(c.weapon).kg, 0) + Object.entries(k.grenades).reduce((t, [id, n]) => t + n * weaponOf(id).kg, 0) + (k.medikit ? 1 : 0) + (k.belt ? 6 : 0);
 }
 
-/** What somebody can carry without penalty, in kg (Core p98): STR and END, and their levels in Athletics (strength or endurance). Up to twice that is DM-2 to all they do with their bodies. */
-export const canCarry = (chars: { STR: number; END: number }, m: Skilled): number => chars.STR + chars.END + Math.max(0, skillOf(m, "Athletics", "strength"), skillOf(m, "Athletics", "endurance"));
+/** What somebody can carry without penalty, in kg (Core p98): STR and END, and their levels in Athletics (strength or endurance). Over it is DM-2 to all they do with their bodies. Twice as much, or no limit, by the player's setting (the user's, 26 December 2026). */
+export const canCarry = (chars: { STR: number; END: number }, m: Skilled): number => CARRYING[readSettings().carrying] * bookCarry(chars, m);
+const CARRYING = { book: 1, double: 2, ignore: Infinity } as const;
+const bookCarry = (chars: { STR: number; END: number }, m: Skilled): number => Math.max(1, chars.STR + chars.END + Math.max(0, skillOf(m, "Athletics", "strength"), skillOf(m, "Athletics", "endurance")));
 
 /**
  * What a ship's armoury holds (High Guard p58; the user's, 25 December 2026): a basic weapon for every melee and gun
