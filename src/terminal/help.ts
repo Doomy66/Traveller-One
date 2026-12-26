@@ -93,7 +93,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         this there too.</li>
         <li><b>Naval and scout bases</b> are stations of their own, further out than the highport: red on the map for
         the navy, amber for the scouts. Docking needs someone aboard who served in the Navy or the Marines (naval) or
-        the Scouts (scout), or a letter of marque from the power. A base has refined fuel and spare parts at the starport's price, and
+        the Scouts (scout), good standing with the service there, or a letter of marque from the power. A Warning or an extradition request keeps us out. A base has refined fuel and spare parts at the starport's price, and
         no market, freight, passengers, bank, hiring, shipyard or berthing fee. A naval base fits navy-surplus weapons
         at three quarters of the yard's price (Engineering, Refits), and its hospital treats the crew as a class A
         port's does if someone aboard served in the Navy or the Marines. Asking round there (Comms, Contacts) has
@@ -189,8 +189,8 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
           launch tubes cost 1.5 times the new part (half the old one just to take out) and can't grow bigger, and a jump
           drive needs a class A starport. Her software and ammunition stay as they are.</li>
         <li><b>Refits and software:</b> plan a minor refit (weapons, sensors, computer, repair drones, fuel kit,
-        accommodation, hidden compartments) and have a class A or B yard fit it. The yard takes a tenth of a day for
-        each MCr1 of what it fits, at least a day; the jobs are done at once, so the biggest sets the time (a house
+        accommodation, hidden compartments) and have a class A or B yard fit it. The yard takes a day for
+        each MCr1 of what it fits, less at Tech Level 12 and up, at least a day a job, one job after another (a house
         rule: the book's tenth of the ship's build time ran to weeks for any job). The ▲ and ▼ by each hardpoint move
         it up or down the list, at once and free, anywhere: the gunners take the guns in that order, the best gunner
         the first. <b>Double occupancy</b>, under
@@ -301,7 +301,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         <li><b>The ore</b> follows the day's Effect on smooth curves: a poor day is mostly Common Ore; from Effect 3 or
         so it is nearly all Uncommon Ore; above Effect 6 Crystals &amp; Gems take a growing share, up to nearly half.
         A site with radioactive traces (about one in three) also gives Radioactives above Effect 6, up to about 8% on
-        the best days. The sites table marks them with a yellow radiation symbol before the prospects, greyed where a
+        the best days. The sites table marks them with a yellow radiation symbol, greyed where a
         site is known to have none. The ore goes into the hold as goods that cost nothing, and sells at any market.</li>
         <li><b>Common Ore</b> is left on the rock unless you untick <b>Leave Common Ore on the rock</b> beside the
         mining buttons: it still comes out of the site, but not into the hold. <b>Leave Uncommon Ore on the rock</b>
@@ -557,7 +557,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         Buy arms, armour, grenades, medikits, laser sights and suppressors for the locker at a starport's shops, up to the world's Tech Level. Its Law Level bans some of them:
         good standing with the Navy or the Scouts eases both, and opens their bases' own stores to you (see Honours from the Navy and the Scouts), and
         a black market contact sells what is banned at double. A suppressor (TL8, Cr250) fits any slug thrower that isn't automatic. A corsair base has no such law. What the ship sells fetches half its price. A suit
-        needs the Vacc Suit skill, and carrying more than STR and END in kilograms is DM−2 to everything bodily (Settings can double that or ignore it, for both sides); worn armour counts a quarter.
+        needs the Vacc Suit skill, and carrying more than STR and END in kilograms, and any Athletics (strength or endurance), is DM−2 to everything bodily (Settings can double that or ignore it, for both sides); worn armour counts a quarter.
         A grav belt (TL12) flies out of doors, with the Flyer (grav) skill: 55 metres to a Minor Action, over anything. Rocks and crates are no cover from somebody up there,
         and there is none up there either. The faster either flies, the harder both are to hit. It is
         what they fight with in a boarding fought out on foot, and in practice (Sensors, Combat training, On foot).</li>
@@ -692,7 +692,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         (laboratories, a mall, homes, offices, a secret base, an estate, a compound, ruins, a space station, and highports and downports of each class), seen from above: pick the
         place, what you are after, who the enemy are and who of ours goes. Click a square to walk there or an enemy to
         aim at them, and use the buttons for the rest. You see only what your people can see, and the plan fills in as they see it: click a door, or the first square past it, to look beyond. Your own ship is all known from the start. <b>Key</b> says what the symbols are.
-        <b>3D view</b> shows the same fight in 3D, with everybody as themselves: drag to move over the deck, right-drag (or Shift and drag) to turn, and the wheel zooms. <b>From above</b> goes back, and it opens next time as you left it.
+        <b>3D view</b> shows the same fight in 3D, with everybody as themselves: drag to move over the deck, right-drag (or Shift and drag) to turn, and the wheel zooms. <b>Wall height</b> lowers the walls to see over them, or raises them. <b>From above</b> goes back, and it opens next time as you left it.
         Point at a square to see the way there, how many actions it takes and what cover it gives; each enemy in sight has the chance of hitting them beside their name. <b>Close-ups</b> brings the camera in on shots that tell.
         Everybody acts in Initiative order, ours and theirs alike: <b>Turn order</b> lists ours and any enemy in sight that way, those who have been this round dimmed. A stunned enemy can be taken
         prisoner by whoever is beside them. They have a leader and a breaking point: as their losses mount

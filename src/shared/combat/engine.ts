@@ -732,6 +732,8 @@ function dropFocused(s: CombatState): boolean {
   if (s.outcome) boardersGiveUp(s);
   if (!s.wing?.length || !s.outcome) return false;
   const gone = s.focus ?? "e0";
+  // Our own people who went across to her are back at their posts for the rest of it.
+  if (s.boarding?.by === "player") boardersBack(s);
   (s.fallen ??= []).push({ key: gone, ship: s.ships.pirate, outcome: s.outcome, kind: kindNow(s), range: s.range, docked: s.docked, ...(s.boardFight ? { boardFight: s.boardFight } : {}) });
   // Missiles to and from her are lost with her (house rule: nobody is guiding them).
   s.salvos = s.salvos.filter((v) => (v.foe ?? gone) !== gone);
@@ -1135,7 +1137,7 @@ export function actions(s: CombatState): Action[] {
         const sev = me.crits[loc] ?? 0;
         if (sev > 0 && repairable(loc, sev)) out.push({ id: `repair:${loc}`, label: `Repair: ${LOCATION_NAME[loc]} (Severity ${sev})`, detail: `${c.engineer.name}: Engineer 8+ at DM−${sev}${s.repairs[`player|${loc}`] ? `, +${s.repairs[`player|${loc}`]} for the work so far` : ""}`, group: "step" });
       }
-      for (const m of me.mounts.filter((x) => x.state === "damaged" || x.state === "disabled")) out.push({ id: `fixmount:${m.id}`, label: `Repair ${m.label}`, detail: `${c.engineer.name}: Engineer 8+ at DM−${m.state === "damaged" ? 1 : 2}`, group: "step" });
+      for (const m of me.mounts.filter((x) => x.state === "damaged" || x.state === "disabled")) out.push({ id: `fixmount:${m.id}`, label: `Repair ${m.label}`, detail: `${c.engineer.name}: Engineer 8+ at DM−${m.state === "damaged" ? 1 : 2}${s.repairs[`player|mount ${m.id}`] ? `, +${s.repairs[`player|mount ${m.id}`]} for the work so far` : ""}`, group: "step" });
       if (thrust > 0) out.push({ id: "overload", label: "Overload the drive", detail: `${c.engineer.name}: Engineer (m-drive) 10+; +1 Thrust next round, a risk to the drive`, group: "step" });
     }
     if (me.globe) {
@@ -1284,7 +1286,7 @@ export function act(s0: CombatState, id: string, pirates: PirateMind): CombatSta
     case "overload": overload(s, "player"); return s;
     case "jump": jump(s); return s;
     case "rally": rally(s, "player"); return s;
-    case "reload": reload(s, "player", a!, b); return s;
+    case "reload": reload(s, "player", a!, id.split(":").slice(2).join(":") || undefined); return s; // A torpedo's type has a colon of its own.
     case "done": finishPart(s); return run(s, pirates);
     default: return s;
   }
@@ -1650,6 +1652,7 @@ function sideTick(s: CombatState, side: Side, length: number): void {
     for (const [loc, until] of Object.entries(sh.patchUntil ?? {}) as [Location, number][]) {
       if (until > s.minutes) continue;
       delete sh.patchUntil![loc];
+      if (loc === "armour") armourPatchGone(sh);
       sh.crits[loc] = Math.max(sh.crits[loc] ?? 0, sh.patched?.[loc] ?? 1);
       if (loc === "sensors" && sh.crits[loc]! >= 2) s.locks[side] = false;
       say(s, side, `${side === "player" ? "Our" : "Their"} patch on the ${LOCATION_NAME[loc].toLowerCase()} gives way: Severity ${sh.crits[loc]} again.`, undefined, "crit");
@@ -1896,7 +1899,8 @@ export const warheadIn = (m: Mount): Warhead => warheadOf(m.warhead ?? (m.groups
  */
 function launch(s: CombatState, side: Side, m: Mount, pirates: PirateMind, at?: string): void {
   s.turns[side].used.push(m.id);
-  if (side === "player" && !s.forWard) s.fired = true;
+  // Not at a salvo of theirs, any more than a laser on point defence: that is no attack on them.
+  if (side === "player" && !s.forWard && !at) s.fired = true;
   s.first ??= side;
   const sh = s.ships[side], n = Math.min(m.missiles, m.groups.filter((g) => g.missile).reduce((t, g) => t + g.count, 0));
   const w = warheadIn(m), what = w.torpedo ? "torpedo" : "missile", launched = (k: number) => `${k} ${w.key === "standard" || w.key === "t:standard" ? "" : `${w.label.replace(/ (Missile|Torpedo)$/, "").toLowerCase()} `}${what}${k === 1 ? "" : w.torpedo ? "es" : "s"}`;
@@ -1908,7 +1912,8 @@ function launch(s: CombatState, side: Side, m: Mount, pirates: PirateMind, at?: 
   const v: Salvo = { id: `v${s.rolls}${side[1]}`, from: side, missiles: n, roundsLeft: rounds, far: s.range === "distant", tl: sh.tl, seen: false, round: s.round, ...(w.key !== "standard" ? { warhead: w.key } : {}), ...(s.focus ? { foe: s.focus } : {}) };
   // The target's sensors: Routine (6+) to see the launch (Core p173).
   const tgt = s.ships[other(side)].crew.sensors;
-  const seen = check(s, tgt.name, "Electronics (sensors): detect the launch", [{ label: "Electronics + INT", dm: tgt.dm }, { label: "sensor suite", dm: s.ships[other(side)].sensorDM }, sensorsHit(s.ships[other(side)])], 6);
+  const seen = check(s, tgt.name, "Electronics (sensors): detect the launch", [{ label: "Electronics + INT", dm: tgt.dm }, { label: "sensor suite", dm: s.ships[other(side)].sensorDM }, sensorsHit(s.ships[other(side)]),
+    ...(n >= 10 ? [{ label: "size of the salvo", dm: Math.min(6, Math.floor(n / 10)) }] : [])], 6);
   v.seen = seen.effect! >= 0;
   s.salvos.push(v);
   say(s, side, `${side === "player" ? "We" : "They"} launch ${launched(n)}${v.roundsLeft ? `: ${plural(v.roundsLeft, "round")} to impact` : ""}.${v.seen ? "" : " The launch goes unseen."}`, seen, "missile");
@@ -2095,7 +2100,9 @@ function damage(s: CombatState, side: Side, dmg: number, severity: number, calle
  */
 function hurtPeople(s: CombatState, sh: CombatShip, n: number, dice: number | "1Dx1D"): string {
   if (!sh.people?.length || n <= 0) return "";
-  return wound(s, sh, sh.people, n, () => (dice === "1Dx1D" ? d6(s) * d6(s) : sum(roll(s, dice)))).join(", ");
+  // Nor those aboard the other ship at the time.
+  const across = sh === s.ships.player ? acrossNow(s) : [];
+  return wound(s, sh, sh.people.filter((p) => !sh.lost?.includes(p) && !across.includes(p)), n, () => (dice === "1Dx1D" ? d6(s) * d6(s) : sum(roll(s, dice)))).join(", ");
 }
 
 /** n of these people picked at random and wounded, by what `dmg` rolls for each: "Name (7)". */
@@ -2199,7 +2206,7 @@ function critical(s: CombatState, side: Side, severity: number, called: Location
   if (absent(loc)) loc = "hull";
   // A location patched up and holding is still as damaged underneath: a new hit carries on from there, and blows the patch.
   const held = sh.patchUntil?.[loc] !== undefined ? sh.patched?.[loc] ?? 0 : 0;
-  if (sh.patchUntil?.[loc] !== undefined) delete sh.patchUntil[loc];
+  if (sh.patchUntil?.[loc] !== undefined) { delete sh.patchUntil[loc]; if (loc === "armour") armourPatchGone(sh); }
   const before = Math.max(sh.crits[loc] ?? 0, held);
   if (before >= 6) { const extra = sum(roll(s, 6)); say(s, side, `${side === "player" ? "Our" : "Their"} ${LOCATION_NAME[loc].toLowerCase()} is already at Severity 6: ${extra} more damage.`, undefined, "crit"); damage(s, side, extra, 0, null); return; }
   const sev = Math.min(6, Math.max(severity, before + 1));
@@ -2228,7 +2235,7 @@ function critical(s: CombatState, side: Side, severity: number, called: Location
         if (!live.length) break;
         const m = live[pick(s, live.length)]!;
         m.state = sev === 1 ? (m.state === "ok" ? "damaged" : m.state) : sev === 2 ? "disabled" : "destroyed";
-        delete m.patchedFrom; delete m.patchUntil;
+        delete m.patchedFrom; delete m.patchUntil; delete s.repairs[`${side}|mount ${m.id}`];
         hit.push(`${m.label} ${m.state === "damaged" ? "damaged (DM−1)" : m.state === "disabled" ? "knocked out" : sev >= 4 ? "explodes" : "destroyed"}`);
       }
       text = hit.join(", ");
@@ -2351,6 +2358,8 @@ function repair(s: CombatState, side: Side, loc: Location): void {
     // It holds for 1D hours (Core p172), and then the hit is back (endRound).
     sh.patchUntil = { ...sh.patchUntil, [loc]: s.minutes + d6(s) * 60 };
     delete sh.crits[loc];
+    // The plates back over it, until the patch gives way.
+    if (loc === "armour" && sh.armourMax !== undefined) { sh.armourOff = sh.armourMax - sh.armour; sh.armour = sh.armourMax; }
     delete s.repairs[key];
     say(s, side, `${c.name} patches the ${LOCATION_NAME[loc].toLowerCase()}: working again, for now.`, r);
   } else {
@@ -2359,10 +2368,16 @@ function repair(s: CombatState, side: Side, loc: Location): void {
   }
 }
 
+/** The patch over her armour gives way: what the hits took is gone again. */
+function armourPatchGone(sh: CombatShip): void { sh.armour = Math.max(0, sh.armour - (sh.armourOff ?? 0)); delete sh.armourOff; }
+
 function fixMount(s: CombatState, side: Side, mountId: string): void {
   s.turns[side].engineer = true;
   const sh = s.ships[side], m = sh.mounts.find((x) => x.id === mountId)!, c = sh.crew.engineer;
-  const r = check(s, c.name, `Engineer: repair ${m.label}`, [{ label: "Engineer + INT", dm: c.dm }, { label: "damage", dm: m.state === "damaged" ? -1 : -2 }], 8);
+  const key = `${side}|mount ${m.id}`, auto = runs(s, sh).autoRepair;
+  const r = check(s, c.name, `Engineer: repair ${m.label}`, [{ label: "Engineer + INT", dm: c.dm }, { label: "damage", dm: m.state === "damaged" ? -1 : -2 }, { label: "work so far", dm: s.repairs[key] ?? 0 }, radDM(sh),
+    ...(auto ? [{ label: `Auto-Repair/${auto} and the drones`, dm: auto }] : [])], 8);
+  if (r.effect! >= 0) delete s.repairs[key]; else s.repairs[key] = (s.repairs[key] ?? 0) + 1;
   if (r.effect! >= 0 && (m.state === "damaged" || m.state === "disabled")) { m.patchedFrom = m.state; m.patchUntil = s.minutes + d6(s) * 60; m.state = "ok"; }
   say(s, side, r.effect! >= 0 ? `${c.name} gets ${m.label} working, for now.` : `${c.name} can't fix ${m.label} yet.`, r);
 }
@@ -2471,6 +2486,7 @@ function jumpBlocked(s: CombatState): string | null {
   if ((me.crits.jdrive ?? 0) >= 2) return "The jump drive is out";
   if ((me.globe?.flicker ?? 0) >= 6) return "No jumping inside the black globe";
   if (powerDead(me)) return "No power for the jump drive";
+  if (enemiesOf(s).some((x) => x.boarding && x.boarding.by !== "player")) return "Their ship is clamped to us, and their boarders are aboard";
   if (s.jumpFuel && s.jumpFuel.aboard * (1 - me.fuelLost) < s.jumpFuel.need) return `Not enough fuel left for the jump (${s.jumpFuel.need} t)`;
   return null;
 }
@@ -3114,8 +3130,11 @@ export function settleOnFoot(s: CombatState, key: string, r: FootOutcome): void 
     hurt(left.filter((x) => !us.lost?.includes(x)));
   }
   if (ours) boardersBack(s);
+  // The fight aboard is over: a stray shot that finishes her doesn't start it again in the dark.
+  s.boarding = null;
   for (const h of r.hits) if (!s.outcome) { say(s, side, "Stray shots have holed something that matters.", undefined, "crit"); critical(s, side, h.severity, h.at); }
-  if (s.outcome) { s.boarding = null; return; }
+  if (s.outcome) return;
+  s.boarding = b;
   if (ours && r.won) { say(s, "player", `Her bridge is ours, and the ${them.name} with it: what is left of her crew surrender.`, undefined, "end"); s.boarding = null; s.outcome = "taken"; return; }
   if (ours) {
     const next = !back.length && s.foe !== "merchant" && them.crew.fighters > 0;

@@ -155,7 +155,9 @@ export interface FoundBase { at: string; body: string; seed: string; name: strin
   /** Taken in a raid: the day others move in. */
   back?: string;
   /** Corsairs of its killed in a raid that didn't take it, and when: not made up at once. */
-  thin?: { n: number; date: string } }
+  thin?: { n: number; date: string };
+  /** Carried off in a raid that didn't take it: their cash, what was in the racks. Gone until others move in. */
+  taken?: { cash?: true; racks?: true } }
 
 /** The body a world's hidden corsair base is on, its system worked out from the charts; null if none (or the charts fail). */
 function baseBodyOf(u: Universe, g: GameState, w: World): Body | null {

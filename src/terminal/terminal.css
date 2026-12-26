@@ -734,7 +734,11 @@ table.books tbody.shut tr.sect .caret::before { content: "\25B8"; }
 .ground.deep > canvas:first-of-type { visibility: hidden; }
 .ground.deep .ground-bar button { background: rgba(2, 10, 18, 0.88); }
 .ground.deep .ground-over { padding: 2px 8px; border-radius: 4px; background: rgba(2, 6, 12, 0.7); }
-.ground-bar { position: absolute; top: 8px; left: 12px; z-index: 1; display: flex; gap: 6px; }
+.ground-bar, .ground-tools { display: flex; flex-wrap: wrap; gap: 6px; }
+.ground-bar { position: absolute; top: 8px; left: 12px; z-index: 1; }
+.ground-walls { display: none; align-items: center; gap: 8px; padding: 0 10px; border: 1px solid var(--line); border-radius: 3px; background: rgba(2, 10, 18, 0.88); color: var(--dim); font-size: 12px; }
+.ground.deep .ground-walls { display: flex; }
+.ground-walls input { width: 110px; accent-color: var(--accent); }
 .ground-over { position: absolute; bottom: 8px; left: 14px; z-index: 1; margin: 0; color: #ffc96b; font-size: 13px; pointer-events: none; }
 .combat-log.ground-log { padding: 0; border-top: 0; overflow: visible; }
 .ground-log .cl { grid-template-columns: 34px 1fr; }

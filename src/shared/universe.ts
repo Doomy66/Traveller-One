@@ -6,6 +6,7 @@
  * app does: the subsector worlds from the document, and each system from the
  * world's seed with the published profile, PBG and stars laid on top.
  */
+import { appFiles } from "./appfiles";
 import { errText } from "./text";
 import { parseSectorDoc, sectorOf, type SectorDoc } from "@planethex/sector";
 import { parseSubsectorDoc, savedSystem, subsectorOf, type SubsectorDoc } from "@planethex/subsector";
@@ -90,7 +91,8 @@ async function read(say: (text: string) => void, choose?: typeof chooseSector): 
 
 /** The default universe file, or null where there is none: from Electron, or the dev server in a plain browser. */
 async function defaultFile(): Promise<{ path: string; text: string } | null> {
-  if (window.traveller) return window.traveller.readUniverse();
+  const app = appFiles();
+  if (app) return app.readUniverse();
   const res = await fetch("/universe");
   if (!res.ok || !/json/.test(res.headers.get("Content-Type") ?? "")) return null;
   return { path: decodeURIComponent(res.headers.get("X-Universe-Path") ?? "universe"), text: await res.text() };
@@ -314,6 +316,8 @@ export function systemOfWorld(u: Universe, w: World, date: string, hour = 0): Sy
   const held = systems.get(key);
   if (held) return held;
   const view = builtSystem(u, w, date, hour);
+  // The newest few hundred kept: following a ship asks for a new moment ten times a second.
+  if (systems.size >= 300) systems.delete(systems.keys().next().value!);
   systems.set(key, view);
   return view;
 }
@@ -580,17 +584,26 @@ export function galaxyHome(u: Universe): string | undefined {
  * (fetchGameSectors adds the rest). False if travellermap.com doesn't list that sector.
  */
 export async function rehomeGalaxy(home: string, say: (text: string) => void = () => {}): Promise<boolean> {
+  const moved = await galaxyMoved(home, say);
+  moved?.tell();
+  return !!moved;
+}
+
+/** The same, the windows not told until `tell`; `undo` puts back what was there, and nobody need know. Null: it couldn't be done. */
+export async function galaxyMoved(home: string, say: (text: string) => void = () => {}): Promise<{ tell: () => void; undo: () => Promise<void> } | null> {
   const stored = await storedUniverse().catch(() => null);
   const kept = stored ? JSON.parse(stored.text) as GalaxyDoc | { level?: undefined } : null;
   const doc: GalaxyDoc = kept?.level === "galaxy" ? kept : { level: "galaxy", version: 1, home, sectors: [] };
-  if (kept?.level === "galaxy" && doc.home === home) return true;
+  if (kept?.level === "galaxy" && doc.home === home) return { tell: () => {}, undo: async () => {} };
   const at = (await chartedSpace()).find((s) => s.abbreviation === home);
-  if (!at) return false;
+  if (!at) return null;
   await sectorText(at, say);
   const next: GalaxyDoc = { ...doc, home, sectors: [home, ...doc.sectors.filter((a) => a !== home)] };
   await tx("readwrite", (s) => s.put({ path: `The whole galaxy, from ${at.name} (travellermap.com)`, text: JSON.stringify(next) }, FILE));
-  localStorage.setItem(UNIVERSE_REV_KEY, String(Date.now()));
-  return true;
+  return {
+    tell: () => localStorage.setItem(UNIVERSE_REV_KEY, String(Date.now())),
+    undo: async () => { if (stored) await tx("readwrite", (s) => s.put(stored, FILE)); else await tx("readwrite", (s) => s.delete(FILE)); },
+  };
 }
 
 /** Join to this window's whole galaxy whatever sectors another window has (GALAXY_REV_KEY): their names. */
@@ -717,7 +730,7 @@ export async function forgetFetchedSectors(): Promise<number> {
  */
 export function worldNamed(u: Universe, text: string, wanted: readonly string[] = []): World | undefined {
   const q = text.trim().toLowerCase();
-  const same = u.worlds.filter((x) => x.name.toLowerCase() === q || x.at === q);
+  const same = u.worlds.filter((x) => x.name.toLowerCase() === q || x.at.toLowerCase() === q);
   return same.find((x) => wanted.includes(x.at)) ?? same[0]
     ?? u.worlds.find((x) => x.name.toLowerCase().startsWith(q)) ?? u.worlds.find((x) => x.name.toLowerCase().includes(q));
 }

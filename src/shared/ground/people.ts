@@ -21,11 +21,13 @@ export const fightingWorth = (m: CrewMember): number => (Math.min(...Object.valu
 /** What a fight cost somebody, as a wound for their record: over what they had lost when it began. Null if nothing. */
 export function costOf(f: Fighter, was: Readonly<Record<Phys, number>>): Hit | null {
   const cost = (k: Phys) => Math.max(0, (f.down === "dead" ? f.chars[k] : f.hurt[k]) - was[k]), spread = { STR: cost("STR"), DEX: cost("DEX"), END: cost("END") }, dmg = spread.STR + spread.DEX + spread.END;
-  return dmg ? { name: f.name, dmg, spread, ...(f.aided ? { aided: true as const } : {}) } : null;
+  // What first aid in the fight has seen to isn't seen to again after it.
+  const raw = Math.min(dmg, f.raw ?? (f.aided ? 0 : dmg));
+  return dmg ? { name: f.name, dmg, spread, ...(raw < dmg ? { raw } : {}) } : null;
 }
 
 export function fighterOf(m: CrewMember, team: Team, at: number, kit: Kit, id = `${team}:${m.name}`): Fighter {
   const d = (i: number) => ehexDigit(m.upp[i]), p = physOf(m), w = m.wounds;
   const who = { name: m.name, lookKey: personKey(m), upp: m.upp, age: m.age, gender: m.gender, species: m.species, post: m.post };
-  return newFighter({ id, name: m.name, team, at, kit, who, skills: m.skills, chars: { ...p, INT: d(3), EDU: d(4), SOC: d(5) }, ...(w ? { hurt: { STR: w.STR, DEX: w.DEX, END: w.END } } : {}) });
+  return newFighter({ id, name: m.name, team, at, kit, who, skills: m.skills, chars: { ...p, INT: d(3), EDU: d(4), SOC: d(5) }, ...(w ? { hurt: { STR: w.STR, DEX: w.DEX, END: w.END }, came: { STR: w.STR, DEX: w.DEX, END: w.END } } : {}) });
 }

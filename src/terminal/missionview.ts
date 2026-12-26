@@ -110,7 +110,7 @@ export function missionViews(c: MissionContext) {
     const m = p.mission;
     if (!m.goals) return `Paid in full ${handInOf(p).who ? "on reporting back" : "on delivery"}, if on time. ${lateRule(p)}`;
     const gs = goalsOf(g, p);
-    return `${m.rescue ? "Finding her pays only if nothing more is met; each other goal met pays its own line. " : m.anti ? "Every goal met: the whole pays half as much again. " : "Each goal met pays its own line. "}Up to ${cr(goalsPay(m))}${p.taken && !p.done ? `; met so far, ${cr(goalsEarned({ ...m, goals: gs }))}` : ""}. Late pays nothing.`;
+    return `${m.rescue ? "Finding her pays only if nothing more is met; each other goal met pays its own line. " : m.anti ? "Every goal met: the whole pays half as much again. " : "Each goal met pays its own line. "}Up to ${cr(goalsPay(m))}${p.taken && !p.done ? `; met so far, ${cr(goalsEarned({ ...m, goals: gs }))}` : ""}. ${lateRule(p)}`;
   };
 
   // ---- Lines ----
@@ -193,7 +193,8 @@ export function missionViews(c: MissionContext) {
     // A base's job counts any base of its kind and power as the right system.
     const hereW = c.world?.(g.at), rightSystem = g.at === h.at || (!!h.station && !!hereW && reportsAt(p, hereW, h.station, c.world));
     const berth = !g.ship.trip && !g.ship.jump && rightSystem && isBerthed(g.ship.loc);
-    const wrong = berth && !h.onArrival ? ` <span class="loss">Not from this berth: ${h.station === "corsair" ? "land at the corsair base" : h.station ? `dock at the ${h.station} base` : "dock or land at the starport"}.</span>` : "";
+    const held = berth ? inspectionBlock(g) : null;
+    const wrong = berth && !h.onArrival && held ? ` <span class="loss">${esc(held)}.</span>` : berth && !h.onArrival ? ` <span class="loss">Not from this berth: ${h.station === "corsair" ? "land at the corsair base" : h.station ? `dock at the ${h.station} base` : "dock or land at the starport"}.</span>` : "";
     // A world that has exiled us turns us away: said wherever the job has to go (the corners run, 18 December 2026).
     const shut = (to: string) => ((g.ship.exiled ?? []).includes(to) ? " (it has exiled us, and will turn us away)" : "");
     // Handed in somewhere else first (a hijacked ship, a cargo, a packet or a person): said, so the two places read in order.

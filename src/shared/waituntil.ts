@@ -39,6 +39,7 @@ export function spanText(hours: number): string {
 /** Why the ship can't wait now, or null. */
 export function waitBlock(g: GameState): string | null {
   if (g.ship.combat && !g.ship.combat.outcome) return "In a fight: the clock is held";
+  if (g.ship.raid) return "In a fight on foot: the clock is held";
   if (g.ship.event) return `${g.ship.event.title}: deal with it at Piloting first`;
   if (g.ship.chase?.stage === "hailed") return "A ship is hailing us: answer at Piloting first";
   if (g.ship.court) return "Before the court: see Piloting first";

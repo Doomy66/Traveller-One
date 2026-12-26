@@ -25,6 +25,7 @@ import { SHIP } from "./ship";
 import { POOL_KEY } from "./keys";
 import { bestHand, bookStats, canAct, handText, skillOf, type Hand, type Stat } from "./skills";
 import { dayOf } from "./calendar";
+import { withWounds } from "./injury";
 export { rolesOf, skillOf };
 
 /** Ship-Design's crew roles as Char-Gen's posts (Char-Gen's ui/ship-import.ts has the same table). */
@@ -264,7 +265,8 @@ export function takeRole(m: CrewMember, postId: string): CrewMember {
   const rest = rolesOf(m).filter((x) => x !== postId);
   if (m.post !== postId) return { ...m, posts: rest.filter((x) => x !== m.post) };
   if (!rest.length) return { ...m, post: "", postName: "No role", posts: [] };
-  return { ...m, post: rest[0]!, postName: (() => { try { return findPosition(rest[0]!).name; } catch { return rest[0]!; } })(), posts: rest.slice(1) };
+  // Their pay and level go with the main role, as when it is given (a belter's has neither in the crew table: kept).
+  try { return { ...asPost(m, rest[0]!), posts: rest.slice(1) }; } catch { return { ...m, post: rest[0]!, postName: rest[0]!, posts: rest.slice(1) }; }
 }
 
 /** "Pilot / Astrogator", or "No role". */
@@ -467,16 +469,19 @@ export function withTraveller(m: CrewMember, t: Traveller): CrewMember {
 
 /** `f`, a record made afresh from a character, with what the game keeps of `m`'s (updatedFrom). */
 function keptFrom(m: CrewMember, f: CrewMember): CrewMember {
-  return {
+  const kept: CrewMember = {
     ...f,
     post: m.post, postName: m.postName,
     ...(m.posts ? { posts: m.posts } : {}), ...(m.seat ? { seat: m.seat } : {}), ...(m.away ? { away: m.away } : {}),
-    ...(m.refusing ? { refusing: m.refusing } : {}), ...(m.dead ? { dead: m.dead } : {}), ...(m.wounds ? { wounds: m.wounds } : {}),
+    ...(m.refusing ? { refusing: m.refusing } : {}), ...(m.dead ? { dead: m.dead } : {}),
     ...(m.joined ? { joined: m.joined } : {}), ...(m.putBy ? { putBy: m.putBy } : {}), ...(m.termsAboard ? { termsAboard: m.termsAboard } : {}),
     ...(m.medals?.length ? { medals: m.medals } : {}), ...(m.outfit ? { outfit: m.outfit } : {}),
     benefits: m.benefits, lookKey: m.lookKey ?? `${m.name}|${m.upp}|${m.age}`,
     ...(m.post ? {} : { level: m.level, salary: m.salary }),
+    ...(m.dead ? { salary: 0 } : {}),
   };
+  // Their wounds, and what those take off the DMs just made afresh.
+  return m.wounds ? withWounds(kept, m.wounds, m.wounds.since) : kept;
 }
 
 /**

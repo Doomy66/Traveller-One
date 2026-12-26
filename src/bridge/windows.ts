@@ -6,6 +6,7 @@ import { UNIVERSE_REV_KEY, SHIP_KEY, NEW_GAME_KEY } from "../shared/keys";
 import { readSettings } from "../shared/settings";
 import { canvas, overlay, overlayFrame, view } from "./page";
 import { readGame } from "../shared/store";
+import { APP_PARAM, serveApp } from "../shared/appfiles";
 
 let secondScreen: Promise<boolean> | null = null;
 
@@ -15,17 +16,21 @@ let secondScreen: Promise<boolean> | null = null;
  * (the review, 15 December 2026: with it closed, a trip met nothing and the bank, the doctor and the port waited).
  */
 let popUpWant: { station: StationId | "settings" | null; open: boolean } = { station: null, open: false };
+/** Whether the pop-up's page has loaded; and a station chosen before it had, to be told once it has. */
+let popUpReady = false, popUpOwed: StationId | "settings" | null = null;
 export function popUp(station: StationId | "settings" | null, open: boolean): void {
   popUpWant = { station, open };
   overlay.hidden = !open;
-  if (!overlayFrame.getAttribute("src")) overlayFrame.src = `terminal.html?${station ? `station=${station}&` : ""}embedded=1`;
-  else overlayFrame.contentWindow?.postMessage({ terminal: popUpWant }, "*");
+  if (!overlayFrame.getAttribute("src")) overlayFrame.src = `terminal.html?${station ? `station=${station}&` : ""}embedded=1${window.traveller ? `&${APP_PARAM}` : ""}`;
+  else if (popUpReady) overlayFrame.contentWindow?.postMessage({ terminal: popUpWant }, "*");
+  else popUpOwed = station;
   if (open) overlayFrame.focus();
 }
 /** The terminal in a window of its own now (the settings changed): the pop-up's goes, so one terminal runs the rules. */
 function dropPopUp(): void {
   overlay.hidden = true;
   overlayFrame.removeAttribute("src");
+  popUpReady = false; popUpOwed = null;
 }
 
 /** A station opened: the view turned to its console, and the terminal at it, where the settings want it. */
@@ -58,11 +63,16 @@ export function startTerminal(): void {
   // A new ship or universe, chosen on the terminal's Settings tab: start again from it.
   window.addEventListener("storage", (e) => { if (e.key === SHIP_KEY || e.key === UNIVERSE_REV_KEY || e.key === NEW_GAME_KEY) location.reload(); });
 
+  // The app's files and dialogs, for the pop-up, which can't reach them itself.
+  serveApp(() => overlayFrame.contentWindow);
   // What the pop-up's terminal says, and nobody else.
   window.addEventListener("message", (e) => {
     if (e.source !== overlayFrame.contentWindow) return;
     // Loaded (or reloaded itself): whether it is in sight. Its station it keeps.
-    if (e.data === "terminal-ready") overlayFrame.contentWindow?.postMessage({ terminal: { station: null, open: popUpWant.open } }, "*");
+    if (e.data === "terminal-ready") {
+      overlayFrame.contentWindow?.postMessage({ terminal: { station: popUpOwed, open: popUpWant.open } }, "*");
+      popUpReady = true; popUpOwed = null;
+    }
     if (e.data === "close-terminal") closeOverlay();
     const { openStation: call, lookAt } = (e.data ?? {}) as { openStation?: StationId; lookAt?: StationId };
     // Calling the captain (a fight, an event waiting): it opens at that station.

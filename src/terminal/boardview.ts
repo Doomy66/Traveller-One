@@ -16,7 +16,7 @@ import { sensorsHit } from "../shared/combat/ships";
 import { fightingWorth } from "../shared/ground/people";
 import { S } from "./session";
 import { content, current, show } from "./shell";
-import { beginGround, dropGround, groundShown, groundSide, mountGround } from "./groundview";
+import { beginGround, dropGround, groundIs, groundSide, mountGround } from "./groundview";
 import { goersHtml, groundHelp } from "./groundsetup";
 import { actButton, sidePanel } from "./html";
 
@@ -56,7 +56,9 @@ const aimOf = (a: Aboard): string => (a.ours ? "Take her bridge: end a round wit
 
 function deck(on: NonNullable<ReturnType<typeof footUnderWay>>): void {
   const { a, ground } = on;
-  if (groundShown() !== ground.s) beginGround(ground, titleOf(a), `${aimOf(a)}${a.note ? ` ${a.note}` : ""}`, !a.ours, () => {}, {
+  const id = `foot|${S.game!.ship.combat!.seed}|${a.key}`;
+  if (!groundIs(id)) beginGround(ground, titleOf(a), `${aimOf(a)}${a.note ? ` ${a.note}` : ""}`, !a.ours, () => {}, {
+    id,
     home: "Back to the ships",
     off: a.ours ? { label: "Call them back", back: true, ask: "Call them back? They make for the way they came in by. Anyone who can't walk is left behind, and lost." } : { label: "Give in", back: false, ask: "Give in? Everyone lays down their arms, and the ship is theirs." },
     keep: () => { if (S.game?.ship.combat) writeGame(footNow(S.game, ground.s)); },

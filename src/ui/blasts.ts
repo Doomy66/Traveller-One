@@ -140,7 +140,8 @@ export function buildBlasts(scene: B.Scene, addOutside: (m: B.AbstractMesh) => v
       const b = beams[nextBeam]!;
       nextBeam = (nextBeam + 1) % BEAMS;
       const d = to.subtract(from), len = d.length();
-      if (len < 1) return;
+      // Between ships nothing is so near; between people (`close`), somebody at the next square is.
+      if (len < (close ? 0.1 : 1)) return;
       b.m.position.copyFrom(from.add(d.scale(0.5)));
       // The cylinder's +y along the beam, its wide end (the top) at the far end.
       const dir = d.scale(1 / len);

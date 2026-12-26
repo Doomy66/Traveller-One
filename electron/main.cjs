@@ -129,6 +129,14 @@ app.whenReady().then(() => {
   bridge = makeWindow(screen.getPrimaryDisplay(), "index.html", "TravellerOne - Bridge");
   // The bridge opens the terminal window on a second monitor itself, if the settings want one there.
 
+  // Changes not saved back in Char-Gen or the Ship Designer: asked about while there is still a game to stay for.
+  bridge.on("close", (e) => {
+    const win = Object.values(sisters).map((x) => x.win).find((w) => w && !w.isDestroyed());
+    if (!win) return;
+    e.preventDefault();
+    leaving = true;
+    win.close();
+  });
   bridge.on("closed", () => { bridge = null; quitting = true; terminal?.close(); app.quit(); });
   // TRAVELLER_ONTOP=1 keeps the bridge in front while measuring: a covered window reports a false frame rate.
   if (process.env.TRAVELLER_ONTOP) bridge.setAlwaysOnTop(true);
@@ -267,6 +275,8 @@ const SISTERS = {
 /** @type {Record<string, { win: BrowserWindow | null, back: { to: Electron.WebContents, key: string } | null, watched: boolean }>} */
 const sisters = { chargen: { win: null, back: null, watched: false }, shipdesign: { win: null, back: null, watched: false } };
 const sisterTemp = (which) => path.join(app.getPath("temp"), `TravellerOne-${which}`);
+/** The bridge is waiting for the sister apps' windows to close before it does. */
+let leaving = false;
 /** The sister app's window, loaded afresh, for the page `to` to send work to; null if the player keeps what is open there. */
 async function sisterWindow(which, to, key) {
   const { title, width, file, returned } = SISTERS[which], it = sisters[which];
@@ -285,9 +295,9 @@ async function sisterWindow(which, to, key) {
     win.webContents.on("will-prevent-unload", (e) => {
       const go = dialog.showMessageBoxSync(win, { type: "question", title, message: "There are changes here that haven't been saved back to TravellerOne.",
         buttons: ["Lose them", "Stay"], defaultId: 1, cancelId: 1 });
-      if (go === 0) e.preventDefault();
+      if (go === 0) e.preventDefault(); else leaving = false;
     });
-    win.on("closed", () => { it.win = null; it.back = null; });
+    win.on("closed", () => { it.win = null; it.back = null; if (leaving) bridge?.close(); });
   }
   const win = it.win;
   if (!it.watched) {

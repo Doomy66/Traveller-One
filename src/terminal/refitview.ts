@@ -2,12 +2,13 @@
  * Refitting the ship at a yard, from Engineering.
  */
 import { appError, onButton } from "./html";
+import { appFiles } from "../shared/appfiles";
 import { cr, signed, esc, possessive, plural } from "../shared/text";
 import { courtFirst } from "../shared/tasks";
 import { fitOf, quoteRefit, freeKit, kitDue, kitBy, MOUNT_KINDS, MOUNTS, TURRET_WEAPON_KINDS, TURRET_WEAPONS, BARBETTE_KINDS, BARBETTES, SENSOR_GRADES, SENSORS, computersFor, CAT_LABEL, moveMount, orderRefit, type Fit, type RefitContext } from "../shared/refit";
 import { type GameState } from "../shared/game";
 import type { World } from "../shared/universe";
-import { berthsOf, aboard, inBrigs } from "../shared/trade/passengers";
+import { berthsOf, aboard, inBrigs, podsInHold } from "../shared/trade/passengers";
 import { S } from "./session";
 import { compartmentsOf } from "../shared/trade/contraband";
 import { atMarket, portAt, cargoTons, canTrade } from "../shared/trade/market";
@@ -37,7 +38,7 @@ let refitDraft: { base: string; fit: Fit; drawn?: Design } | null = null;
 async function editInShipDesigner(): Promise<void> {
   const choice = readShipChoice();
   try {
-    if (await window.traveller?.editInShipDesigner?.(choice.design, choice.name)) showMessage(`The ${choice.name} is open in the Ship Designer. Save her there (its Save button) and she comes back here as a planned refit, priced; save as often as you like.`, false);
+    if (await appFiles()?.editInShipDesigner?.(choice.design, choice.name)) showMessage(`The ${choice.name} is open in the Ship Designer. Save her there (its Save button) and she comes back here as a planned refit, priced; save as often as you like.`, false);
   } catch (err) {
     showMessage(appError("open the Ship Designer", err), true);
   }
@@ -63,7 +64,7 @@ function refitContext(g: GameState, here: World, design: Design): RefitContext {
     ...(dockedBase(g) === "naval" ? { surplus: SURPLUS_PRICE } : {}),
     ...(S.universe ? { free: freeKit(g, design, authorityOf(here).id) } : {}),
     inConcealed: comp.inConcealed, inFuel: comp.inFuel, quirkConcealed: comp.concealed - SHIP.concealedTons,
-    crewInRooms: be.crewInRooms, marines: S.crew.filter((m) => m.post === "marine").length, passengerRooms: be.passengerRooms, low: aboard(g).low, weaponFaults: (g.ship.faults ?? []).filter((f) => f.kind === "weapon").length, inBrig: inBrigs(g) };
+    crewInRooms: be.crewInRooms, marines: S.crew.filter((m) => m.post === "marine").length, passengerRooms: be.passengerRooms, low: aboard(g).low - podsInHold(g), weaponFaults: (g.ship.faults ?? []).filter((f) => f.kind === "weapon").length, inBrig: inBrigs(g) };
 }
 
 /** Why no refit can be ordered here and now, if it can't. */
@@ -111,7 +112,7 @@ export function refitHtml(g: GameState, here: World): string {
   const dm = (n: number) => `DM${signed(n)}`;
   return `
     <details class="why how"><summary>How this works</summary><p class="note">Minor refits (High Guard) at a class A or B starport's shipyard: turrets and barbettes, sensors, computer, prospecting and boarding gear, fuel kit and accommodation. Fitting something costs 1.1 times its price; only taking something out, a tenth of what it cost. Each job takes a day for each MCr1 it costs (the book's build rate), less at a yard of TL12 and up (90% of the time at TL12, down to 50% at TL16), at least a day, one after another; the yard works on one ship's order at a time, so a refit waits its turn behind repairs and parts being replaced, and runs alongside the annual overhaul (house rule: the book's tenth of the ship's build time, however little is done, ran to weeks). Hull, armour, drives and power plant can't be changed.</p></details>
-    ${window.traveller?.editInShipDesigner ? `<p><button type="button" class="small" data-rf="designer">Edit her in the Ship Designer</button>
+    ${appFiles()?.editInShipDesigner ? `<p><button type="button" class="small" data-rf="designer">Edit her in the Ship Designer</button>
       <span class="m">opens her in a window of its own · anything but the hull and armour can change · Save there brings her back here as a planned refit</span></p>` : ""}
     ${refitDraft.drawn ? `<p class="gain">Planned from the Ship Designer: what she comes to is at the foot of this page. Her software and ammunition stay as they are.</p>` : ""}
     <fieldset class="group"><legend>Hardpoints <span class="m">${hp.used} of ${hp.available} ${hp.firmpoints ? "firmpoints" : "hardpoints"} in use after</span></legend>

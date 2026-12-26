@@ -183,12 +183,14 @@ export const inDeepShadow = (x: number, y: number, system: StarSystem, bodies: r
 
 /**
  * How deep in the jump shadows the ship is (Companion p149): 0 clear of them; 1 inside 100 diameters, DM-4 to jump;
- * 2 inside 10, DM-8: in orbit, docked or landed, or a point in space that close in.
+ * 2 inside 10, DM-8: in orbit (but at a belt), docked or landed, or a point in space that close in.
  */
 export function shadowDepth(loc: Location, system: StarSystem, bodies: readonly Body[]): 0 | 1 | 2 {
   if (clearHere(loc, system, bodies)) return 0;
-  if (loc.mode !== "space") return 2;
-  if ((loc.x === undefined || loc.y === undefined) && !loc.rel) return 1;
+  // A belt casts no shadow of its own: as deep as it lies in others'.
+  const b = loc.mode === "orbit" ? bodyByKey(bodies, loc.body) : undefined, belt = b?.kind === "belt" && !b.main;
+  if (loc.mode !== "space" && !belt) return 2;
+  if (!belt && (loc.x === undefined || loc.y === undefined) && !loc.rel) return 1;
   const p = positionOf(loc, system, bodies);
   return inDeepShadow(p.x, p.y, system, bodies) ? 2 : 1;
 }
@@ -350,6 +352,11 @@ export interface Trip {
   realMs: number;
   /** Kilometres from start to end. */
   km: number;
+  /**
+   * The way she already had as it began, m/s, on a course changed under way (changeCourse): `along` the line to its end
+   * (less than none: away from it), and `across` it, map axes, shed little by little. None: from rest.
+   */
+  head?: { along: number; across: [number, number] };
   /** Landing: the Pilot check, rolled on setting out (piloting.ts); a failure costs an hour (already in hours) and hull points. */
   check?: string;
   damage?: number;
@@ -468,7 +475,9 @@ export function tripVelocity(trip: Trip, p: number, system: StarSystem, bodies: 
   if (trip.path) return pathState(trip.path, trip.hours, p * trip.hours).v;
   if (trip.escort) return escortState(trip.escort, p * trip.hours).v;
   const a = positionOf(trip.from, system, bodies), b = positionOf(trip.to, system, bodies);
-  const len = Math.hypot(b.x - a.x, b.y - a.y) || 1, kmh = speedKms(trip, p) * 3600;
+  const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+  if (trip.head) { const { v } = headAt(trip, trip.head, p), [ax, ay] = trip.head.across; return [(((b.x - a.x) / len) * v + ax * (1 - p)) * 3.6, (((b.y - a.y) / len) * v + ay * (1 - p)) * 3.6]; }
+  const kmh = speedKms(trip, p) * 3600;
   return [((b.x - a.x) / len) * kmh, ((b.y - a.y) / len) * kmh];
 }
 
@@ -498,7 +507,8 @@ export function startTrip(from: Location, to: Location, system: StarSystem, bodi
  * is now, still moving: its time allows for that speed. Along the new line,
  * speed toward the place is a head start (more than can be braked away in
  * time means overshooting and coming back), speed away from it must be killed
- * first; speed across the line is killed too. The time already flown is the
+ * first; speed across the line is killed too. The new trip keeps the speed it
+ * began with (`head`), so the next change of course allows for it as well. The time already flown is the
  * caller's to settle (gameclock.ts later()).
  */
 export function changeCourse(trip: Trip, to: Location, system: StarSystem, bodies: readonly Body[], now = gameNow()): Trip {
@@ -530,7 +540,23 @@ export function changeCourse(trip: Trip, to: Location, system: StarSystem, bodie
   }
   secs += across / acc;
   const hours = secs / 3600 + (to.mode === "landed" ? LANDING_HOURS : to.mode === "docked" ? DOCKING_HOURS : 0);
-  return { ...next, hours, realMs: Math.round(hours * 3_600_000) };
+  return { ...next, hours, realMs: Math.round(hours * 3_600_000), ...(d > 0 && (v0 || across) ? { head: { along: v0, across: [vx - v0 * ux, vy - v0 * uy] as [number, number] } } : {}) };
+}
+
+/** A trip begun already moving (Trip.head): how far along the line she is part-way through it (0 to 1; before it or past the end while she turns back), her speed along it, m/s, and whether she is braking. */
+function headAt(trip: Trip, head: NonNullable<Trip["head"]>, p: number): { s: number; v: number; brakes: boolean } {
+  const acc = Math.max(0.01, trip.thrust ?? SHIP.thrust) * 9.81, d = trip.km * 1000, v0 = head.along;
+  if (!(d > 0)) return { s: 1, v: 0, brakes: true };
+  // Out to jump: burning all the way.
+  if (burnsAll(trip)) { const t = p * (-v0 + Math.sqrt(v0 * v0 + 2 * acc * d)) / acc; return { s: (v0 * t + (acc * t * t) / 2) / d, v: v0 + acc * t, brakes: false }; }
+  // Two burns, the second braking to rest there: the first towards it, or, too fast to stop in time, back.
+  const over = v0 >= 0 && (v0 * v0) / (2 * acc) > d, a = over ? -acc : acc;
+  const top = over ? -Math.sqrt(Math.max(0, (v0 * v0) / 2 - acc * d)) : Math.sqrt(acc * d + (v0 * v0) / 2);
+  const t1 = (top - v0) / a, t = p * (t1 + Math.abs(top) / acc);
+  if (t < t1) { const v = v0 + a * t; return { s: (v0 * t + (a * t * t) / 2) / d, v, brakes: v * a < 0 }; }
+  // From the far end backwards: at rest there.
+  const left = t1 + Math.abs(top) / acc - t;
+  return { s: 1 - (a * left * left) / 2 / d, v: a * left, brakes: true };
 }
 
 /** Real ms a fast-forward plays the rest of a trip in: docking, landing or lifting off about twenty (so it can be watched), a trip across the system about four. */
@@ -551,9 +577,10 @@ const landingMs = (t: Trip): number => (t.beltPort ? BELT_LAND_FF_MS : LANDING_F
  * its landing hour, already slowed, or playing slower than that anyway.
  */
 export function landingPaced(t: Trip, now = gameNow()): Trip | null {
-  if (t.landPaced || t.to.mode !== "landed" || t.km < LOCAL_KM || readSettings().fastMode) return null;
+  if (t.landPaced || t.to.mode !== "landed" || t.km < LOCAL_KM) return null;
   const p = progress(t, now), start = Math.max(0, 1 - LANDING_HOURS / t.hours);
-  if (p < start || p >= 0.999) return null;
+  // The settings read last: this is asked every frame of a trip.
+  if (p < start || p >= 0.999 || readSettings().fastMode) return null;
   const ms = landingMs(t) * (1 - p) / (1 - start);
   if (t.realMs * (1 - p) >= ms) return null;
   const realMs = ms / (1 - p);
@@ -658,6 +685,7 @@ function burnsAll(trip: Trip): boolean {
 /** How far along the way the ship is for this trip: braking ones as along(), out-to-jump ones accelerating throughout. */
 export function tripAlong(trip: Trip, p: number): number {
   if (trip.follow) { const f = trip.follow.f0 + p * (1 - trip.follow.f0); return trip.follow.out ? f * f : along(f); }
+  if (trip.head) return headAt(trip, trip.head, p).s;
   return burnsAll(trip) ? p * p : along(p);
 }
 
@@ -671,6 +699,7 @@ export function speedKms(trip: Trip, p: number): number {
     const dsdf = out ? 2 * f : f < 0.5 ? 4 * f : 4 * (1 - f);
     return (trip.km * dsdf) / runHours / 3600;
   }
+  if (trip.head) { const [ax, ay] = trip.head.across; return Math.hypot(headAt(trip, trip.head, p).v, Math.hypot(ax, ay) * (1 - p)) / 1000; }
   const a = (trip.thrust ?? SHIP.thrust) * 9.81;
   if (burnsAll(trip)) return (a * p * Math.sqrt((2 * trip.km * 1000) / a)) / 1000;
   return speedShare(p) * topSpeedKms(trip);
@@ -681,6 +710,7 @@ export function phaseOf(trip: Trip, p: number): "accelerating" | "braking" | "ma
   if (trip.path) return p < 0.5 ? "accelerating" : "matching her course";
   if (trip.escort) return trip.escort.off1 && p < 1 ? "closing in on her" : "alongside her";
   if (trip.follow) return "alongside her";
+  if (trip.head) return headAt(trip, trip.head, p).brakes ? "braking" : "accelerating";
   return burnsAll(trip) || p < 0.5 ? "accelerating" : "braking";
 }
 

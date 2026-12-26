@@ -6,6 +6,7 @@ import { type GameState } from "../shared/game";
 import { giantColumn, GIANT_COLUMN_U } from "./world";
 import { mulberry32 } from "../shared/seeded";
 import { tasksLeft } from "../shared/tasks";
+import { outsideHeld, outsideMs } from "./heldclock";
 
 /**
  * The giant's colour `frac` of the way down its face: from the column kept when it was painted (world.ts giantColumn),
@@ -286,10 +287,10 @@ export function buildSkim(scene: B.Scene, space: Space, camera: B.Camera, pitch:
   let active = false;
   /** When this skim was first seen (ms), for the dive. */
   let seenAt = 0;
-  let shownFor: B.BaseTexture | null = null;
+  let shownFor: B.DynamicTexture | null = null;
   let deckTex: B.Texture | null = null;
   let shake = new B.Vector3();
-  let last = performance.now();
+  let last = outsideMs();
   let ceilingTex: B.Texture | null = null;
   /** The stars and the sun, put out while the Deep's overcast hides them (they would show through it). */
   let hidden: B.AbstractMesh[] = [];
@@ -354,7 +355,11 @@ export function buildSkim(scene: B.Scene, space: Space, camera: B.Camera, pitch:
     // The overcast: the deck's own clouds again, seen from below, washed towards the giant's paler bands.
     ceiling.setEnabled(look.ceiling > 0);
     if (look.ceiling > 0 && deckTex && !ceilingTex) {
-      ceilingTex = deckTex.clone();
+      // Painted again, not cloned: a dynamic texture's clone is an empty canvas, never ready, and nothing was drawn.
+      ceilingTex = paintDeck(scene, shownFor!);
+      ceilingTex.wrapU = ceilingTex.wrapV = B.Texture.WRAP_ADDRESSMODE;
+      ceilingTex.wAng = deckTex.wAng;
+      ceilingTex.vScale = deckTex.vScale;
       ceilingTex.vOffset = 0.71;
       ceilingTex.uScale = 4;
     }
@@ -404,7 +409,7 @@ export function buildSkim(scene: B.Scene, space: Space, camera: B.Camera, pitch:
   };
   const start = () => {
     takeColours();
-    seenAt = performance.now();
+    seenAt = outsideMs();
     root.setEnabled(true);
     puffs.start();
     wisps.start();
@@ -429,7 +434,7 @@ export function buildSkim(scene: B.Scene, space: Space, camera: B.Camera, pitch:
 
   return {
     frame(g, near) {
-      const now = performance.now();
+      const now = outsideMs();
       const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
       const task = g.ship.trip || g.ship.jump || !g.ship.busy ? undefined : tasksLeft(g.ship.busy).find((t) => t.kind === "skim");
@@ -448,7 +453,7 @@ export function buildSkim(scene: B.Scene, space: Space, camera: B.Camera, pitch:
       const b = g.ship.busy!;
       const rate = b.ffUntil !== undefined ? b.rate : 1;
       const realLeft = (task.left * 3600) / Math.max(1, rate);
-      const sinceSeen = (performance.now() - seenAt) / 1000;
+      const sinceSeen = (now - seenAt) / 1000;
       // How long the fast-forward lasts in real seconds (none: as long as the task), for the dive and climb's shares.
       const ffS = b.ffUntil !== undefined ? ((b.ffUntil - b.originH) / Math.max(1e-9, b.rate)) * 3600 : Infinity;
       const dive = easeBetween(0, Math.min(DIVE_S, DIVE_SHARE * ffS), sinceSeen);
@@ -509,6 +514,10 @@ export function buildSkim(scene: B.Scene, space: Space, camera: B.Camera, pitch:
       if (ceilingTex && deckTex) ceilingTex.uOffset = (deckTex.uOffset * 1.5) % 1;
       puffs.emitRate = look.puffs * into;
       wisps.emitRate = look.wisps * into;
+      // The cloud streaming by stops with the clock, where it is; and the buffeting.
+      puffs.updateSpeed = outsideHeld() ? 0 : 1 / 60;
+      wisps.updateSpeed = outsideHeld() ? 0 : 0.01;
+      if (outsideHeld()) return;
       // Buffeting in the thick of it.
       camera.position.subtractInPlace(shake);
       const k = look.buffet * into;

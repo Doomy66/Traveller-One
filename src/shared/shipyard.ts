@@ -250,7 +250,7 @@ export function designText(l: Listing): string {
 export function damageOff(g: GameState): number {
   const destroyed = (g.ship.faults ?? []).filter((f) => f.destroyed).reduce((t, f) => t + replacePrice(f), 0);
   // The yard's own price, not an honoured port's free repairs (upkeep.ts yardRate): the trade-in is the same anywhere.
-  return yardRepairQuote({ ...g, ship: { ...g.ship, honouredAt: undefined } }).cost + destroyed;
+  return yardRepairQuote({ ...g, ship: { ...g.ship, honouredAt: undefined, busy: undefined } }).cost + destroyed;
 }
 
 /**
@@ -297,12 +297,14 @@ export function buyShip(g: GameState, w: World, l: Listing): GameState | string 
   const faults: Fault[] = l.faults.map((kind, i) => ({ id: `${g.date}-yard-${i}`, kind, text: FAULT_TEXT[kind], since: g.date }));
   // The ship shares pooled into the old ship go on to the new one (tradeIn took them back out of the old).
   // Stakes in a paid-off ship (funds.ts paidShares) carry over: what it fetched went into the account, which pays them out.
-  // Her record with the law and her name as pirates go with her (fleet.ts VESSEL_KEYS): the new ship has no Warning on her.
+  // Her record with the law, her name as pirates, and what her passengers and markets know her for go with her (fleet.ts VESSEL_KEYS): the new ship has no Warning on her.
   // The PRI and any extradition request are the crew's (ShipState.pri), so they stay.
-  const { mortgageRefi: _r, repossessed: _p, laws: _l, pirateName: _n, ...ship } = g.ship;
+  const { mortgageRefi: _r, repossessed: _p, laws: _l, pirateName: _n, dronesLost: _d, paxRep: _x, tradedAt: _t, ...ship } = g.ship;
+  // As much of the old ship's fuel as the new tanks hold.
+  const fuel = Math.min(ship.fuel, l.ship.fuelCapacity);
   // The additional shares (Settings) were the old ship's: the new one starts without any.
   // Ships laid up (fleet.ts) stay: paid off (secondLoan), so the new ship's mortgage is the only one.
-  const next: GameState = { ...g, ship: { ...ship, ...(ship.laidUp ? { laidUp: ship.laidUp.map(({ loan: _l, ...p }) => p) } : {}), extraShares: undefined, refitValue: undefined, crewInHold: bedless(l.ship, livingCrew(g.ship.crewSeed)) || undefined, credits, books: booked(g.ship, "ships", t.net), price: l.price, mortgageRepaid: 0, mortgageCleared: undefined, mortgageDue: addDays(g.date, MORTGAGE_DAYS),
+  const next: GameState = { ...g, ship: { ...ship, ...(ship.laidUp ? { laidUp: ship.laidUp.map(({ loan: _l, ...p }) => p) } : {}), extraShares: undefined, refitValue: undefined, fuel, ...(ship.unrefined ? { unrefined: Math.min(ship.unrefined, fuel) } : {}), crewInHold: bedless(l.ship, livingCrew(g.ship.crewSeed)) || undefined, credits, books: booked(g.ship, "ships", t.net), price: l.price, mortgageRepaid: 0, mortgageCleared: undefined, mortgageDue: addDays(g.date, MORTGAGE_DAYS),
     // Her upkeep starts from today, as a second ship's does (fleet.ts buySecondShip): the old ship's periods owed went with her.
     condition: l.condition, faults, quirks: l.quirks, lastOverhaul: g.date, maintDue: addDays(g.date, PERIOD_DAYS), maintRolled: 0,
     hold: ship.hold.map((x) => (x.kind === "goods" && x.hidden ? (({ hidden: _h, ...rest }) => rest)(x) : x)),

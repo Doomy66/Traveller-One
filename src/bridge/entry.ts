@@ -1,4 +1,5 @@
 import * as B from "@babylonjs/core";
+import { outsideMs } from "./heldclock";
 
 /**
  * Coming down into a world's air (the user's design, 13 December 2026): the bridge shakes as she goes through it, by
@@ -30,7 +31,7 @@ export function buildEntry(scene: B.Scene, camera: B.Camera): Entry {
       return;
     }
     // Smooth, not a jitter: a few rates at once, the quickest the smallest.
-    const t = (performance.now() - began) / 1000, k = BUFFET_M * strength * air;
+    const t = (outsideMs() - began) / 1000, k = BUFFET_M * strength * air;
     shaken.set(
       k * (0.6 * Math.sin(t * 13.1) + 0.3 * Math.sin(t * 29.7 + 1.1) + 0.1 * Math.sin(t * 61.3)),
       k * (0.6 * Math.sin(t * 17.3 + 0.7) + 0.3 * Math.sin(t * 37.1 + 2.3) + 0.1 * Math.sin(t * 71.9)),
@@ -44,7 +45,7 @@ export function buildEntry(scene: B.Scene, camera: B.Camera): Entry {
       const was = strength;
       air = of;
       strength = air > 0 ? Math.max(0, Math.min(1, s)) : 0;
-      if (was <= 0.001 && strength > 0.001) began = performance.now();
+      if (was <= 0.001 && strength > 0.001) began = outsideMs();
     },
   };
 }

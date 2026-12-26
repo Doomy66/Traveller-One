@@ -145,11 +145,13 @@ export function fuelOptions(g: GameState, loc: Location, at: Body, main: Body | 
   const sold = soldAt(loc, at, main).slice(0, free ? 1 : undefined);
   if (sold.length && room > 0.5) {
     for (const kind of sold) {
-      const cost = free ? 0 : Math.round(room * PRICE[kind] * surcharge);
+      // As much as the account runs to, if it can't fill her.
+      const each = PRICE[kind] * surcharge, afford = free ? room : Math.floor(Math.max(0, g.ship.credits) / each), tons = afford >= 1 ? Math.min(room, afford) : room;
+      const cost = free ? 0 : Math.round(tons * each);
       const broke = cost > g.ship.credits ? { blocked: `Not enough credits: ${cr(g.ship.credits)}` } : {};
       out.push({
-        label: free ? `Take on ${Math.round(room)} t ${kind} · ${honourText(free)}` : `Buy: ${Math.round(room)} t ${kind} · ${cr(cost)}`, task: "Refuelling", timeText: "1D hours", hours: () => spanD(1),
-        cost, fuel: room, unrefined: kind === "unrefined" ? room : 0, ...broke, port: { kind, at, main }, ...(free ? { free } : {}),
+        label: free ? `Take on ${Math.round(room)} t ${kind} · ${honourText(free)}` : `Buy: ${Math.round(tons)} t ${kind} · ${cr(cost)}${tons < room ? ` (of ${Math.round(room)} t: all we can afford)` : ""}`, task: "Refuelling", timeText: "1D hours", hours: () => spanD(1),
+        cost, fuel: tons, unrefined: kind === "unrefined" ? tons : 0, ...broke, port: { kind, at, main }, ...(free ? { free } : {}),
       });
     }
   }

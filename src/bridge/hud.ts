@@ -86,11 +86,11 @@ export function buildHud(u: Universe, systemFor: Outside["systemFor"], latest: (
     const stopBtn = `<button type="button" class="ffstop" title="Stop the fast-forward: back to real time"><span class="sq"></span></button>`;
     const s = systemFor(g);
     const t = g.ship.trip;
-    let body = `<div>${describe(g.ship.loc, s.bodies)}</div><div class="when">${whenOf(g)}</div>`;
+    let body = `<div>${esc(describe(g.ship.loc, s.bodies))}</div><div class="when">${whenOf(g)}</div>`;
     const j = g.ship.jump;
     if (j) {
       const to = u.byHex.get(j.to);
-      body = `<div>In Jump Space · to ${to?.name ?? j.to}${j.aim ? `, ${j.aim}` : ""}</div><div class="when">${whenOf(g)}</div>
+      body = `<div>In Jump Space · to ${esc(`${to?.name ?? j.to}${j.aim ? `, ${j.aim}` : ""}`)}</div><div class="when">${whenOf(g)}</div>
         <div class="trip">${JUMP_STYLES[j.style]} · ETA ${whenOf(later(g, j.hours * (1 - jumpProgress(j))))}</div>
         <div class="trip">Emerging in <b>${hms(j.hours * (1 - jumpProgress(j)))}</b>
           ${ffing.jump ? stopBtn : `<button type="button" id="ff" title="Fast-forward to emerging">&#x23E9;</button>`}</div>`;
@@ -105,7 +105,7 @@ export function buildHud(u: Universe, systemFor: Outside["systemFor"], latest: (
       // Her leaving if the station is kept to the end of her course; otherwise a day's station-keeping, then on again.
       const ends = !t.escort ? "" : tg && Math.abs(tg.track.end.at - (t.escort.t0 + t.hours)) < 0.01 ? until : "Station kept until";
       const title = t.escort ? (t.escort.off1 && p < 1 ? `Closing in on ${her}` : `Keeping station on ${her}`) : local ?? `Under way to ${destination(t.to, s.bodies)}`;
-      body = `<div>${title}${t.berthHold ? ` · holding for a berth (${t.berthHold} h)` : ""}</div>
+      body = `<div>${esc(title)}${t.berthHold ? ` · holding for a berth (${t.berthHold} h)` : ""}</div>
         <div class="when">${whenOf(g)}</div>
         <div class="trip">${local && !t.escort ? "manoeuvring thrusters" : `${kms < 10 ? kms.toFixed(2) : kms.toFixed(1)} km/s · ${phaseOf(t, p)}`}</div>
         <div class="trip">${ends || "ETA"} ${whenOf(later(g, t.hours * (1 - p)))} · <b>${hms(t.hours * (1 - p))}</b> to go
@@ -115,7 +115,7 @@ export function buildHud(u: Universe, systemFor: Outside["systemFor"], latest: (
     // stop button stands on those it skips through (up to the one picked); those after keep their fast-forward.
     if (g.ship.busy) {
       // Lying in wait (lurk.ts) can be stopped outright: the clock stays where it has got to.
-      body += tasksLeft(g.ship.busy).filter((k) => k.kind !== "background").map((k) => `<div class="trip">${k.label} · <b>${hms(k.left)}</b> to go
+      body += tasksLeft(g.ship.busy).filter((k) => k.kind !== "background").map((k) => `<div class="trip">${esc(k.label)} · <b>${hms(k.left)}</b> to go
         ${k.kind === "lurk" ? `<button type="button" id="lurkstop" class="lurkstop" title="Stop lying in wait">Stop</button>` : ""}
         ${ffing.busy && k.end <= (g.ship.busy!.ffUntil ?? Infinity) + 1e-6 ? stopBtn : `<button type="button" class="ffk" data-end="${k.end}" title="Fast-forward to the end of this">&#x23E9;</button>`}</div>`).join("");
     }
@@ -151,33 +151,33 @@ export function buildHud(u: Universe, systemFor: Outside["systemFor"], latest: (
     }
     // A letter of marque asked for (marque.ts): how long until the answer, which only comes out of Jump Space.
     const mw = marqueWait(g);
-    if (mw !== null) body += `<div class="trip">Letter of marque from ${g.ship.marqueAsked!.name} · ${mw > 0 ? `answer by ${g.ship.marqueAsked!.due}, in <b>${hoursText(mw)}</b>` : "answer on leaving Jump Space"}</div>`;
+    if (mw !== null) body += `<div class="trip">Letter of marque from ${esc(g.ship.marqueAsked!.name)} · ${mw > 0 ? `answer by ${g.ship.marqueAsked!.due}, in <b>${hoursText(mw)}</b>` : "answer on leaving Jump Space"}</div>`;
     // Prizes in company (marque.ts); who is aboard her shows on the crew page.
-    for (const p of g.ship.prizes ?? []) body += `<div class="trip">&#x26F5; Prize in company · ${p.name} (${p.type})</div>`;
+    for (const p of g.ship.prizes ?? []) body += `<div class="trip">&#x26F5; Prize in company · ${esc(`${p.name} (${p.type})`)}</div>`;
     // A lost ship crewed home on a rescue job (missionplay.ts): she keeps company too, till the job is handed in
     // (the user's, 16 December 2026: she never showed here).
     for (const p of g.ship.patrons ?? []) {
       const r = p.mission.rescue;
-      if (p.taken && !p.done && r?.crewed) body += `<div class="trip">&#x26F5; In company · ${r.ship.name} (${r.ship.kind}), for ${p.station ? `the ${p.station} base at ` : ""}${p.where}</div>`;
+      if (p.taken && !p.done && r?.crewed) body += `<div class="trip">&#x26F5; In company · ${esc(`${r.ship.name} (${r.ship.kind}), for ${p.station ? `the ${p.station} base at ` : ""}${p.where}`)}</div>`;
     }
     // A ship in our charge (escort.ts).
     const ward = escortJob(g)?.mission;
-    if (ward) body += `<div class="trip">&#x26F5; In our charge · ${ward.escort.name} (${ward.escort.kind}), for ${ward.toName}${escortHeld(g, true) ? " · can't go on: see Engineering" : ward.escort.faults?.length ? " · damaged" : ""}</div>`;
+    if (ward) body += `<div class="trip">&#x26F5; In our charge · ${esc(`${ward.escort.name} (${ward.escort.kind}), for ${ward.toName}`)}${escortHeld(g, true) ? " · can't go on: see Engineering" : ward.escort.faults?.length ? " · damaged" : ""}</div>`;
     // Traffic in sensor range (shared/traffic.ts).
     if (sensorCount() && !j) body += `<div class="trip">Sensors · ${plural(sensorCount(), "contact")} within ${kmText(VERY_LONG_KM)}</div>`;
     // A fight: red alert, who and how far, until it is stood down at Sensors.
     const fight = g.ship.combat;
     if (fight) body += fight.outcome
       ? `<div class="pay">Fight over: see <button type="button" class="golink" data-go="sensors">Sensors</button></div>`
-      : `<div class="alert">${fight.training ? "Combat training" : "Red alert"} · ${fight.ships.pirate.name} (${fight.ships.pirate.type}) at ${BAND_NAME[fight.range]}${fight.docked ? ", docked" : ""} range${fight.wing?.length ? `, and ${fight.wing.length} more` : ""} · see <button type="button" class="golink" data-go="sensors">Sensors</button></div>`;
+      : `<div class="alert">${fight.training ? "Combat training" : "Red alert"} · ${esc(`${fight.ships.pirate.name} (${fight.ships.pirate.type})`)} at ${BAND_NAME[fight.range]}${fight.docked ? ", docked" : ""} range${fight.wing?.length ? `, and ${fight.wing.length} more` : ""} · see <button type="button" class="golink" data-go="sensors">Sensors</button></div>`;
     // Running dark: yellow alert, until the transponder is back on (Weapons).
     if (g.ship.dark && !(fight && !fight.outcome)) body += `<div class="alert yellow">Yellow alert · running dark, transponder off · see <button type="button" class="golink" data-go="sensors">Sensors</button></div>`;
     // An encounter waiting on the captain (Piloting deals with it).
-    if (g.ship.event) body += `<div class="pay">&#x26A0; ${g.ship.event.title}: see <button type="button" class="golink" data-go="piloting">Piloting</button></div>`;
+    if (g.ship.event) body += `<div class="pay">&#x26A0; ${esc(g.ship.event.title)}: see <button type="button" class="golink" data-go="piloting">Piloting</button></div>`;
     // The ship we're closing on has hailed us (chase.ts): our answer is given at Piloting.
-    if (g.ship.chase?.stage === "hailed" && g.ship.target) body += `<div class="pay">&#x26A0; The ${g.ship.target.name} hails us: answer at <button type="button" class="golink" data-go="piloting">Piloting</button></div>`;
-    if (g.ship.court) body += `<div class="pay">&#x26A0; Before ${possessive(g.ship.court.where)} court: see <button type="button" class="golink" data-go="piloting">Piloting</button></div>`;
-    if (g.ship.ended) body += `<div class="pay">The ship's story has ended: ${g.ship.ended.why}</div>`;
+    if (g.ship.chase?.stage === "hailed" && g.ship.target) body += `<div class="pay">&#x26A0; The ${esc(g.ship.target.name)} hails us: answer at <button type="button" class="golink" data-go="piloting">Piloting</button></div>`;
+    if (g.ship.court) body += `<div class="pay">&#x26A0; Before ${esc(possessive(g.ship.court.where))} court: see <button type="button" class="golink" data-go="piloting">Piloting</button></div>`;
+    if (g.ship.ended) body += `<div class="pay">The ship's story has ended: ${esc(g.ship.ended.why)}</div>`;
     // What the crew's checks made of the last action (hudlines.ts withHud): kept until the next is done, or dismissed.
     if (g.ship.hud?.length) {
       // A rumour about a system on the route (the course plotted, or the system picked in Astrogation): its name in green.
@@ -220,7 +220,7 @@ export function buildHud(u: Universe, systemFor: Outside["systemFor"], latest: (
     }
     const mg = mortgageState(g);
     if (g.ship.repossessed) {
-      body += `<div class="pay">Repossessed by the bank at ${g.ship.repossessed.where}</div>`;
+      body += `<div class="pay">Repossessed by the bank at ${esc(g.ship.repossessed.where)}</div>`;
     } else if (mg.months) {
       // With automatic payment on, without late fees unless it missed one (mortgage.ts mortgageDueNow).
       const due = mortgageDueNow(g);
@@ -240,7 +240,7 @@ export function buildHud(u: Universe, systemFor: Outside["systemFor"], latest: (
     if (fighting) body = body.replace(/\s*<button type="button" (?:id="ff"|class="ffk"|class="ffstop"|id="ffrefine")[^>]*>(?:<span class="sq"><\/span>|[^<]*)<\/button>/g, "");
     const pauseBar = fighting ? `<div class="pausebar on"><b>Clock held</b> six minutes a round, round ${fight.round || 1}</div>`
       // An encounter waiting on the captain holds it too (store.ts holdForEvent): answered at Piloting, it runs again.
-      : g.ship.event && g.ship.eventHeld ? `<div class="pausebar on"><b>Clock held</b> ${g.ship.event.title.replace(/[&<>"]/g, "")}: answer it at Piloting</div>`
+      : g.ship.event && g.ship.eventHeld ? `<div class="pausebar on"><b>Clock held</b> ${esc(g.ship.event.title)}: answer it at Piloting</div>`
       : paused ? `<div class="pausebar on"><b>Paused</b>
       <button type="button" id="pause" title="Resume the game (P)">&#x25B6; Resume</button>
       <button type="button" id="waituntil" aria-label="Wait until" title="Wait until: fast-forward to a date and time, then back to real time">&#x1F552;&#xFE0E;</button></div>` : "";
@@ -249,7 +249,7 @@ export function buildHud(u: Universe, systemFor: Outside["systemFor"], latest: (
       <button type="button" id="updnotes" title="The release notes, in your browser">Release notes</button>
       <button type="button" id="upddl" title="${update.portable ? "The new portable .exe, in your browser: run it in place of this one" : "The new installer, in your browser: close the game, then run it to upgrade"}">${update.portable ? "Download" : "Download installer"}</button>
       <button type="button" id="updx" title="Not now">&#x2715;</button>${updateSteps ? updateStepsHtml(update) : ""}</div>` : "";
-    const html = `<div class="sys">${w.name} <span>${w.at} · ${subsectorOfWorld(u, w)}</span></div>${pauseBar}${upd}${body}`;
+    const html = `<div class="sys">${esc(w.name)} <span>${w.at} · ${esc(subsectorOfWorld(u, w))}</span></div>${pauseBar}${upd}${body}`;
     if (html !== shownHud) { patchHud(html); shownHud = html; }
     where.hidden = false;
     // New lines in the notes box: show its foot, now the HUD is laid out (a hidden box has no height to scroll).

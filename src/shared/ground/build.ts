@@ -67,6 +67,16 @@ export class Builder {
       at: (l, x, y) => this.at(l, x, y), between: (a, b) => edge.get(pair(a, b)) ?? (zoneOf(a) === zoneOf(b) ? OPEN : WALL) };
   }
 
+  /** The nearest way out of some squares to where `reach` is, by doors and stairs, cleared of what stands in it. False if there is none. */
+  private dig(field: Field, from: readonly number[], reach: ReadonlySet<number>): boolean {
+    const { squares, links } = this, came = new Map<number, number>(from.map((i) => [i, -1]));
+    for (const i of came.keys()) {
+      if (reach.has(i)) { for (let k = i; k >= 0; k = came.get(k)!) if (squares[k]!.thing?.solid) delete squares[k]!.thing; return true; }
+      const s = squares[i]!, next = [...SIDES.map(([dx, dy]) => this.at(s.level, s.x + dx, s.y + dy)).filter((j) => j >= 0 && field.between(i, j) !== WALL), ...links.flatMap((l) => (l.a === i ? [l.b] : l.b === i ? [l.a] : []))];
+      for (const j of next) if (!came.has(j)) came.set(j, i);
+    }
+    return false;
+  }
   /** Anything that shuts part of a room off from `start`, or stands where there is no way round it, taken away. */
   prune(field: Field, start: number, open: ReadonlySet<number>): void {
     const { squares, links } = this, { between } = field, reach = new Set([start]);
@@ -77,7 +87,8 @@ export class Builder {
       // Out of doors a hollow among the rocks may stay shut off; indoors nothing may: one thing beside what is cut off goes at a time.
       const lost = squares.filter((s) => !reach.has(s.i) && !s.thing?.solid && !open.has(s.room) && s.level !== field.sky?.level);
       const by = lost.flatMap((s) => SIDES.map(([dx, dy]) => this.at(s.level, s.x + dx, s.y + dy)).filter((j) => j >= 0 && squares[j]!.thing?.solid && between(s.i, j) === OPEN));
-      if (!by.length) break;
+      // Nothing beside it indoors: rocks out of doors have its way in closed.
+      if (!by.length) { if (lost.length && this.dig(field, lost.map((s) => s.i), reach)) continue; break; }
       delete squares[by.find((j) => SIDES.some(([dx, dy]) => { const s = squares[j]!, k = this.at(s.level, s.x + dx, s.y + dy); return k >= 0 && reach.has(k) && between(j, k) === OPEN; })) ?? by[0]!]!.thing;
     }
   }

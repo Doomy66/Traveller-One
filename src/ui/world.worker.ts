@@ -268,7 +268,7 @@ function cityLights(job: PlateJob, surface: ReturnType<typeof buildSurface>, peo
 const dotOf = (a: readonly number[], b: readonly number[]) => a[0]! * b[0]! + a[1]! * b[1]! + a[2]! * b[2]!;
 
 /** The open-ended field for a world (PlanetHex gen/field.ts), kept while the same world is asked for again. */
-let deep: { key: string; field: OpenHeightField; cache: Map<number, number> } | null = null;
+let deep: { key: string; field: OpenHeightField; size: number; cache: Map<number, number> } | null = null;
 
 /** The last world drawn as a net, kept: a map comes in many tiles, and building the world each time was most of the work. */
 let netWorld: { key: string; detail: ReturnType<typeof planetDetail>; surface: ReturnType<typeof buildSurface>; shade: ReturnType<typeof shaderFor>;
@@ -300,8 +300,9 @@ function drawNet(job: PlateJob): PlateDone {
   const fine = size > built;
   if (fine) {
     const key = `${job.seed}|${surface.options.roughness}|${surface.options.persistence}`;
-    if (deep?.key !== key) deep = { key, field: openHeightField(job.seed, surface.options), cache: new Map() };
-    if (deep.cache.size > 4_000_000) deep.cache.clear();
+    if (deep?.key !== key) deep = { key, field: openHeightField(job.seed, surface.options), size, cache: new Map() };
+    // Kept by the points of one size of net (below): at another zoom the same numbers are other places.
+    if (deep.size !== size || deep.cache.size > 4_000_000) { deep.cache.clear(); deep.size = size; }
   }
   const open = deep?.field, cache = deep?.cache;
   const span = size + 1;

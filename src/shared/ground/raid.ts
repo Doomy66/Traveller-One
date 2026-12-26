@@ -69,7 +69,7 @@ export function prospect(g: GameState, base: FoundBase, uwp: string): Prospect {
 
 /** Those of ours who can go, and what each has; out where there is no air, only those with a sealed suit. Somebody stays with the ship. */
 export function raiders(g: GameState, crew: readonly CrewMember[], names: readonly string[] | null, airless: boolean): { fit: CrewMember[]; going: CrewMember[]; kits: Map<CrewMember, Kit>; why: string | null } {
-  const fit = canGo(crew), want = names ? fit.filter((m) => names.includes(m.name)) : fit, had = issue(g.ship.locker, crew, SHIP.tl, armouryTons(), want).of, kits = new Map(want.map((m) => [m, had.get(m)!.kit]));
+  const fit = canGo(crew), want = names ? fit.filter((m) => names.includes(m.name)) : fit, had = issue(g.ship.locker, crew, SHIP.tl, armouryTons(), want, airless).of, kits = new Map(want.map((m) => [m, had.get(m)!.kit]));
   const bare = airless ? want.filter((m) => !armourOf(kits.get(m)!.armour)?.sealed) : [];
   return { fit, going: want, kits, why: !want.length ? "Nobody is going" : want.length >= crew.filter((m) => !m.dead && !m.away).length ? "Somebody has to stay with the ship" : bare.length ? `No air out there, and no sealed suit for ${andList(bare.map((m) => m.name))}` : null };
 }
@@ -167,7 +167,7 @@ const RANSOM = 5_000;
 
 /** What each of ours had lost before it. */
 export const hurtsBefore = (s: Fight): Raid["before"] => Object.fromEntries(s.fighters.filter((f) => f.team === 0).map((f) => [f.id, { ...f.hurt }]));
-/** What it cost us: wounds; and, unless the place is ours, those who didn't get back are lost. `where`: "the corsair base". */
+/** What it cost us: wounds; and, unless the place is ours, or nobody of theirs is left standing in it either, those who didn't get back are lost. `where`: "the corsair base". */
 export function whatItCost(g: GameState, crew: readonly CrewMember[], raid: Raid, ours: boolean, where: string): { g: GameState; crew: CrewMember[]; lost: number } {
   const mine = raid.s.fighters.filter((f) => f.team === 0), lost = new Set(ours ? [] : mine.filter((f) => f.down !== "gone").map((f) => f.name));
   const hits = mine.filter((f) => !lost.has(f.name)).flatMap((f): Hit[] => { const h = costOf(f, raid.before[f.id]!); return h ? [h] : []; });
@@ -176,10 +176,17 @@ export function whatItCost(g: GameState, crew: readonly CrewMember[], raid: Raid
 /** The weapons and armour of theirs, left to whoever holds the place. */
 export const leftBehind = (s: Fight): string[] => s.fighters.filter((f) => f.team === 1 && f.down !== "gone").flatMap((f) => [...f.kit.arms.map((c) => c.weapon), ...(f.kit.armour ? [f.kit.armour] : [])]).filter((id) => weaponOf(id).id === id || armourOf(id));
 
+/** Whether nothing came of a raid on a base (a job's: siteraid.ts siteCameToNothing): nobody the wiser, and nobody of ours got as far as anything worth taking, that we haven't had already. */
+export function cameToNothing(g: GameState, raid: Raid): boolean {
+  if (!untouched(raid.s)) return false;
+  const b = raidGround(raid), had = (g.ship.corsairs ?? []).find((c) => c.at === raid.at)?.taken, been = (room: number) => raid.s.been[0][room] !== undefined;
+  return !(been(b.quarters[0]!) && !had?.cash) && !(been(b.armoury) && !had?.racks);
+}
+
 /** It is over, or we have slipped back aboard: wounds and losses, what we carried off, and the base left empty if it is ours. */
 export function raidOver(g0: GameState, crew0: readonly CrewMember[], w: World): { g: GameState; crew: CrewMember[] } {
   const on = raidUnderWay(g0), { raid, ...ship } = g0.ship, bare: GameState = { ...g0, ship: { ...ship, loc: raid ? marked(ship.loc) : ship.loc } };
-  if (!raid || !on || untouched(on.raid.s)) return { g: setPaused({ ...g0, ship }, false), crew: [...crew0] };
+  if (!raid || !on || cameToNothing(g0, raid)) return { g: setPaused({ ...g0, ship }, false), crew: [...crew0] };
   const { b } = on, s = raid.s, won = s.over === 0, away = unseen(s), theirs = s.fighters.filter((f) => f.team === 1), base = (bare.ship.corsairs ?? []).find((c) => c.at === raid.at)!, lines: string[] = [];
   let g = setPaused(bare, false);
   g = passTime(g, spent(s) / 600);
@@ -189,11 +196,13 @@ export function raidOver(g0: GameState, crew0: readonly CrewMember[], w: World):
   const dead = theirs.filter((f) => f.down === "dead").length, held = won ? theirs.length - dead : 0;
   lines.push(won ? `The corsair base on ${raid.name} is taken: ${plural(dead, "corsair")} dead, ${held} taken.` : `The raid on the corsair base on ${raid.name} is over, and the base is still theirs.`);
   g = { ...g, ship: { ...g.ship, log: loggedInOrder(g, ...lines) } };
-  const after = whatItCost(g, crew0, raid, won || away, "the corsair base");
+  const after = whatItCost(g, crew0, raid, won || away || s.over === "nobody", "the corsair base");
   g = corsairsHear(after.g, "raid");
-  const said: string[] = [], reached = (room: number) => s.been[0][room] !== undefined, p = plunderOf(base), prizes: string[] = [];
+  const said: string[] = [], p = plunderOf(base), prizes: string[] = [], had = base.taken ?? {};
+  // Only with somebody back to carry it, and only once: it isn't made up until others move in.
+  const home = away || s.fighters.some((f) => f.team === 0 && f.down === "gone"), reached = (room: number) => home && s.been[0][room] !== undefined;
   // Cash from the leader's quarters and arms from the racks go with whoever got as far; the stores take time, and the base.
-  const cash = won || reached(b.quarters[0]!) ? p.cash : 0, arms = [...(won || reached(b.armoury) ? p.racks : []), ...(won ? leftBehind(s) : [])];
+  const cash = !had.cash && (won || reached(b.quarters[0]!)) ? p.cash : 0, racks = !had.racks && (won || reached(b.armoury)) ? p.racks : [], arms = [...racks, ...(won ? leftBehind(s) : [])];
   if (cash) prizes.push(`${cr(cash)} in cash`);
   if (arms.length) prizes.push(`arms for the locker (${listed(counted(arms))})`);
   g = { ...g, ship: { ...g.ship, credits: g.ship.credits + cash, books: booked(g.ship, "plunder", cash), ...(arms.length ? { locker: added(g.ship.locker, counted(arms)) } : {}) } };
@@ -222,7 +231,8 @@ export function raidOver(g0: GameState, crew0: readonly CrewMember[], w: World):
   if (prizes.length) said.unshift(`We carried off ${andList(prizes)}.`);
   // Empty for some weeks; or some of its people gone.
   const gone = theirs.filter((f) => f.down === "dead").length, back = addDays(g.date, 7 * (dice(raid.seed, g.date, "back").roll(EMPTY_DICE) + EMPTY_PLUS));
-  g = { ...g, ship: { ...g.ship, corsairs: (g.ship.corsairs ?? []).map((c) => { if (c.at !== raid.at) return c; const { thin, ...rest } = c; return won ? { ...rest, back } : gone ? { ...rest, thin: { n: gone + (thin && dayOf(g.date) - dayOf(thin.date) < MADE_UP_DAYS ? thin.n : 0), date: g.date } } : c; }) } };
+  g = { ...g, ship: { ...g.ship, corsairs: (g.ship.corsairs ?? []).map((c) => { if (c.at !== raid.at) return c; const { thin, taken, ...kept } = c, off = { ...taken, ...(cash ? { cash: true as const } : {}), ...(racks.length ? { racks: true as const } : {}) }, rest = won || !Object.keys(off).length ? kept : { ...kept, taken: off };
+    return won ? { ...rest, back } : gone ? { ...rest, thin: { n: gone + (thin && dayOf(g.date) - dayOf(thin.date) < MADE_UP_DAYS ? thin.n : 0), date: g.date } } : thin ? { ...rest, thin } : rest; }) } };
   if (won) said.push("The base stands empty. Others of their kind will move in, in a few months at most.");
   return { g: { ...g, ship: { ...g.ship, log: loggedInOrder(g, ...said) } }, crew: after.crew };
 }

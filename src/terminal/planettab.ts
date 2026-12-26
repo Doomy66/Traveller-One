@@ -190,7 +190,8 @@ export function planetSide(d: Desk): void {
   showScans(bodies.filter((b) => b.seed && lastScan(g.ship.scans, b.seed, g.date)?.holds).map((b) => b.seed!));
   // Hidden corsair bases found here (corsair.ts): on the map for good.
   showFoundBases((g.ship.corsairs ?? []).filter((c) => c.at === here.at).map((c) => c.seed));
-  keepFound(here, g, shown);
+  // After the page is drawn: a write redraws the station, and this is in the middle of drawing it.
+  queueMicrotask(() => { if (S.game && S.game.at === g.at && !S.game.ship.jump) keepFound(here, S.game, shown); });
   const { scan, landing } = viewsOf(d, g, system, bodies, shown);
   if (belting && shown.kind === "belt") beltPage(d, g, system, bodies, shown);
   const sideHtml = belting ? `<h2>Sensors</h2>${beltLogHtml(g, shown.name)}`

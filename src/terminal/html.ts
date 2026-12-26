@@ -52,6 +52,14 @@ export const noHandler = (err: unknown): boolean => /No handler registered/.test
 export const appError = (what: string, err: unknown, lacks = "it"): string =>
   noHandler(err) ? `Could not ${what}: restart TravellerOne (this window predates ${lacks}) and try again.` : `Could not ${what}: ${errText(err)}`;
 
+/** Whether a key pressed is being typed into a box: not a slider or a tick box, which take no letters. */
+export function typing(e: KeyboardEvent): boolean {
+  const t = e.target as HTMLElement | null;
+  if (!t?.tagName) return false;
+  if (t.tagName === "INPUT") return !/^(range|checkbox|radio|button)$/.test((t as HTMLInputElement).type);
+  return t.isContentEditable || /^(TEXTAREA|SELECT)$/.test(t.tagName);
+}
+
 export function body(html: string): HTMLElement {
   const b = document.createElement("section");
   b.className = "panel-body";

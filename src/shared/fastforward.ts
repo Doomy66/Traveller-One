@@ -229,7 +229,8 @@ export function cancelTasks(g: GameState, drop: (t: Task) => boolean): GameState
   if (!b) return g;
   const rest = b.tasks.filter((t) => !drop(t));
   if (rest.length) return { ...g, ship: { ...g.ship, busy: { ...b, tasks: rest } } };
-  const ran = Math.min(busyHours(b), tasksEnd(b));
+  // Done on the way, their time is the trip's (or the jump's), which counts it.
+  const ran = g.ship.trip || g.ship.jump ? 0 : Math.min(busyHours(b), tasksEnd(b));
   const moved = later(g, ran);
   const { busy: _gone, ...ship } = moved.ship;
   return { ...moved, ship };

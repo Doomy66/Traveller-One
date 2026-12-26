@@ -5,6 +5,7 @@ import { ShipModels, hullOf, lengthFor, modelFor, type ShipBody } from "../ui/sh
 import { plannedKind } from "../ui/planhull";
 import type { ContactKind } from "../shared/traffic";
 import { stepped, times31 } from "../shared/seeded";
+import { outsideMs } from "./heldclock";
 
 /**
  * Other ships outside the windows: the traffic within short range of the ship
@@ -77,7 +78,7 @@ export function buildShips(scene: B.Scene, addOutside: (m: B.AbstractMesh) => vo
     root.position.set(Math.sin(a) * d, 20 + (r() - 0.4) * 200, Math.cos(a) * d);
     root.rotation.y = r() * Math.PI * 2;
     return { root, port, stbd, strobe, plume, base: root.position.clone(), heading: root.rotation.y, phase: r() * 10, thrusting: false,
-      body: null as ShipBody | null, wears: "", asked: "", ahead: 0, dist: 0 };
+      body: null as ShipBody | null, wears: "", asked: "", ahead: 0, dist: 0, on: false, id: "" };
   });
 
   /** A slot's hull for the ship in it: the model for her kind, as long as her tonnage makes her, the lamps set round it. */
@@ -101,7 +102,7 @@ export function buildShips(scene: B.Scene, addOutside: (m: B.AbstractMesh) => vo
       s.stbd.position.set(w * 0.5, 0, 0); s.stbd.scaling.setAll(Math.max(0.6, l * 0.025));
       s.strobe.position.set(0, ht * 0.55, -l * 0.2); s.strobe.scaling.setAll(Math.max(0.6, l * 0.03));
       s.plume.position.set(0, 0, -l * 0.55); s.plume.scaling.setAll(Math.max(2, Math.min(w, ht) * 0.6));
-    });
+    }).catch((err: unknown) => { if (s.asked === key) s.asked = ""; console.warn("[bridge] a ship's model", err); });
   };
 
   // A little light on the ship kept ahead from our side, as on a fight's ships (pirate.ts), so with the sun behind her
@@ -109,17 +110,17 @@ export function buildShips(scene: B.Scene, addOutside: (m: B.AbstractMesh) => vo
   const fill = fillLight(scene, "aheadFill");
   let filled: ShipBody | null = null;
 
-  let shown = 0, angle = 0, lastMs = performance.now();
-  const start = performance.now();
+  let shown = false, angle = 0, lastMs = outsideMs();
+  const start = lastMs;
   scene.onBeforeRenderObservable.add(() => {
-    const nowMs = performance.now(), dt = Math.min(0.25, (nowMs - lastMs) / 1000);
+    const nowMs = outsideMs(), dt = Math.min(0.25, (nowMs - lastMs) / 1000);
     lastMs = nowMs;
-    const lead = ships[0]!, lit = shown > 0 && lead.ahead > 0 ? lead.body : null;
+    const lead = ships[0]!, lit = lead.on && lead.ahead > 0 ? lead.body : null;
     if (lit !== filled) { filled = lit; fill.includedOnlyMeshes = lit ? [...lit.meshes] : []; fill.setEnabled(!!lit); }
     if (!shown) return;
     const t = (nowMs - start) / 1000;
-    for (let i = 0; i < shown; i++) {
-      const s = ships[i]!;
+    for (const s of ships) {
+      if (!s.on) continue;
       if (s.ahead > 0) {
         // Off the bow, a little to starboard and above the consoles, closing (or opening) smoothly to her range.
         s.dist = s.dist > 0 ? s.dist * Math.pow(s.ahead / s.dist, 1 - Math.exp(-dt * 1.2)) : s.ahead;
@@ -142,22 +143,27 @@ export function buildShips(scene: B.Scene, addOutside: (m: B.AbstractMesh) => vo
 
   return {
     set(list) {
-      const n = Math.min(MAX, list.length);
-      for (let i = 0; i < MAX; i++) {
+      const want = list.slice(0, MAX).map((it, i) => ({ ...it, id: it.id ?? String(i) })), lead = want[0]?.ahead ? want[0] : undefined;
+      // Each keeps the place she was first shown in, so one leaving doesn't move the rest about the sky; one kept ahead has the first.
+      const place = new Map<string, number>(), free = new Set(ships.keys());
+      const put = (id: string, i: number) => { place.set(id, i); free.delete(i); };
+      if (lead) put(lead.id, 0);
+      for (const it of want) { const i = ships.findIndex((s) => s.on && s.id === it.id); if (!place.has(it.id) && free.has(i)) put(it.id, i); }
+      for (const it of want) if (!place.has(it.id)) { const [i] = free; if (i !== undefined) put(it.id, i); }
+      for (const i of free) { const s = ships[i]!; s.on = false; s.id = ""; s.dist = 0; s.root.setEnabled(false); }
+      for (const it of want) {
+        const i = place.get(it.id);
+        if (i === undefined) continue;
         const s = ships[i]!;
-        const on = i < n;
-        s.root.setEnabled(on);
-        if (on) {
-          const it = list[i]!;
-          s.thrusting = it.thrusting; s.plume.setEnabled(s.thrusting);
-          // Kept ahead: first shown where she is, then easing as the range changes (not snapping round from astern).
-          const ahead = i === 0 && it.ahead ? it.ahead : 0;
-          if (!ahead) s.dist = 0;
-          s.ahead = ahead;
-          dress(i, it.kind, it.tons ?? 200, it.id ?? String(i), it.design);
-        }
+        s.on = true; s.id = it.id; s.root.setEnabled(true);
+        s.thrusting = it.thrusting; s.plume.setEnabled(s.thrusting);
+        // Kept ahead: first shown where she is, then easing as the range changes (not snapping round from astern).
+        const ahead = it === lead ? it.ahead! : 0;
+        if (!ahead) s.dist = 0;
+        s.ahead = ahead;
+        dress(i, it.kind, it.tons ?? 200, it.id, it.design);
       }
-      shown = n;
+      shown = want.length > 0;
     },
     setAngle(radians) { angle = radians; },
   };

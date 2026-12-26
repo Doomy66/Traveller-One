@@ -47,7 +47,14 @@ function build(u: Universe) {
   // Who is near whom (within 4 parsecs; Red Zones left out), and the hops: neighbours with no third world nearer to both.
   const near: number[][] = ws.map(() => []);
   const open = ws.flatMap((w, i) => (w.zone === "R" ? [] : [i]));
-  for (const i of open) for (const j of open) if (j > i && pc(i, j) <= MAX_PC) { near[i]!.push(j); near[j]!.push(i); }
+  // By hex, so the whole galaxy isn't compared with itself: within 4 parsecs is within 4 columns, and 5 rows.
+  const byHex = new Map<string, number[]>();
+  for (const i of open) { const k = `${ws[i]!.hex.col},${ws[i]!.hex.row}`, there = byHex.get(k); if (there) there.push(i); else byHex.set(k, [i]); }
+  for (const i of open) {
+    const { col, row } = ws[i]!.hex;
+    for (let c = -MAX_PC; c <= MAX_PC; c++) for (let r = -MAX_PC - 1; r <= MAX_PC + 1; r++) for (const j of byHex.get(`${col + c},${row + r}`) ?? []) if (j !== i && pc(i, j) <= MAX_PC) near[i]!.push(j);
+    near[i]!.sort((a, b) => a - b);
+  }
   const hops: number[][] = ws.map(() => []);
   for (let i = 0; i < n; i++) {
     for (const j of near[i]!) {

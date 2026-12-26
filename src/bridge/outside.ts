@@ -12,7 +12,7 @@ import { buildStreaks, type Streaks } from "./streaks";
 import { buildCargo, type Cargo } from "./cargo";
 import { buildEntry, airShake, type Entry } from "./entry";
 import { lookOf, wildLookOf, portSeedOf, type WorldLook } from "./world";
-import { bodyAt, clearOf, progress, tripAlong, speedKms, positionOf, roundRing, LOCAL_KM, LANDING_HOURS, type Location, shipAt, isBerthed } from "../shared/travel";
+import { bodyAt, clearOf, progress, tripAlong, speedKms, positionOf, roundRing, LOCAL_KM, LANDING_HOURS, type Location, type Trip, shipAt, isBerthed } from "../shared/travel";
 import { centreOf, portOf, type Body } from "../shared/bodies";
 import { netDirection } from "../shared/landing";
 import { contactsIn, contactPosition, type Contact } from "../shared/traffic";
@@ -28,6 +28,8 @@ import { heldClear } from "./landed";
 import { VERY_LONG_KM, kmBetween } from "../shared/distance";
 import { tasksLeft, busyHours } from "../shared/tasks";
 import { now } from "../shared/gameclock";
+import { contactsKey } from "../shared/missionplay";
+import { holdOutside, outsideMs } from "./heldclock";
 import { systemAtStart } from "../shared/whereabouts";
 
 /**
@@ -233,10 +235,12 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
     const t = g.ship.trip;
     if (t) {
       const f = tripAlong(t, progress(t));
+      // Her landing begun, it is the world she lands on, even where a short hop has the landing hour start before half way.
+      const landing = fallsDown(t) && fallOf(t) !== null;
       // Heading out to deep space there is nothing ahead: the world stays astern, shrinking.
-      return f < 0.5 || t.to.mode === "clear"
-        ? { body: round(bodyAt(t.from, s.bodies)), km: f * t.km + offsetOf(t.from, s), s }
-        : { body: round(bodyAt(t.to, s.bodies)), km: (1 - f) * t.km + offsetOf(t.to, s), s };
+      return (f < 0.5 && !landing) || t.to.mode === "clear"
+        ? { body: round(bodyAt(t.from, s.bodies)), km: Math.abs(f) * t.km + offsetOf(t.from, s), s }
+        : { body: round(bodyAt(t.to, s.bodies)), km: Math.abs(1 - f) * t.km + offsetOf(t.to, s), s };
     }
     return { body: round(bodyAt(g.ship.loc, s.bodies)), km: offsetOf(g.ship.loc, s), s };
   };
@@ -347,16 +351,20 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
       -TAKEOFF_PITCH * nose, 0, ease(part(0.45, 0.95)));
   };
   /** The takeoff of a trip from the ground beyond orbit: how far through it (0 to 1), or null once it is over (or none). */
-  let takeoff: { key: string; start: number; ms: number } | null = null;
+  let takeoff: { key: string; start: number; ms: number; real: number } | null = null;
   const takeoffOf = (t: GameState["ship"]["trip"]): number | null => {
     if (!t || t.from.mode !== "landed" || t.km < LOCAL_KM) { takeoff = null; return null; }
     const key = `${JSON.stringify(t.from)}>${JSON.stringify(t.to)}`;
     if (takeoff?.key !== key) {
       // Set off now, not part-way through (a reload, the other window): only in the trip's lift-off hour.
       const p = progress(t), early = p * t.hours < LANDING_HOURS;
-      takeoff = { key, start: performance.now(), ms: early ? Math.min(TAKEOFF_MS, TAKEOFF_SHARE * t.realMs * (1 - p)) : 0 };
+      takeoff = { key, start: outsideMs(), ms: early ? Math.min(TAKEOFF_MS, TAKEOFF_SHARE * t.realMs * (1 - p)) : 0, real: t.realMs };
+    } else if (takeoff.real !== t.realMs && takeoff.ms > 0) {
+      // Fast-forwarded, or back to real time, part-way up: on from where she is, in her share of the time there is now.
+      const u = (outsideMs() - takeoff.start) / takeoff.ms, ms = Math.max(1, Math.min(TAKEOFF_MS, TAKEOFF_SHARE * t.realMs));
+      takeoff = { key, start: outsideMs() - u * ms, ms, real: t.realMs };
     }
-    const u = takeoff.ms > 0 ? (performance.now() - takeoff.start) / takeoff.ms : 1;
+    const u = takeoff.ms > 0 ? (outsideMs() - takeoff.start) / takeoff.ms : 1;
     return u < 1 ? Math.max(0, u) : null;
   };
   // How far through the turn out and the turn in (0 to 1). They only go forward: fast-forward
@@ -386,7 +394,18 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
     }
   };
 
+  /** Jump Space is what is seen now (a preview of it too): the traffic is put away, and stays so. */
+  let jumping = false;
+  /** A trip's two ends as text, worked out once for each trip: asked for several times a frame. */
+  const ends = new WeakMap<Trip, string>();
+  const endsOf = (tr: Trip): string => {
+    let k = ends.get(tr);
+    if (k === undefined) ends.set(tr, (k = `${JSON.stringify(tr.from)}>${JSON.stringify(tr.to)}`));
+    return k;
+  };
   const inJump = () => {
+    if (!jumping) shipsOut.set([]);
+    jumping = true;
     space.setInJump(true);
     space.setNear(0);
     space.setPort(false);
@@ -403,6 +422,8 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
   };
 
   const frame = (g: GameState) => {
+    holdOutside(g.ship.pausedAt !== undefined);
+    jumping = false;
     space.setInJump(false);
     const v = viewOf(g);
     showBody(g, v.body, v.s);
@@ -425,14 +446,14 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
         if (dest) landingLook(g, v.s.system, dest);
       }
       if (tr && fall !== null && fallsDown(tr)) {
-        const k = `${JSON.stringify(tr.from)}>${JSON.stringify(tr.to)}`;
+        const k = endsOf(tr);
         if (landWay?.key !== k) landWay = { key: k, on: false, set: false };
         if (!landWay.set) {
           const ready = !!landingGround(g, v.s.system, v.body);
           if (ready || fall >= LAND_FACE) landWay = { key: k, on: ready, set: true };
         }
         onPlace = landWay.on;
-      }
+      } else landWay = null;
     }
     {
       const tr = g.ship.trip;
@@ -440,7 +461,7 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
       if (tr && fall !== null) {
         // Its own key: a long trip's landing hour starts from the heading the trip has brought her to, and a hop's way
         // down from where its way up left her.
-        const down = fallsDown(tr), key = `fall|${down}|${JSON.stringify(tr.from)}>${JSON.stringify(tr.to)}`;
+        const down = fallsDown(tr), key = `fall|${down}|${endsOf(tr)}`;
         // Down: from the heading she has, turning to face the world. Up: climbing away from it, the world astern and
         // falling away, then swinging round to where it sits in orbit.
         const swing = down ? -BODY_BEARING : Math.PI - BODY_BEARING;
@@ -451,7 +472,7 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
       } else if (tr) {
         tripFalls = false;
         // The same trip while its ends are the same: a hold or an encounter that adds hours is not a new one.
-        const key = `${JSON.stringify(tr.from)}>${JSON.stringify(tr.to)}`;
+        const key = endsOf(tr);
         const pp = progress(tr), elapsed = pp * tr.realMs, along = tripAlong(tr, pp);
         const nowMs = performance.now(), dt = Math.min(250, nowMs - lastTurnMs);
         if (key !== tripKey) {
@@ -522,7 +543,7 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
     // that has any, and on the ground's own view either way.
     const airOf = (parseUwp(v.body.uwp ?? "")?.atmosphere ?? 0) > 1 ? 1 - easeBetween(0.35, 0.75, approach) : 1;
     const inSpace = fall === null ? 1 : fall >= ground ? 0 : airOf;
-    streaks.setSpeed(kms <= 0 || rising !== null || g.ship.combat ? 0 : Math.min(1, Math.log10(1 + kms * 10) / Math.log10(1 + 2000 * 10)), inSpace);
+    streaks.setSpeed(kms <= 0 || rising !== null || g.ship.combat ? 0 : Math.min(1, Math.log10(1 + kms * 10) / Math.log10(1 + 2000 * 10)), inSpace, g.ship.pausedAt !== undefined);
     // Into the air (the user's design, 13 December 2026): the buffeting, building over the last of the closing on the
     // world, at its worst at the handover, and gone by about 55 km up; as hard as the world's air is thick.
     {
@@ -533,14 +554,14 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
       entry.set(shake, airShake(parseUwp(v.body.uwp ?? "")?.atmosphere ?? 0));
     }
     const f = t ? tripAlong(t, p) : 0;
-    const docked = t ? (t.from.mode === "docked" && f < 0.002) || (t.to.mode === "docked" && f > 0.998) : g.ship.loc.mode === "docked";
+    const docked = t ? (t.from.mode === "docked" && f < 0.002) || (t.to.mode === "docked" && Math.abs(1 - f) < 0.002) : g.ship.loc.mode === "docked";
     // The stations round the main world: the one docked at close by, off the port bow; the others, while the ship
     // is round the main world (in orbit, docked, or a short hop between them), further off on their own bearings,
     // so orbit and docking look different (bases.ts). Each world's its own (highport.ts, basestation.ts).
     {
       const loc = g.ship.loc;
       const dockedKey = (l: Location) => (l.body === "naval" || l.body === "scout" ? l.body : "highport");
-      const dockedAt = !docked ? null : t ? dockedKey(t.to.mode === "docked" && f > 0.998 ? t.to : t.from) : dockedKey(loc);
+      const dockedAt = !docked ? null : t ? dockedKey(t.to.mode === "docked" && Math.abs(1 - f) < 0.002 ? t.to : t.from) : dockedKey(loc);
       const roundMain = !!v.body.main && (!t || t.km < LOCAL_KM) && fall === null
         && (t ? [t.from, t.to].every((l) => l.mode === "docked" || l.mode === "orbit") : loc.mode === "docked" || loc.mode === "orbit");
       const hw = u.byHex.get(g.at), prof = hw ? parseUwp(hw.uwp) : null;
@@ -647,8 +668,8 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
     const tr1 = performance.now();
     // The clock as it is now (fast-forwards included): the watch's ships, each where it has got to.
     const gNow = now(g), hr = clockHours(gNow);
-    // A new target (chase.ts) is among the contacts at once, not at the next watch.
-    const key = `${g.at}|${Math.floor(hr / 6)}|${g.ship.target?.id ?? ""}`;
+    // A new target (chase.ts), a find or one gone shows at once, not at the next watch.
+    const key = contactsKey(gNow, hr);
     if (key !== trafficKey) {
       trafficKey = key; contacts = contactsIn(u, w, s.bodies, gNow);
       if (import.meta.env.DEV && performance.now() - tr0 > 50) console.log(`[perf] traffic for ${key}: the system ${(tr1 - tr0).toFixed(0)} ms, its ${contacts.length} ships ${(performance.now() - tr1).toFixed(0)}`);
@@ -667,7 +688,7 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
     const seen = (x: (typeof km)[number]) => ({ thrusting: x.c.thrust > 0, kind: x.c.kind, tons: x.c.tons, id: x.c.id, design: x.c.design });
     const others = km.filter((x) => x.km <= 1_250 && x !== beside).map(seen);
     // In a fight only their ships are outside (pirate.ts): the traffic, one of them perhaps, would be shown twice.
-    shipsOut.set(g.ship.combat && !g.ship.combat.outcome ? [] : beside ? [{ ...seen(beside), ahead: seenMetres(beside.km) }, ...others] : others);
+    shipsOut.set(jumping || (g.ship.combat && !g.ship.combat.outcome) ? [] : beside ? [{ ...seen(beside), ahead: seenMetres(beside.km) }, ...others] : others);
     return km.filter((x) => x.km <= sensorKm).length;
   };
 

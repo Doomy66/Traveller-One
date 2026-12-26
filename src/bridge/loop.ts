@@ -2,6 +2,7 @@
  * The bridge at play: the world outside, Jump Space, the alerts, the crew in their chairs and the HUD, kept in step with
  * the game as it is written and the clock as it runs.
  */
+import { screenFacts, showOnScreens } from "./screens";
 import { errText } from "../shared/text";
 import { crewNow } from "../shared/crewstore";
 import * as B from "@babylonjs/core";
@@ -57,11 +58,14 @@ export function playOn(u: Universe, { scene, camera, layout, space, shell, conso
   // Off except in jump space: a light at no brightness is still worked out for every pixel it could reach.
   jumpLight.setEnabled(dev.old.has("jumpLight"));
   dev.jumpLight = jumpLight;
-  // A preview of each style without jumping: J on the bridge, in turn.
+  // A preview of each style without jumping: J on the bridge, in turn. Put away for a real jump, a fight or a skim.
+  const noPreview = (g: GameState) => !!g.ship.jump || !!g.ship.combat || !!g.ship.busy?.tasks.some((t) => t.kind === "skim");
   let preview: { style: number; seed: number; start: number; ms: number } | null = null;
   let previewNext = 0;
   window.addEventListener("keydown", (e) => {
-    if (e.key !== "j" && e.key !== "J") return;
+    if ((e.key !== "j" && e.key !== "J") || e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;
+    // Not over a fight or a gas giant's clouds, which are not put away for it.
+    if (noPreview(latest)) return;
     preview = { style: previewNext, seed: Math.random() * 1000, start: performance.now(), ms: 15000 };
     previewNext = (previewNext + 1) % JUMP_STYLES.length;
   });
@@ -122,7 +126,7 @@ export function playOn(u: Universe, { scene, camera, layout, space, shell, conso
     outside.atSystem(g);
     // Jump space, real or a preview: nothing else outside.
     const j = g.ship.jump;
-    if (preview && performance.now() - preview.start > preview.ms) preview = null;
+    if (preview && (performance.now() - preview.start > preview.ms || noPreview(g))) preview = null;
     if (j || preview) {
       const style = j ? j.style : preview!.style, seed = j ? j.seed : preview!.seed;
       const elapsed = j ? (gameNow() - j.began) / 1000 : (performance.now() - preview!.start) / 1000;
@@ -161,6 +165,7 @@ export function playOn(u: Universe, { scene, camera, layout, space, shell, conso
   const { showWhere, checkForUpdate } = buildHud(u, systemFor, () => latest, () => sensorCount);
   // Each console's LED bar, from the ship's state.
   const showLeds = (g: GameState) => {
+    showOnScreens(screenFacts(g, u));
     for (const c of consoles) showIndicator(c, indicatorFor(c.id, g));
     // A spare console at work shows what its station's console shows.
     for (const sp of spareConsoles) if (sp.station) showIndicator(sp, indicatorFor(sp.station, g));
@@ -196,6 +201,7 @@ export function playOn(u: Universe, { scene, camera, layout, space, shell, conso
   setInterval(() => {
     const t0 = performance.now();
     sensorCount = outside.traffic(latest);
+    showOnScreens(screenFacts(latest, u, sensorCount));
     if (import.meta.env.DEV && performance.now() - t0 > 100) console.log(`[perf] traffic held ${(performance.now() - t0).toFixed(0)} ms`);
   }, 2000);
   // Waiting until a date and time (waituntil.ts): paused there, or the offer to carry on once it's stopped short.

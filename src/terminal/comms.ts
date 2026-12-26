@@ -86,7 +86,8 @@ export function comms(): () => void {
   const court = courtFirst(g);
   if (court) {
     for (const el of [b, side].flatMap((root) => [...root.querySelectorAll<HTMLButtonElement | HTMLInputElement | HTMLSelectElement>("button, input, select")])) {
-      if (!el.closest("nav.subtabs")) { el.disabled = true; el.title = court; }
+      // A complaint, a medal, training and looking at a contract are no dealing with the port.
+      if (!el.closest("nav.subtabs, [data-complaint], [data-medal], [data-medal-pick], [data-medal-go], [data-train], [data-train-pick], [data-train-go], button[data-mpick]")) { el.disabled = true; el.title = court; }
     }
     b.querySelector("nav.subtabs")?.insertAdjacentHTML("afterend", `<p class="loss">${esc(court)}: no dealing until then.</p>`);
   }

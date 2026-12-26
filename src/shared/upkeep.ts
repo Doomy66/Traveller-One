@@ -101,7 +101,7 @@ export const FAULT_TEXT: Record<FaultKind, string> = {
 };
 
 /** What broke, in a few words, for the log. */
-const FAULT_NAME: Record<FaultKind, string> = { mdrive: "manoeuvre drive", jdrive: "jump drive", weapon: "faulty weapon", power: "power plant" };
+export const FAULT_NAME: Record<FaultKind, string> = { mdrive: "manoeuvre drive", jdrive: "jump drive", weapon: "faulty weapon", power: "power plant" };
 
 /** A seeded random number from 0 to 1, by the same parts as dice(). */
 function rng(...parts: (string | number)[]): () => number {
@@ -167,7 +167,7 @@ export function payMaintenance(g: GameState, auto = false): GameState | string {
   const line = `Paid maintenance and life support${auto ? " automatically" : ""}: ${cr(m.owed)}${m.months > 1 ? ` for ${m.months} periods` : ""}`
     + ` (maintenance ${m.waived && by ? honourText(by) : cr(maintenanceCost(g) * m.months)}; life support ${cr(Math.max(0, m.owed + m.waived - maintenanceCost(g) * m.months))}, for ${plural(rooms, "stateroom")} and ${people} crew).`;
   const warn = overhaulWarning(m), lines = [...(warn ? [warn] : []), line];
-  const paid = { ...g, ship: { ...g.ship, credits: g.ship.credits - m.owed, books: booked(g.ship, "maintenance", -m.owed, undefined, each ? g.ship.maintDue : undefined), maintDue: addDays(g.ship.maintDue, m.months * PERIOD_DAYS), upkeepArrears: undefined, maintRolled: m.overhaulLate,
+  const paid = { ...g, ship: { ...g.ship, credits: g.ship.credits - m.owed, books: booked(g.ship, "maintenance", -m.owed, undefined, each ? g.ship.maintDue : undefined), maintDue: addDays(g.ship.maintDue, m.months * PERIOD_DAYS), upkeepArrears: undefined, maintRolled: Math.min(g.ship.maintRolled ?? 0, m.overhaulLate),
     log: each ? loggedDue(g, g.ship.maintDue, ...lines) : logged(g, ...lines) } };
   return warn ? withHud(paid, [warn]) : paid;
 }
@@ -561,6 +561,8 @@ export const SPARES_RESALE = 0.5;
  * parts held for a repair under way aren't for sale (sparesFree).
  */
 export function sellSpares(g: GameState, tons: number): GameState | string {
+  const court = courtFirst(g);
+  if (court) return `${court}.`;
   if (tons <= 0) return "Say how many tons.";
   if (tons > sparesFree(g) + 1e-6) return `Only ${tenths(sparesFree(g))} t of spare parts are free to sell.`;
   const paid = Math.round(tons * SPARES_PRICE * SPARES_RESALE);
@@ -597,13 +599,13 @@ export function replaceDays(f: Fault, tl: number): number {
   return yardDays((f.kind === "jdrive" ? f.replaceCost ?? 0 : replacePrice(f)) / 1_000_000, tl);
 }
 
-/** What replacing a part costs where the ship is: free where the yard's rate is 0 (yardRate). */
-export const replaceCost = (g: GameState, f: Fault): number => replacePrice(f) * yardRate(g);
+/** What replacing a part costs where the ship is, with the yard's surcharge if it has one: free where the yard's rate is 0 (yardRate). */
+export const replaceCost = (g: GameState, f: Fault, surcharge = 1): number => Math.round(replacePrice(f) * surcharge * yardRate(g));
 
-export function replaceAtYard(g: GameState, faultId: string, tl: number): GameState | string {
+export function replaceAtYard(g: GameState, faultId: string, tl: number, surcharge = 1): GameState | string {
   const f = (g.ship.faults ?? []).find((x) => x.id === faultId);
   if (!f || !f.destroyed) return "That has been seen to already.";
-  const cost = replaceCost(g, f), days = replaceDays(f, tl), court = courtFirst(g), no = court ? `${court}.` : cantAfford(g, cost);
+  const cost = replaceCost(g, f, surcharge), days = replaceDays(f, tl), court = courtFirst(g), no = court ? `${court}.` : cantAfford(g, cost);
   if (no) return no;
   return addYardTask({ ...g, ship: { ...g.ship, credits: g.ship.credits - cost, books: booked(g.ship, "yard", -cost) } },
     { kind: "replace", label: `Replacing the ${FAULT_NAME[f.kind]}${f.mount ? ` (${f.mount})` : ""}`, hours: days * 24, fixFault: faultId, repairing: faultId,
@@ -617,11 +619,12 @@ export const YARD_LABOUR = 0.1;
  * What a shipyard would charge to put the ship right (house rule: the book prices only the parts): the lost hull
  * points and every fault short of a destroyed part (those are replaced: replaceAtYard), parts at the spares price
  * (0.6 t a hull point, the table's Effect 3 for a yard team; a ton per point of Severity for a fault) and 10% on top for the labour. A yard team patches
- * four hull points an hour and takes two hours over each fault.
+ * four hull points an hour and takes two hours over each fault. What our own crew are at work on is left to them.
  */
 export function yardRepairQuote(g: GameState, surcharge = 1, hullOnly = false): { cost: number; hours: number; hull: number; faults: Fault[] } {
-  const hull = hullLost(g);
-  const faults = hullOnly ? [] : (g.ship.faults ?? []).filter((f) => !f.destroyed);
+  const ours = (g.ship.busy?.tasks ?? []).filter((t) => t.kind !== "yardRepair");
+  const hull = ours.some((t) => t.kind === "patch") ? 0 : hullLost(g);
+  const faults = hullOnly ? [] : (g.ship.faults ?? []).filter((f) => !f.destroyed && !ours.some((t) => t.repairing === f.id));
   const tons = 0.6 * hull + faults.reduce((t, f) => t + Math.max(1, f.severity ?? 1), 0);
   const cost = Math.round(tons * SPARES_PRICE * (1 + YARD_LABOUR) * surcharge * yardRate(g));
   const hours = Math.max(1, Math.ceil(hull / 4) + 2 * faults.length);

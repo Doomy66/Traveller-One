@@ -1,10 +1,41 @@
 import type { StationId } from "../shared/stations";
+import type { GameState } from "../shared/game";
+import { type Universe, parsecs } from "../shared/universe";
+import { SHIP } from "../shared/ship";
+import { jumpProgress, now } from "../shared/gameclock";
+import { progress, speedKms } from "../shared/travel";
+import { hullLost, jumpDriveWorks, powerNow } from "../shared/upkeep";
 
 /**
  * What each console's screen shows on the bridge itself: a glanceable,
  * animated display. The full interface opens on the terminal.
  */
 export type ScreenPainter = (ctx: CanvasRenderingContext2D, w: number, h: number, t: number) => void;
+
+/** What the screens say of the ship, as she is now. */
+interface ScreenFacts { jump: boolean; course: string[]; helm: string; messages: string[]; contacts: number; weapons: string; bars: [string, number][] }
+let facts: ScreenFacts = { jump: false, course: [], helm: "", messages: [], contacts: 0, weapons: "", bars: [] };
+export const showOnScreens = (f: ScreenFacts): void => { facts = f; };
+
+/** Read off the game; `contacts`: how many ships the sensors hold, if it has been counted again. */
+export function screenFacts(g: GameState, u: Universe, contacts = facts.contacts): ScreenFacts {
+  const s = g.ship, j = s.jump, t = s.trip, to = j?.to ?? s.plot?.to, from = u.byHex.get(g.at), w = to ? u.byHex.get(to) : undefined;
+  const fuel = `FUEL  ${Math.round(s.fuel)} t / ${SHIP.fuelCapacity} t`, fight = !!s.combat && !s.combat.outcome;
+  const kms = t ? speedKms(t, progress(t)) : 0, thrust = t && kms > 0 ? `THRUST ${SHIP.thrust}G   VEL ${kms < 10 ? kms.toFixed(1) : Math.round(kms)} km/s` : null;
+  return {
+    jump: !!j, contacts: j ? 0 : contacts,
+    course: j ? ["IN JUMP SPACE", `DEST  ${j.to}`, w?.name ?? "", `${Math.ceil(j.hours * (1 - jumpProgress(j)))} h TO GO`, fuel]
+      : s.plot && w ? [s.plot.ok ? "JUMP PLOTTED" : "BAD PLOT", `DEST  ${w.at}`, w.name, `DIST  ${from ? parsecs(from, w) : "?"} pc`, fuel]
+      : ["NO JUMP PLOTTED", `AT    ${g.at}`, from?.name ?? "", `JUMP-${SHIP.jump} DRIVE`, fuel],
+    helm: j ? "IN JUMP SPACE" : thrust ?? (s.loc.mode === "docked" ? "DOCKED" : s.loc.mode === "landed" ? "LANDED" : s.loc.mode === "orbit" ? "IN ORBIT" : "HOLDING"),
+    messages: (s.log ?? []).slice(0, 6).map((l) => l.replace(/^\d{3}-\d+ /, "")).reverse(),
+    weapons: !SHIP.armed ? "NO WEAPONS" : fight ? "WEAPONS HOT" : "WEAPONS SAFE",
+    bars: [["POWER PLANT", SHIP.power ? powerNow(now(g)) / SHIP.power : 0], ["M-DRIVE", SHIP.baseThrust ? SHIP.thrust / SHIP.baseThrust : 0], ["J-DRIVE", jumpDriveWorks(g) ? 1 : 0],
+      ["HULL", 1 - hullLost(g) / SHIP.hullPoints], ["FUEL", s.fuel / SHIP.fuelCapacity]],
+  };
+}
+/** A line cut to fit. */
+const fit = (l: string, n: number): string => (l.length > n ? `${l.slice(0, n - 1)}…` : l);
 
 /** The unlit glass: a dark teal, so a screen reads as switched on across the bridge. */
 const BG = "#0a2632";
@@ -43,14 +74,14 @@ const astrogation: ScreenPainter = (ctx, w, h, t) => {
   ctx.setLineDash([10, 8]);
   ctx.lineDashOffset = -t * 30;
   ctx.lineWidth = 3;
-  ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + 30, cy + 20); ctx.lineTo(cx + 150, cy + 40); ctx.stroke();
+  // The course, if there is one.
+  if (facts.course.length && !facts.course[0]!.startsWith("NO ")) { ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + 30, cy + 20); ctx.lineTo(cx + 150, cy + 40); ctx.stroke(); }
   ctx.setLineDash([]);
   ctx.fillStyle = "#ffffff";
   ctx.beginPath(); ctx.arc(cx, cy, 8, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = c;
   ctx.font = "24px Consolas, monospace";
-  const lines = ["JUMP-2 PLOTTED", "DEST  0304", "DIST  2 pc", "FUEL  40 t / 41 t", `CALC  ${Math.min(100, Math.floor((t * 7) % 140))}%`];
-  lines.forEach((l, i) => ctx.fillText(l, w * 0.66, 130 + i * 40));
+  facts.course.forEach((l, i) => ctx.fillText(fit(l, 21), w * 0.66, 130 + i * 40));
 };
 
 const piloting: ScreenPainter = (ctx, w, h, t) => {
@@ -73,30 +104,24 @@ const piloting: ScreenPainter = (ctx, w, h, t) => {
   ctx.beginPath(); ctx.moveTo(cx - 60, cy); ctx.lineTo(cx - 20, cy); ctx.lineTo(cx, cy + 15); ctx.lineTo(cx + 20, cy); ctx.lineTo(cx + 60, cy); ctx.stroke();
   ctx.fillStyle = c;
   ctx.font = "24px Consolas, monospace";
-  ctx.fillText(`THRUST 1G   VEL ${(812 + Math.sin(t) * 3).toFixed(0)} km/s`, 30, h - 40);
+  ctx.fillText(facts.helm, 30, h - 40);
 };
 
 const comms: ScreenPainter = (ctx, w, h, t) => {
   const c = "#ffc96b";
   frame(ctx, w, h, c, "Comms");
   ctx.font = "22px Consolas, monospace";
-  const msgs = [
-    "HIGHPORT TRAFFIC: hold at beacon 3",
-    "BROKER: 12 t electronics, Cr 4,100/t",
-    "FREIGHT: 2 lots to 0304, 30 t",
-    "PASSAGE: 3 middle, 1 high",
-    "X-BOAT: mail packet waiting",
-    "CUSTOMS: manifest received",
-  ];
-  const start = Math.floor(t / 2) % msgs.length;
-  for (let i = 0; i < 6; i++) {
+  // The ship's own log, the newest at the foot; nothing gets through in Jump Space.
+  const msgs = facts.jump ? ["NO SIGNAL"] : facts.messages;
+  msgs.forEach((m, i) => {
     ctx.fillStyle = c;
-    ctx.globalAlpha = i === 5 ? 0.5 + 0.5 * Math.sin(t * 6) : 0.85;
-    ctx.fillText(msgs[(start + i) % msgs.length]!, 30, 110 + i * 42);
-  }
+    ctx.globalAlpha = i === msgs.length - 1 ? 0.5 + 0.5 * Math.sin(t * 6) : 0.85;
+    ctx.fillText(fit(m, Math.floor((w - 60) / 12.2)), 30, 110 + i * 42);
+  });
   ctx.globalAlpha = 1;
 };
 
+const BLIPS = [[0.4, -0.3], [-0.55, 0.2], [0.15, 0.6], [-0.3, -0.6], [0.7, 0.25], [-0.75, -0.25], [0.1, -0.8], [-0.35, 0.7]] as const;
 const sensors: ScreenPainter = (ctx, w, h, t) => {
   const c = "#ff6b6b";
   frame(ctx, w, h, c, "Sensors / Weapons");
@@ -119,21 +144,21 @@ const sensors: ScreenPainter = (ctx, w, h, t) => {
   }
   ctx.globalAlpha = 1;
   ctx.fillStyle = c;
-  for (const [x, y] of [[0.4, -0.3], [-0.55, 0.2], [0.15, 0.6]]) {
+  // One blip for each ship in range, as far as there is room.
+  for (const [x, y] of BLIPS.slice(0, facts.contacts)) {
     ctx.beginPath(); ctx.arc(cx + x! * r, cy + y! * r, 7, 0, Math.PI * 2); ctx.fill();
   }
   ctx.font = "22px Consolas, monospace";
-  ctx.fillText("WEAPONS SAFE", 30, h - 36);
+  ctx.fillText(facts.jump ? "NO SIGNAL" : facts.weapons, 30, h - 36);
 };
 
 const engineering: ScreenPainter = (ctx, w, h, t) => {
   const c = "#c99bff";
   frame(ctx, w, h, c, "Engineering");
-  const sys = [["POWER PLANT", 0.82], ["M-DRIVE", 0.35], ["J-DRIVE", 0.05], ["SENSORS", 0.6], ["LIFE SUPPORT", 0.9]] as const;
   ctx.font = "22px Consolas, monospace";
-  sys.forEach(([name, v], i) => {
+  facts.bars.forEach(([name, v], i) => {
     const y = 110 + i * 48;
-    const val = Math.max(0, Math.min(1, v + Math.sin(t * 1.3 + i) * 0.03));
+    const val = Math.max(0, Math.min(1, v + (v > 0 ? Math.sin(t * 1.3 + i) * 0.01 : 0)));
     ctx.fillStyle = c;
     ctx.fillText(name, 30, y + 18);
     ctx.globalAlpha = 0.25;

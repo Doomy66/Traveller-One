@@ -4,8 +4,8 @@
 import { kmBetween } from "../shared/distance";
 import { identified } from "../shared/sensing";
 import type { GameState } from "../shared/game";
-import { targetAt, areaRel } from "../shared/missions";
-import { running, areaCentre, rivalOf, areaKm, MISSION_COLOUR } from "../shared/missionplay";
+import { areaRel } from "../shared/missions";
+import { contactsKey, running, areaCentre, rivalOf, areaKm, MISSION_COLOUR } from "../shared/missionplay";
 import { S } from "./session";
 import { V } from "./view";
 import { clockHours } from "../shared/calendar";
@@ -22,14 +22,6 @@ import { trackEnd, trackState, type Vec } from "../shared/track";
 import { whenOf, later, now } from "../shared/gameclock";
 import { pickOnMap, type SystemViewOptions } from "./systemview";
 import type { Chart } from "./courses";
-
-/** What changes the missions' contacts (missionplay.ts): kept in the traffic cache's key, so a find or a stop shows at once. */
-function missionKey(g: GameState): string {
-  const h = clockHours(g);
-  return running(g).map((p) => { const m = p.mission, at = m.target ? targetAt(m.target, h) : null;
-    return [p.id, m.rescue?.sweeps, m.rescue?.found?.h, m.rescue?.crewed?.length, m.rescue?.rival?.covered.length, m.rescue?.rival?.gone, m.target?.taken, m.target?.destroyed, at?.stop, at?.inJump].join(","); }).join(";")
-    + `|${(g.ship.derelicts ?? []).map((d) => `${d.id}${d.place ? "p" : ""}${d.repairable ? "r" : ""}`).join(",")}`;
-}
 
 /** What the map shows besides the bodies: the ships about, search areas, sites, what has been scanned, and the courses. */
 /**
@@ -52,7 +44,7 @@ export function corsairRow(at: string, bodies: readonly Body[], here: boolean): 
 const pilotKeep = (g: GameState): string => `pilot|${g.at}`;
 
 /** A body picked elsewhere (the Sensors Planet tab's list) picked on Piloting's map too: its panel up there next time. */
-export const pickForPiloting = (g: GameState, body: string): void => pickOnMap(pilotKeep(g), body);
+export const pickForPiloting = (g: GameState, body: string): void => { pickOnMap(pilotKeep(g), body); V.sensorsTarget = V.pilotContact = null; };
 
 export function mapOptions(c: Chart): Omit<SystemViewOptions, "onSelect"> {
   const { u, g, shipNow, here, system, bodies } = c;
@@ -61,7 +53,7 @@ export function mapOptions(c: Chart): Omit<SystemViewOptions, "onSelect"> {
   const contactsNow = () => {
     // The clock as it is now (a trip's fast-forward moves it): the watch's ships, each where it has got to.
     const gNow = now(S.game!), hr = clockHours(gNow);
-    const key = `${gNow.at}|${Math.floor(hr / 6)}|${missionKey(gNow)}`;
+    const key = contactsKey(gNow, hr);
     if (key !== shownWatch) { shownWatch = key; contacts = contactsIn(u, here, bodies, gNow); }
     return contacts.map((c) => {
       const p = contactPosition(c, (l) => positionOf(l, system, bodies), hr);
@@ -78,7 +70,7 @@ export function mapOptions(c: Chart): Omit<SystemViewOptions, "onSelect"> {
   return { ship: shipNow, contacts: contactsNow, keep: pilotKeep(g), areas: areasNow, ...knownMarks(here.at, bodies),
     sites: () => sitesOnMap(S.game!, bodies),
     fields: () => fieldsOnMap(S.game!, bodies, S.game!.ship.trip ? null : shipPlace(S.game!.ship.loc, system, bodies)),
-    contact: V.pilotContact ?? (g.ship.target?.at === g.at ? g.ship.target.id : null),
+    contact: V.pilotContact, chased: g.ship.target?.at === g.at ? g.ship.target.id : null,
     courses: () => {
       const gNow = S.game!, tg = gNow.ship.target;
       if (!tg || tg.at !== gNow.at) return [];

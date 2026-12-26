@@ -23,9 +23,10 @@ import { readSettings, paceMs } from "./settings";
 import { lapseOffers } from "./patrons";
 import { hereOf } from "./whereabouts";
 import { jumpFuel, jumpRange } from "./route";
-import { addTask } from "./tasks";
-import { clockUp } from "./gameclock";
-import { logDate } from "./shiplog";
+import { addTask, fromNow } from "./tasks";
+import { clockUp, now } from "./gameclock";
+import { logDate, logged } from "./shiplog";
+import { withHud } from "./hudlines";
 import { startJump, cancelTasks } from "./fastforward";
 
 /** The longest week a jump on time takes (148 + 6D hours). */
@@ -201,13 +202,23 @@ export function jumpConditions(g: GameState, used: number): { dms: { label: stri
 }
 
 /**
+ * Why nobody can start a jump now, whatever the drive says, or null: something waits on the captain that can't be
+ * answered from Jump Space, where the clock would stand still for it for good.
+ */
+export function jumpBlock(g: GameState): string | null {
+  return g.ship.event ? "Something is waiting for your answer (Piloting)" : g.ship.raid ? "Not with a fight on foot under way (Sensors)" : g.ship.court ? "The court must be heard first (Piloting)" : null;
+}
+
+/**
  * Jump now, from here to the next system, aimed at a body there. The rolls are made now; where the
  * ship comes out is decided, and seen a week later.
  */
 export function engageJump(g: GameState, crew: readonly CrewMember[], u: Universe, here: World, next: World, aim: string,
   hurry: { extra?: { label: string; dm: number }[]; shadow?: 0 | 1 | 2 } = {}): GameState {
-  // The tanks as they are this moment (the idle clock has been refining).
-  const gNow = clockUp(g);
+  // The tanks as they are this moment (the idle clock has been refining); work under way (jumping out of a fight) goes on
+  // from now, its hours so far in the date.
+  const work = g.ship.trip ? undefined : g.ship.busy, at = now(g);
+  const gNow = work ? { ...at, ship: { ...at.ship, busy: fromNow(work) } } : clockUp(g);
   const used = jumpFuel(parsecs(here, next));
   const { dms, pure, unrefined } = jumpConditions(gNow, used);
   // The plot's Effect goes on to the jump as a task chain DM (CRB p157).
@@ -254,6 +265,8 @@ export function plotTo(g0: GameState, crew: readonly CrewMember[], u: Universe, 
   const plot = { to: next.at, dest, target: aim, ok: p.ok, check: p.text, effect: p.effect };
   const a = aimNameOf(u, next, aim, g.date), where = `${next.name}${a ? `, ${a}` : ""}`;
   // On the way somewhere it is done on the way; otherwise it takes 1D x 10 minutes (5 to 65), in real time.
-  return g.ship.trip ? { ...g, ship: { ...g.ship, plot } }
-    : addTask(g, { kind: "plot", label: `Plotting the jump to ${where}`, hours: p.minutes / 60, plot, onTheWay: true, log: `${logDate(g)} ${p.who} plotted the jump to ${where}: ${p.ok ? "a good plot" : "the plot is bad"}.` });
+  const line = `${p.who} plotted the jump to ${where}: ${p.ok ? "a good plot" : "the plot is bad"}.`;
+  const said = (s: GameState) => (p.ok ? s : withHud(s, [{ alert: line }]));
+  return g.ship.trip ? said({ ...g, ship: { ...g.ship, plot, log: logged(g, line) } })
+    : addTask(g, { kind: "plot", label: `Plotting the jump to ${where}`, hours: p.minutes / 60, plot, onTheWay: true, ...(p.ok ? {} : { hud: true, alert: true }), log: `${logDate(g)} ${line}` });
 }

@@ -70,13 +70,16 @@ export function sensors(): () => void {
   view.append(sheet);
   // A handler that writes the game has the station drawn afresh at once (onGame); its own showSheet and showSide after
   // that would draw on this, the old one, and repoint planetview's map controls at a map no longer on the page.
+  let drawnSheet: typeof V.sensorsSheet | null = null;
   const showSheet = () => {
     if (!outer.isConnected) return;
+    // Another tab's page cleared first: the traffic is only written where it has changed since it was last drawn.
+    if (drawnSheet !== V.sensorsSheet) { writeLive(sheet, ""); drawnSheet = V.sensorsSheet; }
     sheet.hidden = V.sensorsSheet === "plot" || V.sensorsSheet === "port";
     const canvas = view.querySelector<HTMLCanvasElement>("canvas.rangeplot");
     if (canvas) canvas.style.visibility = V.sensorsSheet !== "plot" ? "hidden" : "";
     showPort(view, u);
-    if (V.sensorsSheet === "traffic") sheet.innerHTML = S.game!.ship.jump ? `<p class="note">In Jump Space: nothing to see.</p>` : trafficHtml(u, here, S.game!);
+    if (V.sensorsSheet === "traffic") writeLive(sheet, S.game!.ship.jump ? `<p class="note">In Jump Space: nothing to see.</p>` : trafficHtml(u, here, S.game!));
     // A practice fight on foot, once begun, has the sheet to itself until it is ended.
     const onDeck = V.sensorsSheet === "training" && groundOn();
     sheet.classList.toggle("on-deck", onDeck);

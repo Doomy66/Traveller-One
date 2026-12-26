@@ -9,7 +9,7 @@
  */
 import type { Roll } from "../combat/engine";
 import { totalDM } from "../skills";
-import { able, act, blowDMs, blowWith, burdens, check, fighter, inOrder, look, opened, say, setDown, shotDMs, skillDMs, takeUp, unaware, type Fight, type Fighter, type Ground, type Order } from "./fight";
+import { able, act, blowDMs, blowWith, burdens, check, fighter, inOrder, letFall, look, opened, say, setDown, shotDMs, skillDMs, takeUp, unaware, type Fight, type Fighter, type Ground, type Order } from "./fight";
 import { above, inAir, under } from "./field";
 import { weaponOf, type Carried, type Dice } from "./kit";
 import { beside, line, metres, waysFrom, wayTo } from "./sight";
@@ -119,9 +119,16 @@ function begin(g: Ground, knows: readonly string[], lead?: string): void {
 export function strikeFirst(g: Ground): void { say(g, "We strike first.", g.s.fighters.filter((f) => f.team === 0)); begin(g, []); if (g.s.calm) g.s.calm.bold = true; }
 /** Whether anybody of theirs still living knows it was us; and whether the place as a whole does. */
 export const roused = (s: Fight): boolean => !s.quiet && !s.calm && s.round > 0;
-export const seenBy = (s: Fight): boolean => roused(s) || !!(s.quiet ?? s.calm)?.saw?.some((id) => s.fighters.some((f) => f.id === id && f.down !== "dead"));
+export const seenBy = (s: Fight): boolean => (roused(s) && s.fighters.some((f) => f.team === 1 && f.down !== "dead")) || !!(s.quiet ?? s.calm)?.saw?.some((id) => s.fighters.some((f) => f.id === id && f.down !== "dead"));
 /** Six-second steps so far, in turns or not. */
 export const spent = (s: Fight): number => Math.max(s.round, (s.quiet ?? s.calm)?.tick ?? 0, 1);
+/** How near the way in, by foot, counts as back at it, m. */
+const HOME = 12;
+/** Whether all of ours still about are back by the way in. */
+export function allHome(g: Ground): boolean {
+  const { s, field } = g, near = waysFrom(field, s, s.exits[0]!, { through: true, most: HOME }).cost;
+  return s.fighters.every((f) => f.team !== 0 || !!f.down || near.has(under(field, f.at)));
+}
 /** We could slip away now with nobody after us; and with nothing done that anybody would find. */
 export const unseen = (s: Fight): boolean => !!s.quiet && s.over === undefined;
 export const untouched = (s: Fight): boolean => unseen(s) && !s.round && !s.fetch?.by;
@@ -164,6 +171,8 @@ function settled(g: Ground): boolean {
 /** No more turns: nobody of theirs who knew is left standing. */
 function hush(g: Ground): void {
   const { s } = g, { unaware: _none, bold: _bold, ...q } = s.calm!;
+  // Whoever had what we came for, down in the round it went quiet: it lies there, for another of us.
+  if (s.fetch) letFall(g);
   s.quiet = { ...q, tick: q.tick + 1 }; delete s.calm; delete s.ambush;
   s.now = null; s.queue = []; s.waiting = []; s.known[1] = {}; s.noise[1] = []; s.plans[1] = null;
   for (const f of s.fighters) { delete f.ghost; delete f.watch; delete f.waited; delete f.grip; delete f.aim; delete f.forgo; f.big = false; f.small = 0; f.stride = 0; f.moved = 0; if (f.team === 1 && f.down === "out") f.tied = true; }
@@ -171,15 +180,19 @@ function hush(g: Ground): void {
   say(g, "Nobody else has noticed.", s.fighters.filter((f) => f.team === 0));
 }
 
+/** The shots that make a noise, unless there is a suppressor on; a stunner makes none (hushed). */
+const GUNS: ReadonlySet<string> = new Set(["laser", "plasma", "slug", "pellets", "rocket"]);
 /** An order carried out (fight.ts act), and who of those who knew nothing sees or hears it, or is told. */
 export function play(g: Ground, o: Order): string | null {
   const { field, s } = g, f = fighter(g, s.now);
   if (!s.calm || !f) return act(g, o);
   const round = s.round, gun = f.kit.arms[f.hand], held = f.grip, attack = o.do === "shoot" || o.do === "strike" || o.do === "grapple" || o.do === "grenade", told = o.do === "call" ? reached(g, f) : [];
-  const loud = (o.do === "shoot" && !hushed(gun)) || (o.do === "grenade" && !weaponOf(o.id).cloud), no = act(g, o);
+  const loud = (o.do === "shoot" && !hushed(gun)) || (o.do === "grenade" && !weaponOf(o.id).cloud), lines = s.log.length, no = act(g, o);
+  // Somebody waiting for it may have fired (fight.ts challenge), on either side.
+  const shots = s.log.slice(lines).some((l) => l.fx && GUNS.has(l.fx.how) && !l.fx.hush);
   if (no || s.over !== undefined || !s.calm) return no;
   const by = s.round === round ? f : null;
-  if (loud) learn(g, s.calm.unaware!, by); else if (told.length) learn(g, told, by);
+  if (loud || shots) learn(g, s.calm.unaware!, by); else if (told.length) learn(g, told, by);
   else if (attack) {
     const at = "at" in o ? [held ?? o.at, ...(o.do === "shoot" ? o.also ?? [] : [])].flatMap((id) => fighter(g, id) ?? []) : [], near = waysFrom(field, s, under(field, f.at), { most: SCUFFLE }).cost, there = at.map((t) => waysFrom(field, s, under(field, t.at), { most: SCUFFLE }).cost);
     learn(g, [...at.filter((t) => t.team === 1).map((t) => t.id), ...watching(g).filter((e) => [f, ...at].some((x) => x !== e && !!line(field, s, e.at, x.at)) || [near, ...there].some((c) => c.has(e.at))).map((e) => e.id)], by);
@@ -264,7 +277,7 @@ export function creep(g: Ground, to: number, who: readonly string[], dark?: Read
   for (const [party, goal] of [[going.filter((f) => !inAir(field, f.at)), under(field, to)], [going.filter((f) => inAir(field, f.at)), above(field, under(field, to))]] as const) {
     if (!party.length || goal < 0) continue;
     const ways = waysFrom(field, s, goal, { through: true, ...(dark ? { shut: dark } : {}) });
-    const spots = [...ways.cost].filter(([i]) => !held.has(i)).sort((a, b) => a[1] - b[1]).slice(0, party.length).map(([i]) => i), free = new Set(spots.filter((i) => !party.some((f) => f.at === i)));
+    const spots = [...ways.cost].filter(([i]) => !held.has(i) && !field.squares[i]!.thing?.solid).sort((a, b) => a[1] - b[1]).slice(0, party.length).map(([i]) => i), free = new Set(spots.filter((i) => !party.some((f) => f.at === i)));
     for (const f of party.filter((x) => !spots.includes(x.at)).sort((a, b) => (ways.cost.get(a.at) ?? 1e9) - (ways.cost.get(b.at) ?? 1e9))) {
       const spot = [...free][0];
       if (spot === undefined) break;

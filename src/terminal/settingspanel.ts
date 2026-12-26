@@ -12,7 +12,7 @@ import { aboutHtml, aboutWire } from "./about";
 import { show, content } from "./shell";
 import { poolFunds, payday } from "../shared/tick";
 import { showPay } from "./header";
-import { crewPart, withSharesPooled, SHARE_CR } from "../shared/funds";
+import { crewPart, crewPooledShares, withSharesPooled, SHARE_CR } from "../shared/funds";
 import { mortgageState } from "../shared/mortgage";
 import { cr, plural } from "../shared/text";
 import { sampleSound } from "./groundsound";
@@ -39,7 +39,7 @@ function unpoolSure(key: "poolShipShares" | "poolCredits"): boolean {
     const out = Math.round(crewPart(g) * g.ship.credits);
     return out <= 0 || confirm(`Stop pooling the crew's credits?\n\nEach of them takes their part of the ship's account back: ${cr(out)} in all.`);
   }
-  const n = mortgageState(g).shares;
+  const n = crewPooledShares(g);
   return !n || confirm(`Stop pooling the crew's ship shares?\n\nTheir ${plural(n, "share")} no longer count${n === 1 ? "s" : ""} against the mortgage, and the payments go up.`);
 }
 

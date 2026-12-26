@@ -5,7 +5,7 @@ import { cr, signed, esc, andList, partyText, possessive, plural } from "../shar
 import { repairable, critEffect, thrustNow, type CombatState } from "../shared/combat/engine";
 import { LOCATIONS, LOCATION_NAME } from "../shared/combat/ships";
 import { body, buyLabel, updateBuyLabel, sidePanel, onButton } from "./html";
-import { chance, maintState, hullLost, upkeepCost, maintenanceCost, overhaulCost, lifeSupportCost, jumpDriveWorks, powerNow, jumpPowerNeed, jumpPowerShort, unpowered, replaceCost, replaceDays, repairerText, repairChance, repairerFor, hullTeam, hullHours, repairDM, sparesFree, yardRepairQuote, SPARES_PRICE, SPARES_RESALE, payMaintenance, overhaul, sellSpares, buySpares, yardRepair, replaceAtYard, repair, repairHull } from "../shared/upkeep";
+import { FAULT_NAME, chance, maintState, hullLost, upkeepCost, maintenanceCost, overhaulCost, lifeSupportCost, jumpDriveWorks, powerNow, jumpPowerNeed, jumpPowerShort, unpowered, replaceCost, replaceDays, repairerText, repairChance, repairerFor, hullTeam, hullHours, repairDM, sparesFree, yardRepairQuote, SPARES_PRICE, SPARES_RESALE, payMaintenance, overhaul, sellSpares, buySpares, yardRepair, replaceAtYard, repair, repairHull } from "../shared/upkeep";
 import { S } from "./session";
 import { hereOf } from "../shared/whereabouts";
 import { fuelHere, servicesHere } from "../shared/services";
@@ -110,7 +110,7 @@ export function engineering(): () => void {
   const pay = payrollOf(S.crew);
   const moving = !!(g.ship.trip || g.ship.jump);
   /** Whether a fault (or the hull) is being worked on now. */
-  const working = (id: string) => (g.ship.busy?.tasks ?? []).some((t) => (id === "hull" ? t.kind === "patch" : t.repairing === id));
+  const working = (id: string) => (g.ship.busy?.tasks ?? []).some((t) => (id === "hull" ? t.kind === "patch" || (t.kind === "yardRepair" && !!t.condition) : t.repairing === id || !!t.fixFaults?.includes(id)));
   const { system, names } = systemOfWorld(u, here, g.date);
   const bodies = bodiesFor(system, names, here);
   const at = bodyAt(g.ship.loc, bodies);
@@ -176,8 +176,8 @@ export function engineering(): () => void {
     ${faults.length || lost ? `<table class="faults">
       ${faults.map((f) => { return f.destroyed
         ? `<tr><td class="loss">${esc(f.text)}<span class="m">since ${f.since}</span></td>
-        <td>A shipyard (class A or B): ${f.replaceCost ? paidText(replaceCost(g, f), freeYard) : "price on asking"}, ${plural(replaceDays(f, worldTL(here.uwp ?? "")), "day")}<span class="m">after the yard's other work</span>${!yard && f.kind === "jdrive" ? `<span class="m">No shipyard here: out in space, the SOS at Piloting brings a tow to one.</span>` : ""}</td>
-        <td class="num"><button type="button" class="small" data-replace="${f.id}" ${!yard ? `disabled title="Only at a shipyard"` : working(f.id) ? `disabled title="Ordered: under way or waiting its turn"` : g.ship.credits < replaceCost(g, f) ? `disabled title="Not enough credits"` : ""}>Replace</button></td></tr>`
+        <td>A shipyard (class A or B): ${f.replaceCost ? paidText(replaceCost(g, f, surYard), freeYard) : "price on asking"}, ${plural(replaceDays(f, worldTL(here.uwp ?? "")), "day")}<span class="m">after the yard's other work</span>${!yard && f.kind === "jdrive" ? `<span class="m">No shipyard here: out in space, the SOS at Piloting brings a tow to one.</span>` : ""}</td>
+        <td class="num"><button type="button" class="small" data-replace="${f.id}" ${!yard ? `disabled title="Only at a shipyard"` : working(f.id) ? `disabled title="Ordered: under way or waiting its turn"` : !f.replaceCost ? `disabled title="No yard can price it"` : g.ship.credits < replaceCost(g, f, surYard) ? `disabled title="Not enough credits"` : ""}>Replace</button></td></tr>`
         : `<tr><td class="loss">${esc(f.text)}<span class="m">since ${f.since}${(f.severity ?? 1) > 1 ? ` · Severity ${f.severity}` : ""}</span></td>
         <td>${esc(repairerText(g, S.crew, f.kind))} vs 8+${oddsText(g, repairChance(g, S.crew, f))}</td>
         <td class="num"><button type="button" class="small" data-repair="${f.id}" ${moving ? `disabled title="Not while under way"` : working(f.id) ? `disabled title="Being worked on"` : repairChance(g, S.crew, f) === 0 ? `disabled title="${NO_SPARES}"` : ""}>Repair</button></td></tr>`; }).join("")}
@@ -265,7 +265,7 @@ export function engineering(): () => void {
   wireRefit(b, here);
   // Held for trial, the ship is in the law's hands: the yard won't touch her (tasks.ts courtFirst).
   const court = courtFirst(g);
-  if (court) for (const x of b.querySelectorAll<HTMLButtonElement>("#yardrepair, #overhaul, #buyspares, #yardher, [data-replace]")) { x.disabled = true; x.title = court; }
+  if (court) for (const x of b.querySelectorAll<HTMLButtonElement>("#yardrepair, #overhaul, #buyspares, #sellspares, #yardher, #buyexpert, [data-replace], [data-software]")) { x.disabled = true; x.title = court; }
   // Expert software: the price and whether it can be had, for the skill and level picked.
   const expSkill = b.querySelector<HTMLSelectElement>("#expskill"), expLevel = b.querySelector<HTMLSelectElement>("#explevel");
   const expOffer = () => expertOffers(S.game!, worldTL(here.uwp ?? ""), sur).find((o) => o.skill === expSkill!.value && o.level === Number(expLevel!.value));
@@ -273,7 +273,7 @@ export function engineering(): () => void {
     const o = expOffer(), btn = b.querySelector<HTMLButtonElement>("#buyexpert")!, why = b.querySelector<HTMLElement>("#expwhy")!;
     if (!o) return;
     btn.textContent = o.owned ? "Owned" : `Buy for ${cr(o.cost)}`;
-    btn.disabled = !!o.why;
+    btn.disabled = !!o.why || !!court;
     why.textContent = o.why ?? `TL${o.tl}, bandwidth ${o.bandwidth}: ${expertDoes(o.skill, o.level)}`;
   };
   if (expSkill && expLevel) {
@@ -337,7 +337,9 @@ ${paidText(q.cost, freeYard)}, and ${hoursText(q.hours)} in the yard.`)) return;
 ${cr(o.cost)}.${(() => { const off = stoppedBy(S.game!, o.pkg, o.level); return off.length ? ` The computer hasn't the room for everything: ${andList(off)} will stop running.` : ""; })()}`)) return;
       written(buySoftware(S.game!, pkg as ForSale, Number(level), worldTL(here.uwp ?? ""), sur));
     } else if (el.dataset.replace) {
-      written(replaceAtYard(S.game!, el.dataset.replace, worldTL(here.uwp ?? "")));
+      const f = (S.game!.ship.faults ?? []).find((x) => x.id === el.dataset.replace), days = f && replaceDays(f, worldTL(here.uwp ?? ""));
+      if (!f || !confirm(`Have the yard fit a new ${FAULT_NAME[f.kind]}?\n\n${paidText(replaceCost(S.game!, f, surYard), freeYard)}, and ${plural(days!, "day")} in the yard.`)) return;
+      written(replaceAtYard(S.game!, el.dataset.replace, worldTL(here.uwp ?? ""), surYard));
     } else if (el.dataset.repair) {
       // Short of spares, say so before the time is spent.
       const f = (S.game!.ship.faults ?? []).find((x) => x.id === el.dataset.repair);

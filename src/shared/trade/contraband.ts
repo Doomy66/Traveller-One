@@ -52,6 +52,7 @@
  *   life or death end the game. The lenient setting caps sentences at a fine
  *   or exile.
  */
+import { type ShipState } from "../shipstate";
 import { patronOf, withPatron } from "../byid";
 import { tonsOf } from "./cargo";
 import { andList, cap, possessive, signed, cr, plural } from "../text";
@@ -66,7 +67,7 @@ import { withHud } from "../hudlines";
 import { later, now } from "../gameclock";
 import { atBaseStation, atStarport, hasNavalBase, portSecurityOf } from "../bases";
 import { GOODS, PURCHASE_PCT, SALE_PCT, pctFor, SUPPLIER_BROKER, banOf, type Good } from "./tables";
-import { buyLot, nearestPaying, dmFor, codesOf, canTrade, crewBroker, cargoTons, prospectFrom, resaleBlock, shutAway, stolenBlock, type Dealer, type Offer, type Prospect } from "./market";
+import { buyLot, nearestPaying, dmFor, codesOf, canTrade, crewDealerAt, cargoTons, prospectFrom, resaleBlock, shutAway, stolenBlock, type Dealer, type Offer, type Prospect } from "./market";
 import { SHIP } from "../ship";
 import { reachOf } from "../route";
 import { spanD, hoursText } from "../rules";
@@ -132,7 +133,8 @@ export function stow(g: GameState, w: World, index: number, to: Stowed): GameSta
   hold.splice(index, 1, moved, ...(left > 0 ? [{ ...lot, tons: left }] : []));
   // Back with the rest of the same lot where it went (bought together, at one price), as one lot again.
   const same = (a: Lot, b: Lot) => a !== b && a.kind === "goods" && b.kind === "goods" && a.d66 === b.d66 && a.paid === b.paid && a.from === b.from
-    && a.bought === b.bought && !!a.stolen === !!b.stolen && a.raid === b.raid && stowedOf(a) === stowedOf(b);
+    && a.bought === b.bought && !!a.stolen === !!b.stolen && a.raid === b.raid && stowedOf(a) === stowedOf(b)
+    && a.mission === b.mission && a.marque === b.marque && a.port === b.port && a.mined === b.mined;
   const twin = hold.findIndex((x) => same(x, moved));
   if (twin >= 0) {
     const t = hold[twin] as Extract<Lot, { kind: "goods" }>;
@@ -189,8 +191,13 @@ export function streetwise(crew: readonly CrewMember[]): Hand {
 export function contactAt(g: GameState, w: World): GameState["ship"]["blackMarket"] {
   // At a corsair base the black market is open at once (corsair.ts, the user's rule): our broker deals.
   if (g.at === w.at && atCorsairBase(g)) return { at: w.at, via: "crew", found: true, who: "the corsair base" };
-  const c = g.ship.blackMarket;
-  return c && c.at === w.at && (!c.until || dayOf(c.until) >= dayOf(g.date)) ? c : undefined;
+  return [g.ship.blackMarket, ...(g.ship.blackElsewhere ?? [])].find((c) => c && c.at === w.at && (!c.until || dayOf(c.until) >= dayOf(g.date)));
+}
+
+/** The contacts we keep at other worlds, as we look for one at `w`. */
+function keptElsewhere(g: GameState, w: World): Pick<ShipState, "blackElsewhere"> {
+  const today = dayOf(now(g).date);
+  return { blackElsewhere: [g.ship.blackMarket, ...(g.ship.blackElsewhere ?? [])].flatMap((c) => (c?.found && c.until && c.at !== w.at && dayOf(c.until) >= today ? [c] : [])) };
 }
 
 /** Still finding one: asking around, or meeting the fixer. */
@@ -251,7 +258,7 @@ export function lookForSupplier(g: GameState, w: World, crew: readonly CrewMembe
   const who = finder ? finder.m.name : andList(names2);
   const rolls = tries.map((t) => `${tries.length > 1 ? `${t.m.name} ` : ""}${t.total}`).join(", ");
   const kept = { ...(g.ship.supplierTries ?? {}), [triesKey(g, w)]: supplierTries(g, w) + tries.length };
-  return addTask({ ...g, ship: { ...g.ship, supplierTries: kept, blackMarket: { at: w.at, via: "crew", found: !!finder, who, ...(finder ? { until: addDays(t0.date, 28) } : {}) } } }, {
+  return addTask({ ...g, ship: { ...g.ship, supplierTries: kept, ...keptElsewhere(g, w), blackMarket: { at: w.at, via: "crew", found: !!finder, who, ...(finder ? { until: addDays(t0.date, 28) } : {}) } } }, {
     kind: "blackMarket", label: LOOKING, hours: days * 24,
     log: finder ? `${end} ${who} found a black-market supplier at ${w.name} after ${hoursText(days * 24)} asking around (Streetwise ${rolls}; 8 needed).`
       : `${end} ${who} asked around ${w.name} for ${hoursText(days * 24)} and found no black market (Streetwise ${rolls}; 8 needed).`,
@@ -269,7 +276,7 @@ export function hireFixer(g: GameState, w: World): GameState | string {
   if (!hasBlackMarket(w)) return `${w.name} has no black market.`;
   if (finding(g)) return "Someone is already finding one.";
   const f = fixerAt(w, periodOf(g.date));
-  return addTask({ ...g, ship: { ...g.ship, blackMarket: { at: w.at, via: "fixer", found: true, who: "the fixer", skill: f.skill, until: addDays(now(g).date, 28), ...(f.informer ? { informer: true } : {}) } } },
+  return addTask({ ...g, ship: { ...g.ship, ...keptElsewhere(g, w), blackMarket: { at: w.at, via: "fixer", found: true, who: "the fixer", skill: f.skill, until: addDays(now(g).date, 28), ...(f.informer ? { informer: true } : {}) } } },
     { kind: "fixer", label: MEETING, hours: spanD(1), log: `${logDate(g)} Hired a fixer at ${w.name} (Streetwise ${f.skill}): the black market is open to us, at 20% of every deal.` });
 }
 
@@ -277,7 +284,7 @@ export function hireFixer(g: GameState, w: World): GameState | string {
 export function blackDealer(g: GameState, w: World, crew: readonly CrewMember[]): Dealer {
   const c = contactAt(g, w);
   if (c?.via === "fixer") return { name: `the fixer (Streetwise ${c.skill ?? 0})`, dm: (c.skill ?? 0) + FIXER.dm, cut: FIXER.cut };
-  return crewBroker(crew);
+  return crewDealerAt(g, w, crew);
 }
 
 // ---- The black market ------------------------------------------------------------
@@ -717,16 +724,17 @@ function missedText(g: GameState, w: World, found: readonly Lot[]): string {
 
 /** Leaving port with an informer's fixer behind: the port police search the ship first (DM+2). Null if nobody informed. */
 export function departureLaw(g: GameState, u: Universe): GameState | null {
-  const c = g.ship.blackMarket, w = u.byHex.get(g.at);
-  if (!c?.informer || c.at !== g.at || !w || !portSecurityOf(w).force) return null;
+  const w = u.byHex.get(g.at), c = w && contactAt(g, w);
+  if (!w || !c?.informer || !portSecurityOf(w).force) return null;
   const d = dice(g.at, g.date, g.hour.toFixed(3), "informer");
   const renown = renownAt(g, u, w);
   const r = search(g, w, SEARCH.informer + portSecurityOf(w).searchDM + tighter(g, w) - renown, d);
-  const g2: GameState = { ...g, ship: { ...g.ship, blackMarket: undefined } };
+  const without = (s: ShipState): ShipState => ({ ...s, blackMarket: s.blackMarket === c ? undefined : s.blackMarket, blackElsewhere: s.blackElsewhere?.filter((x) => x !== c) });
+  const g2: GameState = { ...g, ship: without(g.ship) };
   if (!r.found) return { ...g2, ship: { ...g2.ship, log: logged(g, `The port police searched the ship as we made ready to leave: someone tipped them off. They ${r.text}.`) } };
   // They found something: an Admiral's favour calls it off, under the standing order (favours.ts).
   const off = callOff(g, w, "the port police search on our fixer's tip-off, called off as we made ready to leave");
-  if (off) return { ...off, ship: { ...off.ship, blackMarket: undefined } };
+  if (off) return { ...off, ship: without(off.ship) };
   const cc = courtCase(g, w, "Tipped off by our fixer, the port police searched the ship as it made ready to leave", d, r.lots, renown);
   return arrest(g2, cc, `The port police, tipped off by our fixer, searched the ship as we made ready to leave and found ${cc.court.what}: seized, and the case goes before ${possessive(w.name)} court.${missedText(g, w, r.lots)}`);
 }
@@ -888,9 +896,9 @@ export function quash(g: GameState, u: Universe): GameState | string {
 // worse), the official reports the attempt: the bribe is gone and a ship of our description is on the lists.
 
 /** Who does the bribing from the crew: the best at Persuade (INT or SOC), their DM, and what it is made of ("Fenus Ashham: Persuade 2, SOC +1 (+3)"). */
-export function briber(crew: readonly CrewMember[]): { name: string; dm: number; text: string } {
-  const p = handFor(crew, "Persuade", ["INT", "SOC"]);
-  return p ? { name: p.name, dm: p.dm, text: p.text } : { name: "Nobody", dm: -3, text: "nobody aboard (−3)" };
+export function briber(g: GameState, crew: readonly CrewMember[]): { name: string; dm: number; text: string } {
+  const p = handFor(crew, "Persuade", ["INT", "SOC"]), pay = moraleDM(g);
+  return p ? { name: p.name, dm: p.dm + pay, text: `${p.text}${pay ? `, pay owed ${signed(pay)}` : ""}` } : { name: "Nobody", dm: -3, text: "nobody aboard (−3)" };
 }
 
 /** The hired fixer, if there is one here, as a briber: Streetwise and +2 for knowing who's who; they take their 20% on top. */
@@ -904,7 +912,7 @@ export function fixerBriber(g: GameState, w: World): { name: string; dm: number;
 /** Who talks to the official: the crew's best, or the fixer if asked for (and hired). The fixer's cut goes on the price. */
 function talker(g: GameState, w: World, crew: readonly CrewMember[], viaFixer: boolean): { name: string; dm: number; cut: number; skill: string } {
   const f = viaFixer ? fixerBriber(g, w) : null;
-  return f ? { name: f.name, dm: f.dm, cut: FIXER.cut, skill: "Streetwise" } : { ...briber(crew), cut: 0, skill: "Persuade" };
+  return f ? { name: f.name, dm: f.dm, cut: FIXER.cut, skill: "Streetwise" } : { ...briber(g, crew), cut: 0, skill: "Persuade" };
 }
 
 /** The Law Level's DM on a bribe: the stricter the world, the warier its officials. */
@@ -1064,12 +1072,13 @@ export function arrangePolice(g: GameState, w: World, crew: readonly CrewMember[
   const b = talker(g, w, crew, viaFixer), cost = Math.round(policeCost(w) * (1 + b.cut));
   const short = cantAfford(g, cost);
   if (short) return short;
-  const d = dice(w.at, g.date, g.hour.toFixed(3), "police");
+  // As of now: the stored hour stands still while a long job runs, and every try rolled the same.
+  const t = now(g), d = dice(w.at, t.date, t.hour.toFixed(3), "police");
   const roll = d.roll(2), total = roll + b.dm + bribeLawDM(w), effect = total - 8;
   const auth = authorityOf(w);
   let next: GameState, line: string;
   if (effect >= 0) {
-    const until = addDays(g.date, ARRANGED_DAYS);
+    const until = addDays(t.date, ARRANGED_DAYS);
     next = { ...g, ship: { ...g.ship, credits: g.ship.credits - cost, books: booked(g.ship, "law", -cost), arranged: { ...(g.ship.arranged ?? {}), [w.at]: until } } };
     line = `${logDate(g)} For ${cr(cost)}, ${possessive(w.name)} port police will wave us through until ${until}: no checks, no searches, whatever the lists say (${possessive(b.name)} ${b.skill}, ${total}).`;
   } else if (effect <= -6) {

@@ -28,7 +28,7 @@
  * The 2022 books say nothing of laying a ship up, so all of this is house rule beside the book's berthing (p154).
  */
 import { livingCrew } from "./crewstore";
-import { cr, possessive, plural } from "./text";
+import { andList, cr, possessive, plural } from "./text";
 import type { Vessel } from "./shipstate";
 import { type GameState, type ShipState } from "./game";
 import type { Location } from "./travel";
@@ -56,7 +56,7 @@ export const LAY_UP_DAYS = 28;
 
 /** A ship's own part of the record (shipstate.ts Vessel), every field of it: it stays with her when she is laid up. */
 const VESSEL_KEYS = Object.keys({
-  fuel: 1, unrefined: 1, hold: 1, spares: 1, crewInHold: 1, condition: 1, faults: 1, quirks: 1, maintDue: 1, maintRolled: 1, lastOverhaul: 1,
+  fuel: 1, unrefined: 1, hold: 1, spares: 1, crewInHold: 1, condition: 1, faults: 1, dronesLost: 1, quirks: 1, maintDue: 1, maintRolled: 1, lastOverhaul: 1,
   price: 1, refitValue: 1, extraShares: 1, paidShares: 1, pirateName: 1, laws: 1, tradedAt: 1, paxRep: 1,
 } satisfies Record<keyof Vessel, 1>) as (keyof Vessel)[];
 
@@ -296,11 +296,18 @@ export function noSale(g: GameState, id: string): string | null {
   return g.ship.credits + s.net < 0 ? `She fetches ${cr(s.value)} and ${cr(s.owed)} is owed on her: the account is ${cr(-(g.ship.credits + s.net))} short.` : null;
 }
 
+/** What goes with a laid-up ship sold as she lies, in words: her hold and spare parts; "" if she is empty. */
+export function leftAboard(g: GameState, id: string): string {
+  const v = laidUpShip(g, id)?.vessel;
+  if (!v) return "";
+  return andList([...v.hold.map((l) => `${Math.round(l.tons * 10) / 10} t of ${l.kind === "goods" ? l.name : l.kind}${l.kind !== "mail" && l.mission ? " (for a job)" : ""}`), ...(v.spares >= 0.1 ? [`${Math.round(v.spares * 10) / 10} t of spare parts`] : [])]);
+}
+
 /** Sell a laid-up ship to the yard. Says why instead if she can't be sold. */
 export function sellParked(g: GameState, id: string): GameState | string {
   const p = laidUpShip(g, id), why = noSale(g, id);
   if (!p || why) return why ?? NONE;
-  const s = parkedSale(g, id);
+  const s = parkedSale(g, id), left = leftAboard(g, id);
   let next: GameState = g;
   let sharesLine = "";
   if (p.loan && s.owed > 0) {
@@ -314,7 +321,7 @@ export function sellParked(g: GameState, id: string): GameState | string {
   // A stake the crew had in her carries over (as with a trade-in): what she fetched went into the account, which pays it.
   const ship = { ...next.ship, laidUp: replaceLaidUp(next.ship, id, null) };
   return { ...next, ship: { ...ship, credits: next.ship.credits + s.net, books: booked(next.ship, "ships", s.net), paidShares: addStakes(ship.paidShares, p.vessel.paidShares),
-    log: logged(g, `Sold the ${p.name}, laid up at ${p.port}, for ${cr(s.value)}${s.owed ? `, ${cr(s.owed)} of it to the bank` : ""}.${sharesLine}`) } };
+    log: logged(g, `Sold the ${p.name}, laid up at ${p.port}, for ${cr(s.value)}${s.owed ? `, ${cr(s.owed)} of it to the bank` : ""}.${left ? ` ${left[0]!.toUpperCase()}${left.slice(1)} went with her.` : ""}${sharesLine}`) } };
 }
 
 // ---- Having her delivered -------------------------------------------------------

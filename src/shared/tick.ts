@@ -31,7 +31,7 @@ import { bunksFreed } from "./trade/passengers";
 import { payClaims, resolveEncounters } from "./encounters";
 import { OVERHEARD, rumourAt, withRumour, rumourHud, lostJobs, jobsHere, springTrap, lapseOffers } from "./patrons";
 import { stationHere } from "./bases";
-import { deliveriesHere, targetsArrived, targetsSailOn, springBait, springRival, overdueJobs, escortLost, jobHonours } from "./missionplay";
+import { deliveriesHere, targetsArrived, targetsSailOn, springBait, springRival, pirateAtLarge, overdueJobs, escortLost, jobHonours } from "./missionplay";
 import { sosTick } from "./sos";
 import { placeFinds, struckGo, chaseStep, holdClear } from "./pursuit";
 import { thrustChanged } from "./course";
@@ -220,7 +220,9 @@ function rescueTick(P: Play): void {
     if (g.at !== from) {
       const p = escortJob(g), a = P.universe.byHex.get(from), b = P.universe.byHex.get(g.at);
       g = lapseOffers(g);
-      if (p && a && b && parsecs(a, b) > p.mission.escort.jump) g = escortLost(g, p.id, "too far");
+      if (p && a && b && (p.mission.escort.waits || parsecs(a, b) > p.mission.escort.jump)) g = escortLost(g, p.id, p.mission.escort.waits ? "abandoned" : "too far");
+      // The Navy's escort was to see us through a jump of our own.
+      if (g.ship.navyEscort) { const { navyEscort: _left, ...ship } = g.ship; g = { ...g, ship }; }
     }
     keep(P, g);
   }
@@ -257,6 +259,9 @@ export function outThere(P: Play, on: Screens): void {
   // Those that struck to us and were left behind are on their way (pursuit.ts struckGo).
   const off = struckGo(P.game, P.universe!);
   if (off) { keep(P, off); }
+  // A pirate we were sent after who struck, and is no longer ours to take: she is at large again (missionplay.ts).
+  const loose = pirateAtLarge(P.game);
+  if (loose) { keep(P, loose); }
   // The manoeuvre drive knocked out under way (battle damage, a breakdown): she can't hold her course, and stops where
   // she is, adrift; no longer under way, the crew can work on the drive (the user's, 14 December 2026: still flying
   // at Thrust 0).
@@ -296,7 +301,7 @@ export function outThere(P: Play, on: Screens): void {
     if (t) { keep(P, miningStopped(P.game, startFight(t.g, P.crew, P.universe!, t.seed, { cause: t.cause, surprise: true }))); on.fight(); return; }
     // A pirate who found the lost ship with us turns on us (missionplay.ts): pirates, so the fight is lawful.
     const rv = springRival(P.game);
-    if (rv) { keep(P, miningStopped(P.game, startFight(rv.g, P.crew, P.universe!, rv.seed, { cause: rv.cause, range: "medium" }))); on.fight(); return; }
+    if (rv) { keep(P, miningStopped(P.game, startFight(rv.g, P.crew, P.universe!, rv.seed, { cause: rv.cause, called: rv.name, range: "medium" }))); on.fight(); return; }
   }
   // A corsair base's ships come out for us (basedefence.ts), under way or not, but not at a berth.
   if (!P.game.ship.combat && !P.game.ship.jump && !P.game.ship.event && !P.game.ship.court && (P.game.ship.trip || !isBerthed(P.game.ship.loc))) {

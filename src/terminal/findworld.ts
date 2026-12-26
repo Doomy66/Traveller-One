@@ -11,15 +11,16 @@ import { jobWorlds } from "../shared/patrons";
  * panel, as it was, every pick tore down thousands of options under the open dropdown, and Chromium took half a minute
  * over it (the whole galaxy has thousands of worlds): the terminal hung on clicking a suggestion.
  */
-let listed: Universe | null = null;
+let listed: { u: Universe; n: number } | null = null;
 function keepList(u: Universe): void {
-  if (listed === u && document.getElementById("worlds")) return;
+  // Again when sectors have joined it (universe.ts joinSectors: the same universe, more worlds).
+  if (listed?.u === u && listed.n === u.worlds.length && document.getElementById("worlds")) return;
   document.getElementById("worlds")?.remove();
   const list = document.createElement("datalist");
   list.id = "worlds";
   list.innerHTML = [...u.worlds].sort((a, b) => a.name.localeCompare(b.name)).map((w) => `<option value="${esc(w.name)}">${w.at}</option>`).join("");
   document.body.append(list);
-  listed = u;
+  listed = { u, n: u.worlds.length };
 }
 
 export const findBox = (id: string, placeholder: string): string =>

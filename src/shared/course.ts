@@ -203,8 +203,10 @@ export function restartTrip(g: GameState, u: Universe): GameState {
   const t = g.ship.trip;
   if (!t || t.path || t.escort || t.follow || progress(t) >= 1) return g;
   const { system, bodies } = systemAtStart(g, u), fresh = changeCourse(t, t.to, system, bodies);
-  const pad = (t.pad ?? 0) * (1 - progress(t));
-  return newCourse(g, { ...t, ...fresh, hours: fresh.hours + pad, realMs: fresh.realMs + pad * 3_600_000, pad }, false);
+  const pad = (t.pad ?? 0) * (1 - progress(t)), { head: _h, ...was } = t;
+  // At the same Thrust it is the same course, with as long to go as it had.
+  const hours = t.thrust === undefined || t.thrust === SHIP.thrust ? t.hours * (1 - progress(t)) : fresh.hours + pad;
+  return newCourse(g, { ...was, ...fresh, hours, realMs: Math.round(hours * 3_600_000), pad }, false);
 }
 
 /**

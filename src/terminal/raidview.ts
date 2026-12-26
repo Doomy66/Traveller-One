@@ -3,6 +3,7 @@
  * (groundview.ts) at Sensors until it is settled. Begun from Piloting, down on the base's field (courses.ts) or where the
  * job has the ship go (pilotevents.ts).
  */
+import { setPaused } from "../shared/gameclock";
 import { cap, esc, plural, signed } from "../shared/text";
 import type { GameState } from "../shared/game";
 import { writeGame } from "../shared/store";
@@ -10,13 +11,12 @@ import type { CrewMember } from "../shared/crew";
 import { armourOf, weaponOf } from "../shared/ground/kit";
 import { fightingWorth } from "../shared/ground/people";
 import { FOES } from "../shared/ground/practice";
-import { beginRaid, prospect, raidable, raiders, raidNow, raidOver, raidUnderWay, type Prospect } from "../shared/ground/raid";
-import { beginSite, siteGround, siteOver, siteProspect, siteStop, siteUnderWay, type SitePatron, type SiteProspect } from "../shared/ground/siteraid";
+import { beginRaid, cameToNothing, prospect, raidable, raiders, raidNow, raidOver, raidUnderWay, type Prospect } from "../shared/ground/raid";
+import { siteCameToNothing, beginSite, siteGround, siteOver, siteProspect, siteStop, siteUnderWay, type SitePatron, type SiteProspect } from "../shared/ground/siteraid";
 import { scanOffer, siteBand } from "../shared/ground/shipscan";
 import type { RangeBand } from "../shared/distance";
 import { howMany, isMany, sitesHere, type SiteJob } from "../shared/sitejobs";
 import type { Ground } from "../shared/ground/fight";
-import { untouched } from "../shared/ground/quiet";
 import type { Built } from "../shared/ground/places";
 import type { Body } from "../shared/bodies";
 import { withPatron } from "../shared/byid";
@@ -33,7 +33,7 @@ import { hereOf, systemNow } from "../shared/whereabouts";
 import { page } from "./boardview";
 import { cameThrough } from "./fightview";
 import { goersHtml, groundHelp } from "./groundsetup";
-import { beginGround, dropGround, groundShown, groundSide, mountGround, type Real } from "./groundview";
+import { beginGround, dropGround, groundIs, groundSide, mountGround, type Real } from "./groundview";
 import { actButton } from "./html";
 import { S } from "./session";
 import { current, show } from "./shell";
@@ -82,7 +82,7 @@ export function showRaid(): boolean {
     choosing = null;
     if (job) { siteDeck(job); return true; }
     // The ground isn't what it was when it was saved: called off, nobody hurt.
-    if (!on) { setTimeout(() => { if (S.game?.ship.raid === g.ship.raid) settle(S.game!); }); return false; }
+    if (!on) { dropGround(); setTimeout(() => { if (S.game?.ship.raid === g.ship.raid) settle(S.game!); }); return false; }
     deck(on);
     return true;
   }
@@ -102,7 +102,7 @@ export function showRaid(): boolean {
 
 /** The raid settled: what it came to in the game and on the crew's records, and told at Local. */
 function settle(before: GameState): void {
-  const raid = before.ship.raid, fought = !raid || !untouched(raid.s), here = hereOf(S.universe!, before);
+  const raid = before.ship.raid, fought = !raid || !(raid.job ? siteCameToNothing(before) : cameToNothing(before, raid)), here = hereOf(S.universe!, before);
   const r = raid?.job ? siteOver(before, S.crew, S.universe!, here) : raidOver(before, S.crew, here);
   S.crew = r.crew;
   if (fought) cameThrough(raid?.job ? "Back from it" : "The raid is over", before, r.g);
@@ -119,8 +119,9 @@ function deck({ raid, ground }: NonNullable<ReturnType<typeof raidUnderWay>>): v
 }
 /** The ground, real: kept in the game as it goes on, and settled when it is over. */
 function onGround(ground: Ground, title: string, aim: string, o: Pick<Real, "home" | "slip" | "off" | "after">): void {
+  const { seed, body, job } = S.game!.ship.raid!, id = `raid|${seed}|${body}|${job ?? ""}`;
   const now = () => hereOf(S.universe!, S.game!);
-  if (groundShown() !== ground.s) beginGround(ground, title, aim, false, () => {}, { ...o,
+  if (!groundIs(id)) beginGround(ground, title, aim, false, () => {}, { ...o, id,
     keep: () => { if (S.game?.ship.raid) writeGame(raidNow(S.game, ground.s, now())); },
     done: () => { dropGround(); if (S.game?.ship.raid) settle(raidNow(S.game, ground.s, now())); },
   });
@@ -172,7 +173,7 @@ function choose(p: Going): void {
   const people = [...raiders(g, S.crew, null, false).fit].sort((x, y) => fightingWorth(y) - fightingWorth(x)), stealth = (m: CrewMember) => { const l = skillOf(m, "Stealth"); return (l >= 0 ? l : untrainedDM(m)) + charDM(currentPhys(m).DEX); };
   if (!choosing!.going) {
     // The best fighters who can go out there, somebody left aboard.
-    const suited = p.airless ? people.filter((m) => armourOf(raiders(g, S.crew, null, false).kits.get(m)?.armour)?.sealed) : people;
+    const fitted = raiders(g, S.crew, null, p.airless).kits, suited = p.airless ? people.filter((m) => armourOf(fitted.get(m)?.armour)?.sealed) : people;
     const trained = suited.filter((m) => skillOf(m, "Gun Combat") >= 0 || skillOf(m, "Melee") >= 0);
     choosing!.going = new Set((trained.length ? trained : suited).slice(0, Math.min(PARTY, S.crew.filter((m) => !m.dead && !m.away).length - 1)).map((m) => m.name));
   }
@@ -203,7 +204,7 @@ function choose(p: Going): void {
     if (b.dataset.raidGo === undefined) return;
     b.disabled = true;
     const failed = (why: string) => { if (choosing) { choosing.note = why; draw(); } };
-    p.go([...choosing.going!]).then((r) => { if (typeof r === "string") failed(r); else if (p.still()) writeGame(r); else show(current); }, (x: unknown) => failed(`It could not be set up: ${x instanceof Error ? x.message : String(x)}`));
+    p.go([...choosing.going!]).then((r) => { if (typeof r === "string") failed(r); else if (p.still()) writeGame(setPaused({ ...S.game!, ship: { ...S.game!.ship, raid: r.ship.raid } }, true)); else show(current); }, (x: unknown) => failed(`It could not be set up: ${x instanceof Error ? x.message : String(x)}`));
   });
   draw();
 }

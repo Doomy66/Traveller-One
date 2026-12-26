@@ -123,7 +123,8 @@ export function mortgageState(g0: GameState): MortgageState {
   // Paid off early: settled for good, whatever the ship shares aboard do after.
   const repaid = g.ship.mortgageCleared ? total : Math.max(0, g.ship.mortgageRepaid ?? 0);
   const left = Math.max(0, total - repaid);
-  const payment = left > 0 ? Math.min(left, paymentOn(lent, refi.factor)) : 0;
+  // Ship shares cover the loan, and only what refinancing added is left: asked for in one.
+  const payment = left > 0 ? Math.min(left, paymentOn(lent, refi.factor) || left) : 0;
   const due = g.ship.mortgageDue;
   const days = dayOf(due) - dayOf(g.date);
   const months = left > 0 ? periodsDue(due, g.date) : 0;
@@ -165,7 +166,14 @@ export function payMortgage(g: GameState, onTime = false): GameState | string {
   const paid: GameState = { ...g, ship: { ...ship, credits: g.ship.credits - owed, books: booked(g.ship, "mortgage", -owed, undefined, onTime ? m.due : undefined), mortgageRepaid: repaid,
     mortgageDue: addDays(g.ship.mortgageDue, m.months * MORTGAGE_DAYS),
     log: onTime ? loggedDue(g, m.due, `Paid the mortgage automatically: ${cr(owed)}.`) : logged(g, `Paid the mortgage: ${cr(owed)}${fees ? `, ${cr(fees)} of it late fees` : ""}.`) } };
-  return repaid >= m.total ? cleared(paid, "The last mortgage payment is made") : paid;
+  return repaid >= m.total ? cleared(paid, "The last mortgage payment is made") : inTheClear(paid);
+}
+
+/** Paid up: the bank's tracers are called off, and what they had found with them. */
+function inTheClear(g: GameState): GameState {
+  if ((!g.ship.skip && !g.ship.hunted) || mortgageState(g).months) return g;
+  const { skip: _s, hunted: _h, ...ship } = g.ship;
+  return { ...g, ship };
 }
 
 /** The mortgage settled for good: the ship shares pooled into it are spent. */
@@ -175,7 +183,7 @@ function cleared(g: GameState, what: string): GameState {
   const p = loanParked(g.ship);
   const state = p && spent ? { ...s0, ship: { ...s0.ship, paidShares: g.ship.paidShares,
     laidUp: replaceLaidUp(s0.ship, p.id, { ...p, vessel: { ...p.vessel, paidShares: addStakes(p.vessel.paidShares, stakesAdded(g.ship.paidShares, s0.ship.paidShares)) } }) } } : s0;
-  return { ...state, ship: { ...state.ship, log: logged(g, `${what}: the ${loanShip(g).type}${p ? ` laid up at ${p.port}` : ""} is ours${spent ? `, and the ${plural(spent, "ship share")} pooled into it are spent: whoever leaves takes Cr1,000,000 a share of theirs from the account` : ""}.`) } };
+  return inTheClear({ ...state, ship: { ...state.ship, log: logged(g, `${what}: the ${loanShip(g).type}${p ? ` laid up at ${p.port}` : ""} is ours${spent ? `, and the ${plural(spent, "ship share")} pooled into it are spent: whoever leaves takes Cr1,000,000 a share of theirs from the account` : ""}.`) } });
 }
 
 /**
@@ -259,7 +267,7 @@ export function refinanceTerms(g: GameState): { charge: number; payment: number;
   const m = mortgageState(g);
   const charge = Math.round(REFI_CHARGE * m.left);
   const left = m.left + m.fees + charge;
-  const payment = Math.min(left, paymentOn(m.lent, (g.ship.mortgageRefi?.factor ?? 1) * REFI_PAYMENT));
+  const payment = Math.min(left, paymentOn(m.lent, (g.ship.mortgageRefi?.factor ?? 1) * REFI_PAYMENT) || left);
   return { charge, payment, paymentsLeft: payment > 0 ? Math.ceil(left / payment) : 0, total: m.total + m.fees + charge };
 }
 
@@ -281,10 +289,10 @@ export function refinance(g: GameState): GameState | string {
   const t = refinanceTerms(g);
   const refi = g.ship.mortgageRefi ?? { factor: 1, extra: 0, times: 0 };
   const { mortgageMissed: _m, ...ship } = g.ship;
-  return { ...g, ship: { ...ship,
+  return inTheClear({ ...g, ship: { ...ship,
     mortgageRefi: { factor: refi.factor * REFI_PAYMENT, extra: refi.extra + m.fees + t.charge, times: refi.times + 1, last: now(g).date },
     mortgageDue: addDays(now(g).date, MORTGAGE_DAYS),
-    log: logged(g, `Refinanced the mortgage: ${cr(m.fees + t.charge)} added, payments now ${cr(t.payment)}.`) } };
+    log: logged(g, `Refinanced the mortgage: ${cr(m.fees + t.charge)} added, payments now ${cr(t.payment)}.`) } });
 }
 
 /** Past the final demand: the crew are skipping on their debts (Core p153). */

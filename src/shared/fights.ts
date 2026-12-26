@@ -16,7 +16,7 @@ import { authorityOf, chargeAt, lawShips, lawNow, lawless, noQuarter, huntHome, 
 import { hereOf, stopHere, shipShadow, systemNow } from "./whereabouts";
 import { jumpReady, engageJump } from "./jumping";
 import { jumpFuel } from "./route";
-import { nobodyAboard, rescuePlea, jobOfContact, warnOffRival, rivalOf, rivalWords, missionOfAttack, missionAfterFight, captiveTalks, type WarnHow } from "./missionplay";
+import { escortLost, nobodyAboard, rescuePlea, jobOfContact, warnOffRival, rivalOf, rivalWords, missionOfAttack, missionAfterFight, captiveTalks, type WarnHow } from "./missionplay";
 import { rouseBase } from "./basedefence";
 import { hiddenBasesNear, pirateDanger } from "./corsair";
 import { corsairsHear } from "./corsairstanding";
@@ -27,13 +27,13 @@ import { contactsIn, contactPosition, type Contact } from "./traffic";
 import { rangeBand, VERY_LONG_KM, bandAt, kmText } from "./distance";
 import { beatenOf, dropTarget, struckWaiting } from "./pursuit";
 import { coverOf } from "./marque";
-import { hullLost } from "./upkeep";
+import { hullLost, unpowered } from "./upkeep";
 import { carried, courtFirst } from "./tasks";
 import { roleOf, contactShipOf, contactShip } from "./combat/targets";
 import { bestIn, friendlyTransponder, renownAt } from "./honours";
 import { callOff } from "./favours";
 import { inspectionRisk } from "./combat/inspect";
-import { allyAfter, navyEscort, wardShip } from "./escort";
+import { allyAfter, escortHeld, escortJob, navyEscort, wardShip } from "./escort";
 import { KIND } from "./kinds";
 import { hashByChar, mulberry32 } from "./seeded";
 import { HEAVY_TEMPER, KILL_TEMPER, type Temper } from "./combat/foes";
@@ -148,16 +148,16 @@ export function outgunAt(g: GameState, crew: readonly CrewMember[], c: Contact, 
 
 /** Why firing on a contact now would be no more than a threat: none of our guns reaches her. Null if one does (missiles always). */
 export function noGunReaches(g: GameState, crew: readonly CrewMember[], km: number): string | null {
-  const band = bandAt(km), key = `${band}|${(g.ship.faults ?? []).length}|${hullLost(g)}|${SHIP.name}`;
+  const band = bandAt(km), key = `${band}|${(g.ship.faults ?? []).map((f) => f.id).join()}|${unpowered(g)}|${SHIP.name}`;
   if (reachMemo?.key !== key) {
     const us = ourShip(g, crew);
-    reachMemo = { key, yes: us.mounts.some((m) => canFire(us, m) && m.groups.some((w) => !w.sand && (w.missile || inRange(w, band)))) };
+    reachMemo = { key, why: us.mounts.some((m) => canFire(us, m) && m.groups.some((w) => !w.sand && (w.missile || inRange(w, band)))) ? null
+      : !us.mounts.length ? "We have no guns" : us.mounts.some((m) => canFire(us, m)) ? "None of our guns reaches her from here" : "None of our guns works" };
   }
-  const ours = ourShip(g, crew);
-  return reachMemo.yes ? null : !ours.mounts.length ? "We have no guns" : ours.mounts.some((m) => canFire(ours, m)) ? "None of our guns reaches her from here" : "None of our guns works";
+  return reachMemo.why;
 }
 
-let reachMemo: { key: string; yes: boolean } | null = null;
+let reachMemo: { key: string; why: string | null } | null = null;
 
 let outgunMemo: { key: string; o: -1 | 0 | 1 } | null = null;
 
@@ -371,6 +371,9 @@ export function standDown(g0: GameState, crew0: CrewMember[], u: Universe): { g:
   // The fight checked the fuel as it went; this is the last word before the drive fires.
   const here = hereOf(u, after);
   if (after.ship.fuel < jumpFuel(parsecs(here, next))) return { g: { ...after, ship: { ...after.ship, log: logged(after, "Not enough fuel left to jump.") } }, crew };
+  // A ship in our charge waiting for us in this system is lost to us; so is one that stood off from the fight and can't jump.
+  const charge = escortJob(after);
+  if (charge && (charge.mission.escort.waits || (!c.ward && escortHeld(after, true)))) after = escortLost(after, charge.id, "abandoned");
   // A jump in a hurry is a level harder (Core p171), and a damaged jump drive DM-2 more (p170); inside a jump shadow
   // DM-4, or DM-8 within 10 diameters (Companion p149).
   return { crew, g: engageJump(after, crew, u, here, next, plot.target, { shadow: shipShadow(after, u), extra: [
@@ -420,7 +423,7 @@ let bystanderCache: { key: string; list: Bystander[] } | null = null;
 
 export function bystanders(g: GameState, crew: readonly CrewMember[], u: Universe): Bystander[] {
   if (g.ship.jump) return [];
-  const gNow = now(g), key = `${g.at}|${clockHours(gNow).toFixed(2)}|${g.ship.combat?.contact ?? ""}`;
+  const gNow = now(g), key = `${g.at}|${clockHours(gNow).toFixed(2)}|${g.ship.combat?.contact ?? ""}|${(g.ship.hailed ?? []).length}|${g.ship.hailed?.[0] ?? ""}`;
   if (bystanderCache?.key === key) return bystanderCache.list;
   const { here, system, bodies, hr } = systemNow(g, u);
   const at = shipAt(g, system, bodies);

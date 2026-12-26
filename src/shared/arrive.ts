@@ -4,6 +4,7 @@
  */
 import { type GameState } from "./game";
 import { now, later, idle, jumpProgress } from "./gameclock";
+import { liftoffSettled } from "./whereabouts";
 import { clockHours, dayOf } from "./calendar";
 import { prospectAfter } from "./prospect";
 import { SHIP } from "./ship";
@@ -13,7 +14,7 @@ import type { Lot } from "./trade/cargo";
 import { endTaskNow, fastAgain } from "./fastforward";
 import { inDateOrder, doneOn, loggedInOrder } from "./shiplog";
 import type { ShipState } from "./shipstate";
-import { type Task, busyHours, tasksEnd, type Busy, addTask, POLICE_SEARCH, CUSTOMS, THOROUGH } from "./tasks";
+import { type Task, fromNow, busyHours, tasksEnd, type Busy, addTask, POLICE_SEARCH, CUSTOMS, THOROUGH } from "./tasks";
 import { type Trip, progress, fastForwardTrip, isBerthed } from "./travel";
 import { readSettings } from "./settings";
 import { gameNow } from "./clock";
@@ -135,9 +136,10 @@ export function setOff(g: GameState, trip0: Trip): GameState {
   // A belt's scan is done on the way too, like a world's: its sites recorded, as its log line says (the review, 10
   // December 2026: they were logged and lost).
   const pa = prospectAfter(ship, b.tasks.filter((k) => k.prospect?.kind === "scan"), moved.date, g.at, SHIP.hullPoints);
-  return { ...moved, ship: { ...ship, ...(pa?.ship ?? {}), ...(plot ? { plot } : {}), ...scansAfter(ship, b.tasks, moved.date), trip, ...(out ? { encounterHour: searchedTo(moved) } : {}),
+  const hud = [...hudOf(b.tasks), ...(pa?.hud ?? [])], away: GameState = { ...moved, ship: { ...ship, ...(pa?.ship ?? {}), ...(plot ? { plot } : {}), ...scansAfter(ship, b.tasks, moved.date), trip, ...(out ? { encounterHour: searchedTo(moved) } : {}),
     ...paidFor(ship, b.tasks, moved.date),
     log: inDateOrder([...(pa?.log ?? []), ...(g.ship.log ?? [])], b.tasks.filter((k) => k.log).map((k) => doneOn(k.startH + k.hours > ran ? k.log!.replace(/\.$/, "; finished on the way.") : k.log!, moved.date))) } };
+  return hud.length ? withHud(away, hud, true) : away;
 }
 
 /**
@@ -147,13 +149,7 @@ export function setOff(g: GameState, trip0: Trip): GameState {
 export function newCourse(g: GameState, trip: Trip, pace = true): GameState {
   const t = g.ship.trip;
   const moved = t ? later(g, t.hours * progress(t)) : g;
-  return { ...moved, ship: { ...moved.ship, trip: pace ? paced(trip) : trip } };
-}
-
-/** The tasks under way with their clock counted from now: for when what they have run so far has gone into the date. */
-function fromNow(b: Busy): Busy {
-  const ran = busyHours(b);
-  return { ...b, originH: b.originH - ran, ...(b.ffUntil !== undefined ? { ffUntil: b.ffUntil - ran } : {}), tasks: b.tasks.map((k) => ({ ...k, startH: k.startH - ran })) };
+  return { ...moved, ship: { ...(t && !trip.liftoff ? liftoffSettled(moved.ship, t, moved.date) : moved.ship), trip: pace ? paced(trip) : trip } };
 }
 
 /**
@@ -192,6 +188,9 @@ export function settled(g: GameState): GameState | null {
   return ended === undefined || !Number.isFinite(ended) ? s : { ...s, ship: { ...s.ship, idleSince: Math.min(gameNow(), ended) } };
 }
 
+/** What the HUD says of work done, where it says anything. */
+const hudOf = (done: readonly Task[]): HudLine[] => done.filter((k) => k.hud && k.log).map((k) => alertIf(k.alert || (k.condition ?? 0) < 0, k.log!));
+
 function settle(g: GameState): GameState | null {
   const j = g.ship.jump;
   if (j) {
@@ -212,7 +211,8 @@ function settle(g: GameState): GameState | null {
     const log0 = a.hunted ? [`${moved.date} The bank's tracers have found the ship at this system: berthing at any starport here, she will be repossessed.`, ...(ship.log ?? [])] : (ship.log ?? []);
     return escortArrives(withHud({
       ...moved, at: a.at,
-      ship: { ...ship, ...found, arrivals, cameIn: moved.date, encounterHour: searchedTo(moved), loc: a.loc, lastJump: { outcome: a.outcome, summary: a.summary, checks: a.checks },
+      // Work carried through the jump, or begun in it: what it had of the week is in the date already.
+      ship: { ...ship, ...(ship.busy ? { busy: fromNow(ship.busy, j.hours * (1 - jumpProgress(j, ship.busy.originReal))) } : {}), ...found, arrivals, cameIn: moved.date, encounterHour: searchedTo(moved), loc: a.loc, lastJump: { outcome: a.outcome, summary: a.summary, checks: a.checks },
         ...(hazard ? { condition: Math.max(0, ship.condition - hazard / SHIP.hullPoints) } : {}),
         // The jump in the log too, not only on the HUD (the user's playtest, 14 December 2026: plotted, then nothing
         // until the landing at the far end).
@@ -234,7 +234,8 @@ function settle(g: GameState): GameState | null {
     // trip, the trip's own time covers it: the clock moves when the trip settles (counted here too, it moved twice).
     const at = rest.length || g.ship.trip ? g : later(g, tasksEnd(b));
     // The day the last of them ended, for the log: with more still to do, or a trip under way, the stored date is the day it all began.
-    const when = rest.length || g.ship.trip ? later(g, Math.min(h, Math.max(...done.map((k) => k.startH + k.hours)))).date : at.date;
+    // Counted back from now, as the tasks' clock may have begun well into a trip.
+    const when = rest.length || g.ship.trip ? later(now(g), Math.min(0, Math.max(...done.map((k) => k.startH + k.hours)) - h)).date : at.date;
     const fixed = new Set([...done.map((k) => k.fixFault), ...done.flatMap((k) => k.fixFaults ?? [])].filter(Boolean));
     const plot = [...done].reverse().find((k) => k.plot)?.plot;
     // A search on arrival over: what it found, and any seizure and case for the court.
@@ -264,7 +265,7 @@ function settle(g: GameState): GameState | null {
     // Prospecting done (prospect.ts): a belt's sites, a survey, the ore mined and what went wrong.
     const pa = prospectAfter({ ...g.ship, ...results } as ShipState, done, when, g.at, SHIP.hullPoints);
     if (pa) Object.assign(results, pa.ship, { log: logWith(results.log, ...pa.log) });
-    const hudDone: HudLine[] = [...done.filter((k) => k.hud && k.log).map((k) => alertIf(k.alert || (k.condition ?? 0) < 0, k.log!)), ...done.flatMap((k) => (k.heard?.hud ? [k.heard.hud] : [])), ...found, ...(pa?.hud ?? [])];
+    const hudDone: HudLine[] = [...hudOf(done), ...done.flatMap((k) => (k.heard?.hud ? [k.heard.hud] : [])), ...found, ...(pa?.hud ?? [])];
     const shown = (s: GameState) => (hudDone.length ? withHud(s, hudDone, true) : s);
     if (rest.length) return searchOn(shown({ ...g, ship: { ...g.ship, ...results, busy: { ...b, tasks: rest } } }));
     const { busy: _done, ...ship } = at.ship;
@@ -294,22 +295,22 @@ function settle(g: GameState): GameState | null {
   // What a search finds waits for its end (the search's or customs' task, below); with neither, it is known now.
   const searching = !!t.law?.searchHours || !!t.customs;
   const found = t.law && (t.law.after?.length || t.law.court) ? { log: t.law.after ?? [], ...(t.law.court ? { court: t.law.court } : {}), ...(t.law.seize?.length ? { seize: t.law.seize } : {}) } : undefined;
-  const now = found && !searching ? found : undefined;
-  if (now) log = logWith(log, ...now.log.map((l) => `${moved.date} ${l}`).reverse());
-  const hold = seized(ship.hold, now?.seize);
+  const known = found && !searching ? found : undefined;
+  if (known) log = logWith(log, ...known.log.map((l) => `${moved.date} ${l}`).reverse());
+  const hold = seized(ship.hold, known?.seize);
   const condition = t.damage ? Math.max(0, ship.condition - t.damage / SHIP.hullPoints) : ship.condition;
   // Lifting off leaves any tilt behind; a wild landing may leave her tilted, stuck, and the crew hurt (landing.ts).
   const { tilt: _tilt, stuck: _stuck, ...rest } = ship;
   const ground = t.to.mode === "landed" ? { ...(w?.tilt ? { tilt: w.tilt } : {}), ...(w?.stuck ? { stuck: true } : {}),
     ...(w?.hurtDice ? { hurt: { dice: w.hurtDice, how: `in the landing (${w.text})` } } : {}) } : {};
-  let arrived: GameState = rejoinHer({ ...moved, ship: { ...rest, ...ground, loc: t.to, cameIn: moved.date, condition, log, hold, ...(now?.court ? { court: now.court } : {}),
+  let arrived: GameState = rejoinHer({ ...moved, ship: { ...rest, ...ground, loc: t.to, cameIn: moved.date, condition, log, hold, ...(known?.court ? { court: known.court } : {}),
     ...(toll ? { credits: ship.credits - toll, books: booked(ship, "berthing", -toll) } : {}),
     ...(t.lawDue ? { lawDue: t.lawDue } : {}) } });
   // On the HUD, in place of the last action's: the landing's Pilot check, and the law's checks on arrival.
   arrived = withHud(arrived, [
     ...(t.check ? [alertIf(t.damage, checkLine)] : []),
     ...(t.law?.log ?? []),
-    ...(now?.log ?? []),
+    ...(known?.log ?? []),
   ], true);
   const pending = found && searching ? { found } : {};
   if (t.law?.searchHours) arrived = addTask(arrived, { kind: "police", label: POLICE_SEARCH, hours: t.law.searchHours, ...pending });
@@ -388,7 +389,10 @@ function missionAfter(ship: ShipState, done: readonly Task[], when: string): Par
   const patrons = (ship.patrons ?? []).map((p) => {
     let q = p;
     for (const k of sweeps) if (k.sweep!.job === p.id) {
-      const r = k.sweep!.rescue, dead = r.find === "wreck" || (r.stripped && r.rival?.kind === "pirate");
+      const now = q.mission.rescue?.rival, was = k.sweep!.rescue;
+      // A rival warned or driven off while the sweep ran stays so: the sweep has her as she was when it began.
+      const r = was.rival && now ? { ...was, rival: { ...was.rival, ...(now.gone ? { gone: now.gone } : {}), ...(now.deaf ? { deaf: now.deaf } : {}), ...(now.sprung ? { sprung: now.sprung } : {}) } } : was;
+      const dead = r.find === "wreck" || (r.find !== "bait" && !!r.found?.dead) || (r.stripped && r.rival?.kind === "pirate");
       // Her crew found dead: the goal says so, rather than asking for them still (the corners run).
       const goals = dead ? q.mission.goals?.map((x) => (x.id === "crew" && !x.done && !x.text.endsWith(NONE_LEFT) ? { ...x, text: `${x.text}${NONE_LEFT}` } : x)) : q.mission.goals;
       q = { ...q, mission: { ...q.mission, ...(goals ? { goals } : {}), rescue: r } };

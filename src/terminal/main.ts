@@ -14,10 +14,11 @@ import { resumeCombat } from "../shared/combat/game";
 import { derelictOf, withFind } from "../shared/encounters";
 import { frameShip, frameArea } from "./systemview";
 import { S } from "./session";
+import { appFiles } from "../shared/appfiles";
 import { poolFunds, crewChanged, outThere, chaseTick, settle, type Screens, payday, waitWatch } from "../shared/tick";
 import { V } from "./view";
 import { showPay, togglePause, showWhere } from "./header";
-import { keepHowOpen } from "./html";
+import { keepHowOpen, typing } from "./html";
 import { esc, errText } from "../shared/text";
 import { current, show, switchTo, tabs, showMessage, content, embedded, setAsleep, PANELS, params, callCaptain, type Tab } from "./shell";
 import { showWhyNot, linkStations } from "./whynot";
@@ -33,7 +34,7 @@ import { newGameSetup } from "./newgame";
 import { settingsPanel } from "./settingspanel";
 import { fastForwardNext, fastForwarding } from "../shared/fastforward";
 import { watchTrips } from "../shared/arrive";
-import { writeGame, onGame, readGame } from "../shared/store";
+import { gameUnsaved, writeGame, onGame, readGame } from "../shared/store";
 import { startState, sectorMissing } from "../shared/newgame";
 import { gameFixes, crewFixes } from "../shared/startfixes";
 import { searchAreaHere } from "../shared/missionplay";
@@ -96,9 +97,8 @@ document.addEventListener("click", (e) => {
 
 window.addEventListener("keydown", (e) => {
   // Typing in a box (tons, names, dates, a search): the keys are the box's, not shortcuts.
-  const t = e.target as HTMLElement | null;
-  if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) {
-    if (e.key === "Escape") t.blur();
+  if (typing(e)) {
+    if (e.key === "Escape") (e.target as HTMLElement).blur();
     return;
   }
   if (e.ctrlKey || e.altKey || e.metaKey) return;
@@ -179,10 +179,10 @@ loadUniverse((t) => { V.universeNote = t; if (!S.universe) { content.className =
   // rolled for it here.
   crewFixes(S, !!stored);
   // Characters saved in the Char-Gen window come back here.
-  window.traveller?.onCharGenReturned?.(charGenReturned);
-  window.traveller?.onShipReturned?.(shipBack);
+  appFiles()?.onCharGenReturned?.(charGenReturned);
+  appFiles()?.onShipReturned?.(shipBack);
   // Paid from the bridge, some of the crew's pay is put by on their record there: read again here.
-  window.addEventListener("storage", (e) => { if (e.key === CREW_KEY) crewChanged(S); });
+  window.addEventListener("storage", (e) => { if (e.key === CREW_KEY) { crewChanged(S); show(current); } });
   // Another ship design may hold less fuel.
   if (S.game.ship.fuel > SHIP.fuelCapacity) {
     S.game = { ...S.game, ship: { ...S.game.ship, fuel: SHIP.fuelCapacity, unrefined: Math.min(S.game.ship.unrefined ?? 0, SHIP.fuelCapacity) } };
@@ -233,10 +233,14 @@ loadUniverse((t) => { V.universeNote = t; if (!S.universe) { content.className =
   };
   // While under way: the clock in the header, and the panel's countdown.
   watchTrips(() => S.game, () => { outThere(S, screens); chaseTick(S); waitWatch(S); if (S.game) callCaptain(S.game); payday(S); showWhere(); V.tickPanel?.(); if (frameDue && S.game) frameIfQuiet(S.game); });
+  let toldUnsaved = false;
   // A jump, a trade or a repair, from either window: redraw the station.
   onGame((g) => {
     const before = S.game!;
     S.game = g;
+    // No room to save in: said once where it is seen (not in a pop-up that's shut), until it saves again.
+    if (!gameUnsaved()) toldUnsaved = false;
+    else if (!toldUnsaved) toldUnsaved = showMessage("The game can't be saved: its storage is full or off. Nothing since is kept if you close it. Save it to a file now (Settings, The game).", true, true);
     callCaptain(g);
     // Piloting's map, now or when next shown, rather than left where it was (the user's, 6 December 2026); held until
     // nothing is fast-forwarding any more (9 December 2026: a scan done mid-trip left it recentring as the trip ran on).

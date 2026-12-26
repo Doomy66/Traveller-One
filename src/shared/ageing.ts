@@ -105,11 +105,11 @@ export const termPension = (m: CrewMember): number => Math.max(0, m.benefits?.pe
 
 /**
  * How many of their next `n` terms' anagathics they can pay for from their own cash, a term at a time while it lasts,
- * each term's pension paid in first.
+ * each term's pension paid in first. `own`: what they have besides what is in the ship's account (funds.ts ownCash).
  */
-export function ownAnagathics(m: CrewMember, n: number): number {
+export function ownAnagathics(m: CrewMember, n: number, own: number): number {
   const t = termsOf(m);
-  let cash = Math.max(0, m.benefits?.cash ?? 0), paid = 0;
+  let cash = own, paid = 0;
   for (let k = 1; k <= n; k++) {
     cash += termPension(m);
     if (t + k >= AGEING_FROM && cash >= ANAGATHICS_CR) { cash -= ANAGATHICS_CR; paid++; }

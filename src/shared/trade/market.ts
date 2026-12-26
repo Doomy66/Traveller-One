@@ -18,6 +18,7 @@
  *   Trader's route numbers as the referee's DM; they are delivered and paid
  *   for automatically on arrival at the destination's starport.
  */
+import { now } from "../gameclock";
 import { readCrew } from "../crewstore";
 import { dice } from "../seeded";
 import { signed, cr, plural } from "../text";
@@ -27,7 +28,7 @@ import { atStarport, bodiesFor } from "../bases";
 import { parsecs, systemOfWorld, type Universe, type World } from "../universe";
 import { dayOf, addDays, periodOf } from "../calendar";
 import { portOf } from "../bodies";
-import { bodyAt, isBerthed } from "../travel";
+import { type Location, bodyAt, isBerthed } from "../travel";
 import { spanD, hoursText } from "../rules";
 import { SHIP } from "../ship";
 import { serviceRank, type CrewMember } from "../crew";
@@ -102,14 +103,18 @@ export function dmFor(list: Good["buy"], codes: Set<Code>): number {
  * Each starport has its own brokers: its own price rolls and local broker, and goods bought there can't be sold back
  * there for 28 days (resaleBlock). The market's goods and freight are the system's.
  */
+let lastPort: { u: Universe; l: Location; w: World; date: string; port: string } | null = null;
 export function portAt(u: Universe, g: GameState, w: World): string {
-  const l = g.ship.loc;
+  const l = g.ship.loc, p = lastPort;
   // A corsair base's dealers are its own (corsair.ts).
   if (l.mode === "landed" && l.site === "spot" && l.spot?.base) return `${w.at}/${l.body}/base`;
   if (l.mode !== "landed" || l.site) return w.at;
+  // Asked many times over in one sale (dealAll): the last answer kept.
+  if (p && p.u === u && p.l === l && p.w === w && p.date === g.date) return p.port;
   const { system, names } = systemOfWorld(u, w, g.date);
-  const b = bodyAt(l, bodiesFor(system, names, w));
-  return b.main ? w.at : `${w.at}/${b.key}`;
+  const b = bodyAt(l, bodiesFor(system, names, w)), port = b.main ? w.at : `${w.at}/${b.key}`;
+  lastPort = { u, l, w, date: g.date, port };
+  return port;
 }
 
 /** Whether a world has a starport to trade at. */
@@ -359,6 +364,8 @@ export function glutNow(g: GameState, port: string, d66: number): Glut {
   const r = g.ship.gluts?.[glutKey(port, d66)];
   if (!r) return { glut: 0, day: dayOf(g.date), n: 0, taken: 0 };
   const day = dayOf(g.date);
+  // Recovered: its buyers are new ones (those for stolen goods are only so many until then, stolenBuyers).
+  if (day - r.day >= GLUT_HALF_DAYS && r.glut * 0.5 ** ((day - r.day) / GLUT_HALF_DAYS) < 0.5) return { glut: 0, day, n: 0, taken: 0 };
   return { ...r, glut: r.glut * 0.5 ** (Math.max(0, day - r.day) / GLUT_HALF_DAYS), day };
 }
 
@@ -400,7 +407,8 @@ function glutted(g: GameState, port: string, good: Good, tons: number, wants: nu
   for (const k of Object.keys(g.ship.gluts ?? {})) {
     const [p, d] = [k.slice(0, k.lastIndexOf("|")), Number(k.slice(k.lastIndexOf("|") + 1))];
     const r = glutNow(g, p, d);
-    if (r.glut >= 0.5 || r.taken > 0) out[k] = r;
+    // As it was kept, by its own day: dated today, it never came round to being recovered (glutNow).
+    if (r.glut >= 0.5 || r.taken > 0) out[k] = g.ship.gluts![k]!;
   }
   out[glutKey(port, good.d66)] = filled ? { glut: s.glut + 1, day: s.day, n: s.n + 1, taken: 0 } : { ...s, taken: Math.round(taken * 10) / 10 };
   return out;
@@ -587,7 +595,7 @@ export function buyLot(g: GameState, w: World, o: Buying): GameState | string {
   if (short) return short;
   const market = prune(g.ship.market ?? {}, periodOf(g.date));
   market[o.key] = (market[o.key] ?? 0) + tons;
-  const lot: Lot = { kind: "goods", d66: offer.good.d66, name: offer.good.name, tons, paid: Math.round(cost / tons), from: w.at, bought: g.date, ...(o.port !== w.at ? { port: o.port } : {}) };
+  const lot: Lot = { kind: "goods", d66: offer.good.d66, name: offer.good.name, tons, paid: Math.round(cost / tons), from: w.at, bought: now(g).date, ...(o.port !== w.at ? { port: o.port } : {}) };
   // Negotiating the deal is a Broker check, 1D hours (CRB p66).
   return addTask({ ...g, ship: { ...g.ship, credits: g.ship.credits - cost, books: booked(g.ship, "purchases", -cost, offer.good.name), market, hold: [...g.ship.hold, lot], ...o.also,
     log: logged(g, `Bought ${tons} t of ${offer.good.name} ${o.where} for ${cr(cost)}.`) } },
@@ -924,7 +932,7 @@ export function board(g: GameState, here: World, route: Route, want: Record<Pass
     const key = paxKey(here, route.to, period, p);
     const id = `${key.slice(6)}|${market[key] ?? 0}`;
     market[key] = (market[key] ?? 0) + n[p];
-    return { id, passage: p, count: n[p], from: here.at, to: route.to.at, fare: route.fares[p] * n[p], boarded: g.date, ...(p === "basic" && basicHold ? { inHold: basicHold } : {}) };
+    return { id, passage: p, count: n[p], from: here.at, to: route.to.at, fare: route.fares[p] * n[p], boarded: now(g).date, ...(p === "basic" && basicHold ? { inHold: basicHold } : {}) };
   });
   const fares = groups.reduce((s, x) => s + x.fare, 0);
   const support = PASSAGES.reduce((s, p) => s + n[p] * PASSENGER_LIFE_SUPPORT[p], 0);
@@ -950,7 +958,7 @@ export function loadFreight(g: GameState, here: World, route: Route, freightTons
   if (cargoTons(g) + tons > SHIP.cargoCapacity) return `That is ${tons} tons; the hold has room for ${SHIP.cargoCapacity - cargoTons(g)}.`;
   const period = periodOf(g.date);
   const market = prune(g.ship.market ?? {}, period);
-  const due = addDays(g.date, FREIGHT_DAYS * Math.max(1, route.jumps));
+  const due = addDays(now(g).date, FREIGHT_DAYS * Math.max(1, route.jumps));
   const key = freightKey(here, route.to, period);
   const added: Lot[] = ft ? [{ kind: "freight", id: `${key.slice(6)}|${market[key] ?? 0}`, tons: ft, from: here.at, to: route.to.at, toName: route.to.name, fee: route.rate * ft, due }] : [];
   if (ft) market[key] = (market[key] ?? 0) + ft;

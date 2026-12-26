@@ -42,12 +42,14 @@ export function currentPhys(m: CrewMember): Record<Phys, number> {
 export const unconscious = (m: CrewMember) => { const c = currentPhys(m); return c.STR <= 0 || c.DEX <= 0; };
 
 /** The member with their wounds and the DMs that follow from them. */
-function withWounds(m: CrewMember, w: Record<Phys, number> | undefined, since: string): CrewMember {
+export function withWounds(m: CrewMember, w: Record<Phys, number> | undefined, since: string): CrewMember {
   const p = physOf(m);
   const clean = !w || PHYS.every((k) => (w[k] ?? 0) <= 0);
   const next: CrewMember = { ...m, dm: { ...m.dm } };
-  if (clean) delete next.wounds; else next.wounds = { STR: w!.STR, DEX: w!.DEX, END: w!.END, since };
-  for (const k of PHYS) next.dm[k] = charDM(p[k] - (clean ? 0 : w![k]));
+  // Never more than there is to lose: a characteristic edited down, or aged, under old wounds.
+  const lost = (k: Phys) => (clean ? 0 : Math.min(p[k], w![k]));
+  if (clean) delete next.wounds; else next.wounds = { STR: lost("STR"), DEX: lost("DEX"), END: lost("END"), since };
+  for (const k of PHYS) next.dm[k] = charDM(p[k] - lost(k));
   return next;
 }
 
@@ -67,9 +69,10 @@ export function hurtPhys(phys: Readonly<Record<Phys, number>>, dmg: number): Rec
 
 /**
  * A wound as a fight leaves it: the points lost, END first (hurtPhys), or, from a fight on foot, just where each went
- * (`spread`), as its own rounds settled that. `aided`: they had their first aid in the fight.
+ * (`spread`), as its own rounds settled that. `raw`: how much of it had no first
+ * aid in the fight, where some did.
  */
-export interface Hit { name: string; dmg: number; spread?: Record<Phys, number>; aided?: true }
+export interface Hit { name: string; dmg: number; spread?: Record<Phys, number>; raw?: number }
 /** What is left after a hit. */
 export const afterHit = (phys: Readonly<Record<Phys, number>>, h: Pick<Hit, "dmg" | "spread">): Record<Phys, number> =>
   h.spread ? { STR: Math.max(0, phys.STR - h.spread.STR), DEX: Math.max(0, phys.DEX - h.spread.DEX), END: Math.max(0, phys.END - h.spread.END) } : hurtPhys(phys, h.dmg);
@@ -169,7 +172,7 @@ export function firstAid(crew: readonly CrewMember[], hits: readonly Hit[], date
   let out = [...crew];
   const lines: string[] = [];
   const taken = new Map<string, number>();
-  for (const x of hits) if (x.dmg > 0 && !x.aided) taken.set(x.name, (taken.get(x.name) ?? 0) + x.dmg);
+  for (const x of hits) { const n = x.raw ?? x.dmg; if (n > 0) taken.set(x.name, (taken.get(x.name) ?? 0) + n); }
   const lost = (m: CrewMember) => (m.wounds ? m.wounds.STR + m.wounds.DEX + m.wounds.END : 0);
   const member = (name: string) => out.find((m) => m.name === name);
   // The wounded, worst first; each can be started on from `from` (the end of a failed attempt).

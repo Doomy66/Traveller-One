@@ -48,6 +48,8 @@ export function linkStations(root: HTMLElement): void {
   for (const t of found) {
     const text = t.nodeValue ?? "", frag = document.createDocumentFragment();
     let last = 0;
+    // matchAll goes on from where the last test left it.
+    GO_TO.lastIndex = 0;
     for (const m of text.matchAll(GO_TO)) {
       const id = STATION_BY_NAME[m[2]!]!, at = m.index! + m[0].length - m[2]!.length;
       if (id === current) continue;

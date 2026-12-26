@@ -82,6 +82,8 @@ export function buildSparks(scene: B.Scene, consoles: readonly Console[]): Spark
   scene.onBeforeRenderObservable.add(() => {
     const now = performance.now();
     smoke.emitRate = now < smokeUntil ? 12 : 0;
+    // The shower out: back to the rate, which Babylon ignores while a count is set.
+    if (sparks.manualEmitCount === 0) sparks.manualEmitCount = -1;
     sparks.emitRate = now < spitUntil && Math.floor(now / 100) % 3 !== 1 ? 220 : 0;
   });
 

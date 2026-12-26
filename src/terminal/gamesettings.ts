@@ -1,16 +1,18 @@
 /**
  * The game itself on Settings: the ship, the date, the place and the funds changed, saves, and another universe.
  */
-import { hhmm } from "../shared/calendar";
+import { type ShipState } from "../shared/shipstate";
+import { addDays, clockHours, hhmm } from "../shared/calendar";
 import { chooseSector } from "../ui/firstrun";
 import { freshShip } from "../shared/fleet";
-import { logWith } from "../shared/logarchive";
-import { systemOfWorld, subsectorChoices, subsectorKey, galaxyHome, rehomeGalaxy, refreshFetchedSectors, replaceableSectors, ownSectors, sourceSectorOf, replaceSector, forgetFetchedSectors, fromText, storeUniverse, pickUniverse, universeFrom, parsecs, type Universe, type World } from "../shared/universe";
+import { logWith, wholeArchive } from "../shared/logarchive";
+import { systemOfWorld, subsectorChoices, subsectorKey, galaxyHome, galaxyMoved, refreshFetchedSectors, replaceableSectors, ownSectors, sourceSectorOf, replaceSector, forgetFetchedSectors, fromText, storeUniverse, pickUniverse, universeFrom, parsecs, type Universe, type World } from "../shared/universe";
 import { describe, bodyAt, type Location } from "../shared/travel";
 import { bodiesFor } from "../shared/bases";
 import { isStation, portOf } from "../shared/bodies";
 import { type GameState } from "../shared/game";
 import { S } from "./session";
+import { appFiles } from "../shared/appfiles";
 import { hereOf } from "../shared/whereabouts";
 import { readShipChoice, DESIGNS, SHIP, writeShipChoice, shipOf } from "../shared/ship";
 import { downloadText, moneyInput, noHandler } from "./html";
@@ -26,9 +28,8 @@ import { parseImperialDate } from "@planethex/traveller";
 import { compartmentsOf } from "../shared/trade/contraband";
 import { withHud } from "../shared/hudlines";
 import { now } from "../shared/gameclock";
-import { cancelTasks } from "../shared/fastforward";
 import { logDate } from "../shared/shiplog";
-import { saveGameText, savedHome, loadGameText, newGame, writeGame } from "../shared/store";
+import { saveGameText, savedGame, savedHome, loadGameText, newGame, writeGame } from "../shared/store";
 
 // ---- Settings ---------------------------------------------------------------
 
@@ -143,8 +144,8 @@ export function gameSettings(): string {
     </fieldset>
     <fieldset><legend>Saved games</legend>
       <button type="button" class="act" id="g-save">Save game…</button>
-      <label class="row"><input type="checkbox" id="g-chargen"${saveCrewAsCharGen() ? " checked" : ""}> Save the crew as Char-Gen characters too</label>
-      <p class="m">Each of the crew as a .traveller file Traveller-Char-Gen opens, in a folder beside the saved game with its name and ".chargen" on the end. Saving over a game replaces the characters in its folder.</p>
+      ${appFiles()?.saveCharGen ? `<label class="row"><input type="checkbox" id="g-chargen"${saveCrewAsCharGen() ? " checked" : ""}> Save the crew as Char-Gen characters too</label>
+      <p class="m">Each of the crew as a .traveller file Traveller-Char-Gen opens, in a folder beside the saved game with its name and ".chargen" on the end. Saving over a game replaces the characters in its folder.</p>` : ""}
       <button type="button" class="act" id="g-load">Load game…</button>
       <input type="file" id="g-loadfile" accept=".travellerone,.json,application/json" hidden>
       <p class="m">Save keeps a copy of this game in a file (Documents\\TravellerOne by default). Load replaces the game being played with a saved one. Either way the game in play keeps autosaving as before.</p>
@@ -160,28 +161,27 @@ export function wireGameSettings(b: HTMLElement): void {
   const $ = <T extends HTMLElement>(id: string) => b.querySelector<T>(`#${id}`)!;
   // Saved games: the game's text to a file, or a file's in place of this game (store.ts).
   const say = (t: string) => showMessage(t, /^(Could not|Not )/.test(t));
-  const withCrew = $<HTMLInputElement>("g-chargen");
-  withCrew.addEventListener("change", () => { try { localStorage.setItem(CHARGEN_PREF, withCrew.checked ? "1" : "0"); } catch { /* no storage */ } });
+  const app = appFiles(), withCrew = b.querySelector<HTMLInputElement>("#g-chargen");
+  withCrew?.addEventListener("change", () => { try { localStorage.setItem(CHARGEN_PREF, withCrew.checked ? "1" : "0"); } catch { /* no storage */ } });
   $<HTMLButtonElement>("g-save").addEventListener("click", async () => {
-    const text = saveGameText(galaxyHome(u));
+    const text = saveGameText(galaxyHome(u), await wholeArchive(S.game!.ship.crewSeed, S.game!.ship.logArchived ?? 0));
     const name = `${SHIP.name} ${S.game!.date}.travellerone`.replace(/[\\/:*?"<>|]/g, "-");
-    const files = withCrew.checked ? charGenFiles(text) : [];
+    const files = withCrew?.checked ? charGenFiles(text) : [];
     const them = `${files.length} crew as Char-Gen characters`;
-    // In a plain browser, or an app started before saving was added: download it instead (the characters each on
-    // their own: a page can't make a folder).
+    // In a plain browser, or an app started before saving was added: download it instead. Not the characters: a page
+    // can't make a folder, and each on its own would ask where to go (the user's, 26 December 2026).
     const download = () => {
       downloadText(text, name);
-      for (const f of files) downloadText(f.text, f.name);
-      say(`Saved as ${name}${files.length ? ` and ${them}` : ""} (downloaded).`);
+      say(`Saved as ${name} (downloaded).`);
     };
     try {
-      if (!window.traveller?.saveGame) { download(); return; }
-      const at = await window.traveller.saveGame(text, name);
+      if (!app?.saveGame) { download(); return; }
+      const at = await app.saveGame(text, name);
       if (!at) return;
       if (!files.length) { say(`Saved to ${at}.`); return; }
       try {
-        if (!window.traveller.saveCharGen) throw new Error("No handler registered");
-        const folder = await window.traveller.saveCharGen(at, files);
+        if (!app.saveCharGen) throw new Error("No handler registered");
+        const folder = await app.saveCharGen(at, files);
         say(`Saved to ${at}, and ${them} in ${folder}.`);
       } catch (err) {
         say(noHandler(err)
@@ -197,25 +197,34 @@ export function wireGameSettings(b: HTMLElement): void {
     if (!confirm(`Load the game saved in ${from}?
 
 The game being played now is replaced. Save it first if you want to keep it.`)) return;
+    let moved: Awaited<ReturnType<typeof galaxyMoved>> = null;
     try {
+      // Read through first: a file that can't be loaded moves nothing.
+      savedGame(text);
       // Saved in a whole galaxy round another home sector: this one made round it first (its worlds' keys are bare).
       const home = savedHome(text);
       // Not moved, the save isn't loaded: its worlds' keys would be read against this home sector, and the ship put
       // somewhere else (the reload hid the message).
-      if (home && home !== galaxyHome(u) && !(await rehomeGalaxy(home, say))) {
+      if (home && home !== galaxyHome(u) && !(moved = await galaxyMoved(home, say))) {
         say(`Could not load it: the galaxy's home couldn't be moved to ${home} (travellermap.com doesn't list it). The game being played is as it was.`);
         return;
       }
-      loadGameText(text);
+      // The other windows are told of both together: reloading for the galaxy alone, the pop-up would go before the game was in.
+      await loadGameText(text);
+      moved?.tell();
       location.reload();
-    } catch (err) { say(`Could not load: ${errText(err)}`); }
+    } catch (err) {
+      say(`Could not load: ${errText(err)}`);
+      // The galaxy back as it was for the game being played after all.
+      await moved?.undo().catch(() => undefined);
+    }
   };
   const file = $<HTMLInputElement>("g-loadfile");
   file.addEventListener("change", async () => { const f = file.files?.[0]; if (f) load(await f.text(), f.name); file.value = ""; });
   $<HTMLButtonElement>("g-load").addEventListener("click", async () => {
-    if (!window.traveller?.loadGame) { file.click(); return; }
+    if (!app?.loadGame) { file.click(); return; }
     try {
-      const r = await window.traveller.loadGame();
+      const r = await app.loadGame();
       if (r) load(r.text, r.path);
     } catch (err) {
       // An app started before loading was added: the browser's own file picker instead.
@@ -334,8 +343,11 @@ OK starts the new game now. This cannot be undone.`)) return;
     if (!parseImperialDate(date)) { $("g-dateerr").textContent = "A date is three digits for the day (001 to 365), a dash and the year: 007-1105."; return; }
     $("g-dateerr").textContent = "";
     // Exactly this date and time: the idle clock starts again from it.
-    const { idleSince: _i, ...ship } = S.game!.ship;
-    writeGame({ ...S.game!, date, hour: (hh ?? 0) + (mm ?? 0) / 60, ship });
+    // Under way, or at work, the date kept is when that began: set back by what has run, so the clock shows this one now.
+    const g = S.game!, { idleSince: _i, ...ship } = g.ship;
+    const ran = ship.trip || ship.jump || ship.busy ? clockHours(now(g)) - clockHours(g) : 0;
+    const at = (hh ?? 0) + (mm ?? 0) / 60 - ran, days = Math.floor(at / 24);
+    writeGame({ ...g, date: addDays(date, days), hour: at - days * 24, ship });
   };
   $("g-date").addEventListener("change", setWhen);
   $("g-time").addEventListener("change", setWhen);
@@ -347,9 +359,8 @@ OK starts the new game now. This cannot be undone.`)) return;
   $("g-move").addEventListener("click", () => {
     const p = pick.place(), w = u.byHex.get(sys.value);
     if (!p || !w) return;
-    // Nothing begun where she was goes with her: work under way, a chase, a fight.
-    const g = cancelTasks(now(S.game!), () => true), { trip: _t, jump: _j, plot: _p, busy: _b, wait: _w, combat: _c, target: _g, chase: _h, event: _e, ...ship } = g.ship;
-    writeGame({ ...g, at: w.at, ship: { ...ship, loc: p.loc } });
+    const g = now(S.game!);
+    writeGame({ ...g, at: w.at, ship: { ...uprooted(g.ship), loc: p.loc } });
   });
   // Universe: a PlanetHex file, kept for both windows.
   const uniFile = $<HTMLInputElement>("g-unifile");
@@ -401,18 +412,24 @@ OK starts the new game now. This cannot be undone.`)) return;
   moneyInput($<HTMLInputElement>("g-extrashares"), (v) => writeGame({ ...S.game!, ship: { ...S.game!.ship, extraShares: Math.max(0, v) } }));
 }
 
+/** The ship lifted out of where she was: nothing begun there goes with her, not work under way, a chase, a fight, a rescue or the ground she was stuck in. */
+function uprooted(s: ShipState): ShipState {
+  const { trip: _t, jump: _j, plot: _p, busy: _b, wait: _w, combat: _c, target: _g, chase: _h, event: _e, raid: _r, sos: _s, stuck: _k, tilt: _l, idleSince: _i, ...ship } = s;
+  return ship;
+}
+
 /**
  * The ship moved into a new universe where her world isn't (or is another), not yet written: put into the game only
  * once the universe is stored (storeUniverse failing left the game pointing into a universe that was never kept).
  * Throws if the file has no worlds.
  */
 function moveInto(nu: Universe): (() => void) | null {
-  const g = S.game!;
+  const g = now(S.game!);
   const old = S.universe?.byHex.get(g.at), there = nu.byHex.get(g.at);
   if (there && (!old || there.name === old.name)) return null;
   const w = old ? [...nu.worlds].sort((a, b) => parsecs(old, a) - parsecs(old, b))[0] : nu.worlds[0];
   if (!w) throw new Error("That file has no worlds in it.");
-  const { trip: _t, jump: _j, plot: _p, combat: _c, chase: _ch, target: _tg, ...ship } = g.ship;
+  const ship = uprooted(g.ship);
   const loc: Location = { mode: "clear", body: "main" };
   const note = `The new map doesn't have ${old ? old.name : "her world"} at hex ${g.at}, so the ship is in empty space, clear of ${possessive(w.name)} jump shadow. To put her somewhere else, use Settings, under Where.`;
   return () => {

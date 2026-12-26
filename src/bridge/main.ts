@@ -1,3 +1,4 @@
+import { type GameState } from "../shared/game";
 import { errText } from "../shared/text";
 import { GAME_KEY, WELCOME_KEY, GALAXY_REV_KEY, SETTINGS_KEY } from "../shared/keys";
 import * as B from "@babylonjs/core";
@@ -26,7 +27,7 @@ import { setHudRolls } from "./hud";
 import { playOn } from "./loop";
 import { setPaused } from "../shared/gameclock";
 import { fastForwardNext } from "../shared/fastforward";
-import { readGame, writeGame } from "../shared/store";
+import { onGame, readGame, writeGame } from "../shared/store";
 import { sectorMissing } from "../shared/newgame";
 
 async function main(): Promise<void> {
@@ -172,8 +173,10 @@ async function main(): Promise<void> {
    */
   let touched = 0;
   for (const k of ["pointermove", "pointerdown", "wheel", "keydown"]) window.addEventListener(k, () => { touched = performance.now(); }, { passive: true });
-  let paused = false;
-  setInterval(() => { paused = readGame()?.ship.pausedAt !== undefined; }, 500);
+  // Not in a fight, which holds the clock too: there is plenty moving in one.
+  const still = (g: GameState | null | undefined) => g?.ship.pausedAt !== undefined && !(g.ship.combat && !g.ship.combat.outcome);
+  let paused = still(readGame());
+  onGame((g) => { paused = still(g); });
   const resting = () => (!overlay.hidden || paused) && performance.now() - touched > 1000;
 
   const picture = setupPicture(scene, engine, camera, layout, space, shadows, resting);
@@ -196,6 +199,8 @@ async function main(): Promise<void> {
   const fps = frameRate(scene, engine, picture, () => crewMode);
   if (import.meta.env.DEV) reportPerf({ scene, engine, camera, layout, space, shell, consoles, lights, people, env, picture, fps, crewMode: () => crewMode, look });
   window.addEventListener("keydown", (e) => {
+    // Held down, or with Ctrl and the like: not a shortcut (P held paused and unpaused thirty times a second).
+    if (e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;
     // Typing in a box: the keys are the box's, not shortcuts.
     const tgt = e.target as HTMLElement | null;
     if (tgt && (tgt.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(tgt.tagName))) return;

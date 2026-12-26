@@ -1,6 +1,7 @@
 import { ease } from "../shared/easing";
 import * as B from "@babylonjs/core";
 import { glowMat, pbrMat, type Rgb } from "../ui/make";
+import { outsideMs } from "./heldclock";
 
 /**
  * Cargo coming aboard or going off, seen from the bridge (the user's request, 30 November 2026): landed at a
@@ -61,7 +62,7 @@ export function buildCargo(scene: B.Scene, addOutside: (m: B.AbstractMesh) => vo
   });
 
   let job: Parameters<Cargo["set"]>[0] = null;
-  const start = performance.now();
+  const start = outsideMs();
   // Across the run, to starboard of the way in: the lane coming in on one side, going out on the other.
   const side = B.Vector3.Cross(HOLD.subtract(DEPOT), B.Axis.Y).normalize();
   const leg = B.Vector3.Distance(DEPOT, HOLD) / SPEED, cycle = 2 * (leg + DWELL);
@@ -74,7 +75,7 @@ export function buildCargo(scene: B.Scene, addOutside: (m: B.AbstractMesh) => vo
 
   scene.onBeforeRenderObservable.add(() => {
     if (!job) return;
-    const t = (performance.now() - start) / 1000;
+    const t = (outsideMs() - start) / 1000;
     for (const [i, p] of pods.entries()) {
       // Each pallet its own way round the cycle: in, a moment in the hold, out, a moment at the loading point.
       const c = (t + (i / PODS) * cycle) % cycle;

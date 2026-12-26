@@ -68,8 +68,11 @@ export function openWaitPicker(doc: Document, get: () => GameState | null, apply
   const $ = <T extends HTMLElement>(sel: string) => back.querySelector<T>(sel)!;
   const day = $<HTMLInputElement>("#wp-day"), year = $<HTMLInputElement>("#wp-year"), hour = $<HTMLInputElement>("#wp-hour"), min = $<HTMLInputElement>("#wp-min");
   const go = $<HTMLButtonElement>(".wp-go"), sum = $<HTMLElement>(".wp-sum"), nowP = $<HTMLElement>(".wp-now");
+  // What is typed isn't a date and time: said until it is, or another is picked.
+  let wrong = false;
   // The fields from the time picked.
   const fill = () => {
+    wrong = false;
     const g = get();
     if (!g) return;
     const [date, hm] = whenText(g, pick / 60).split(" "), d = parseImperialDate(date!);
@@ -82,18 +85,19 @@ export function openWaitPicker(doc: Document, get: () => GameState | null, apply
   // The time picked from the fields, as typed (a day past the year's end, or an hour past 23, carries on).
   const read = () => {
     const d = parseInt(day.value, 10), y = parseInt(year.value, 10), h = parseInt(hour.value, 10), m = parseInt(min.value, 10);
-    if (![d, y, h, m].every(Number.isFinite) || d < 1 || h < 0 || m < 0) { show("Not a date and time"); return; }
+    if (![d, y, h, m].every(Number.isFinite) || d < 1 || h < 0 || m < 0) { wrong = true; show(); return; }
+    wrong = false;
     const dd = Math.min(d, DAYS_IN_YEAR);
     pick = (dayOf(formatImperialDate({ day: dd, year: y })) + (d - dd)) * 1440 + h * 60 + m;
     fill();
   };
   // What it will do, and whether it can.
-  const show = (bad?: string) => {
+  const show = () => {
     const g = get();
     if (!g) return;
     const n = nowMins();
     nowP.textContent = `Now ${whenText(g, n / 60)}`;
-    const why = bad ?? waitBlock(g) ?? (pick <= n ? "That isn't after now" : pick - n > WAIT_MAX_DAYS * 1440 ? `At most ${WAIT_MAX_DAYS} days ahead, until ${whenText(g, (n + WAIT_MAX_DAYS * 1440) / 60)}` : null);
+    const why = (wrong ? "Not a date and time" : null) ?? waitBlock(g) ?? (pick <= n ? "That isn't after now" : pick - n > WAIT_MAX_DAYS * 1440 ? `At most ${WAIT_MAX_DAYS} days ahead, until ${whenText(g, (n + WAIT_MAX_DAYS * 1440) / 60)}` : null);
     go.disabled = !!why;
     if (why) { sum.innerHTML = `<span class="bad">${esc(why)}.</span>`; return; }
     const first = firstEnd(g), until = pick / 60;
@@ -119,7 +123,8 @@ export function openWaitPicker(doc: Document, get: () => GameState | null, apply
   back.addEventListener("keydown", (e) => {
     e.stopPropagation();
     if (e.key === "Escape") close();
-    if (e.key === "Enter") { e.preventDefault(); read(); if (!go.disabled) go.click(); }
+    // On a button, Enter is that button's own.
+    if (e.key === "Enter" && !(e.target instanceof HTMLButtonElement)) { e.preventDefault(); read(); if (!go.disabled) go.click(); }
   });
   fill();
   go.focus();

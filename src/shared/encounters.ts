@@ -513,10 +513,10 @@ export function salvageFind(g: GameState, f: { id: string; name: string; dm: num
 export function salvageDerelict(g0: GameState, id: string): { g: GameState; text: string; hours: number } {
   const d = derelictById(g0, id);
   if (!d || d.repairable) return { g: g0, text: "", hours: 0 };
-  const res = salvageFind(pickOne(g0, id), { ...d, name: findName(d) }), hours = salvageHours(d);
+  const g1 = pickOne(g0, id), res = salvageFind(g1, { ...d, name: findName(d) }), hours = salvageHours(d);
   const rest = derelictsBut(res.g, id);
   const derelicts = res.repairable ? [...rest, { ...d, repairable: true }] : rest;
-  const g2 = paidWhenDone(g0, { ...res.g, ship: { ...res.g.ship, derelicts } }, "salvage", res.lines[0]!, { kind: "salvage", label: d.pod ? "Taking a cargo pod aboard" : "Salvaging", hours, hud: true });
+  const g2 = paidWhenDone(g1, { ...res.g, ship: { ...res.g.ship, derelicts } }, "salvage", res.lines[0]!, { kind: "salvage", label: d.pod ? "Taking a cargo pod aboard" : "Salvaging", hours, hud: true });
   return { g: g2, text: res.lines[0]!, hours };
 }
 

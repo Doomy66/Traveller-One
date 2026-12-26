@@ -201,6 +201,8 @@ export interface CombatShip {
   armour: number;
   /** Armour as built (critical hits to the armour wear it down). */
   armourMax?: number;
+  /** What a patch over the armour has put back, lost again when it gives way (engine.ts repair). */
+  armourOff?: number;
   /** Thrust as built; what works now is thrustNow (combat/engine.ts). */
   thrust: number;
   /** Her jump drive's rating: 0 for none (a system defence boat, a fuel skimmer), and no prize court can be reached in her. */
@@ -687,7 +689,8 @@ export function playerShip(designText: string, name: string, crew: readonly Crew
   // (Severity 2 for one, up to 5 for none left), the jump drive disabled (or destroyed), a turret damaged or gone.
   const faults = wear.faults.map((f) => (typeof f === "string" ? { kind: f } : f));
   const drive = faults.filter((f) => f.kind === "mdrive").length;
-  if (drive) ship.crits.mdrive = drive >= ship.thrust ? 5 : drive + 1;
+  // Severity 5 is no Thrust at all: past Severity 4 (three off), a drive with Thrust left loses the rest from its rating.
+  if (drive) { const most = drive >= ship.thrust; ship.crits.mdrive = most ? 5 : Math.min(4, drive + 1); if (!most && drive > 3) ship.thrust -= drive - 3; }
   const jd = faults.find((f) => f.kind === "jdrive");
   if (jd) ship.crits.jdrive = jd.destroyed ? 3 : 2;
   // The plant and turrets at the Severity their faults keep (docs/design.md: "faults keep their Severity").

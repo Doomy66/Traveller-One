@@ -22,7 +22,7 @@ import type { Dealings } from "./dealings";
 let bribeVia: "crew" | "fixer" = "crew";
 
 /** Whether the fixer does the talking: picked, hired here, and better than the crew's best (only then are they offered). */
-const fixerChosen = (g: GameState, w: World) => { const f = fixerBriber(g, w); return bribeVia === "fixer" && !!f && f.dm > briber(S.crew).dm; };
+const fixerChosen = (g: GameState, w: World) => { const f = fixerBriber(g, w); return bribeVia === "fixer" && !!f && f.dm > briber(g, S.crew).dm; };
 
 /** Who the captain sends to look for the black market, by name: empty, the crew's best. */
 const bmPicked = new Set<string>();
@@ -71,7 +71,7 @@ function officialsHtml(d: Dealings): string {
   const { atBase, g, here } = d;
   if (!dealing(g, here) || atBase) return "";
   // The crew's best does the talking; a hired fixer who would do better is offered too, never used without asking.
-  const ours = briber(S.crew), fixer = fixerBriber(g, here), better = fixer && fixer.dm > ours.dm ? fixer : null;
+  const ours = briber(g, S.crew), fixer = fixerBriber(g, here), better = fixer && fixer.dm > ours.dm ? fixer : null;
   const viaFixer = !!better && bribeVia === "fixer", b = viaFixer ? better! : ours, cut = viaFixer ? FIXER.cut : 0;
   const busy = doing(g, "doctor", "bribe");
   const odds = (dm: number) => `${Math.round(chance2D(b.dm + dm, 8) * 100)}%`;

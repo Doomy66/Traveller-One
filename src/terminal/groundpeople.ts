@@ -53,7 +53,8 @@ export class Actor {
   private want = { low: 0, lie: 0, fall: 0, aim: 0 };
   private walked = 0; private hurt = 0; private blow = 0;
   private stale = true; private trunk = "";
-  private gone = false;
+  /** Taken off for good: nothing more is to be made for them. */
+  gone = false;
   shown = true;
 
   constructor(private scene: B.Scene, private models: Models, public f: Fighter, at: B.Vector3, private band?: string) {
@@ -68,6 +69,7 @@ export class Actor {
 
   /** Their figure, dressed: made once, while the fight goes on. */
   async dress(figures: Figures): Promise<void> {
+    if (this.gone) return;
     let rest: Pose = new Map(), restAt = new Map<string, B.Vector3>(), grip: Pose = new Map();
     const hands = [...armBones("l"), ...armBones("r")];
     const look = dressed(this.f), fig = await figures.build(look, `ground-${this.f.id}`, "Driving_Loop", 0, false, (bones, _root, r, at) => { rest = r; restAt = at; grip = snap(bones, hands); });
@@ -108,8 +110,8 @@ export class Actor {
     this.stale = true; this.trunk = "";
   }
 
-  /** What they are doing now: how they stand, and whether an enemy has them ready to fire. Gives back a weapon they have let fall, to be left where it lies. */
-  set(f: Fighter, alert: boolean): B.AbstractMesh | null {
+  /** What they are doing now: how they stand, and whether an enemy has them ready to fire. `at`: the place they are at, or on their way to. Gives back a weapon they have let fall, to be left there. */
+  set(f: Fighter, alert: boolean, at: B.Vector3): B.AbstractMesh | null {
     let fallen: B.AbstractMesh | null = null;
     this.f = f;
     const down = f.down !== undefined && f.down !== "yielded";
@@ -121,7 +123,7 @@ export class Actor {
       if (lost) {
         fallen = this.gun!; fallen.parent = null;
         const u = this.yaw + 0.9;
-        fallen.position.copyFrom(this.holder.position).addInPlaceFromFloats(Math.sin(u) * 0.5, 0.05, Math.cos(u) * 0.5); fallen.rotationQuaternion = pointing(v3(Math.sin(u + 1.4), 0, Math.cos(u + 1.4)), v3(Math.cos(u + 1.4), 0.15, -Math.sin(u + 1.4)));
+        fallen.position.copyFrom(at).addInPlaceFromFloats(Math.sin(u) * 0.5, 0.05, Math.cos(u) * 0.5); fallen.rotationQuaternion = pointing(v3(Math.sin(u + 1.4), 0, Math.cos(u + 1.4)), v3(Math.cos(u + 1.4), 0.15, -Math.sin(u + 1.4)));
       } else this.gun?.dispose();
       this.gun = null;
       if (id !== "unarmed") { this.gun = this.models.weapon(w, `gun-${f.id}`); this.gun.parent = this.tilt; }

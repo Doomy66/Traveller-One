@@ -8,9 +8,9 @@ import { atCorsairBase } from "../shared/corsair";
 import type { GameState } from "../shared/game";
 import { levelFor, postStat, rolesText, HAND_SKILLS, takeRole, asPost, writePool, fromSaved, updatedFrom, rollLeaning, leanFor, hireDM, poolKey, weekOf, beltersAt, readPool, rollApplicants, applicantCount, BELTER, outlawsAt, type CrewMember, changedText } from "../shared/crew";
 import { S } from "./session";
-import { holdingOf, worth, canLeave } from "../shared/funds";
+import { holdingOf, worth, canLeave, memberKey } from "../shared/funds";
 import { hereOf } from "../shared/whereabouts";
-import { cantGo, formerHere, withFormer, withoutFormer } from "../shared/crewlife";
+import { backAboard, cantGo, formerHere, withFormer, withoutFormer } from "../shared/crewlife";
 import { rolesOf } from "../shared/looks";
 import { moraleDM } from "../shared/payroll";
 import { show, showMessage, written } from "./shell";
@@ -62,10 +62,13 @@ async function outlawsFor(g: GameState) {
 
 /** Applicants for a post at this port this week, from Char-Gen: hire one in place of a crew member (i), or into a vacant post. */
 export async function showApplicants(side: HTMLElement, g: GameState, post: string, postName: string, i: number | null): Promise<void> {
-  const m = i === null ? null : S.crew[i]!;
+  const m = i === null ? null : S.crew[i]!, was = m;
   side.innerHTML = `<h2>Admin</h2><p class="note">Looking for a ${esc(postName.toLowerCase())} at the port…</p>`;
+  const looking = side.lastElementChild;
   const base = atCorsairBase(g), here = hereOf(S.universe!, g);
   const { key, list: pool, beltKey, belters } = base ? { ...await outlawsFor(g), beltKey: "", belters: [] } : await applicantsFor(g, post);
+  // Another panel opened while they were rolled: that one stays.
+  if (side.lastElementChild !== looking) return;
   // At a base each is looking for any berth: shown as they would be in this one.
   const list = base ? pool.map((c) => asPost(c, post)) : pool;
   const searchers = handSearchers(here, S.crew, moraleDM(g)), found = base ? [] : handsHere(g, here);
@@ -99,7 +102,7 @@ export async function showApplicants(side: HTMLElement, g: GameState, post: stri
     ${former.length ? `<h3>Recently let go here</h3>${former.map((f, k) => `<div class="applicant">
       <div class="applicant-head"><p class="world"><b>${esc(f.m.name)}</b> <span class="uwp">${f.m.upp}</span></p>
         <button type="button" class="act" data-rehire="${k}">Take ${esc(f.m.name)} back</button></div>
-      <p class="where">was ${esc(f.m.postName || "crew")} · left ${f.date} · ${esc(postName.toLowerCase())} skill ${Math.max(0, levelFor(f.m, post))} · ${cr(f.m.salary)} every four weeks</p>
+      <p class="where">was ${esc(f.m.postName || "crew")} · left ${f.date} · ${esc(postName.toLowerCase())} skill ${Math.max(0, levelFor(f.m, post))} · ${cr(asPost(f.m, post).salary)} every four weeks</p>
       ${skillsHtml(f.m, post)}</div>`).join("")}` : ""}
     ${base ? "" : `<details class="ask-fold" id="askfold"${askRoundOpen ? " open" : ""}><summary><h3>Ask round for someone${askingRound(g) ? ` <span class="m">· asking now</span>` : ""}</h3></summary>
     ${askingRound(g) ? `<p class="note">Asking round ${esc(here.name)}: ${esc((g.ship.handsAsking?.party ?? []).map((p) => `${p.who} for someone with ${p.skill}`).join("; ") || `the crew, for someone with ${g.ship.handsFound?.find((f) => !f.batch)?.skill ?? "a skill"}`)}. Anyone found earlier is still listed below.</p>`
@@ -117,6 +120,9 @@ export async function showApplicants(side: HTMLElement, g: GameState, post: stri
     <p class="note">A .traveller file saved from Traveller-Char-Gen.</p>
     <button type="button" class="act" id="keep">${m ? `Keep ${esc(m.name)}` : "Leave it vacant"}</button>`;
   const hire = (who: CrewMember) => {
+    // The game and whoever they replace as they are now, not as they were when the list was drawn: pay may have come round.
+    const g = S.game!, i = was ? S.crew.findIndex((x) => memberKey(x) === memberKey(was)) : null, m = i === null ? null : S.crew[i];
+    if (m === undefined) { showMessage(`${was!.name} isn't aboard any more.`); return; }
     // The one hired leaves the list. Replacing someone: if this was their only role they leave, and stay at the
     // port looking for a berth; if they have others, they keep those and only lose this one.
     // The dead (crew.ts dead) go whatever roles they held, and nothing is paid out: that was seen to when they died.
@@ -138,12 +144,12 @@ export async function showApplicants(side: HTMLElement, g: GameState, post: stri
     if (belters.includes(who)) writePool(beltKey, belters.filter((c) => c !== who));
     // One of the former crew back: into this post, and off the list of those let go here.
     const back = former.find((f) => f.m === who);
-    if (back) who = { ...who, post, postName };
     // Aboard from today; one of the former crew back starts again.
-    who = { ...who, joined: g.date };
+    const again = back && backAboard(S.game!, who, post);
+    who = again ? { ...again.m, postName } : { ...who, joined: now(g).date };
     S.crew = i === null ? [...S.crew, who] : keeps ? [...S.crew.map((x, j) => (j === i ? takeRole(x, post) : x)), who] : S.crew.map((x, j) => (j === i ? who : x));
     // Hired, and whoever they replace let go, in one write.
-    let next = S.game!;
+    let next = again ? again.g : S.game!;
     if (back) next = withoutFormer(next, back);
     if (m && !keeps && !m.dead) next = withFormer(next, m);
     next = { ...next, ship: { ...next.ship, log: logged(next, `${who.name} ${back ? "came back aboard" : "joined the crew"} as ${postName.toLowerCase()}, at ${cr(who.salary)} every four weeks.`) } };

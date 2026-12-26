@@ -12,7 +12,7 @@ import { atMarket } from "../shared/trade/market";
 import { SHIP, shipOf, writeShipChoice } from "../shared/ship";
 import { followsCrew } from "../shared/law";
 import { mortgageState } from "../shared/mortgage";
-import { daysLaidUp, reclaimTerms, parkedSale, noSale, BERTH_DAYS, LAY_UP_DAYS, deliveryTerms, secondShipTerms, laidUpShip, orderDelivery, reclaimShip, sellParked, buySecondShip } from "../shared/fleet";
+import { daysLaidUp, leftAboard, reclaimTerms, parkedSale, noSale, BERTH_DAYS, LAY_UP_DAYS, deliveryTerms, secondShipTerms, laidUpShip, orderDelivery, reclaimShip, sellParked, buySecondShip } from "../shared/fleet";
 import { starportOf } from "../shared/starport";
 import { shipView } from "./shipview";
 import { show, showMessage, written } from "./shell";
@@ -261,8 +261,8 @@ She stays laid up as she is: her dates and berthing carry over.`)) return;
         writeShipChoice({ design: p.design, name: p.name, military: p.military });
         location.reload();
       } else {
-        const s = parkedSale(S.game!, id);
-        if (!confirm(`Sell the ${p.name} to the yard for ${cr(s.value)}?${s.owed ? `\n\n${cr(s.owed)} of it goes to the bank to settle her mortgage.` : ""}`)) return;
+        const s = parkedSale(S.game!, id), left = leftAboard(S.game!, id);
+        if (!confirm(`Sell the ${p.name} to the yard for ${cr(s.value)}?${s.owed ? `\n\n${cr(s.owed)} of it goes to the bank to settle her mortgage.` : ""}${left ? `\n\nWhat is aboard her goes with her, and fetches nothing: ${left}. Take her back first to keep it.` : ""}`)) return;
         written(sellParked(S.game!, id));
       }
     } else if (el.dataset.buyship !== undefined || el.id === "buynew" || el.id === "buyfile") {

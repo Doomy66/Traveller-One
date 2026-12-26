@@ -13,6 +13,12 @@ import { contactsIn, type Contact } from "./traffic";
 import type { Vec } from "./track";
 import { AU_KM } from "@planethex/gen/jump";
 import { now, later } from "./gameclock";
+import { fromNow } from "./tasks";
+import type { ShipState } from "./shipstate";
+import type { Trip } from "./travel";
+import { SHIP } from "./ship";
+import { logWith } from "./logarchive";
+import { hullLoss } from "./hudlines";
 
 export function hereOf(u: Universe, g: GameState): World {
   return u.byHex.get(g.at)!;
@@ -35,10 +41,10 @@ export function systemNow(g: GameState, u: Universe): SystemThen & { hr: number 
   return { ...systemAt(g, u, gNow), hr: clockHours(gNow) };
 }
 
-/** Whether the ship is clear of the jump shadows: at a body's jump limit, or at a point in space (after an intercept, or a misjump) outside them all. */
+/** Whether the ship is clear of the jump shadows: at a body's jump limit, or at a belt or a point in space (after an intercept, or a misjump) outside them all. */
 export function shipClear(g: GameState, u: Universe): boolean {
   const loc = g.ship.loc;
-  if (loc.mode !== "space") return loc.mode === "clear";
+  if (loc.mode !== "space" && loc.mode !== "orbit") return loc.mode === "clear";
   const { system, bodies } = systemAtStart(g, u);
   return clearHere(loc, system, bodies);
 }
@@ -47,7 +53,7 @@ export function shipClear(g: GameState, u: Universe): boolean {
 export function shipShadow(g: GameState, u: Universe): 0 | 1 | 2 {
   const loc = g.ship.loc;
   if (shipClear(g, u)) return 0;
-  if (loc.mode !== "space") return 2;
+  if (loc.mode !== "space" && loc.mode !== "orbit") return 2;
   const { system, bodies } = systemAtStart(g, u);
   return shadowDepth(loc, system, bodies);
 }
@@ -62,6 +68,13 @@ export function ourState(g: GameState, system: StarSystem, bodies: Body[], frame
 /** A point in open space by a body, kept by it as it moves (km from it). */
 export const spot = (frame: string, p: Vec): Location => ({ mode: "space", body: frame, rel: { x: p[0] / AU_KM, y: p[1] / AU_KM } });
 
+/** A tilted lift-off's check, and what it cost her, were the trip's to settle on arriving: said and done now, that trip being given up. */
+export function liftoffSettled(ship: ShipState, t: Trip, date: string): ShipState {
+  if (!t.liftoff) return ship;
+  const hurt = t.damage ?? 0;
+  return { ...ship, condition: Math.max(0, ship.condition - hurt / SHIP.hullPoints), log: logWith(ship.log, `${date} Lift-off: ${t.check}${hurt ? `; a scraping lift-off, ${hullLoss(hurt)}` : ""}.`) };
+}
+
 /** Stop where we are, in open space, the clock moved on by what was flown. */
 export function stopHere(g: GameState, u: Universe): GameState {
   const t = g.ship.trip;
@@ -71,8 +84,9 @@ export function stopHere(g: GameState, u: Universe): GameState {
   // two don't drift apart as the bodies orbit (the user's wreck, 12 December 2026: 1.4 million km off in 5 hours).
   const tf = g.ship.target?.track?.frame;
   const near = (tf ? bodies.find((b) => b.key === tf) : undefined) ?? nearestBody(at.x, at.y, bodies).body;
-  const { trip: _done, ...ship } = moved.ship;
-  return { ...moved, ship: { ...ship, loc: { mode: "space", body: near.key, x: at.x, y: at.y, rel: { x: at.x - near.x, y: at.y - near.y } } } };
+  // A scan still running goes on from now: its hours so far are in the date already.
+  const { trip: _done, ...ship } = liftoffSettled(moved.ship, t, moved.date);
+  return { ...moved, ship: { ...ship, ...(ship.busy ? { busy: fromNow(ship.busy) } : {}), loc: { mode: "space", body: near.key, x: at.x, y: at.y, rel: { x: at.x - near.x, y: at.y - near.y } } } };
 }
 
 /** A ship in the traffic here now, by id. */

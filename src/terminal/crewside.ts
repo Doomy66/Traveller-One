@@ -2,11 +2,12 @@
  * Admin's side panel for the crew: one's record, their ageing, and every skill aboard.
  */
 import { cr, signed, esc, errText, possessive, plural, cap } from "../shared/text";
+import { appFiles } from "../shared/appfiles";
 import type { GameState } from "../shared/game";
 import { termsDue, ageNow, defaultPlan, ageingRolls, ownAnagathics, ANAGATHICS_CR, termEnds, termsOf, aimOptions, TERM_DAYS, termPension, SKILL_CHOICES, skillLevel, CAREER_CHOICES, tablesFor, LOSE_ORDERS, DOSES_A_TERM, DOSE_CR, aimedPlan, type TermPlan, type AnagathicsPay } from "../shared/ageing";
 import { shareCount, shipEquity, statScore, postStat, standardRoles, rolesText, skillChips, skillStatOf, aboardText, type CrewMember } from "../shared/crew";
 import { S } from "./session";
-import { memberKey, sharesLeft, SHARE_CR, holdingOf, worth } from "../shared/funds";
+import { memberKey, sharesLeft, SHARE_CR, holdingOf, ownCash, worth } from "../shared/funds";
 import { readSettings } from "../shared/settings";
 import { augmentedSkill, bookStats, canAct, outCold } from "../shared/skills";
 import { show, showMessage } from "./shell";
@@ -102,7 +103,7 @@ export function showMember(side: HTMLElement, m: CrewMember, role = m.post): voi
     <h3>Mustering-out benefits</h3><p>${esc(benefitText(m))}</p>
     ${holdingText(S.game!, m) ? `<p class="m">Pooled into the ship: ${holdingText(S.game!, m)}.</p>` : ""}
     ${fullRecord(m)}
-    ${S.crew.includes(m) ? `<div class="acts">${window.traveller?.editInCharGen ? `<button type="button" class="small" id="edit-chargen" title="Opens them in Char-Gen, in a window of the game's. Save them there and their record here is updated">Edit in Char-Gen…</button> ` : ""}<button type="button" class="small" id="save-chargen" title="A .traveller file Traveller-Char-Gen opens: their record as it stands in this game">Save as a Char-Gen character…</button></div>` : ""}`;
+    ${S.crew.includes(m) ? `<div class="acts">${appFiles()?.editInCharGen && !m.dead ? `<button type="button" class="small" id="edit-chargen" title="Opens them in Char-Gen, in a window of the game's. Save them there and their record here is updated">Edit in Char-Gen…</button> ` : ""}<button type="button" class="small" id="save-chargen" title="A .traveller file Traveller-Char-Gen opens: their record as it stands in this game">Save as a Char-Gen character…</button></div>` : ""}`;
   const img = side.querySelector<HTMLImageElement>("img.portrait");
   if (img) void portraitOf(m).then((url) => { img.src = url; }).catch(() => img.remove());
   side.querySelector<HTMLButtonElement>("#save-chargen")?.addEventListener("click", () => void saveCharacter(m));
@@ -115,13 +116,13 @@ export function showMember(side: HTMLElement, m: CrewMember, role = m.post): voi
  */
 export function showAgeing(side: HTMLElement, fresh = false): void {
   if (fresh) ageingDone = null;
-  const today = S.game!.date, pay = readAnagathics(), credits = S.game!.ship.credits;
+  const g = S.game!, today = g.date, pay = readAnagathics(), credits = g.ship.credits;
   const due = S.crew.filter((m) => termsDue(m, today) > 0);
   const planOf = (m: CrewMember) => ageingPlans.get(m.name) ?? defaultPlan(m);
   const rolls = (m: CrewMember) => ageingRolls(m, termsDue(m, today));
   // Paid from their own cash, a term at a time while it lasts, each term's pension in first (pick 7a: those who can't
   // afford it go without).
-  const ownTerms = (m: CrewMember) => ownAnagathics(m, termsDue(m, today));
+  const ownTerms = (m: CrewMember) => ownAnagathics(m, termsDue(m, today), ownCash(g, m));
   const shipTotal = pay === "ship" ? due.reduce((n, m) => n + rolls(m) * ANAGATHICS_CR, 0) : 0;
   const short = shipTotal > credits;
   const next = S.crew.map((m) => ({ m, at: termEnds(m) })).filter((x): x is { m: CrewMember; at: string } => !!x.at).sort((a, b) => dayOf(a.at) - dayOf(b.at))[0];
@@ -132,8 +133,8 @@ export function showAgeing(side: HTMLElement, fresh = false): void {
     const ended = addDays(m.joined!, ((m.termsAboard ?? 0) + n) * TERM_DAYS);
     const ana = !r || pay === "none" ? ""
       : pay === "ship" ? `Anagathics: ${cr(r * ANAGATHICS_CR)} from the ship's account, no ageing roll.`
-      : ownTerms(m) >= r ? `Anagathics: ${cr(r * ANAGATHICS_CR)} of their own ${cr(m.benefits.cash + n * termPension(m))}, no ageing roll.`
-      : `<span class="bad">Can't afford anagathics${ownTerms(m) ? ` for every term` : ""}: ${cr(m.benefits?.cash ?? 0)} of their own${termPension(m) ? ` and ${cr(termPension(m))} of pension a term` : ""}, ${cr(ANAGATHICS_CR)} a term.</span>`;
+      : ownTerms(m) >= r ? `Anagathics: ${cr(r * ANAGATHICS_CR)} of their own ${cr(ownCash(g, m) + n * termPension(m))}, no ageing roll.`
+      : `<span class="bad">Can't afford anagathics${ownTerms(m) ? ` for every term` : ""}: ${cr(ownCash(g, m))} of their own${termPension(m) ? ` and ${cr(termPension(m))} of pension a term` : ""}, ${cr(ANAGATHICS_CR)} a term.</span>`;
     const pension = termPension(m) ? `Pension: ${cr(n * termPension(m))} into their own cash (${cr(termPension(m) / 4)} a year${n > 1 ? `, ${n} terms` : ""}).` : "";
     const opt = (v: string, label: string, sel: boolean) => `<option value="${esc(v)}"${sel ? " selected" : ""}>${esc(label)}</option>`;
     return `<div class="age-card">
@@ -182,9 +183,10 @@ export function showAgeing(side: HTMLElement, fresh = false): void {
   const go = async (btn: HTMLButtonElement, who: CrewMember[]) => {
     const cost = pay === "ship" ? who.reduce((n, m) => n + rolls(m) * ANAGATHICS_CR, 0) : 0;
     if (!confirm(`See to the terms aboard of ${who.map((m) => m.name).join(", ")}?${cost ? `\n\nAnagathics: ${cr(cost)} from the ship's account.` : ""}\n\nThe skill, advancement and ageing rolls are made now and can't be undone.`)) return;
+    for (const b of side.querySelectorAll<HTMLButtonElement>("button")) b.disabled = true;
     btn.disabled = true;
     try { ageingDone = await processAgeing(S, who.map((m) => ({ m, plan: planOf(m) })), pay); }
-    catch (err) { showMessage(`Could not see to the ageing: ${errText(err)}`, true); return; }
+    catch (err) { showAgeing(side); showMessage(`Could not see to the ageing: ${errText(err)}`, true); return; }
     show("admin");
   };
   side.querySelector<HTMLButtonElement>("#age-go")?.addEventListener("click", (e) => void go(e.currentTarget as HTMLButtonElement, due));

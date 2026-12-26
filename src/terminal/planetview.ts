@@ -90,20 +90,28 @@ const waiting = new Map<number, (d: PlateDone) => void>();
  * time. Each keeps the world it last drew, so a world's tiles go on going to the workers that have it.
  */
 const POOL = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1));
-const workers: { w: Worker; busy: boolean }[] = [];
+interface Slot { w: Worker; busy: boolean; job?: number }
+const workers: Slot[] = [];
 /**
  * The map on the page now, told when a worker comes free: a map drawn afresh while the last one's tiles still had
  * every worker busy found none idle, and nothing asked again once they were done ("Drawing…" for good).
  */
 let workerFree: (() => void) | null = null;
-function idleWorker(): { w: Worker; busy: boolean } | null {
+function idleWorker(): Slot | null {
   while (workers.length < POOL) {
     const w = new Worker(new URL("../ui/world.worker.ts", import.meta.url), { type: "module" });
-    const slot = { w, busy: false };
-    w.onmessage = (e: MessageEvent<PlateDone>) => { slot.busy = false; waiting.get(e.data.id)?.(e.data); waiting.delete(e.data.id); workerFree?.(); };
+    const slot: Slot = { w, busy: false };
+    const done = (d: PlateDone) => { slot.busy = false; waiting.get(d.id)?.(d); waiting.delete(d.id); workerFree?.(); };
+    w.onmessage = (e: MessageEvent<PlateDone>) => done(e.data);
+    w.onerror = (e) => { if (slot.busy && slot.job !== undefined) done({ id: slot.job, error: e.message || "the worker stopped" }); };
     workers.push(slot);
   }
   return workers.find((x) => !x.busy) ?? null;
+}
+/** A job given to a worker that is free: what comes of it, or the error it stopped with. */
+function give(slot: Slot, job: PlateJob): Promise<PlateDone> {
+  slot.busy = true; slot.job = job.id;
+  return new Promise((done) => { waiting.set(job.id, done); slot.w.postMessage(job); });
 }
 
 /** A view of the net: net units at the picture's top left corner, and pixels to a net unit (a face edge). */
@@ -151,9 +159,8 @@ export async function probeSpot(b: Body, system: StarSystem, x: number, y: numbe
   if (!b.seed || !b.uwp) return null;
   let slot = idleWorker();
   while (!slot) { await new Promise((r) => setTimeout(r, 50)); slot = idleWorker(); }
-  slot.busy = true;
   const job: PlateJob = { id: ++jobs, seed: b.seed, uwp: b.uwp, name: b.name, settings: worldSettings(system, (b.kind === "moon" && b.parent ? b.parent : b).orbit.index), width: 0, clouds: 0, probe: [x, y] };
-  const done = await new Promise<PlateDone>((r) => { waiting.set(job.id, r); slot!.w.postMessage(job); });
+  const done = await give(slot, job);
   return done.terrain ?? null;
 }
 
@@ -397,12 +404,11 @@ export function drawPlanetMap(root: HTMLElement, g: GameState, system: StarSyste
       if (tiles.has(key) || pending.has(key)) continue;
       const slot = idleWorker();
       if (!slot) return;
-      slot.busy = true;
       pending.add(key);
-      drawTile(slot.w, key, next.tx, next.ty, v);
+      drawTile(slot, key, next.tx, next.ty, v);
     }
   };
-  const drawTile = (worker: Worker, key: string, tx: number, ty: number, v: NetView) => {
+  const drawTile = (slot: Slot, key: string, tx: number, ty: number, v: NetView) => {
     const tv: NetView = { x: (tx * TILE) / v.px, y: (ty * TILE) / v.px, px: v.px };
     // The clouds thin as the map is zoomed in, gone by eight times, so a close view shows the ground.
     const cloudOpacity = Math.max(0, 1 - Math.log2(ZOOMS[state().level]!) / 3);
@@ -411,8 +417,10 @@ export function drawPlanetMap(root: HTMLElement, g: GameState, system: StarSyste
     const job: PlateJob = { id: ++jobs, seed, uwp: b.uwp!, name: b.name, settings, width: TILE, height: TILE, view: tv, clouds: 0, net: true,
       mark: first && !!portOf(b), places: first, cloudOpacity, ...(landing.base && !bases.has(seed) ? { base: true } : {}) };
     if (first) ports.set(seed, []);
-    new Promise<PlateDone>((done) => { waiting.set(job.id, done); worker.postMessage(job); }).then((d) => {
+    void give(slot, job).then((d) => {
       pending.delete(key);
+      // The next tile asks for the starport and settlements again.
+      if ((d.error || !d.colour) && first) ports.delete(seed);
       if (d.error || !d.colour) { box.innerHTML = `<p class="note">The surface couldn't be drawn: ${esc(d.error ?? "nothing came back")}.</p>`; return; }
       const tile = document.createElement("canvas");
       tile.width = TILE; tile.height = TILE;
@@ -471,10 +479,12 @@ export function drawPlanetMap(root: HTMLElement, g: GameState, system: StarSyste
   canvas.addEventListener("pointerup", (e) => {
     // A click, not a drag: the point of the net under it, to mark a landing site there.
     // Held a moment, so a double-click (fit the map) doesn't mark one too.
-    if (drag && !drag.moved && e.button === 0 && landing.onPick && e.detail < 2) {
+    if (drag && !drag.moved && e.button === 0 && landing.onPick) {
       const rect = canvas.getBoundingClientRect(), v = viewNow();
       const nx = v.x + ((e.clientX - rect.left) * dpr()) / v.px, ny = v.y + ((e.clientY - rect.top) * dpr()) / v.px;
       const pick = landing.onPick;
+      // The first of two clicks doesn't mark one either (a pointerup's own count of clicks is always 0).
+      clearTimeout(pickWait);
       // On a found corsair base's diamond (within a dozen pixels): its landing field, not the ground beside it.
       const pad = foundBases.has(seed) ? (baseOf(seed) ?? []).find(([bx, by]) => Math.hypot(bx - nx, by - ny) * v.px / dpr() <= 12) : undefined;
       if (pad) pickWait = setTimeout(() => pick(pad[0], pad[1], true), 280);

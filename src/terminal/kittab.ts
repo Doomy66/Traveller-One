@@ -1,7 +1,8 @@
 /** Admin's Kit tab: what each of the crew goes out with on foot, the ship's locker, and buying and selling for it (shared/ground/locker.ts). */
+import { ownCash } from "../shared/funds";
 import { skillChips, type CrewMember, type Outfit } from "../shared/crew";
 import type { GameState } from "../shared/game";
-import { armouryTons, bannedAt, buyKit, importedAt, buyOwn, issue, served, outfitOf, ownCash, priceAt, saleAt, sellKit, sellOwn, shopAt, type Issue, type Issued, type Source } from "../shared/ground/locker";
+import { armouryTons, bannedAt, buyKit, importedAt, buyOwn, issue, served, outfitOf, priceAt, saleAt, sellKit, sellOwn, shopAt, type Issue, type Issued, type Source } from "../shared/ground/locker";
 import { counted, KIND_NAMES, LASER_SIGHT, listed, lockerItem, magOf, owned, SUPPRESSOR, suppressible, THINGS, type Kind, type Thing } from "../shared/ground/things";
 import { ARMOURY_CREW_A_TON, ARMOURY_MARINES_A_TON, armoury, armouryStock, armourOf, canCarry, COMBAT_DRUGS, diceText, GRAV_BELT, MEDIKIT, weaponOf, weightOf, type Kit } from "../shared/ground/kit";
 import { skillWith, wears } from "../shared/ground/people";
@@ -129,6 +130,7 @@ function memberHtml(m: CrewMember, iss: Issue, cash: number): string {
   const x = iss.of.get(m)!, { kit } = x, l = loadOf(m, kit), o = outfitOf(x), mine = owned(m), all = served(S.crew.filter((y) => !y.dead), SHIP.tl, armouryTons()).get(m) ?? [];
   const used = [kit.armour, kit.medikit, ...o.arms].filter((id): id is string => !!id && x.from[id] === "own");
   /** Where another of a thing would come from, if there is one. */
+  const has = (id: string): number => mine.filter((y) => y === id).length;
   const source = (id: string): string | null => (mine.filter((y) => y === id).length > used.filter((y) => y === id).length ? "their own" : all.includes(id) ? FROM.armoury : iss.stock[id] ? `${iss.stock[id]} in the armoury` : iss.free[id] ? `${iss.free[id]} in the locker` : null);
   /** Whether the one they have, or the next they could have, is the ship's. */
   const ships = (id: string, on: boolean) => (on ? x.from[id] !== "own" : source(id) !== "their own");
@@ -147,9 +149,9 @@ function memberHtml(m: CrewMember, iss: Issue, cash: number): string {
     <h4>Arms</h4>
     ${o.arms.length ? `<ul class="kit-arms">${kit.arms.map((c, i) => { const w = weaponOf(c.weapon), id = c.weapon, spare = kit.spare[id] ?? 0, bought = o.spare?.[id] ?? 0; return `<li><b>${named(x, id, esc(w.name))}</b> <span class="m">${esc(weaponText(id))} · skill ${dm(id)} · ${shipsOwn(FROM[x.from[id]!], x.from[id])}</span>
       <div>${i ? `<button type="button" class="small" data-kit-first="${id}" title="In hand as a fight begins">Draw first</button>` : `<span class="m">In hand</span>`}
-      ${w.magazine && w.reload ? `<span class="m">Spare magazines</span> ${step("mag", id, spare, !!iss.free[magOf(id)], bought > 0)}` : ""}
-      ${w.range && (c.sight || iss.free[LASER_SIGHT]) ? `<label><input type="checkbox" data-kit-sight="${id}"${c.sight ? " checked" : ""}> Laser sight</label>` : ""}
-      ${suppressible(id) && (c.quiet || iss.free[SUPPRESSOR]) ? `<label title="Its shots are heard no farther than a scuffle"><input type="checkbox" data-kit-quiet="${id}"${c.quiet ? " checked" : ""}> Suppressor</label>` : ""}
+      ${w.magazine && w.reload ? `<span class="m">Spare magazines</span> ${step("mag", id, spare, !!iss.free[magOf(id)] || has(magOf(id)) > bought, bought > 0)}` : ""}
+      ${w.range && (c.sight || iss.free[LASER_SIGHT] || has(LASER_SIGHT) > kit.arms.filter((y) => y.sight).length) ? `<label><input type="checkbox" data-kit-sight="${id}"${c.sight ? " checked" : ""}> Laser sight</label>` : ""}
+      ${suppressible(id) && (c.quiet || iss.free[SUPPRESSOR] || has(SUPPRESSOR) > kit.arms.filter((y) => y.quiet).length) ? `<label title="Its shots are heard no farther than a scuffle"><input type="checkbox" data-kit-quiet="${id}"${c.quiet ? " checked" : ""}> Suppressor</label>` : ""}
       <button type="button" class="small" data-kit-drop="${id}">Put back</button></div></li>`; }).join("")}</ul>` : `<p class="note">None: fists.</p>`}
     ${arms.length ? `<label class="row">Add <select data-kit-add>${opt("", "Choose…", true)}${arms.map((t) => opt(t.id, `${t.name}: ${weaponText(t.id)}, skill ${dm(t.id)} (${source(t.id)})`)).join("")}</select></label>` : ""}
     ${bombs.length ? `<h4>Grenades</h4><ul class="kit-arms">${bombs.map((t) => `<li>${esc(t.name)} <span class="m">${esc(weaponText(t.id))}</span> <div>${step("bomb", t.id, kit.grenades[t.id] ?? 0, mine.filter((y) => y === t.id).length > (kit.grenades[t.id] ?? 0) || !!iss.stock[t.id] || !!iss.free[t.id], !!kit.grenades[t.id])}</div></li>`).join("")}</ul>` : ""}

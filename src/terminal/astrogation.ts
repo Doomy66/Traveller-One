@@ -14,7 +14,7 @@ import { planetDetail } from "@planethex/gen/detail";
 import { worldSettings } from "@planethex/gen/system";
 import { uwpBreakdown } from "@planethex/gen/describe";
 import { starsLabel } from "@planethex/gen/star";
-import { arrivesDry, LONG_JUMP_HOURS, jumpTargets, aimNameOf, jumpChance, jumpDMs, jumpConditions, plotTo, engageJump } from "../shared/jumping";
+import { arrivesDry, LONG_JUMP_HOURS, jumpTargets, aimNameOf, jumpChance, jumpDMs, jumpConditions, plotTo, engageJump, jumpBlock } from "../shared/jumping";
 import { bodyByKey } from "../shared/bodies";
 import { tenths } from "../shared/trade/cargo";
 import { fuelLacks, wantedMarks } from "../shared/trade/contraband";
@@ -22,7 +22,7 @@ import { fuelAt } from "../shared/refuel";
 import { SHIP } from "../shared/ship";
 import { type GameState } from "../shared/game";
 import { hereOf, shipClear, shipShadow } from "../shared/whereabouts";
-import { content, switchTo, freshShow } from "./shell";
+import { content, showMessage, switchTo, freshShow } from "./shell";
 import { plotCourse, fuelPlanFor, jumpFuel, jumpRange, portFuelOf } from "../shared/route";
 import { ROUTE_TARGET_KEY } from "../shared/keys";
 import { hoursToStop, travelLabel } from "@planethex/gen/travel";
@@ -192,6 +192,8 @@ export function astrogation(): () => void {
                  <details class="why"><summary>Why?</summary><p class="note">Easy (4+) Astrogation, EDU, ${next.pc} parsec${next.pc > 1 ? "s" : ""}: DM −${Math.max(1, next.pc)}. Takes 1D × 10 minutes, about half an hour. Its Effect carries into the jump's check (a task chain).</p></details>`
               : cantFly(S.game!, S.crew)
                 ? `<button type="button" class="act" data-icon="✨" disabled>Can't jump</button><p class="note">${esc(cantFly(S.game!, S.crew)!)}.</p>`
+              : jumpBlock(S.game!)
+                ? `<button type="button" class="act" data-icon="✨" disabled>Can't jump yet</button><p class="note">${esc(jumpBlock(S.game!)!)}.</p>`
               : S.game!.ship.combat
                 ? `<button type="button" class="act" data-icon="✨" disabled>Red alert: jump from Sensors</button>
                    <p class="note">In a fight, <b>Jump out</b> is on the fight's panel at Sensors, with Surrender: the engineer's action in the Actions step, under way or not.</p>`
@@ -269,6 +271,9 @@ export function astrogation(): () => void {
       writeGame(planned);
     });
     side.querySelector<HTMLButtonElement>("#jump")?.addEventListener("click", (e) => {
+      // Something come up since the button was drawn.
+      const block = jumpBlock(S.game!);
+      if (block) { showMessage(`${block}.`); return; }
       // Inside a jump shadow (Companion p149): DM-4, or DM-8 within 10 diameters, asked first with the odds.
       const depth = Number((e.currentTarget as HTMLElement).dataset.shadow ?? 0) as 0 | 1 | 2;
       if (depth) {

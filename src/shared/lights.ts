@@ -80,7 +80,7 @@ export function indicatorFor(station: string, g: GameState): Indicator {
     }
     case "comms":
     {
-      const tons = tonsOf(s.hold) + s.spares;
+      const tons = Math.round((tonsOf(s.hold) + s.spares) * 10) / 10;
       return { value: tons / SHIP.cargoCapacity, text: `Cargo ${tons} of ${SHIP.cargoCapacity} t` };
     }
     case "engineering": {

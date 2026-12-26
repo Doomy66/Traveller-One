@@ -35,13 +35,16 @@ function db(): Promise<IDBDatabase> {
 /** The first `count` lines of a game's archive: the save's own (logArchived). Any past it are from play since gone back on (an older save loaded). */
 const range = (game: number, count: number) => IDBKeyRange.bound([game, 0], [game, count - 1]);
 
-/** Keep log lines, oldest first, numbered from `from`. Fire and forget: a failure loses only those lines, as the cap did. */
-export function archiveLog(game: number, from: number, oldestFirst: readonly string[]): void {
-  if (!oldestFirst.length || typeof indexedDB === "undefined") return;
-  db().then((d) => {
+/** Keep log lines, oldest first, numbered from `from`. Not waited for in play: a failure loses only those lines, as the cap did. */
+export function archiveLog(game: number, from: number, oldestFirst: readonly string[]): Promise<void> {
+  if (!oldestFirst.length || typeof indexedDB === "undefined") return Promise.resolve();
+  return db().then((d) => new Promise<void>((resolve, reject) => {
     const s = d.transaction(STORE, "readwrite").objectStore(STORE);
     oldestFirst.forEach((line, i) => s.put({ game, n: from + i, line } satisfies Entry));
-  }).catch((e) => console.warn("[log] couldn't archive", oldestFirst.length, "lines:", e));
+    s.transaction.oncomplete = () => resolve();
+    // Out of room as it ends, it only aborts.
+    s.transaction.onerror = s.transaction.onabort = () => reject(s.transaction.error);
+  })).catch((e) => console.warn("[log] couldn't archive", oldestFirst.length, "lines:", e));
 }
 
 /** Archived lines of the save's `count`, newest first: `skip` the newest, then up to `limit`; and how many there are in all. */
@@ -65,6 +68,10 @@ export async function archivedLog(game: number, count: number, skip: number, lim
     r.onerror = () => reject(r.error);
   });
 }
+
+/** All of a game's archive, oldest first, to go in a saved game's file; none if it can't be read. */
+export const wholeArchive = (game: number, count: number): Promise<string[]> =>
+  archivedLog(game, count, 0, Infinity).then((r) => r.lines.reverse(), () => []);
 
 /** Archived lines of the save's `count` containing `q` (any case), newest first, up to `limit`. */
 export async function searchArchive(game: number, count: number, q: string, limit = 500): Promise<string[]> {

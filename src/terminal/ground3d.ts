@@ -36,8 +36,9 @@ export interface Stage {
 interface Hooks { click(square: number): void; /** The tip for a square, "" for none. */ tip(square: number): string; /** The pointer over a square, or -1. */ over(square: number): void }
 
 const M = METRES;
-/** The walls' height, cut away so the deck can be seen into; and how high somebody on a grav belt is shown: not to scale, or they would be past the eye. */
-const WALL_HIGH = 1.25, ALOFT = 5;
+/** The walls' height as built, cut away so the deck can be seen into, and the least and most the slider makes it, as the Ship Designer's does (the user's, 26 December 2026); and how high somebody on a grav belt is shown: not to scale, or they would be past the eye. */
+export const WALL_HIGH = 1.25, WALL_LEAST = 0.15, WALL_MOST = 2.8;
+const ALOFT = 5;
 /** How long the camera takes to go in for a close-up, and to come back out, ms. */
 const CLOSE_IN = 520, CLOSE_OUT = 450;
 /** The four sides of a square, and the quarter turn that puts a thing's back to each. */
@@ -134,6 +135,15 @@ export class Ground3d {
 
   // ---- What it is given ----
 
+  /** The walls and doors as high as this, m: what is built is stretched, so it follows a slider. */
+  wallHeight(high: number): void {
+    const k = high / WALL_HIGH;
+    this.walls.mesh.scaling.y = this.leaves.mesh.scaling.y = k; this.caps.mesh.position.y = high - WALL_HIGH;
+    // The marks shots have left stay on the wall.
+    this.pits.mesh.scaling.y = Math.min(1, k);
+    this.wake(80);
+  }
+
   /** Show the fight as it now stands; people walk to where they have gone. */
   show(st: Stage): void {
     const was = this.stage, fresh = !was || was.key !== st.key, moved = fresh || was.level !== st.level;
@@ -159,7 +169,9 @@ export class Ground3d {
    */
   closeUp(list: readonly Shown[], felled: boolean): number {
     const st = this.stage, x = list.find((s) => s.how !== "blast" && s.how !== "blow"), by = x && this.actors.get(x.by);
-    if (!st || !x || !by?.shown || x.unseen || !this.canvas.isConnected || !(felled || list.some((s) => s.how === "blast" || s.how === "plasma" || (s.rounds ?? 1) >= 6))) return 0;
+    // Full auto comes as several bursts (fight.ts shotFx): what one of them fired in all.
+    const rounds = list.reduce((n, s) => n + (s.by === x?.by && s.how === "slug" ? s.rounds ?? 1 : 0), 0);
+    if (!st || !x || !by?.shown || x.unseen || !this.canvas.isConnected || !(felled || list.some((s) => s.how === "blast" || s.how === "plasma" || (s.rounds ?? 1) >= 6) || rounds >= 6)) return 0;
     const on = inAir(st.field, x.to) ? st.field.sky!.over : st.field.squares[x.to]!.level, at = by.holder.position, to = this.place(x.to).add(new B.Vector3(0, 0.9, 0)), dir = new B.Vector3(to.x - at.x, 0, to.z - at.z), far = dir.length();
     if (on !== st.level || far < 2.5) return 0;
     dir.scaleInPlace(1 / far);
@@ -321,7 +333,7 @@ export class Ground3d {
     // Weapons up, and facing whoever is nearest, while there is an enemy to be seen.
     for (const p of seen.values()) {
       const a = this.actors.get(p.f.id)!, foes = [...seen.values()].filter((q) => q.f.team !== p.f.team && !q.f.down), d = (q: Mark) => B.Vector3.Distance(this.place(q.at), this.place(p.at)), near = foes.sort((x, y) => d(x) - d(y))[0];
-      const fallen = a.set(p.f, !!near && !s.quiet && !unaware(s, p.f));
+      const fallen = a.set(p.f, !!near && !s.quiet && !unaware(s, p.f), this.place(p.at));
       // Somebody brought round has theirs back.
       if (fallen) this.litter.push({ mesh: fallen, level: inAir(field, p.at) ? field.sky!.over : field.squares[p.at]!.level, whose: p.f.id });
       else if (!p.f.down && p.f.hand >= 0) this.litter = this.litter.filter((l) => { if (l.whose === p.f.id) l.mesh.dispose(); return l.whose !== p.f.id; });
@@ -334,6 +346,8 @@ export class Ground3d {
     const one = new Actor(this.scene, this.models, f, this.place(at), band);
     this.actors.set(f.id, one);
     this.dressing = this.dressing.then(async () => {
+      // The fight they were in is off the screen: no need to wait for them, nor to make them.
+      if (one.gone) return;
       if (!one.shown) await new Promise((done) => setTimeout(done, 250));
       await one.dress(this.figures);
       for (const m of one.meshes()) this.shade?.addShadowCaster(m, false);
@@ -360,7 +374,7 @@ export class Ground3d {
       for (const i of x.reach) this.reached.add(this.x(i), 0.04, this.z(i), M, 1, M, B.Color3.White());
       this.reached.done(); (this.reached.mesh.material as B.StandardMaterial).alpha = 0.85;
       for (const a of this.actors.values()) if (a.shown && B.Vector3.Distance(a.holder.position, floor) < r) a.struck();
-      this.wake(2400);
+      this.wake(3200);
       return;
     }
     if (by?.shown && !x.unseen) by.face(b);
@@ -386,7 +400,7 @@ export class Ground3d {
       this.flying.push({ mesh: m, from: start, to: x.how === "plasma" ? end : floor.add(new B.Vector3(0, 0.3, 0)), start: performance.now(), ms, arc: x.how === "thrown" ? Math.min(3, far * 0.25) : 0 });
       if (x.how === "plasma") later(ms, () => { if (x.hit) this.light(b, 50); spark(1.1); });
     }
-    this.wake(1300);
+    this.wake(1500);
   }
 
   // ---- Drawing ----
@@ -402,7 +416,11 @@ export class Ground3d {
   private frame(): void {
     const now = performance.now(), dt = Math.min(0.1, (now - this.last) / 1000), st = this.stage;
     this.last = now;
-    if (!st || !this.canvas.isConnected || !this.canvas.clientWidth) { this.engine.stopRenderLoop(); this.running = false; return; }
+    if (!st || !this.canvas.isConnected || !this.canvas.clientWidth) {
+      // Off the page: what was still to be fired is over with, not kept for when it comes back.
+      if (!this.canvas.isConnected) { this.todo = []; for (const f of this.flying.splice(0)) f.mesh.dispose(); }
+      this.engine.stopRenderLoop(); this.running = false; return;
+    }
     let on = now < this.until || this.todo.length > 0 || this.flying.length > 0;
     const due = this.todo.filter((t) => t.at <= now);
     if (due.length) { this.todo = this.todo.filter((t) => t.at > now); for (const t of due) t.run(); }
@@ -494,7 +512,8 @@ export class Ground3d {
     let drag: { x: number; y: number; from: B.Vector3 | null; turn: boolean; moved: boolean } | null = null;
     const xy = (e: MouseEvent): [number, number] => { const r = el.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
     el.addEventListener("contextmenu", (e) => e.preventDefault());
-    el.addEventListener("pointerdown", (e) => { this.leaveClose(); const [x, y] = xy(e); drag = { x, y, from: this.ground(x, y)?.at ?? null, turn: e.button !== 0 || e.shiftKey, moved: false }; try { el.setPointerCapture(e.pointerId); } catch { /* a made-up pointer, in a test */ } });
+    el.addEventListener("pointerdown", (e) => { // A click that ends a close-up only ends it: what was under the pointer isn't there any more.
+      const close = this.close !== null; this.leaveClose(); const [x, y] = xy(e); drag = { x, y, from: this.ground(x, y)?.at ?? null, turn: e.button !== 0 || e.shiftKey, moved: close }; try { el.setPointerCapture(e.pointerId); } catch { /* a made-up pointer, in a test */ } });
     el.addEventListener("pointermove", (e) => {
       const [x, y] = xy(e);
       if (!drag) {

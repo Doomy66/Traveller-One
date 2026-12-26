@@ -18,7 +18,7 @@ import { AU_KM } from "@planethex/gen/jump";
 import { diameterKm } from "@planethex/gen/star";
 import { centreOf, isStation, portOf, type Body, type BodyKind } from "../shared/bodies";
 import { PORT_INK } from "./inks";
-import { zoomSlider } from "./html";
+import { typing, zoomSlider } from "./html";
 
 /** A body scanned closely enough to count: its dashed ring on the map (not the cyan of a class B port). */
 import { BASE_MARK } from "../shared/bases";
@@ -35,8 +35,9 @@ export interface SystemViewOptions {
   contacts?: () => { id?: string; x: number; y: number; label: string; colour: string }[];
   /** A ship clicked (its id), or null when a body or nothing was: Piloting's chase (chase.ts). */
   onContact?: (id: string | null) => void;
-  /** A ship to mark as picked or chased, from the start. */
+  /** The ship picked, marked from the start; and the one chased, marked unless a ship or a body is picked. */
   contact?: string | null;
+  chased?: string | null;
   /**
    * Courses to draw, asked every frame (chase.ts): the target's predicted track, our intercept, as lines of points
    * (AU); a mark where they meet. Dashed if asked.
@@ -221,6 +222,7 @@ export function mountSystemView(
         if (kept.body && !picked) selected = bodies.find((b) => b.key === kept!.body) ?? null;
       }
       else { fitSystem(); Object.assign(view, goal); }
+      if (!picked && !selected) picked = opts.chased ?? null;
       // A course just set: glide to show the ship and its destination together, with room round them.
       if (frameNext) {
         const to = frameNext, from = shipAt();
@@ -809,6 +811,7 @@ export function mountSystemView(
     view.cy = goal.cy = goal.cy + (ay - by);
   }, { passive: false });
   const keys = (e: KeyboardEvent) => {
+    if (typing(e) || e.ctrlKey || e.altKey || e.metaKey) return;
     if (e.key === "s" || e.key === "S") focusShip();
     if (e.key === "a" || e.key === "A") { fitSystem(); goal.angle = 0; goal.tilt = 0; }
   };

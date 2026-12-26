@@ -41,6 +41,8 @@ export interface Goal {
   /** Goals counted towards a number (anti-piracy's pirate ships, captives handed in). */
   need?: number;
   have?: number;
+  /** What was counted on each day, so those counted by the due date are paid for (missionplay.ts inTime). Jobs taken before this haven't it. */
+  dated?: { date: string; n: number }[];
   /** A cargo wanted: its tons, and the tons handed over, paid by the ton (playtest, 16 December 2026: any part of it paid for all). Jobs taken before this have neither. A lost crew's
    * goal counts heads the same way: her crew, and those brought back, paid by the head (the user's, 18 December 2026). */
   tons?: number;

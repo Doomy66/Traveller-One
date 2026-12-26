@@ -5,7 +5,7 @@ import type { Location } from "./travel";
 import type { ShipState } from "./shipstate";
 import { SHIP } from "./ship";
 import type { GameState } from "./game";
-import { NEW_GAME_KEY, GAME_KEY, SAVED_KEYS } from "./keys";
+import { CREW_KEY, NEW_GAME_KEY, GAME_KEY, SAVED_KEYS } from "./keys";
 import { setPaused, clockUp } from "./gameclock";
 import { broughtUpToDate, textUpToDate } from "./oldsaves";
 import { tenths } from "./trade/cargo";
@@ -15,7 +15,7 @@ import { expertsRunning } from "./expert";
 import { stopFastForward } from "./fastforward";
 import type { CrewMember } from "./crew";
 import { withBooks, withLedger } from "./books";
-import { writtenWith } from "./crewstore";
+import { unsavedCrewText, writtenWith } from "./crewstore";
 import { LOG_KEEP, archiveLog } from "./logarchive";
 
 export function freshShip(loc: Location = { mode: "orbit", body: "main" }, fuel = SHIP.fuelCapacity): ShipState {
@@ -102,9 +102,15 @@ export function writeGame(state00: GameState, changed?: readonly CrewMember[]): 
   syncPause(state0.ship.pausedAt);
   setExperts(expertsRunning(state0));
   const state = archived(withBooks(withLedger(clockUp(state0))));
-  writtenWith(state.ship.crewSeed, changed, () => localStorage.setItem(GAME_KEY, JSON.stringify(state)));
+  const text = JSON.stringify(state);
+  unsavedGame = writtenWith(state.ship.crewSeed, changed, () => localStorage.setItem(GAME_KEY, text)) ? undefined : text;
   for (const f of listeners) f(state);
 }
+
+/** The game as last played, where there was no room to save it: this window's only. */
+let unsavedGame: string | undefined;
+/** Whether the last change couldn't be saved: closing the game now loses it. */
+export const gameUnsaved = (): boolean => unsavedGame !== undefined;
 
 /** The log's newest LOG_KEEP entries kept in the save; the rest to the archive (logarchive.ts), numbered on from those before. */
 function archived(g: GameState): GameState {
@@ -144,22 +150,33 @@ export function newGame(): void {
   try { localStorage.setItem(NEW_GAME_KEY, String(Date.now())); } catch { /* no storage */ }
 }
 
+/**
+ * A game's text from a file as it stood when it was saved: one saved with the clock running has its trip, work or idle
+ * hour stamped in real time, and would run on by all the days since.
+ */
+function asSaved(text: string, savedAt: string | undefined): string {
+  const at = Date.parse(savedAt ?? ""), g = JSON.parse(text) as GameState;
+  if (!Number.isFinite(at) || !g.ship || g.ship.pausedAt !== undefined) return text;
+  return JSON.stringify(setPaused({ ...g, ship: { ...g.ship, pausedAt: at } }, false));
+}
+
 const SAVE_FORMAT = "travellerone-save";
 
 /** Raised when a saved game changes so that an earlier TravellerOne would misread it: one from a later version isn't loaded. */
 const SAVE_VERSION = 1;
 
 /**
- * The game as a file's text, to save. Autosaving carries on as before. `home`: the whole galaxy's home sector
+ * The game as a file's text, to save, as this window has it even where the autosave had no room. `log`: the ship's log
+ * past what the game itself keeps (logarchive.ts wholeArchive), or a load elsewhere would lose it. Autosaving carries on as before. `home`: the whole galaxy's home sector
  * (universe.ts galaxyHome), whose worlds' keys have no sector in them, so a load elsewhere can make the galaxy round it.
  */
-export function saveGameText(home?: string): string {
+export function saveGameText(home?: string, log?: readonly string[]): string {
   const data: Record<string, string> = {};
   for (const k of SAVED_KEYS) {
-    const v = localStorage.getItem(k);
+    const v = (k === GAME_KEY ? unsavedGame : k === CREW_KEY ? unsavedCrewText() : undefined) ?? localStorage.getItem(k);
     if (v !== null) data[k] = v;
   }
-  return JSON.stringify({ format: SAVE_FORMAT, version: SAVE_VERSION, savedAt: new Date().toISOString(), ...(home ? { home } : {}), data }, null, 1);
+  return JSON.stringify({ format: SAVE_FORMAT, version: SAVE_VERSION, savedAt: new Date().toISOString(), ...(home ? { home } : {}), ...(log?.length ? { log } : {}), data }, null, 1);
 }
 
 /** The whole galaxy's home sector a saved game's text was saved in (saveGameText), where it says. */
@@ -167,22 +184,43 @@ export function savedHome(text: string): string | undefined {
   try { const h = (JSON.parse(text) as { home?: unknown }).home; return typeof h === "string" ? h : undefined; } catch { return undefined; }
 }
 
+/** A file's text read as a saved game. Throws, saying why, if it isn't one we can load. */
+export function savedGame(text: string): { savedAt?: string; log?: string[]; data: Record<string, string>; seed: number } {
+  let s: { format?: string; version?: number; savedAt?: string; log?: string[]; data?: Record<string, string> };
+  try { s = JSON.parse(text); } catch { throw new Error("That file is not a saved game."); }
+  if (s.format !== SAVE_FORMAT || !s.data || typeof s.data[GAME_KEY] !== "string") throw new Error("That file is not a TravellerOne saved game.");
+  if ((s.version ?? 1) > SAVE_VERSION) throw new Error("That game was saved by a newer TravellerOne than this one.");
+  let g: GameState | null = null;
+  try { g = JSON.parse(s.data[GAME_KEY]!) as GameState; } catch { /* said below */ }
+  if (!g?.ship) throw new Error("That saved game is damaged: the game in it can't be read.");
+  return { ...s, data: s.data, seed: g.ship.crewSeed };
+}
+
 /**
  * Load a saved game's text in place of the game being played (which is lost
  * unless it was saved), and have both windows reload into it. From then on it
  * autosaves as usual. Throws, saying why, if the text is not a saved game.
  */
-export function loadGameText(text: string): void {
-  let s: { format?: string; version?: number; data?: Record<string, string> };
-  try { s = JSON.parse(text); } catch { throw new Error("That file is not a saved game."); }
-  if (s.format !== SAVE_FORMAT || !s.data || typeof s.data[GAME_KEY] !== "string") throw new Error("That file is not a TravellerOne saved game.");
-  if ((s.version ?? 1) > SAVE_VERSION) throw new Error("That game was saved by a newer TravellerOne than this one.");
-  for (const k of SAVED_KEYS) {
-    try {
-      const v = k === GAME_KEY ? textUpToDate(s.data[k]!) : s.data[k];
-      if (typeof v === "string") localStorage.setItem(k, v);
-      else localStorage.removeItem(k);
-    } catch { /* no storage */ }
+export async function loadGameText(text: string): Promise<void> {
+  const s = savedGame(text);
+  // The log past what the game itself keeps, where the file has it (saveGameText): put away before anything else, as
+  // both windows reload as soon as the rest is in.
+  if (Array.isArray(s.log)) await archiveLog(s.seed, 0, s.log).catch(() => undefined);
+  // All of it or none: a game in with somebody else's crew would be neither. And in one go, the game being played held off
+  // with it (NEW_GAME_KEY), or its next tick would write itself over the one loaded.
+  const keys = [...SAVED_KEYS, NEW_GAME_KEY], were = new Map(keys.map((k) => [k, localStorage.getItem(k)]));
+  const put = (k: string, v: string | null | undefined) => { if (typeof v === "string") localStorage.setItem(k, v); else localStorage.removeItem(k); };
+  const theirs = asSaved(textUpToDate(s.data[GAME_KEY]!), s.savedAt);
+  try {
+    // The game being played held off, then out with the old, to make room.
+    localStorage.setItem(NEW_GAME_KEY, String(Date.now()));
+    for (const k of SAVED_KEYS) localStorage.removeItem(k);
+    for (const k of SAVED_KEYS) put(k, k === GAME_KEY ? theirs : s.data[k]);
+  } catch {
+    for (const k of keys) localStorage.removeItem(k);
+    for (const [k, v] of were) put(k, v);
+    // And its clock held again, if it was (asSaved lets it go).
+    syncPause((JSON.parse(were.get(GAME_KEY) ?? "null") as GameState | null)?.ship?.pausedAt);
+    throw new Error("There is no room to load it: the game's storage is full or off. The game you were playing is still here.");
   }
-  try { localStorage.setItem(NEW_GAME_KEY, String(Date.now())); } catch { /* no storage */ }
 }

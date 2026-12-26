@@ -1,6 +1,7 @@
 import * as B from "@babylonjs/core";
 import { mergeFixed } from "./merge";
 import { mulberry32 } from "../shared/seeded";
+import { outsideMs } from "./heldclock";
 
 /**
  * An asteroid belt outside the windows, for a ship at a belt (arriving, in
@@ -121,7 +122,10 @@ export function buildBelt(scene: B.Scene, addOutside: (m: B.AbstractMesh) => voi
   const portMat = mat.clone("beltPortRockMat");
   portMat.albedoColor = B.Color3.Lerp(new B.Color3(0.6, 0.47, 0.36), new B.Color3(0.93, 0.95, 0.99), 0.45);
   portRock.material = portMat;
-  portRock.parent = root;
+  // It keeps its place off the bow: the loose rocks turn about the ship, not the port.
+  const stay = new B.TransformNode("beltStay", scene);
+  stay.setEnabled(false);
+  portRock.parent = stay;
   portRock.position.set(1500, 160, 2900);
   portRock.scaling.set(420, 300, 380);
   addOutside(portRock);
@@ -132,7 +136,7 @@ export function buildBelt(scene: B.Scene, addOutside: (m: B.AbstractMesh) => voi
   beacon.emissiveColor = new B.Color3(1, 0.2, 0.15);
   beacon.disableLighting = true;
   const port = new B.TransformNode("beltPort", scene);
-  port.parent = root;
+  port.parent = stay;
   // On the face towards the ship: from the rock's centre, back towards the bridge.
   const toShip = portRock.position.scale(-1).normalize();
   const face = portRock.position.add(toShip.scale(330));
@@ -155,13 +159,12 @@ export function buildBelt(scene: B.Scene, addOutside: (m: B.AbstractMesh) => voi
   let on = false, withPort = false, down = false;
   /** How far the field is lifted over a landing site: its lowest rocks (some 700 m below eye level) well clear of the buildings. */
   const LANDED_LIFT = 1000;
-  const start = performance.now();
+  const start = outsideMs();
   scene.onBeforeRenderObservable.add(() => {
     if (!on) return;
-    const t = (performance.now() - start) / 1000;
-    // The field turns slowly about the ship, and the boulders and port rock tumble a little.
+    const t = (outsideMs() - start) / 1000;
+    // The field turns slowly about the ship.
     root.rotation.y = t * 0.004;
-    portRock.rotation.y = t * 0.01;
     dots[0]!.setEnabled(withPort && Math.floor(t * 1.2) % 2 === 0);
   });
 
@@ -169,7 +172,7 @@ export function buildBelt(scene: B.Scene, addOutside: (m: B.AbstractMesh) => voi
     meshes: [...smalls, ...bigs, portRock],
     set(share, hasPort, landed = false) {
       const show = share > 0.25;
-      if (show !== on) { on = show; root.setEnabled(show); }
+      if (show !== on) { on = show; root.setEnabled(show); stay.setEnabled(show); }
       const rock = hasPort && !landed;
       if (rock !== withPort || landed !== down) { withPort = rock; down = landed; portRock.setEnabled(rock); port.setEnabled(rock); root.position.y = landed ? LANDED_LIFT : 0; }
     },

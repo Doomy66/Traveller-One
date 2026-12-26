@@ -174,17 +174,19 @@ export function makePeople(scene: B.Scene, chairs: { chair: B.AbstractMesh; id: 
             if ((now?.key ?? "") === key) continue;
             if (now) { removed.push(...now.fig.meshes); motion.remove(id); now.fig.dispose(); now.seat.dispose(); seated.delete(id); }
             if (p) {
-              const s = await seat(chair, id, p, n);
-              seated.set(id, { key, ...s });
-              added.push(...s.fig.meshes);
+              // One that fails to load (a head's model, a missing bone) leaves its own chair empty, and the rest go on.
+              try {
+                const s = await seat(chair, id, p, n);
+                seated.set(id, { key, ...s });
+                added.push(...s.fig.meshes);
+              } catch (e) { console.warn(`${id}: the crew member couldn't be seated:`, e); }
             }
           }
         } finally {
           // Told even when a figure failed part way: the ones already gone or seated must still be.
           if (added.length || removed.length) api.onChange?.(added, removed);
         }
-        // One figure that fails to load (a head's model, a missing bone) leaves its chair empty; a rejected queue would
-        // skip every later change for the rest of the session.
+        // A rejected queue would skip every later change for the rest of the session.
       }).catch((e: unknown) => console.warn("The crew couldn't all be seated:", e));
       return queue;
     },

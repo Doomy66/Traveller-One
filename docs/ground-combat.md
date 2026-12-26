@@ -54,7 +54,7 @@ Core Rulebook 2022 unless said.
 - **Hiding (pp77-78, 84).** Cover adds to Protection when you are out of sight. Recon against Stealth to spot somebody
   who is hiding.
 - **Leadership (p74).** The Effect gives that many DM+1s to others, or as many DM-1s if it goes badly.
-- **First aid and coming round (pp82-83).** First aid within a minute. An END check each minute to wake.
+- **First aid and coming round (pp82-83).** First aid within a minute, once for each injury: hurt again, they can have it again. An END check each minute to wake.
 - **The place (pp80-82).** High, low and zero gravity, vacuum, heat and cold, radiation, running out of air.
 - **Weight (p98).** STR + END + Athletics in kilograms, worn armour at a quarter. Over it, DM-2.
 - **Ships' doors (p162).** Iris valves are airtight and cabin doors are not. The checks to open each kind of lock.

@@ -94,6 +94,29 @@ export function holdingOf(g: GameState, m: CrewMember): Holding | undefined {
   return g.ship.pooled?.[memberKey(m)];
 }
 
+/** What somebody has to spend: their own cash, less what of it is in the ship's account (pooled credits). */
+export function ownCash(g: GameState, m: CrewMember): number {
+  const h = holdingOf(g, m);
+  return Math.max(0, (m.benefits?.cash ?? 0) - (h?.units ? h.paidIn : 0));
+}
+
+/**
+ * Somebody's cash come down to `cash` by the `spent` they spent elsewhere (Edit in Char-Gen, which shows them all of it):
+ * what that was over their own comes out of their part of the ship's account. And what cash that leaves them: none, once
+ * their part is all gone, though it said more (it is worth less now than they paid in).
+ */
+export function drawnOut(g: GameState, key: string, cash: number, spent: number): { g: GameState; cash: number } {
+  const h = g.ship.pooled?.[key];
+  const over = h?.units ? Math.min(spent, h.paidIn - cash) : 0;
+  if (!h || over <= 0) return { g, cash };
+  const value = unitValue(g), all = Math.round(h.units * value), took = Math.min(over, all);
+  if (took <= 0) return { g, cash };
+  const units = took < all ? h.units - took / value : 0;
+  return { cash: units ? cash : 0, g: { ...g, ship: { ...g.ship, credits: g.ship.credits - took, books: booked(g.ship, "crew", -took),
+    pooled: { ...g.ship.pooled, [key]: units ? { ...h, units, paidIn: h.paidIn - over } : { units: 0, paidIn: 0, shares: h.shares, noCash: true as const } },
+    log: logged(g, `${key.split("|")[0]} took ${cr(took)} of their part of the ship's account, to spend.`) } } };
+}
+
 /** What a holding would cash in for now, Cr. */
 export function worth(g: GameState, h: Holding | undefined): number {
   return h ? Math.round(h.units * unitValue(g)) : 0;
@@ -126,7 +149,8 @@ export function spendShares(g: GameState, paidOff = false): { state: GameState; 
       spentShares[key] = (spentShares[key] ?? 0) + h.shares; spent += h.shares;
       if (paidOff) paidShares[key] = (paidShares[key] ?? 0) + h.shares;
     }
-    if (h.units) pooled[key] = { ...h, shares: 0 };
+    // Someone who had nothing to pay in stays marked so (noCash), or what they put by since would be paid in.
+    if (h.units || h.noCash) pooled[key] = { ...h, shares: 0 };
   }
   return spent ? { state: { ...g, ship: { ...g.ship, pooled, spentShares, ...(paidOff ? { paidShares } : {}) } }, spent } : { state: g, spent: 0 };
 }
@@ -154,11 +178,13 @@ export function stakesAdded(before: Record<string, number> | undefined, after: R
 /**
  * Whether a crew member can leave the ship (the user's rule, 22 November 2026): anyone can, but a stakeholder in the
  * paid-off ship is paid out Cr1,000,000 a share as they go, and can't go until the account holds it. `owed` is what
- * others leaving at the same time take first.
+ * others leaving at the same time take first. Their pooled credits come out of the same account (syncPooled).
  */
 export function canLeave(g: GameState, m: CrewMember, owed = 0): boolean {
-  return stakeOf(g, m) * SHARE_CR <= Math.max(0, g.ship.credits) - owed;
+  return !stakeOf(g, m) || takesAlong(g, m) <= Math.max(0, g.ship.credits) - owed;
 }
+/** What somebody leaving takes from the account: their stake in the ship paid off, and their part of the pot. */
+export const takesAlong = (g: GameState, m: CrewMember): number => stakeOf(g, m) * SHARE_CR + worth(g, holdingOf(g, m));
 
 /**
  * Someone killed (the user's rules, 22 November 2026). Their ship shares: before the ship is paid off, those pooled

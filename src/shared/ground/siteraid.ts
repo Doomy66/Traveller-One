@@ -151,17 +151,25 @@ const KNOWN_ON = 8;
 /** How bad it was, as the law weighs an attack (Companion p70): -4 nobody hurt, up to +2. */
 const circumstance = (dead: number, hurt: number): number => (dead ? Math.min(2, Math.floor((dead - 1) / 2)) : hurt ? -2 : -4);
 
+/** Whether nothing came of a job on foot: nobody the wiser, and nothing seen that its patron wants to hear of. */
+export function siteCameToNothing(g: GameState): boolean {
+  const on = siteUnderWay(g), s = g.ship.raid?.s;
+  if (!on || !s) return true;
+  const { site } = on.p.mission;
+  return untouched(s) && !(site.does === "explore" && s.been[0][on.b.goals[1 - site.room]!.room] !== undefined);
+}
+
 /** It is over, or we have slipped away: what it cost us, what we got, and what the law hears of it. */
 export function siteOver(g0: GameState, crew0: readonly CrewMember[], u: Universe, w: World): { g: GameState; crew: CrewMember[] } {
   const on = siteUnderWay(g0), { raid, ...ship } = g0.ship, clear = setPaused({ ...g0, ship }, false);
   const s = raid?.s;
-  if (!raid || !on || !s || untouched(s)) return { g: clear, crew: [...crew0] };
+  if (!raid || !on || !s || siteCameToNothing(g0)) return { g: clear, crew: [...crew0] };
   const slipped = unseen(s), { p, b } = on, site = p.mission.site, theirs = s.fighters.filter((f) => f.team === 1), beaten = theirs.every((f) => !!f.down), take = site.does === "take";
   // Ours to look round at leisure: the place taken, or nobody of theirs left in it.
   const ours = s.over === 0 && (take || beaten), got = (slipped && !!s.fetch?.by) || ours || !!s.fetch?.out, seen = seenBy(s), harm = theirs.some((f) => f.down);
   const dead = theirs.filter((f) => f.down === "dead").length, hurt = theirs.filter((f) => f.down === "out").length;
   let g = passTime(clear, spent(s) / 600);
-  const cost = whatItCost(g, crew0, raid, ours || slipped, site.name), where = siteWhere(site), said: string[] = [];
+  const cost = whatItCost(g, crew0, raid, ours || slipped || s.over === "nobody", site.name), where = siteWhere(site), said: string[] = [];
   g = cost.g;
   said.push(take ? (ours ? `${cap(site.name)} ${where} is taken: ${dead ? `${dead} of the ${site.them} dead, the other ${theirs.length - dead} in our hands` : `all ${theirs.length} of the ${site.them} in our hands`}.` : `The raid on ${site.name} ${where} has failed.`)
     : got ? `We have ${site.what} out of ${site.name} ${where}${seen ? "" : harm ? ", and nobody can say who did it" : ", and nobody saw us"}.` : `We came away from ${site.name} ${where} without ${site.what}.`);
@@ -171,8 +179,10 @@ export function siteOver(g0: GameState, crew0: readonly CrewMember[], u: Univers
   g = { ...g, ship: { ...g.ship, log: loggedInOrder(g, ...said) } };
   const change = (f: (x: SiteJob) => SiteJob, ...done: string[]) => { g = withPatron(g, p.id, (x) => done.reduce<Patron>((y, id) => tick(y, id, g.date), { ...x, mission: { ...x.mission, site: f(x.mission.site!) } })); };
   const other = b.goals[1 - site.room]!.room;
+  // What was seen in there is only told by somebody who got back.
+  const home = slipped || s.fighters.some((f) => f.team === 0 && f.down === "gone");
   change((x) => ({ ...x, ...(dead ? { dead: (x.dead ?? 0) + dead } : {}), ...(seen || harm ? { roused: g.date } : {}), ...(got ? { got: g.date } : {}) }),
-    ...(got && take ? ["site"] : []), ...(site.does === "explore" && (ours || s.been[0][other] !== undefined) ? ["seen"] : []));
+    ...(got && take ? ["site"] : []), ...(site.does === "explore" && (ours || (home && s.been[0][other] !== undefined)) ? ["seen"] : []));
   if (got && site.does === "rescue") g = brought(g, cost.crew, p) ?? g;
   // Whoever led them, alive, for the brig; the rest are left for those who sent us.
   if (ours && take && theirs.some((f) => f.id === s.morale[1]?.leader && f.down !== "dead" && f.down !== "gone")) g = captivesAboard(g, cost.crew, p, 1, false, "captive", () => g, "their leader");

@@ -62,7 +62,8 @@ export function chooseSector(sectors: readonly CataloguedSector[], start: string
   select?.querySelector("option[selected]")?.scrollIntoView({ block: "center" });
   select?.focus();
   return new Promise((resolve) => {
-    const done = (c: Chosen | null) => { dialog.close(); dialog.remove(); resolve(c); };
+    let over = false;
+    const done = (c: Chosen | null) => { over = true; dialog.close(); dialog.remove(); resolve(c); };
     const go = () => {
       const s = sectors.find((x) => x.abbreviation === select?.value);
       if (!s) return;
@@ -71,7 +72,14 @@ export function chooseSector(sectors: readonly CataloguedSector[], start: string
       done({ kind: "sector", sector: s, galaxy: whole });
     };
     // Esc: only where it can be called off.
-    dialog.addEventListener("cancel", (e) => { e.preventDefault(); if (cancellable) done(null); });
+    dialog.addEventListener("cancel", (e) => {
+      // The file picker's own Cancel bubbles up as one too.
+      if (e.target !== dialog) return;
+      e.preventDefault(); if (cancellable) done(null); });
+    // Chromium closes a dialog on Esc whatever `cancel` says until the page has been clicked: a choice that must be
+    // made is put back up, or nothing would ever start.
+    dialog.addEventListener("keydown", (e) => { if (e.key === "Escape" && !cancellable) e.preventDefault(); });
+    dialog.addEventListener("close", () => { if (over) return; if (cancellable) done(null); else dialog.showModal(); });
     dialog.querySelector("[data-act=go]")?.addEventListener("click", go);
     dialog.querySelector("[data-act=cancel]")?.addEventListener("click", () => done(null));
     select?.addEventListener("dblclick", go);

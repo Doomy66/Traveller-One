@@ -16,6 +16,8 @@ let kept: { raw: string; held: Held } | null = null;
 /** The crew as last changed, where they couldn't be saved (no room): this window's, not storage's, are the ones to go by. */
 let unsaved: Held | undefined;
 export const crewUnsaved = (): boolean => unsaved !== undefined;
+/** Their record as text, where it couldn't be saved: for a saved game's file (store.ts). */
+export const unsavedCrewText = (): string | undefined => unsaved && JSON.stringify(unsaved);
 
 /** This game's crew, to look at: shared by everyone who asks, so not to be changed (readCrew). Null if none are stored. */
 export function crewNow(seed: number): readonly CrewMember[] | null {
@@ -51,9 +53,9 @@ export function writeCrew(seed: number, crew: readonly CrewMember[]): void {
 /**
  * Save the crew and the game together, the game by `game`: the crew first, and put back as they were if the game can't
  * be saved, so the two are never out of step (the user's, 16 December 2026); those not saved go with the next write
- * that can be. `changed`: the crew, if they changed; else only those left unsaved before.
+ * that can be. `changed`: the crew, if they changed; else only those left unsaved before. Whether it was saved.
  */
-export function writtenWith(seed: number, changed: readonly CrewMember[] | undefined, game: () => void): void {
+export function writtenWith(seed: number, changed: readonly CrewMember[] | undefined, game: () => void): boolean {
   const held = changed ? { seed, crew: changed as CrewMember[] } : unsaved;
   let was: string | null | undefined;
   try {
@@ -64,9 +66,11 @@ export function writtenWith(seed: number, changed: readonly CrewMember[] | undef
     }
     game();
     unsaved = undefined;
+    return true;
   } catch {
     unsaved = held;
     // No storage, or no room in it: the state lives only in this window.
     try { if (was) localStorage.setItem(CREW_KEY, was); else if (was === null) localStorage.removeItem(CREW_KEY); } catch { /* no storage */ }
+    return false;
   }
 }

@@ -6,11 +6,12 @@ import { updatedFrom, type CrewMember, changedText } from "../shared/crew";
 import { charGenFiles } from "../shared/chargen-export";
 import { galaxyHome } from "../shared/universe";
 import { S } from "./session";
-import { memberKey, rekeyMember } from "../shared/funds";
+import { drawnOut, memberKey, rekeyMember } from "../shared/funds";
 import { showMessage, current, show } from "./shell";
 import { downloadText, appError } from "./html";
 import { poolFunds } from "../shared/tick";
 import { CHARGEN_PREF } from "../shared/keys";
+import { appFiles } from "../shared/appfiles";
 import { logged } from "../shared/shiplog";
 import { saveGameText, writeGame } from "../shared/store";
 
@@ -23,8 +24,9 @@ export const saveCrewAsCharGen = (): boolean => { try { return localStorage.getI
 export async function editInCharGen(m: CrewMember): Promise<void> {
   try {
     const f = charGenFiles(saveGameText(galaxyHome(S.universe!)), m)[0];
-    if (!f || !window.traveller?.editInCharGen) return;
-    await window.traveller.editInCharGen(f.text, memberKey(m));
+    const app = appFiles();
+    if (!f || !app?.editInCharGen) return;
+    await app.editInCharGen(f.text, memberKey(m));
     charGenCash.set(memberKey(m), fileCash(f.text));
     showMessage(`${m.name} is open in Char-Gen. Save them there (its Save button) and their record here is updated; save as often as you like.`);
   } catch (err) {
@@ -37,7 +39,9 @@ export function recordUpdated(j: number, now: CrewMember, line: string): void {
   const was = S.crew[j]!;
   S.crew = S.crew.map((x, k) => (k === j ? now : x));
   if (S.game) {
-    const moved = rekeyMember(S.game, memberKey(was), memberKey(now));
+    // Sailing a prize, they are known to her by name (crew.ts backAboard).
+    const moved0 = rekeyMember(S.game, memberKey(was), memberKey(now)), { prizes } = moved0.ship;
+    const moved = prizes && now.name !== was.name ? { ...moved0, ship: { ...moved0.ship, prizes: prizes.map((p) => ({ ...p, crew: p.crew.map((n) => (n === was.name ? now.name : n)) })) } } : moved0;
     S.game = { ...moved, ship: { ...moved.ship, log: logged(moved, line) } };
     writeGame(S.game, S.crew);
   }
@@ -64,14 +68,16 @@ export function charGenReturned(r: { key: string; text: string }): void {
   if (j < 0) { showMessage("A character saved in Char-Gen came back, but whoever it was sent for is no longer aboard.", true); return; }
   try {
     const cash = fileCash(r.text), sent = charGenCash.get(key) ?? cash;
-    const was = S.crew[j]!, now = updatedFrom(was, r.text, was.post, { cashChange: cash - sent });
+    const was = S.crew[j]!, read = updatedFrom(was, r.text, was.post, { cashChange: cash - sent });
+    const drawn = drawnOut(S.game, memberKey(was), read.benefits.cash ?? 0, sent - cash), now = { ...read, benefits: { ...read.benefits, cash: drawn.cash } };
     if (memberKey(now) !== key) { charGenKeys.set(key, memberKey(now)); charGenCash.delete(key); }
     charGenCash.set(memberKey(now), cash);
     const got = now.benefits.possessions.filter((p) => !was.benefits.possessions.includes(p));
     const gone = was.benefits.possessions.filter((p) => !now.benefits.possessions.includes(p));
-    const spent = was.benefits.cash - now.benefits.cash;
+    const spent = sent - cash;
     const kit = [got.length ? `bought ${got.join(", ")}` : "", gone.length ? `gave up ${gone.join(", ")}` : "", spent ? `${spent > 0 ? "spent" : "got back"} Cr${Math.abs(spent).toLocaleString("en-GB")} of their own cash` : ""].filter(Boolean).join("; ");
     const line = `${possessive(now.name)} record was updated from Char-Gen${changedText(was, now)}${now.name !== was.name ? `, once ${was.name}` : ""}${kit ? `: ${kit}` : ""}. Their roles stay as they were.`;
+    S.game = drawn.g;
     recordUpdated(j, now, line);
     if (current) show(current);
     showMessage(line);
@@ -85,8 +91,9 @@ export async function saveCharacter(m: CrewMember): Promise<void> {
   try {
     const f = charGenFiles(saveGameText(galaxyHome(S.universe!)), m)[0];
     if (!f) { showMessage(`Could not save ${m.name}: not found among the crew.`, true); return; }
-    if (!window.traveller?.saveCharacter) { downloadText(f.text, f.name); showMessage(`Saved ${m.name} as ${f.name} (downloaded).`); return; }
-    const at = await window.traveller.saveCharacter(f.text, f.name);
+    const app = appFiles();
+    if (!app?.saveCharacter) { downloadText(f.text, f.name); showMessage(`Saved ${m.name} as ${f.name} (downloaded).`); return; }
+    const at = await app.saveCharacter(f.text, f.name);
     if (at) showMessage(`Saved ${m.name} to ${at}.`);
   } catch (err) {
     showMessage(appError(`save ${m.name}`, err, "saving characters"), true);

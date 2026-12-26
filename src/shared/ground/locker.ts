@@ -11,7 +11,7 @@ import { booked } from "../books";
 import { atBaseStation, atStarport } from "../bases";
 import { atCorsairBase } from "../corsair";
 import { rolesOf, type CrewMember, type Outfit } from "../crew";
-import { memberKey } from "../funds";
+import { ownCash } from "../funds";
 import type { GameState } from "../game";
 import { servicesAt, type Service } from "../honours";
 import { physOf } from "../injury";
@@ -104,12 +104,12 @@ export function served(living: readonly CrewMember[], tl: number, tons: number):
 const SPARES = 2;
 const STUN = "stun-grenade";
 
-/** The best somebody could go out with, of what `has` says is there: a gun and something for close work by how they use each and what it does, and the best armour they are trained to wear. */
-function best(m: CrewMember, mine: readonly string[], has: (id: string) => boolean): Outfit {
+/** The best somebody could go out with, of what `has` says is there: a gun and something for close work by how they use each and what it does, and the best armour they are trained to wear, a sealed suit before any where there is no air. */
+function best(m: CrewMember, mine: readonly string[], has: (id: string) => boolean, airless = false): Outfit {
   const pick = (ids: readonly string[], v: (id: string) => number) => ids.filter(has).map((id) => ({ id, v: v(id) + (mine.includes(id) ? 0.1 : 0) })).sort((a, b) => b.v - a.v)[0]?.id;
   // A level of skill is worth a die; a gun for a boarding party is one that isn't awkward in a corridor (High Guard p131).
   const worth = (id: string) => { const w = weaponOf(id); return skillWith(m, id) * 3.5 + hits(id) + (w.traits.auto ?? 0) + (w.traits.ap ?? 0) / 2 - ({ hand: 0, carbine: 3.5, long: 7, heavy: 14 } as const)[w.bulk]; };
-  const of = (k: string) => [...THINGS.values()].filter((t) => t.kind === k).map((t) => t.id), armour = pick(of("armour").filter((id) => wears(m, id)), (id) => armourOf(id)!.protection), blade = pick(of("blades"), worth);
+  const of = (k: string) => [...THINGS.values()].filter((t) => t.kind === k).map((t) => t.id), suits = of("armour").filter((id) => wears(m, id)), armour = (airless ? pick(suits.filter((id) => armourOf(id)!.sealed), (id) => armourOf(id)!.protection) : undefined) ?? pick(suits, (id) => armourOf(id)!.protection), blade = pick(of("blades"), worth);
   // Somebody trained with nothing is still better off with a pistol than a blade.
   const gun = pick(of("guns").filter((id) => skillWith(m, id) >= 0), worth) ?? (blade && skillWith(m, blade) >= 0 ? undefined : pick(of("guns").filter((id) => weaponOf(id).oneHanded), worth));
   const arms = [gun, blade].filter((x): x is string => !!x).sort((a, b) => worth(b) - worth(a) || (weaponOf(b).range ? 1 : -1));
@@ -122,9 +122,9 @@ function best(m: CrewMember, mine: readonly string[], has: (id: string) => boole
  * What each of the crew has. The player's choices first, in the crew's order, each thing taken from their own, then the
  * armoury, then the ship's locker; one that is no longer to be had (sold, or given to somebody earlier) is left out. Then
  * the best of the rest to everybody else, the best fighters first, those `going` before the others, and a medikit to the best
- * medic of those going if none of them has one.
+ * medic of those going if none of them has one. `airless`: there is nothing to breathe where they are going.
  */
-export function issue(locker: Readonly<Record<string, number>> | undefined, crew: readonly CrewMember[], tl = SHIP.tl, tons = armouryTons(), going?: readonly CrewMember[]): Issue {
+export function issue(locker: Readonly<Record<string, number>> | undefined, crew: readonly CrewMember[], tl = SHIP.tl, tons = armouryTons(), going?: readonly CrewMember[], airless = false): Issue {
   const free: Record<string, number> = { ...locker }, of = new Map<CrewMember, Issued>(), living = crew.filter((m) => !m.dead), basic = served(living, tl, tons), stock = armouryStock(tl, tons), party = going ?? living;
   const give = (m: CrewMember, o: Outfit, auto: boolean) => {
     const mine = owned(m), kit: Kit = { arms: [], spare: {}, grenades: {} }, from: Record<string, Source> = {};
@@ -154,7 +154,7 @@ export function issue(locker: Readonly<Record<string, number>> | undefined, crew
   const loose = { ...free }, value = new Map(living.map((m) => [m, fightingWorth(m) + (party.includes(m) ? 1000 : 0)]));
   for (const m of living.filter((x) => !x.outfit).sort((a, b) => value.get(b)! - value.get(a)!)) {
     const mine = owned(m);
-    const o = best(m, mine, (id) => mine.includes(id) || !!basic.get(m)?.includes(id) || (free[id] ?? 0) > 0);
+    const o = best(m, mine, (id) => mine.includes(id) || !!basic.get(m)?.includes(id) || (free[id] ?? 0) > 0, airless && party.includes(m));
     // A stun grenade each from the armoury, while they last; its frag grenades and its drugs are for the player to give.
     give(m, (stock[STUN] ?? 0) > 0 && basic.has(m) && !o.grenades?.[STUN] ? { ...o, grenades: { ...o.grenades, [STUN]: 1 } } : o, true);
   }
@@ -235,11 +235,6 @@ export function sellKit(g: GameState, s: Shop, crew: readonly CrewMember[], id: 
   return { ...g, ship: { ...g.ship, credits: g.ship.credits + got, books: booked(g.ship, "arms", got), locker: left ? { ...rest, [id]: left } : rest, log: logged(g, `Sold ${n > 1 ? `${n} × ` : ""}${lockerItem(id)!.name} from the ship's locker: ${cr(got)}.`) } };
 }
 
-/** What somebody has to spend: their own cash, less what of it is in the ship's account (pooled credits, funds.ts). */
-export function ownCash(g: GameState, m: CrewMember): number {
-  const h = g.ship.pooled?.[memberKey(m)];
-  return Math.max(0, (m.benefits?.cash ?? 0) - (h?.units ? h.paidIn : 0));
-}
 /** Their record with things and cash changed. */
 const withOwn = (crew: readonly CrewMember[], m: CrewMember, possessions: string[], cash: number): CrewMember[] => crew.map((x) => (x === m ? { ...m, benefits: { ...m.benefits, possessions, cash } } : x));
 /** Somebody buys for themselves, out of their own cash: theirs to keep (the user's, 25 December 2026), until they die. */

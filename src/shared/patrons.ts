@@ -28,6 +28,7 @@
  *   a world (a Detailed Scan), or finding a corsair base they suspect. Its jobs are taken and reported at the base,
  *   never a trap; one let down (late, or the cargo lost) closes that power's naval bases to the ship for 84 days.
  */
+import { now } from "./gameclock";
 import { patronOf } from "./byid";
 import { signed, possessive, cr } from "./text";
 import { type GameState } from "./game";
@@ -53,12 +54,13 @@ import type { CrewMember } from "./crew";
 import type { Grade } from "./sitejobs";
 import type { Regular } from "./missionplay";
 import { heroAt, jobTime, levelAt, type Service } from "./honours";
-import { newMission, navalMission, reportedAt, FIRST, LAST, corsairMission, officialOf, targetAt, goalsPay, type NavalJob, type Goal, type Rescue, type TargetShip, type AntiPiracy, type Offerer, type NewMission } from "./missions";
+import { newMission, navalMission, stillAbout, reportedAt, FIRST, LAST, corsairMission, officialOf, targetAt, goalsPay, type NavalJob, type Goal, type Rescue, type TargetShip, type AntiPiracy, type Offerer, type NewMission } from "./missions";
 import { escortHeld, escortJob, escortMission, navyEscort, type Escort } from "./escort";
 import { type Lot, tonsOf } from "./trade/cargo";
 import { logged, loggedInOrder } from "./shiplog";
 import { laidUp } from "./laidup";
 import { booked } from "./books";
+import { courtFirst } from "./tasks";
 export { TIP_DM, tipDM };
 
 export const CONTACT_DAYS = 28;
@@ -298,7 +300,7 @@ export function rumourAt(u: Universe, g: GameState, here: World, seed: string): 
   const d = dice(seed, "rumour");
   // Word of a target ship missed (missions.ts, house rule): where she is now, very likely true (2D 3+); the rumour
   // heard, while we hunt one (the user's, 20 December 2026), unless it is the same as one heard already.
-  const hunted = (g.ship.patrons ?? []).filter((p) => p.taken && !p.done && p.mission.target && !p.mission.target.taken && !p.mission.target.destroyed);
+  const hunted = (g.ship.patrons ?? []).filter((p) => p.taken && !p.done && stillAbout(p.mission));
   if (hunted.length) {
     const p = pickOf(d, hunted), t = p.mission.target!, h = clockHours(g), at = targetAt(t, h);
     if (at) {
@@ -870,6 +872,8 @@ export function lostJobs(g: GameState): GameState | null {
 /** Why a job can't be taken now, or null. */
 export function cannotTake(g: GameState, p: Patron, freeRooms: number): string | null {
   if (p.taken) return "Already taken";
+  const court = courtFirst(g);
+  if (court) return court;
   if (g.at !== p.at) return `Only at ${p.where}`;
   if (p.station && stationHere(g) !== p.station) return p.station === "corsair" ? "Only landed at the corsair base" : `Only docked at the ${p.station} base`;
   const m = p.mission;
@@ -885,17 +889,17 @@ export function cannotTake(g: GameState, p: Patron, freeRooms: number): string |
 export function takeJob(g: GameState, id: string): GameState {
   const p = patronOf(g, id);
   if (!p || p.taken) return g;
-  const m = p.mission, due = p.noLimit ? undefined : addDays(g.date, m.days);
+  const m = p.mission, today = now(g).date, due = p.noLimit ? undefined : addDays(today, m.days);
   let ship = { ...g.ship };
   if (m.kind === "secret") {
     const good = GOODS.find((x) => x.d66 === m.d66)!;
-    ship = { ...ship, hold: [...ship.hold, { kind: "goods", d66: good.d66, name: good.name, tons: m.tons!, paid: 0, from: g.at, bought: g.date, mission: p.id }] };
+    ship = { ...ship, hold: [...ship.hold, { kind: "goods", d66: good.d66, name: good.name, tons: m.tons!, paid: 0, from: g.at, bought: today, mission: p.id }] };
   } else if (m.tons) {
     ship = { ...ship, hold: [...ship.hold, { kind: "freight", id: `${p.id}|lot`, tons: m.tons, from: g.at, to: m.to, toName: m.toName, fee: 0, due: lotDue(g, due), mission: p.id, ...(m.kind === "dangerous" ? { dangerous: true } : {}) }] };
   } else if (m.kind === "person") {
-    ship = { ...ship, passengers: [...(ship.passengers ?? []), { id: `${p.id}|pax`, passage: "high", count: 1, from: g.at, to: m.to, fare: 0, boarded: g.date, mission: p.id }] };
+    ship = { ...ship, passengers: [...(ship.passengers ?? []), { id: `${p.id}|pax`, passage: "high", count: 1, from: g.at, to: m.to, fare: 0, boarded: today, mission: p.id }] };
   }
-  const list = (ship.patrons ?? []).map((x) => (x.id === id ? { ...x, taken: g.date, ...(due ? { due } : {}) } : x));
+  const list = (ship.patrons ?? []).map((x) => (x.id === id ? { ...x, taken: today, ...(due ? { due } : {}) } : x));
   return { ...g, ship: { ...ship, patrons: list, log: loggedInOrder(g, `Took a job from ${p.who} (${p.title}): ${missionText(p)}.`) } };
 }
 
@@ -986,13 +990,13 @@ export function reportsAt(p: Patron, here: World, where: Where, worldOf?: (at: s
   return !!pol && basesAt(here).some((b) => b.kind === p.station) && authorityOf(here).id === pol;
 }
 
-/** Each power's bases of a kind (cached by universe), for the nearest to report at. */
+/** Each power's bases of a kind (cached by universe, and again when its worlds grow), for the nearest to report at. */
 const basesOfPower = new WeakMap<Universe, Map<string, World[]>>();
 /** The nearest base of the job's kind and power to `from`, for the star map; null for a job reported where given. */
 export function nearestReportBase(u: Universe, from: World, p: Patron): World | null {
   const pol = reportPolity(p, (at) => u.byHex.get(at));
   if (!pol) return null;
-  const kind = p.station as BaseKind, key = `${kind}|${pol}`;
+  const kind = p.station as BaseKind, key = `${kind}|${pol}|${u.worlds.length}`;
   let byKey = basesOfPower.get(u);
   if (!byKey) basesOfPower.set(u, (byKey = new Map()));
   let list = byKey.get(key);
@@ -1102,7 +1106,7 @@ export function springTrap(g: GameState): { g: GameState; cause: string; seed: n
   const hold = g.ship.hold.filter((l) => lotMission(l) !== p.id);
   const passengers = (g.ship.passengers ?? []).filter((x) => x.mission !== p.id);
   const patrons = (g.ship.patrons ?? []).map((x) => (x.id === p.id ? { ...x, done: "betrayed" as const } : x));
-  const line = `The job for ${p.who} was a trap: an armed ship was waiting for us at ${p.mission.toName}${p.mission.tons ? ", and the cargo is worthless ballast" : ""}.`;
+  const line = `The job for ${p.who} was a trap: an armed ship was waiting for us at ${p.mission.anti?.baseName ?? p.mission.toName}${p.mission.tons ? ", and the cargo is worthless ballast" : ""}.`;
   const seed = times31(p.id);
   // Whoever set us up is no regular of ours (playtest: a setup patron stayed one).
   const regulars = dropRegular(g.ship.regulars, p);

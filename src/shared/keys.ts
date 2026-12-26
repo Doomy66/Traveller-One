@@ -36,6 +36,8 @@ export const STAR_MAP_LEGEND_KEY = "traveller1.starmapKey";
 export const GROUND_VIEW_KEY = "traveller1.groundView";
 /** Whether the 3D view goes in behind whoever fires a big shot. */
 export const GROUND_CLOSE_KEY = "traveller1.groundCloseUps";
+/** How high the 3D view's walls stand, m. */
+export const GROUND_WALLS_KEY = "traveller1.groundWalls";
 /** Whether Save game also saves the crew as Char-Gen characters (the box under it), kept as last left. */
 export const CHARGEN_PREF = "traveller1.saveCrewChargen";
 /** Who pays for anagathics, for the whole crew (the user's pick 6b, 12 December 2026); kept as last chosen. */

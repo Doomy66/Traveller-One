@@ -55,7 +55,7 @@ export interface Escort {
    */
   waits?: import("./travel").Location;
   /** How we lost her. */
-  lost?: "destroyed" | "taken" | "left" | "given up" | "too far";
+  lost?: "destroyed" | "taken" | "left" | "abandoned" | "given up" | "too far";
 }
 
 /** 4D x this a jump. */
@@ -138,7 +138,8 @@ export function rejoinHer(g: GameState): GameState {
 /** Her as she'd fight now: her damage with her. Undefined: nobody in our charge. */
 export function wardShip(g: GameState): CombatShip | undefined {
   const e = escortJob(g)?.mission.escort;
-  if (!e) return undefined;
+  // Left waiting for us elsewhere, she isn't in it.
+  if (!e || e.waits) return undefined;
   const ship = built(e);
   if (e.hull !== undefined) ship.hull = Math.max(1, Math.round(ship.hullMax * e.hull));
   for (const f of e.faults ?? []) if (f.kind !== "hull") ship.crits[f.kind] = f.severity;
@@ -190,7 +191,7 @@ export function withoutFault(p: Patron, fault?: string): Patron {
 }
 
 /** In a fight she is no part of (one we started, or with the law), she keeps clear of it (the user's, 17 December 2026), as the Navy's escort does: the log's word of it, or none. */
-export const standsOff = (g: GameState): string[] => [escortJob(g)?.mission.escort, navyEscort(g)].flatMap((e) => (e ? [`The ${e.name} stands off at a safe distance.`] : []));
+export const standsOff = (g: GameState): string[] => [escortJob(g)?.mission.escort, navyEscort(g)].flatMap((e) => (e && !("waits" in e && e.waits) ? [`The ${e.name} stands off at a safe distance.`] : []));
 
 // ---- The ambushes -------------------------------------------------------------------------
 
@@ -288,7 +289,7 @@ export function navyWard(g: GameState): { ship: CombatShip; line: string } | und
 
 /** What became of a Navy ship that fought beside us (combat/engine.ts Ward.ally), for the log. */
 const ALLY_LOST: Readonly<Record<NonNullable<Escort["lost"]>, string>> = {
-  destroyed: "was destroyed fighting beside us", taken: "was taken", left: "was left behind", "given up": "broke off", "too far": "was left behind",
+  destroyed: "was destroyed fighting beside us", taken: "was taken", left: "was left behind", abandoned: "was left behind", "given up": "broke off", "too far": "was left behind",
 };
 
 /**

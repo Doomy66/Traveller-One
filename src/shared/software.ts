@@ -22,6 +22,7 @@ import { SOFTWARE, type SoftwarePackage } from "@shipdesign/rules/software";
 import { SHIP } from "./ship";
 import { logged } from "./shiplog";
 import { booked } from "./books";
+import { courtFirst } from "./tasks";
 
 export type ForSale = "fireControl" | "evade" | "advancedFireControl" | "launchSolution" | "electronicWarfare" | "broadSpectrumEw"
   | "battleSystem" | "autoRepair" | "virtualGunner" | "virtualCrew";
@@ -198,13 +199,17 @@ export function softwareOffers(g: GameState, tl: number, surcharge = 1): Offer[]
 
 /** Buy a package at a level: the highest bought goes in `software`, the others are kept below it (`softwareKept`). */
 export function buySoftware(g: GameState, pkg: ForSale, level: number, tl: number, surcharge = 1): GameState | string {
-  const o = softwareOffers(g, tl, surcharge).find((x) => x.pkg === pkg && x.level === level);
+  const o = softwareOffers(g, tl, surcharge).find((x) => x.pkg === pkg && x.level === level), court = courtFirst(g);
+  if (court) return `${court}.`;
   if (!o || o.why) return `${o?.why ?? "That isn't sold here"}.`;
   const bought = [boughtLevel(g, pkg), ...(g.ship.softwareKept?.[pkg] ?? []), level].filter((l) => l !== NONE).sort((a, b) => b - a);
   const [top, ...lower] = [...new Set(bought)];
   const { [pkg]: _k, ...keptRest } = g.ship.softwareKept ?? {};
   const kept = lower.length ? { ...keptRest, [pkg]: lower } : keptRest;
+  // A new best runs: a lower level picked before, or the package switched off, would leave it idle with nothing said.
+  const { [pkg]: _p, ...picks } = g.ship.softwarePick ?? {}, off = (g.ship.softwareOff ?? []).filter((x) => x !== pkg), best = top === level;
   return { ...g, ship: { ...g.ship, credits: g.ship.credits - o.cost, books: booked(g.ship, "software", -o.cost), software: { ...g.ship.software, [pkg]: top! },
     softwareKept: Object.keys(kept).length ? kept : undefined,
+    ...(best ? { softwarePick: Object.keys(picks).length ? picks : undefined, softwareOff: off.length ? off : undefined } : {}),
     log: logged(g, `Bought ${o.label} for the ship's computer: ${cr(o.cost)}.`) } };
 }

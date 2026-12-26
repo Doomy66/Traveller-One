@@ -26,6 +26,7 @@
 import { signed, possessive, cr, plural } from "../text";
 import { logWith } from "../logarchive";
 import { type GameState } from "../game";
+import { exiledFrom } from "../ports";
 import { seededRandom } from "@chargen/engine/dice";
 import type { CrewMember } from "../crew";
 import { bestHand, type Way } from "../skills";
@@ -116,14 +117,16 @@ const PATIENCE_DAYS = 28;
 /**
  * High, middle and basic passengers four weeks past the promised time leave at the next starport we visit, with their whole
  * fare back, and the ship's name suffers (the user's, 17 December 2026: they stayed aboard for ever). Low passengers sleep
- * through it, and a patron's passenger is the job's. The state as it was if nobody goes.
+ * through it, but none can stay aboard for a world that has since exiled us, and a patron's passenger is the job's. The state as it was if nobody goes.
  */
 export function giveUp(g: GameState, u: Universe, here: World): GameState {
   const days = (p: Passenger) => dayOf(g.date) - dayOf(p.boarded);
-  const gone = (g.ship.passengers ?? []).filter((p) => p.passage !== "low" && !p.mission && p.to !== here.at && days(p) > 10 + PATIENCE_DAYS && days(p) > expectedDays(u, g, p) + PATIENCE_DAYS);
+  // Bound for a world that has exiled us since: we can't take them there, asleep or not.
+  const barred = (p: Passenger) => exiledFrom(g, { at: p.to });
+  const gone = (g.ship.passengers ?? []).filter((p) => !p.mission && p.to !== here.at && (barred(p) || p.passage !== "low" && days(p) > 10 + PATIENCE_DAYS && days(p) > expectedDays(u, g, p) + PATIENCE_DAYS));
   if (!gone.length) return g;
   const back = gone.reduce((t, p) => t + p.fare, 0);
-  const lines = gone.map((p) => `${p.count} ${PASSAGE_NAME[p.passage].toLowerCase()} passenger${p.count === 1 ? "" : "s"} for ${u.byHex.get(p.to)?.name ?? p.to}, ${days(p) - expectedDays(u, g, p)} days later than promised, left us at ${here.name} and took their fare back: ${cr(p.fare)}.`);
+  const lines = gone.map((p) => `${p.count} ${PASSAGE_NAME[p.passage].toLowerCase()} passenger${p.count === 1 ? "" : "s"} for ${u.byHex.get(p.to)?.name ?? p.to}, ${barred(p) ? "which has exiled us" : `${days(p) - expectedDays(u, g, p)} days later than promised`}, left us at ${here.name} and took their fare back: ${cr(p.fare)}.`);
   const next = withRep({ ...g, ship: { ...g.ship, credits: g.ship.credits - back, books: booked(g.ship, "passengers", -back), passengers: (g.ship.passengers ?? []).filter((p) => !gone.includes(p)) } }, -1);
   return withHud({ ...next, ship: { ...next.ship, log: logged(next, ...lines) } }, lines);
 }

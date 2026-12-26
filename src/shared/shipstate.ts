@@ -38,6 +38,8 @@ export interface Vessel {
   condition: number;
   /** What is broken (upkeep.ts). */
   faults?: Fault[];
+  /** Her mining drones lost (prospect.ts), until replaced at a starport. */
+  dronesLost?: number;
   /** Quirks an older ship came with (shipyard.ts). */
   quirks?: import("./shipyard").QuirkId[];
   /** When maintenance next falls due (every four weeks, upkeep.ts). */
@@ -275,6 +277,8 @@ export interface Trade {
   blackMarket?: { at: string; via: "crew" | "fixer"; found: boolean; who: string; skill?: number; informer?: boolean;
     /** Found, the contact stays for 28 days (the user's rule): back at that world by then, it is still there. */
     until?: string };
+  /** Those found at other worlds before it, till their 28 days are up. */
+  blackElsewhere?: NonNullable<ShipState["blackMarket"]>[];
   /** Tries made to find a black-market supplier, by world and four-week period (Core p241: DM-1 a try that month). */
   supplierTries?: Record<string, number>;
 }
@@ -368,8 +372,6 @@ export interface Prospecting {
   belts?: import("./prospect").BeltScan[];
   /** Belt fields found by prospecting (prospect.ts): each belt's latest, in place of its first. */
   fields?: import("./prospect").BeltField[];
-  /** Mining drones lost (prospect.ts), until replaced at a starport. */
-  dronesLost?: number;
   /** Mining (prospect.ts): keep the Common Ore dug, not leave it on the rock (the Belt tab's option; left by default). */
   keepCommon?: true;
   /** Mining: leave the Uncommon Ore on the rock too (the Belt tab's option, the user's, 9 December 2026; kept by default). */

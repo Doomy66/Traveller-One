@@ -4,6 +4,7 @@ import { glowMat } from "../ui/make";
 import { rockMesh } from "./belt";
 import { flareTexture } from "../ui/blasts";
 import { mulberry32 } from "../shared/seeded";
+import { outsideMs } from "./heldclock";
 
 /**
  * Mining at a belt site, seen from the bridge (the user's request, 7 December 2026): the site's rock ahead and a
@@ -139,7 +140,7 @@ export function buildMining(scene: B.Scene, addOutside: (m: B.AbstractMesh) => v
   });
 
   let work: Parameters<Mining["set"]>[1] = null, here = false;
-  const start = performance.now();
+  const start = outsideMs();
   const at = new B.Vector3(), ahead = new B.Vector3(), aim = new B.Vector3();
   /** A point on the curve from the bay to the rock (u 0 to 1), bowed by `sway`. */
   const along = (target: B.Vector3, sway: B.Vector3, u: number, out: B.Vector3) => {
@@ -154,7 +155,7 @@ export function buildMining(scene: B.Scene, addOutside: (m: B.AbstractMesh) => v
 
   scene.onBeforeRenderObservable.add(() => {
     if (!here) return;
-    const t = (performance.now() - start) / 1000;
+    const t = (outsideMs() - start) / 1000;
     rock.rotation.y = t * 0.006;
     if (!work) {
       beam.setEnabled(false); spot.setEnabled(false);

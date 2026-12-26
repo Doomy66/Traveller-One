@@ -32,6 +32,9 @@ const earnedPart = (m: CrewMember, payDay: number): number => (m.joined ? Math.m
 const dueOn = (crew: readonly CrewMember[], from: number, n: number): number =>
   Array.from({ length: n }, (_, i) => crew.reduce((s, m) => s + Math.round((m.salary || 0) * earnedPart(m, from + i * PAY_DAYS)), 0)).reduce((a, b) => a + b, 0);
 
+/** What these of the crew were counted for in the arrears (tallyPay): their part, if they go without it. */
+export const tallyOf = (who: readonly CrewMember[], a: { due: string; months: number }): number => dueOn(who, dayOf(a.due), a.months);
+
 export interface PayState {
   /** How many pay days have passed unpaid. */
   months: number;

@@ -247,7 +247,7 @@ export function piloting(): () => void {
   // A body clicked is the Planet tab's too (the user's, 23 December 2026: it changed only sometimes); not one the map
   // only shows again as it is drawn, or an old pick would come back over a course set since.
   let drawn = false;
-  const onSelect = (b: Body | null) => { if (drawn) V.planetPick = b ? { at: g.at, body: centreOf(b).key } : null; render(b); };
+  const onSelect = (b: Body | null) => { if (drawn) { V.planetPick = b ? { at: g.at, body: centreOf(b).key } : null; if (b) V.sensorsTarget = null; } render(b); };
   const unmount = mountSystemView(view, system, bodies, { ...mapOptions(c), onSelect, onContact: (id) => { V.pilotContact = id; if (id) render(null); } });
   drawn = true;
   return unmount;

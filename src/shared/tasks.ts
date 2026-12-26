@@ -209,6 +209,15 @@ export function inspectionBlock(g: GameState): string | null {
   return who ? `${who} going through the ship: nothing comes off her until they're done` : null;
 }
 
+/**
+ * The tasks under way with their clock counted from now: for when what they have run so far has gone into the date.
+ * `passed`: the hours gone by in all, where that is more than they have run (a jump played faster than its week).
+ */
+export function fromNow(b: Busy, passed = 0): Busy {
+  const ran = busyHours(b), more = Math.max(0, passed - ran);
+  return { ...b, originH: b.originH - ran, ...(b.ffUntil !== undefined ? { ffUntil: b.ffUntil - ran } : {}), tasks: b.tasks.map((k) => ({ ...k, startH: k.startH - ran - more })) };
+}
+
 /** Why nothing else can be done while a case waits before a court: shared by flying, fighting, fuel and all dealing. Null if none does. */
 export const courtFirst = (g: GameState): string | null => (g.ship.court ? "The court must be heard first (Piloting)" : null);
 

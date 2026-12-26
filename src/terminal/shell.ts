@@ -153,9 +153,9 @@ function showStation(id: Tab | null): void {
  * A message at the top of the panel showing: what came of something done there, or (bad) why it couldn't be done.
  * It stays until dismissed or the panel is drawn again. The terminal's one way of saying so, in place of alert boxes.
  */
-export function showMessage(text: string, bad = true, held = false): void {
+export function showMessage(text: string, bad = true, held = false): boolean {
   heldMessage = held ? { text, bad } : null;
-  putMessage(text, bad);
+  return putMessage(text, bad) && !asleep;
 }
 
 /** What a rule came to, put to use; or, where it gave a sentence instead, why it can't be done shown. True: it was done. */
@@ -175,9 +175,9 @@ export const written = (r: GameState | { g: GameState; crew?: CrewMember[] } | s
  */
 let heldMessage: { text: string; bad: boolean } | null = null;
 
-function putMessage(text: string, bad: boolean): void {
+function putMessage(text: string, bad: boolean): boolean {
   const panel = content.querySelector<HTMLElement>(".panel-body") ?? content.querySelector<HTMLElement>(".side");
-  if (!panel) return;
+  if (!panel) return false;
   panel.querySelector(":scope > .msg")?.remove();
   const p = document.createElement("p");
   p.className = bad ? "msg bad" : "msg";
@@ -186,4 +186,5 @@ function putMessage(text: string, bad: boolean): void {
   p.querySelector("button")!.addEventListener("click", () => { p.remove(); heldMessage = null; });
   panel.prepend(p);
   panel.scrollTop = 0;
+  return true;
 }
