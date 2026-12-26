@@ -1,12 +1,13 @@
 /**
  * The crew to and from Traveller-Char-Gen: edited there, and saved as its files.
  */
-import { errText, possessive } from "../shared/text";
-import { updatedFrom, type CrewMember, changedText } from "../shared/crew";
+import { errText } from "../shared/text";
+import { type CrewMember } from "../shared/crew";
+import { readBack, whose } from "../shared/chargen-back";
 import { charGenFiles } from "../shared/chargen-export";
 import { galaxyHome } from "../shared/universe";
 import { S } from "./session";
-import { drawnOut, memberKey, rekeyMember } from "../shared/funds";
+import { memberKey, rekeyMember } from "../shared/funds";
 import { showMessage, current, show } from "./shell";
 import { downloadText, appError } from "./html";
 import { poolFunds } from "../shared/tick";
@@ -27,7 +28,6 @@ export async function editInCharGen(m: CrewMember): Promise<void> {
     const app = appFiles();
     if (!f || !app?.editInCharGen) return;
     await app.editInCharGen(f.text, memberKey(m));
-    charGenCash.set(memberKey(m), fileCash(f.text));
     showMessage(`${m.name} is open in Char-Gen. Save them there (its Save button) and their record here is updated; save as often as you like.`);
   } catch (err) {
     showMessage(appError("open Char-Gen", err), true);
@@ -48,37 +48,24 @@ export function recordUpdated(j: number, now: CrewMember, line: string): void {
   poolFunds(S);
 }
 
-/** Who a crew member sent to Char-Gen is now, their record updated since (name, UPP or age changed): old key to new. */
-const charGenKeys = new Map<string, string>();
-
-/** The cash on the sheet last sent to or saved in Char-Gen, by who it is now: what they spent there is the change. */
-const charGenCash = new Map<string, number>();
-
-const fileCash = (text: string): number => { try { return Number(JSON.parse(text)?.traveller?.cash) || 0; } catch { return 0; } };
+/** Crew member `j` brought up to date from a Char-Gen file, with what they did there (chargen-back.ts), and saved. What was logged. */
+export function updateFrom(j: number, text: string, post: string, from: string): string {
+  const r = readBack(S.game!, S.crew[j]!, text, post, from);
+  S.game = r.g;
+  recordUpdated(j, r.now, r.line);
+  return r.line;
+}
 
 /**
- * A character saved in the Char-Gen window: the crew member it was sent for brought up to date from it, as loading a
- * saved character over them does (crew.ts updatedFrom), their money and stake kept with them (funds.ts rekeyMember).
+ * A character saved in the Char-Gen window: the crew member it was sent for (chargen-back.ts whose) brought up to date
+ * from it, as loading a saved character over them does.
  */
 export function charGenReturned(r: { key: string; text: string }): void {
   if (!S.game) return;
-  let key = r.key;
-  for (let n = 0; charGenKeys.has(key) && n < 100; n++) key = charGenKeys.get(key)!;
-  const j = S.crew.findIndex((x) => memberKey(x) === key);
-  if (j < 0) { showMessage("A character saved in Char-Gen came back, but whoever it was sent for is no longer aboard.", true); return; }
   try {
-    const cash = fileCash(r.text), sent = charGenCash.get(key) ?? cash;
-    const was = S.crew[j]!, read = updatedFrom(was, r.text, was.post, { cashChange: cash - sent });
-    const drawn = drawnOut(S.game, memberKey(was), read.benefits.cash ?? 0, sent - cash), now = { ...read, benefits: { ...read.benefits, cash: drawn.cash } };
-    if (memberKey(now) !== key) { charGenKeys.set(key, memberKey(now)); charGenCash.delete(key); }
-    charGenCash.set(memberKey(now), cash);
-    const got = now.benefits.possessions.filter((p) => !was.benefits.possessions.includes(p));
-    const gone = was.benefits.possessions.filter((p) => !now.benefits.possessions.includes(p));
-    const spent = sent - cash;
-    const kit = [got.length ? `bought ${got.join(", ")}` : "", gone.length ? `gave up ${gone.join(", ")}` : "", spent ? `${spent > 0 ? "spent" : "got back"} Cr${Math.abs(spent).toLocaleString("en-GB")} of their own cash` : ""].filter(Boolean).join("; ");
-    const line = `${possessive(now.name)} record was updated from Char-Gen${changedText(was, now)}${now.name !== was.name ? `, once ${was.name}` : ""}${kit ? `: ${kit}` : ""}. Their roles stay as they were.`;
-    S.game = drawn.g;
-    recordUpdated(j, now, line);
+    const j = whose(S.crew, r.text, r.key);
+    if (j < 0) { showMessage("A character saved in Char-Gen came back, but whoever it was sent for is no longer aboard.", true); return; }
+    const line = updateFrom(j, r.text, S.crew[j]!.post, "Char-Gen");
     if (current) show(current);
     showMessage(line);
   } catch (err) {

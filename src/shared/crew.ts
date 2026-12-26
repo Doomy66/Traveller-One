@@ -9,7 +9,7 @@
  * they are rolled once.
  */
 
-import { twoDice } from "./seeded";
+import { hashOf, twoDice } from "./seeded";
 import { signed, plural } from "./text";
 import { type SeatId, rolesOf } from "./looks";
 import { rollCrewMember, crewLevel } from "@chargen/engine/crew";
@@ -102,7 +102,18 @@ export interface CrewMember {
   medals?: Medal[];
   /** What they go out with on foot, once the player has chosen it; without it, what suits them (ground/locker.ts). */
   outfit?: Outfit;
+  /** What has been taken from Char-Gen files read for them, by going, so that each purchase and sale there is taken once (chargen-back.ts). */
+  charGen?: DealtThere[];
 }
+
+/** What somebody did with their money and things in Char-Gen: the change in their cash, what they got and what went. */
+export interface Dealt { cash: number; got: string[]; gone: string[] }
+/**
+ * All of it from one going to Char-Gen. `id`: that going's (its engine/travellerone.ts, `pooled.sent`), or for a character made there
+ * MADE and a hash of their history: all they own was got there.
+ */
+export interface DealtThere extends Dealt { id: string }
+export const MADE = "made ";
 
 /**
  * What somebody is to go out with on foot, as the player chose it (ground/locker.ts), by Char-Gen's item ids: their own
@@ -432,9 +443,18 @@ export function fromSaved(text: string, postId: string): CrewMember {
   t.history = t.history.filter((h) => !h.text.startsWith("Imported from TravellerOne"));
   // A character Char-Gen imported from one of our saves carries `traveller.pooled` (their part of that ship's account
   // and stake, for show) and an `imported` note on the wrapper: neither is read, here or in updatedFrom. Only the ship's
-  // own funds say what anyone holds in her.
-  const p = findPosition(postId);
-  return summarise(t, p.id, p.name, Math.max(0, crewLevel(t, p)));
+  // own funds say what anyone holds in her. What is read is `pooled.sent`, the cash and things they went with; a file
+  // from before it was kept (December 2026) can't say what was done there.
+  const p = findPosition(postId), m = summarise(t, p.id, p.name, Math.max(0, crewLevel(t, p)));
+  if (t.pooled && !t.pooled.sent) return m;
+  const { id, cash, possessions } = t.pooled?.sent ?? { id: `${MADE}${hashOf(t.history.map((h) => h.text).join("|"))}`, cash: 0, possessions: [] };
+  return { ...m, charGen: [{ id, cash: m.benefits.cash - cash, got: without(m.benefits.possessions, possessions), gone: without(possessions, m.benefits.possessions) }] };
+}
+
+/** `a` without what is in `b`, one for one: two magazines less one leaves one. */
+export function without(a: readonly string[], b: readonly string[]): string[] {
+  const left = [...b];
+  return a.filter((x) => { const k = left.indexOf(x); if (k < 0) return true; left.splice(k, 1); return false; });
 }
 
 /**
@@ -443,16 +463,13 @@ export function fromSaved(text: string, postId: string): CrewMember {
  * skills, careers, the sheet and history, and the pay and level for their main role. Kept as the game has them: their
  * roles and seat, wounds, being away or refusing duty, what they mustered out with (their shares and cash are already
  * in the ship's funds), and their looks. `post` is the role the file was loaded for, used only if they hold none.
+ * What they bought, sold and spent there is chargen-back.ts's.
  */
-export function updatedFrom(m: CrewMember, text: string, post: string, bought?: { cashChange: number }): CrewMember {
+export function updatedFrom(m: CrewMember, text: string, post: string): CrewMember {
   // A post the crew table hasn't (a belter's, or none): read for any, their level and pay kept as they were.
   const id = m.post || post;
   const f = CREW_POSITIONS.some((p) => p.id === id) ? fromSaved(text, id) : { ...fromSaved(text, "steward"), level: m.level, salary: m.salary };
-  const now = { ...keptFrom(m, f), ...(CREW_POSITIONS.some((p) => p.id === id) ? {} : { level: m.level, salary: m.salary }) };
-  // Back from Edit in Char-Gen (the user's, 12 December 2026: a Skill Augmentation bought there was lost): what they
-  // carry is the file's, and their cash changes by what it did there (bought or sold), so their savings aboard stay.
-  if (!bought) return now;
-  return { ...now, benefits: { ...m.benefits, possessions: f.benefits.possessions, cash: Math.max(0, (m.benefits.cash ?? 0) + bought.cashChange) } };
+  return { ...keptFrom(m, f), ...(CREW_POSITIONS.some((p) => p.id === id) ? {} : { level: m.level, salary: m.salary }) };
 }
 
 /**
@@ -467,8 +484,9 @@ export function withTraveller(m: CrewMember, t: Traveller): CrewMember {
   return { ...keptFrom(m, f), ...(p ? {} : { level: m.level, salary: m.salary }), ...(m.termsAboard ? { termsAboard: m.termsAboard } : {}) };
 }
 
-/** `f`, a record made afresh from a character, with what the game keeps of `m`'s (updatedFrom). */
-function keptFrom(m: CrewMember, f: CrewMember): CrewMember {
+/** `f0`, a record made afresh from a character, with what the game keeps of `m`'s (updatedFrom). */
+function keptFrom(m: CrewMember, f0: CrewMember): CrewMember {
+  const { charGen: _, ...f } = f0;
   const kept: CrewMember = {
     ...f,
     post: m.post, postName: m.postName,
@@ -476,6 +494,7 @@ function keptFrom(m: CrewMember, f: CrewMember): CrewMember {
     ...(m.refusing ? { refusing: m.refusing } : {}), ...(m.dead ? { dead: m.dead } : {}),
     ...(m.joined ? { joined: m.joined } : {}), ...(m.putBy ? { putBy: m.putBy } : {}), ...(m.termsAboard ? { termsAboard: m.termsAboard } : {}),
     ...(m.medals?.length ? { medals: m.medals } : {}), ...(m.outfit ? { outfit: m.outfit } : {}),
+    ...(m.charGen ? { charGen: m.charGen } : {}),
     benefits: m.benefits, lookKey: m.lookKey ?? `${m.name}|${m.upp}|${m.age}`,
     ...(m.post ? {} : { level: m.level, salary: m.salary }),
     ...(m.dead ? { salary: 0 } : {}),

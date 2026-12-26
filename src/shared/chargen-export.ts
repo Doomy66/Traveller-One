@@ -2,12 +2,14 @@ import { CREW_KEY } from "./keys";
 import { emptyTraveller } from "@chargen/engine/character";
 import { DEFAULT_SETTINGS } from "@chargen/engine/context";
 import { fromTravellerOne } from "@chargen/engine/travellerone";
+import { thingCalled } from "./ground/things";
 
 /**
  * The crew as Traveller-Char-Gen character files (.traveller), the user's, 12 December 2026: one from a crew member's
  * record, or all of them beside a saved game. Char-Gen's own reader of our saves (its engine/travellerone.ts) makes
  * each, so a file is what Char-Gen would make importing that crew member from the saved game: a finished sheet with no
- * transcript, carrying `imported` and `pooled` notes that fromSaved ignores when the character comes back aboard.
+ * transcript, carrying `imported` and `pooled` notes. Of those only the cash and things they went with (`pooled.sent`) are
+ * read when the character comes back aboard (chargen-back.ts).
  */
 export interface CharGenFile {
   /** The file's name, as Char-Gen names one: the character's name, without characters a file name can't have. */
@@ -15,7 +17,9 @@ export interface CharGenFile {
   text: string;
 }
 
-interface Who { name: string; upp: string; age: number }
+interface Who { name: string; upp: string; age: number; dead?: string; benefits?: { cash?: number; possessions?: string[] } }
+/** The dead without their kit, which went into the ship's locker, or their cash, as what they had paid in stays in the ship's account (funds.ts estateOfTheDead): hired from the file, they would bring both back. */
+const asTheyLie = (m: Who): Who => (m.dead && m.benefits ? { ...m, benefits: { ...m.benefits, cash: 0, possessions: (m.benefits.possessions ?? []).filter((p) => !thingCalled(p)) } } : m);
 
 /**
  * Char-Gen files for the crew in a saved game's text (store.ts saveGameText), or for only the one given. Two of the
@@ -23,7 +27,8 @@ interface Who { name: string; upp: string; age: number }
  */
 export function charGenFiles(saveText: string, only?: Who): CharGenFile[] {
   const data = JSON.parse(saveText) as { data?: Record<string, string> };
-  const crew = (JSON.parse(data.data?.[CREW_KEY] ?? "{}") as { crew?: Who[] }).crew ?? [];
+  const kept = JSON.parse(data.data?.[CREW_KEY] ?? "{}") as { crew?: Who[] }, crew = (kept.crew ?? []).map(asTheyLie);
+  if (data.data) data.data[CREW_KEY] = JSON.stringify({ ...kept, crew });
   const used = new Map<string, number>();
   const out: CharGenFile[] = [];
   crew.forEach((m, i) => {

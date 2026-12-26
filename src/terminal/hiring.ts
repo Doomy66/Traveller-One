@@ -1,12 +1,13 @@
 /**
  * Hiring: the applicants at a port, asking round for someone, and those let go here.
  */
-import { recordUpdated } from "./chargen";
-import { cr, signed, esc, errText, possessive, plural } from "../shared/text";
+import { updateFrom } from "./chargen";
+import { whose } from "../shared/chargen-back";
+import { cr, signed, esc, errText, plural } from "../shared/text";
 import { peoplesAt } from "../shared/peoples";
 import { atCorsairBase } from "../shared/corsair";
 import type { GameState } from "../shared/game";
-import { levelFor, postStat, rolesText, HAND_SKILLS, takeRole, asPost, writePool, fromSaved, updatedFrom, rollLeaning, leanFor, hireDM, poolKey, weekOf, beltersAt, readPool, rollApplicants, applicantCount, BELTER, outlawsAt, type CrewMember, changedText } from "../shared/crew";
+import { levelFor, postStat, rolesText, HAND_SKILLS, takeRole, asPost, writePool, fromSaved, rollLeaning, leanFor, hireDM, poolKey, weekOf, beltersAt, readPool, rollApplicants, applicantCount, BELTER, outlawsAt, type CrewMember } from "../shared/crew";
 import { S } from "./session";
 import { holdingOf, worth, canLeave, memberKey } from "../shared/funds";
 import { hereOf } from "../shared/whereabouts";
@@ -143,7 +144,7 @@ export async function showApplicants(side: HTMLElement, g: GameState, post: stri
     if (list.includes(who)) writePool(key, pool.filter((_, k) => list[k] !== who));
     if (belters.includes(who)) writePool(beltKey, belters.filter((c) => c !== who));
     // One of the former crew back: into this post, and off the list of those let go here.
-    const back = former.find((f) => f.m === who);
+    const back = [...former, ...(S.game!.ship.formerCrew ?? [])].find((f) => f.m === who);
     // Aboard from today; one of the former crew back starts again.
     const again = back && backAboard(S.game!, who, post);
     who = again ? { ...again.m, postName } : { ...who, joined: now(g).date };
@@ -163,12 +164,13 @@ export async function showApplicants(side: HTMLElement, g: GameState, post: stri
     const f = file.files?.[0];
     if (!f) return;
     try {
-      const text = await f.text(), loaded = fromSaved(text, post);
-      // The same name is the same person (the user's, 5 December 2026): their record updated in place, roles and all.
-      const j = S.crew.findIndex((x) => x.name === loaded.name);
-      if (j < 0) { hire(loaded); return; }
-      const was = S.crew[j]!, now = updatedFrom(was, text, post);
-      recordUpdated(j, now, `${possessive(now.name)} record was updated from a saved character${changedText(was, now)}. Their roles stay as they were.`);
+      const text = await f.text(), loaded = fromSaved(text, post), gone = S.game!.ship.formerCrew ?? [];
+      // Somebody aboard already (chargen-back.ts whose): their record updated in place, roles and all. Somebody let go: taken back, then the same.
+      if (whose(S.crew, text) < 0) { const back = gone[whose(gone.map((x) => x.m), text)]; hire(back?.m ?? loaded); if (!back) return; }
+      const j = whose(S.crew, text);
+      if (j < 0) return;
+      // What they bought, sold and spent in Char-Gen comes with them (the user's, 26 December 2026).
+      updateFrom(j, text, post, "a saved character");
       show("admin");
     } catch (err) {
       showMessage(errText(err));

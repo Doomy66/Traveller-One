@@ -488,7 +488,9 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         port for four weeks, listed under "Recently let go here" when hiring, and can be taken back into any post. A
         character saved from Traveller Char-Gen can join too: Open CharGen, by the Crew heading. One saved under the
         name of someone already aboard is the same person: their record is updated from the file (characteristics, age,
-        skills, careers) and they keep their roles, seat, wounds, stake and looks. The other way, Save as a Char-Gen
+        skills, careers, and what they bought, sold and spent in Char-Gen since they went there) and they keep their
+        roles, seat, wounds, stake and looks. A file from before a term aboard, a medal or training brings only the kit
+        and the money. The other way, Save as a Char-Gen
         character, at the foot of anyone's record, saves them as a .traveller file Char-Gen opens. Ticking "Save the
         crew as Char-Gen characters too" under Save game (Settings, The game) saves the whole crew that way with each
         saved game, in a folder beside it with its name and ".chargen" on the end. In the desktop game, Edit in
