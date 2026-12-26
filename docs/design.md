@@ -777,6 +777,14 @@ Ship shares when crew leave or die (the user's rules, 22 November 2026; funds.ts
 - Everyone who dies gets a notice on the bridge (bridge/obituary.ts): killed, dead of ageing, or lost in a boarding fight (the last two since 16 December 2026, the user's).
 - Before the ship is paid off, a shareholder leaving takes their pooled shares, and the loan goes back up (as before).
 
+### Roll Dice (26 December 2026, the user's design)
+
+A setting, off by default: each skill check of the crew's stops the game and opens a window with what it is for, who makes it, their DMs and what they need, and two red dice with silver dots. Enter or a click rolls them; dice typed in (62, a six and a two) are what they land on, and one typed leaves the other to chance. "Skip rolling for this" keeps the window away for that kind of check (Settings.rollSkip), until the setting is turned off or on. The user hadn't decided whether the window should go by itself, so the setting has both: it stays with its result until the next roll, or closes three seconds after.
+
+- shared/rolling.ts is the one way in: rules.ts check, the fights' own checks (combat/engine.ts, ground/fight.ts) and the few with seeded dice all pass through it, for our people only. The page waits in the middle of the rule (ipcRenderer.sendSync), so no rule had to be rewritten to wait.
+- electron/dice.cjs opens the window (dice.html, src/dice). The other game window is held meanwhile, as it would write the game under the waiting rule. The time spent waiting is taken off the clock when the game is next kept (gameclock.ts dropHeld).
+- Not asked for: a roll worked out afresh each time a page is drawn, which has to come out the same (making out a ship on the sensors, finding cargo and passengers in port, an advocate's plea after a search of the ship on arrival); a hired fixer's; and crew left to themselves on foot. In a plain browser there is no window, and the game rolls.
+
 ## Prospecting and mining (2026-12-04 to 07, the user's design)
 
 At an asteroid belt, Sensors has a Belt tab (prospectview.ts, prospect.ts), there only while the ship is at a belt; the Planet tab keeps to the world, so at a main-world belt the world (starport, law, the Detailed Scan) and the belt's work are on tabs of their own (2026-12-10, the user's: on one tab they were cluttered; it had been the Planet tab renamed). Piloting only travels to the belt's field and its sites.

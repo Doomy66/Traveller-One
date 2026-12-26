@@ -3,7 +3,7 @@
  * pausing it. (clock.ts is the real time under it.)
  */
 import type { Jump, GameState } from "./game";
-import { gameNow, syncPause } from "./clock";
+import { gameNow, syncPause, takeHeld, wallNow } from "./clock";
 import type { ShipState } from "./shipstate";
 import { SHIP } from "./ship";
 import { addDays, clockHours, hhmm } from "./calendar";
@@ -50,10 +50,16 @@ export function setPaused(g: GameState, on: boolean): GameState {
   // So does an encounter waiting on the captain (holdForEvent): answered or left, it runs again.
   if (!on && g.ship.event && g.ship.eventHeld) return g;
   const at = g.ship.pausedAt;
-  if (on) return at !== undefined ? g : { ...g, ship: { ...g.ship, pausedAt: Date.now() } };
+  if (on) return at !== undefined ? g : { ...g, ship: { ...g.ship, pausedAt: wallNow() } };
   if (at === undefined) return g;
-  const d = Math.max(0, Date.now() - at);
-  const { pausedAt: _p, ...s } = g.ship;
+  const { pausedAt: _p, ...ship } = g.ship;
+  syncPause(null);
+  return movedOn({ ...g, ship }, Math.max(0, wallNow() - at));
+}
+
+/** What stood still for `d` ms carries on from where it was: the start of everything under way moved on by it. */
+function movedOn(g: GameState, d: number): GameState {
+  const s = g.ship;
   const ship: ShipState = {
     ...s,
     ...(s.trip ? { trip: { ...s.trip, realStart: s.trip.realStart + d } } : {}),
@@ -61,8 +67,13 @@ export function setPaused(g: GameState, on: boolean): GameState {
     ...(s.busy ? { busy: { ...s.busy, originReal: s.busy.originReal + d } } : {}),
     ...(s.idleSince !== undefined ? { idleSince: s.idleSince + d } : {}),
   };
-  syncPause(null);
   return { ...g, ship };
+}
+
+/** The time the game stood waiting for the player's dice (rolling.ts) taken off its clock, as it is kept: paused, it had stopped already. */
+export function dropHeld(g: GameState): GameState {
+  const ms = takeHeld();
+  return ms && g.ship.pausedAt === undefined ? movedOn(g, ms) : g;
 }
 
 /**

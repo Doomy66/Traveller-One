@@ -14,6 +14,7 @@
 import type { World } from "./universe";
 import { type GameState } from "./game";
 import { addDays, dayOf, dateAfter } from "./calendar";
+import { rollFor } from "./rolling";
 import { dice } from "./seeded";
 import { spanD, hoursText } from "./rules";
 import { bestHand, chance, handDMs, canAct, type Hand, type Way } from "./skills";
@@ -91,7 +92,7 @@ export function lookForHand(g: GameState, w: World, crew: readonly CrewMember[],
   const tries = going.map(({ a, m }) => {
     const s = handSearchBy(w, m!, [m!], moraleDM(g));
     const d = dice(w.at, t0.date, t0.hour.toFixed(3), "hand", a.skill, m!.name);
-    const roll = d.roll(2), total = roll + s.dm, effect = total - TARGET, days = spanD(1, d.random);
+    const roll = rollFor(`Asking round for a new hand, ${a.skill} (${m!.name})`, TARGET, s.dms, d.roll(2), "Asking round for hands"), total = roll + s.dm, effect = total - TARGET, days = spanD(1, d.random);
     const people = effect < 0 ? [] : a.pool.slice(0, effect >= TWO_AT ? 2 : 1);
     return { a, m: m!, s, total, effect, days, people };
   });

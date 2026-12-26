@@ -23,6 +23,7 @@
  */
 
 import { type CrewMember, rolesOf, skillOf } from "../crew";
+import { rollFor } from "../rolling";
 import { bestHand, canAct, chance, handDMs, skillCheck, UNTRAINED, type DM, type Way } from "../skills";
 import type { GameState } from "../game";
 import { SHIP, shipChanged, type Ship } from "../ship";
@@ -232,7 +233,8 @@ export function reviveDMs(crew: readonly CrewMember[], endDM: number, shipTL: nu
   return [...handDMs(bestHand(crew, { skill: "Medic", stats: ["INT"] })), { label: "the passenger's END", dm: endDM }, ...(shipTL >= 12 ? [{ label: "TL12+ ship", dm: 1 }] : []), ...(morale ? [{ label: "crew unpaid", dm: morale }] : [])];
 }
 export function revive(crew: readonly CrewMember[], roll2d: number, endDM: number, shipTL: number, morale = 0): boolean {
-  return skillCheck("Medic: revive", roll2d, REVIVE_TARGET, reviveDMs(crew, endDM, shipTL, morale)).success;
+  const dms = reviveDMs(crew, endDM, shipTL, morale), name = `Reviving a low passenger (${bestHand(crew, { skill: "Medic", stats: ["INT"] }).name})`;
+  return skillCheck(name, rollFor(name, REVIVE_TARGET, dms, roll2d), REVIVE_TARGET, dms).success;
 }
 /** The chance a low passenger of average END (DM+0) survives revival. */
 export const reviveChance = (crew: readonly CrewMember[], shipTL: number, morale = 0) => chance(reviveDMs(crew, 0, shipTL, morale).reduce((t, d) => t + d.dm, 0), REVIVE_TARGET);

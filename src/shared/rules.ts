@@ -20,6 +20,7 @@
  */
 
 import { plural } from "./text";
+import { rollFor } from "./rolling";
 import { checkText, skillCheck, type Check, type DM } from "./skills";
 
 export const d6 = () => 1 + Math.floor(Math.random() * 6);
@@ -27,9 +28,9 @@ export const dice = (n: number) => Array.from({ length: n }, d6).reduce((a, b) =
 
 export type { Check };
 
-/** A 2D check against a target number, with its DMs (skills.ts), rolled here and now. */
-export function check(name: string, target: number, dms: DM[]): Check {
-  return skillCheck(name, dice(2), target, dms);
+/** One of the crew's 2D checks against a target number, with its DMs (skills.ts), rolled here and now, by the player if they like (rolling.ts). */
+export function check(name: string, target: number, dms: DM[], kind?: string): Check {
+  return skillCheck(name, rollFor(name, target, dms, dice(2), kind), target, dms);
 }
 
 /** "Astrogation (Jim McSmooth): 2D 7 +1 Astrogation +1 EDU -2 parsecs = 7 vs 4+, success (Effect +3)" */

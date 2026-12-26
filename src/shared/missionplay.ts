@@ -372,7 +372,7 @@ export function warnOffRival(g: GameState, crew: readonly CrewMember[], contactI
   const target = how === "threaten" ? 12 : rv.kind === "jumper" ? 8 : 10;
   const odds = how === "threaten" ? outgun : 0;
   const c = check(`${how === "warn" ? "Warning" : "Threatening"} the ${rv.name} off (${hand.name})`, target, [...handDMs(hand), { label: "crew unpaid", dm: moraleDM(g) },
-    { label: odds > 0 ? "we outgun her two to one" : "she outguns us two to one", dm: odds }]);
+    { label: odds > 0 ? "we outgun her two to one" : "she outguns us two to one", dm: odds }], "Warning a rival off");
   const fires = RIVAL_FIRES[rv.kind], temper = !c.success && how === "threaten" && fires !== null ? d6() + d6() : 0;
   const fight = fires !== null && temper > 0 && temper - odds >= fires;
   const temperDM = odds ? ` ${odds > 0 ? "−" : "+"}1 ${odds > 0 ? "we outgun her" : "she outguns us"}` : "";
@@ -593,7 +593,7 @@ export function repairHer(g: GameState, crew: readonly CrewMember[], id: string,
   const d = dice(g.ship.crewSeed, faultId, "her repair", attempt);
   const hours = spanD(1, d.random);
   const name = rr.who?.name ?? "Nobody", hers = `the ${possessive(p.mission.escort?.name ?? p.mission.rescue?.ship.name ?? "lost ship")} ${HER_FAULT[f.kind]}`, label = `Repairing ${hers}`;
-  const c = check(`${label} (${name})`, 8, repairDMs(g, rr, kind === "hull"));
+  const c = check(`${label} (${name})`, 8, repairDMs(g, rr, kind === "hull"), "Repairs");
   const span = hoursText(hours);
   if (!c.success) return { g: addTask(g, { kind: "herRepair", label, hours, hud: true, log: `${logDate(g)} ${describeCheck(c)}: ${name} spent ${span} on it and could not fix it.` }), text: `${name} is on it: ${span}.` };
   const need = mendSpares(c.effect, f.severity);

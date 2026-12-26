@@ -47,6 +47,7 @@ import { BAND_NAME, type Band, BANDS } from "../distance";
 import { afterHit, physDown, type Hit } from "../injury";
 import type { Foot } from "../ground/boarding";
 import { chainDM } from "../skills";
+import { ourDice } from "../rolling";
 import { flightRounds, warheadOf, type Warhead } from "./ordnance";
 
 export type Side = "player" | "pirate";
@@ -495,9 +496,21 @@ function pick(s: CombatState, n: number): number {
 const roll = (s: CombatState, n: number) => Array.from({ length: n }, () => d6(s));
 const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
 
+/** What skipping one of our checks in a fight skips (rolling.ts), and what decides the ones a target number doesn't. */
+const sortOf = (what: string): string => what.replace(/ at (them|us)$/, "").replace(/^(Engineer: repair) .*/, "$1");
+const decidedBy = (what: string): string | undefined => what === "Initiative" ? "The total is our Initiative: the higher the better."
+  : /call for help$/.test(what) ? "Needs 8+, and more than their jamming."
+  : /dogfight$|the lock$|their lock$|jam the call$|jam her sensors$|tractor beam$|hold the beam$|unwilling ship$|keep them off$|oard(ing|ers)|^Hold /.test(what) && what !== "Gunner (capital): tractor beam" ? "Opposed: the higher total wins." : undefined;
+/** Two dice for a check: ours rolled by the player, if they like. */
+function twoDice(s: CombatState, who: string, what: string, dms: { label: string; dm: number }[], target: number): number[] {
+  const [a, b] = roll(s, 2) as [number, number];
+  const ours = !s.forWard && !!s.ships.player.people?.includes(who);
+  const kind = / at (them|us)$/.test(what) ? "Gunnery" : sortOf(what);
+  return ours ? ourDice({ reason: what, kind, who, dms, target, note: decidedBy(what), dice: [a, b] }) : [a, b];
+}
 /** A 2D check: who, what, the DMs and the target number; logged by the caller. */
 export function check(s: CombatState, who: string, what: string, dms: { label: string; dm: number }[], target: number): Roll {
-  const dice = roll(s, 2), real = dms.filter((d) => d.dm !== 0);
+  const real = dms.filter((d) => d.dm !== 0), dice = twoDice(s, who, what, real, target);
   const total = sum(dice) + sum(real.map((d) => d.dm));
   return { who, what, dice, dms: real, total, target, effect: total - target };
 }

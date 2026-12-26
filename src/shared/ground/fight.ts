@@ -10,6 +10,7 @@ import type { Person } from "../looks";
 import type { Roll } from "../combat/engine";
 import { charDM, hurtPhys, physDown, type Phys } from "../injury";
 import { mulberry32 } from "../seeded";
+import { ourDice } from "../rolling";
 import { skillOf, untrainedDM, totalDM, type Skilled, type Stat } from "../skills";
 import { armourOf, canCarry, MEDIKIT, UNARMED, weaponOf, weightOf, type Dice, type Kit, type Weapon } from "./kit";
 import { above, inAir, METRES, under, type Field } from "./field";
@@ -151,8 +152,14 @@ const sum = (a: readonly number[]) => a.reduce((t, x) => t + x, 0);
 const pick = <T>(s: Fight, a: readonly T[]): T => a[Math.floor(mulberry32(s.dice)() * a.length)]!;
 
 export type DMs = { label: string; dm: number }[];
+/** What skipping one of our checks skips (rolling.ts), and what decides the ones a target number doesn't. */
+const sortOf = (what: string): string => / at /.test(what) ? "Attacks on foot" : what.replace(/^(grappling|throwing|first aid)\b.*/, "$1");
+const decidedBy = (what: string): string | undefined => what === "Initiative" || what === "Tactics" ? `The Effect, over or under 8, is ${what === "Tactics" ? "added to everyone's" : "their"} Initiative.`
+  : /^grappling|^keeping (hidden|out of sight)|^looking for/.test(what) ? "Opposed: the higher total wins." : undefined;
 export function check(s: Pick<Fight, "dice">, who: string, what: string, dms: DMs, target = 8): Roll & { effect: number } {
-  const dice = throwDice(s, 2), real = dms.filter((d) => d.dm), total = sum(dice) + totalDM(real);
+  const real = dms.filter((d) => d.dm), own = throwDice(s, 2), ours = (s as Partial<Fight>).fighters?.some((f) => f.team === 0 && f.name === who);
+  const dice: number[] = ours ? ourDice({ reason: what, kind: sortOf(what), who, dms: real, target, note: decidedBy(what), dice: own as [number, number] }) : own;
+  const total = sum(dice) + totalDM(real);
   return { who, what, dice, dms: real, total, target, effect: total - target };
 }
 export function say(g: Ground, text: string, who: readonly Fighter[], roll?: Roll, fx?: Fx): void {

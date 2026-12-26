@@ -221,7 +221,7 @@ export function scanDMs(crew: readonly CrewMember[], kit: Kit, crewDM: number, o
 
 export function beltScanRoll(belt: string, crew: readonly CrewMember[], kit: Kit, crewDM: number, op?: CrewMember, found?: number): BeltScanRoll {
   const { who, dms } = scanDMs(crew, kit, crewDM, op, found);
-  const c = check(`Scan of ${belt} for sites (${who})`, BELT_SCAN_TARGET, dms);
+  const c = check(`Scan of ${belt} for sites (${who})`, BELT_SCAN_TARGET, dms, "Belt scans");
   return { ok: c.success, effect: c.effect, check: describeCheck(c), minutes: spanD(1) * 60, who };
 }
 
@@ -274,7 +274,7 @@ export function prospectDMs(crew: readonly CrewMember[], crewDM: number, pace: P
 
 export function prospectRoll(belt: string, crew: readonly CrewMember[], crewDM: number, pace: Pace): { ok: boolean; effect: number; check: string; hours: number; who: string } {
   const { who, dms } = prospectDMs(crew, crewDM, pace);
-  const c = check(`Prospecting ${belt} for a new field (${who})`, FIELD_TARGET, dms);
+  const c = check(`Prospecting ${belt} for a new field (${who})`, FIELD_TARGET, dms, "Prospecting");
   const { min, max } = PACES[pace];
   return { ok: c.success, effect: c.effect, check: describeCheck(c), hours: min + Math.floor(Math.random() * (max - min + 1)), who };
 }
@@ -469,7 +469,7 @@ export function planMining(o: {
       const hands = drillHands(crew, drills);
       if (ready) for (const [n, d] of drills.entries()) {
         const m = mineDMs(crew, scan, site, crewDM, "drill", hands[n]);
-        const c = check(`Laser drill, ${d.mount} (${m.who})`, DRILL_TARGET, m.dms);
+        const c = check(`Laser drill, ${d.mount} (${m.who})`, DRILL_TARGET, m.dms, "Laser drills");
         if (c.success) {
           // A day's cut, less the hours spent getting in close.
           const t = dice(2) + 2 * (d.count - 1), cut = Math.round(t * (24 - delay) / 24 * 10) / 10;

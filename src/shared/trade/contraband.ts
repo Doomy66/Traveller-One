@@ -58,6 +58,7 @@ import { tonsOf } from "./cargo";
 import { andList, cap, possessive, signed, cr, plural } from "../text";
 import { readCrew } from "../crewstore";
 import { type Dice, dice } from "../seeded";
+import { rollFor, unasked } from "../rolling";
 import { moraleDM } from "../payroll";
 import { type GameState } from "../game";
 import { parsecs, type Universe, type World } from "../universe";
@@ -72,7 +73,7 @@ import { SHIP } from "../ship";
 import { reachOf } from "../route";
 import { spanD, hoursText } from "../rules";
 import { handFor, type CrewMember } from "../crew";
-import { bestHand, better, canAct, chance, handOf, type Hand, type Stat } from "../skills";
+import { bestHand, better, canAct, chance, handDMs, handOf, type Hand, type Stat } from "../skills";
 import { readSettings } from "../settings";
 import { stored as storedLaw, attacksOf, chargeAt, type Charge, crimeScene, isOffence, wantedLookup, withoutAttacks, laidUpWithout, type Offence, onRecord, advisoryDM, authorityOf, honoursLetters, lawNow, piracySeverity, portLawOf, raisedAdvisory, unproven, warningOf, withLaw, attackViolence, type Authority, type Court, type Sentence } from "../law";
 import { atCorsairBase, BASE_REACH } from "../corsair";
@@ -251,7 +252,8 @@ export function lookForSupplier(g: GameState, w: World, crew: readonly CrewMembe
   // By the clock as it runs: a long job holds the game's own date still, and a second search rolled the first's dice.
   const t0 = now(g), d = dice(w.at, t0.date, t0.hour.toFixed(3), "streetwise");
   // 1D days each, as a span (rules.ts spanD).
-  const tries = party.map((p) => { const roll = d.roll(2), days = spanD(1, d.random); return { ...p, total: roll + p.dm, days, found: roll + p.dm >= 8 }; });
+  const asking = (p: (typeof party)[number]) => rollFor(`Finding a black market supplier (${p.m.name})`, 8, [...handDMs(p.hand), { label: "the port, the pay and tries this month", dm: p.dm - p.hand.dm }], d.roll(2));
+  const tries = party.map((p) => { const roll = asking(p), days = spanD(1, d.random); return { ...p, total: roll + p.dm, days, found: roll + p.dm >= 8 }; });
   const finder = tries.filter((t) => t.found).sort((a, b) => a.days - b.days)[0];
   const days = finder ? finder.days : Math.max(...tries.map((t) => t.days));
   const end = dateAfter(t0, days), names2 = tries.map((t) => t.m.name);
@@ -458,7 +460,7 @@ function tableOf(total: number, tons: number, d: Dice, lenient: boolean): Senten
 function advocateIn(crew: readonly CrewMember[], d: Dice): { effect: number; text: string } {
   const adv = bestAt(crew, "Advocate", ["EDU"]);
   if (!adv.m || adv.level < 0) return { effect: 0, text: "" };
-  const roll = d.roll(2), total = roll + adv.dm, effect = Math.max(0, total - 8);
+  const roll = rollFor(`Pleading in court (${adv.name})`, 8, handDMs(adv), d.roll(2)), total = roll + adv.dm, effect = Math.max(0, total - 8);
   return { effect, text: ` − ${effect} (${possessive(adv.m.name)} Advocate, 2D ${roll} ${signed(adv.dm)} = ${total}; 8+)` };
 }
 
@@ -647,7 +649,7 @@ export function arrivalLaw(g: GameState, u: Universe, crew: readonly CrewMember[
   if (charge && !(naval && charge.asked)) {
     const { bench, warning: warned, asked } = charge, atHome = bench.at === w.at;
     const t = better(bestAt(crew, "Deception", ["INT", "SOC"]), bestAt(crew, "Diplomat", ["SOC", "EDU"]));
-    const roll = d.roll(2) + t.dm - 6 + renown;
+    const roll = rollFor(`Talking our way past the watch list (${t.name})`, 8, [...handDMs(t), { label: "wanted", dm: -6 }, { label: "renown", dm: renown }], d.roll(2)) + t.dm - 6 + renown;
     const list = asked ? (atHome ? "its own extradition request" : `an extradition request from ${bench.where}`) : "a Warning";
     const lists = naval ? `The Navy has us on ${possessive(authorityOf(w).name)} watch list` : `${w.name} has us on its watch list`;
     if (roll >= 8) log.push(`${lists} (${list}, for ${warned.why}); ${possessive(t.m?.name ?? "the captain")} ${t.skill} talked our way past it (${roll}${famed}).`);
@@ -695,7 +697,8 @@ export function arrivalLaw(g: GameState, u: Universe, crew: readonly CrewMember[
   if (!searched && !spent && !naval && g.ship.lawSeen !== g.at && law > 0 && d.roll(2) - ((g.ship.quirks ?? []).includes("blacklisted") ? 1 : 0) - advisoryDM(g, w) + renown <= law + tighter(g, w)) {
     const t = better(bestAt(crew, "Admin", ["EDU"]), bestAt(crew, "Streetwise", ["INT"]));
     // An Advisory: explaining ourselves is harder (DM-1 to -4).
-    if (d.roll(2) + t.dm - advisoryDM(g, w) + renown >= 8) log.push(`${possessive(w.name)} police checked the ship on approach; ${possessive(t.m?.name ?? "the captain")} ${t.skill} satisfied them${renown ? ` (renown +${renown})` : ""}.`);
+    const roll = rollFor(`Satisfying the police (${t.name})`, 8, [...handDMs(t), { label: "Advisory out on us", dm: -advisoryDM(g, w) }, { label: "renown", dm: renown }], d.roll(2));
+    if (roll + t.dm - advisoryDM(g, w) + renown >= 8) log.push(`${possessive(w.name)} police checked the ship on approach; ${possessive(t.m?.name ?? "the captain")} ${t.skill} satisfied them${renown ? ` (renown +${renown})` : ""}.`);
     else {
       // An Admiral's favour calls the search off, under the standing order, if it would find something (favours.ts).
       const off = searchFinds(g, w, { ...byThem, customs: false }).court ? callOff(base, w, `${possessive(w.name)} police search of the ship called off`) : null;
@@ -715,8 +718,10 @@ export function arrivalLaw(g: GameState, u: Universe, crew: readonly CrewMember[
 /** A search of the ship: its dice, whether customs or the Navy make it (else the police), the naval base's station, our renown there as it began (honours.ts), whether it is only a scan, and the hours of the thorough search that follows if it finds something (inspection.ts). */
 export interface SearchBy { seed: string; customs: boolean; naval?: string; renown?: number; scan?: true; more?: number }
 
-/** What a search of the ship finds, with things where they are now: its words, and the court and what is seized if it finds contraband. Its dice are its own, the same however often it is worked out. */
-function searchFinds(g: GameState, w: World, by: SearchBy): { after?: string[]; court?: Court; seize?: string[]; more?: number } {
+/** What a search of the ship finds, with things where they are now: its words, and the court and what is seized if it finds contraband. Its dice are its own, the same however often it is worked out, so the player isn't asked for any (rolling.ts). */
+const searchFinds = (g: GameState, w: World, by: SearchBy): Finds => unasked(() => whatTheyFind(g, w, by));
+interface Finds { after?: string[]; court?: Court; seize?: string[]; more?: number }
+function whatTheyFind(g: GameState, w: World, by: SearchBy): Finds {
   const d = dice(w.at, by.seed, "search"), who = by.customs ? (by.naval ? "The Navy" : "Customs") : "The police";
   const r = search(g, w, (by.naval ? 0 : portSecurityOf(w).searchDM + tighter(g, w)) - (by.renown ?? 0), d);
   // The Navy's inspection said so too (playtest, 18 December 2026: cleared in "for an inspection by the Navy", then nothing).
@@ -940,6 +945,10 @@ function talker(g: GameState, w: World, crew: readonly CrewMember[], viaFixer: b
   return f ? { name: f.name, dm: f.dm, cut: FIXER.cut, skill: "Streetwise" } : { ...briber(g, crew), cut: 0, skill: "Persuade" };
 }
 
+/** A bribe's dice: the crew's to roll, a hired fixer's their own. */
+const bribing = (what: string, b: ReturnType<typeof talker>, law: number, roll: number): number =>
+  b.cut ? roll : rollFor(`${what} (${b.name})`, 8, [{ label: `${b.skill}, their characteristic and any pay owed`, dm: b.dm }, { label: "the law here", dm: law }], roll, "Bribes");
+
 /** The Law Level's DM on a bribe: the stricter the world, the warier its officials. */
 export const bribeLawDM = (w: World) => -Math.floor(w.profile.law / 3);
 
@@ -972,7 +981,7 @@ export function doctorLists(g: GameState, w: World, crew: readonly CrewMember[],
   const short = cantAfford(g, entry.cost);
   if (short) return short;
   const t0 = now(g), d = dice(w.at, t0.date, t0.hour.toFixed(3), "doctor", what);
-  const roll = d.roll(2), total = roll + b.dm + entry.dm, effect = total - 8, days = spanD(1, d.random), end = dateAfter(t0, days);
+  const roll = bribing(`Doctoring ${entry.label}`, b, entry.dm, d.roll(2)), total = roll + b.dm + entry.dm, effect = total - 8, days = spanD(1, d.random), end = dateAfter(t0, days);
   const auth = authorityOf(w), law = lawNow(g, auth);
   let next: GameState, line: string;
   if (effect >= 0) {
@@ -1099,7 +1108,7 @@ export function arrangePolice(g: GameState, w: World, crew: readonly CrewMember[
   if (short) return short;
   // As of now: the stored hour stands still while a long job runs, and every try rolled the same.
   const t = now(g), d = dice(w.at, t.date, t.hour.toFixed(3), "police");
-  const roll = d.roll(2), total = roll + b.dm + bribeLawDM(w), effect = total - 8;
+  const roll = bribing("Paying the police to look away", b, bribeLawDM(w), d.roll(2)), total = roll + b.dm + bribeLawDM(w), effect = total - 8;
   const auth = authorityOf(w);
   let next: GameState, line: string;
   if (effect >= 0) {

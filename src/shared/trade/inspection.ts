@@ -15,7 +15,8 @@ import type { Dice } from "../seeded";
 import { hasNavalBase } from "../bases";
 import { authorityOf, lawNow } from "../law";
 import { renownAt } from "../honours";
-import { byHand, bestHand, chance, type DM } from "../skills";
+import { byHand, bestHand, chance, handDMs, type DM } from "../skills";
+import { rollFor } from "../rolling";
 import { spanD } from "../rules";
 import { possessive, signed } from "../text";
 
@@ -73,7 +74,7 @@ export function inspectionOf(g: GameState, u: Universe, w: World, d: Dice): Insp
 export function pullRank(crew: readonly CrewMember[], who: string, d: Dice): { ok: boolean; text: string } {
   const soc = bestHand(crew, { skill: "Diplomat", stats: ["SOC"] }), edu = bestHand(crew, { skill: "Diplomat", stats: ["EDU"] });
   const byEdu = byHand({ dm: soc.dm, level: soc.level }, { dm: edu.dm + RANK_EDU, level: edu.level }) > 0, h = byEdu ? edu : soc, target = byEdu ? RANK - RANK_EDU : RANK;
-  const total = d.roll(2) + h.dm, ok = total >= target;
+  const total = rollFor(`Pulling rank to keep ${who} off the ship (${h.name})`, target, handDMs(h), d.roll(2), "Pulling rank") + h.dm, ok = total >= target;
   const name = h.name === "nobody" ? "the captain" : h.name;
   return { ok, text: `${possessive(name)} Diplomat (${byEdu ? "EDU" : "SOC"}, ${total} against ${target}+) ${ok ? `kept ${who} off the ship` : `didn't keep ${who} off the ship`}` };
 }

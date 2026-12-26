@@ -2,7 +2,19 @@
 // window.traveller is undefined and the pages fall back to one screen.
 const { contextBridge, ipcRenderer } = require("electron");
 
-contextBridge.exposeInMainWorld("traveller", {
+// The dice (src/shared/rolling.ts): the page waits where it is, in the middle of a rule, for the player's roll
+// (electron/dice.cjs). In the terminal as a pop-up too, a frame of the bridge's page, which gets nothing else from here.
+contextBridge.exposeInMainWorld("travellerDice", {
+  ask: (check) => ipcRenderer.sendSync("roll-dice", check),
+  onAsk: (show) => ipcRenderer.on("dice-ask", (_e, check) => show(check)),
+  landed: (dice, skip) => ipcRenderer.send("dice-landed", dice, skip),
+  size: (height) => ipcRenderer.send("dice-size", height),
+  hide: () => ipcRenderer.send("dice-hide"),
+});
+// Dice out for the other window: this one stands still too, or it would write the game under the rule that is waiting.
+ipcRenderer.on("dice-out", () => { ipcRenderer.sendSync("dice-wait"); });
+
+if (window === window.top) contextBridge.exposeInMainWorld("traveller", {
   hasSecondScreen: () => ipcRenderer.invoke("has-second-screen"),
   readUniverse: () => ipcRenderer.invoke("read-universe"),
   openTerminal: (station, anyScreen, hidden) => ipcRenderer.send("open-terminal", station, !!anyScreen, !!hidden),

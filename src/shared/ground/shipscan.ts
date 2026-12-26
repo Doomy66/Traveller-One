@@ -41,7 +41,8 @@ export function scanFor(ground: Ground, g: GameState, crew: readonly CrewMember[
   const op = operator(g, crew, going, more), { s } = ground, us = s.fighters.find((f) => f.team === 0);
   if (!op || !us) return;
   // Dice of its own, so the fight's fall as they would have without it.
-  const roll = check({ dice: seed ^ 0x5ca9 }, op.who, "Electronics (sensors)", op.dms, SCAN_TARGET), steps = roll.effect >= 6 ? 1 : roll.effect >= 0 ? 0 : roll.effect > -6 ? -1 : -2;
+  const own = { dice: seed ^ 0x5ca9, fighters: [{ team: 0, name: op.who }] };
+  const roll = check(own, op.who, "Electronics (sensors): scan the place", op.dms, SCAN_TARGET), steps = roll.effect >= 6 ? 1 : roll.effect >= 0 ? 0 : roll.effect > -6 ? -1 : -2;
   s.scan = { who: op.who, ...reach(band, steps, ground.field.rooms.some((r) => r.open)) };
   tell(ground, us.at, `${op.who} scans the place from the ship. ${scanText(s.scan)}`, roll);
 }

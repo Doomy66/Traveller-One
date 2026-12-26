@@ -5,6 +5,7 @@ const { app, BrowserWindow, screen, ipcMain, dialog, shell, net } = require("ele
 const path = require("node:path");
 const fs = require("node:fs/promises");
 const { universePath } = require("./universe-path.cjs");
+const { dice } = require("./dice.cjs");
 
 // The app's data, the save game included (the windows' localStorage), lives in
 // %APPDATA%\TravellerOne, whatever the package is called.
@@ -52,6 +53,9 @@ if (process.env.TRAVELLER_UNCAPPED) {
 
 const DEV_URL = process.env.VITE_DEV_URL;
 const preload = path.join(__dirname, "preload.cjs");
+// The preload in the pop-up terminal's frame too, for its dice (preload.cjs). Not throttled in the background: a window reloaded while covered or minimised still finishes loading.
+const webPreferences = { preload, contextIsolation: true, sandbox: true, backgroundThrottling: false, nodeIntegrationInSubFrames: true };
+const icon = path.join(__dirname, "icon.ico");
 
 /** @type {BrowserWindow | null} */ let bridge = null;
 /** @type {BrowserWindow | null} */ let terminal = null;
@@ -61,6 +65,8 @@ const preload = path.join(__dirname, "preload.cjs");
  * quits, or when the settings put the terminal over the bridge instead (close-terminal).
  */
 let quitting = false;
+/** The dice window: a skill check rolled by the player. */
+const table = dice({ load, options: { icon, webPreferences }, games: () => [bridge, terminal] });
 app.on("before-quit", () => { quitting = true; });
 
 function load(win, page, query = {}) {
@@ -99,10 +105,9 @@ function makeWindow(display, page, title, query, maximize = true, show = true) {
     x: a.x + Math.round((a.width - width) / 2), y: a.y + Math.round((a.height - height) / 2), width, height, title, show,
     backgroundColor: "#000000",
     // The game's icon (public/icon.svg, made into a .ico): the title bar and the taskbar.
-    icon: path.join(__dirname, "icon.ico"),
+    icon,
     autoHideMenuBar: true,
-    // Not throttled in the background: a window reloaded while covered or minimised still finishes loading.
-    webPreferences: { preload, contextIsolation: true, sandbox: true, backgroundThrottling: false },
+    webPreferences,
   });
   win.setMenu(null);
   // A link out (the About screen's): to the system's browser, not a new window of the game.
@@ -131,13 +136,15 @@ app.whenReady().then(() => {
 
   // Changes not saved back in Char-Gen or the Ship Designer: asked about while there is still a game to stay for.
   bridge.on("close", (e) => {
+    // Dice out: the game rolls them, as a page waiting for them can't close.
+    table.settle();
     const win = Object.values(sisters).map((x) => x.win).find((w) => w && !w.isDestroyed());
     if (!win) return;
     e.preventDefault();
     leaving = true;
     win.close();
   });
-  bridge.on("closed", () => { bridge = null; quitting = true; terminal?.close(); app.quit(); });
+  bridge.on("closed", () => { bridge = null; quitting = true; table.end(); terminal?.close(); app.quit(); });
   // TRAVELLER_ONTOP=1 keeps the bridge in front while measuring: a covered window reports a false frame rate.
   if (process.env.TRAVELLER_ONTOP) bridge.setAlwaysOnTop(true);
   // Developing: the bridge's frame-rate reports ("[perf] ...") printed where the dev server runs.
@@ -283,7 +290,7 @@ async function sisterWindow(which, to, key) {
   await fs.mkdir(sisterTemp(which), { recursive: true });
   if (!it.win || it.win.isDestroyed()) {
     const win = it.win = new BrowserWindow({
-      width, height: 900, title, backgroundColor: "#000000", icon: path.join(__dirname, "icon.ico"),
+      width, height: 900, title, backgroundColor: "#000000", icon,
       autoHideMenuBar: true, webPreferences: { partition: `persist:${which}`, contextIsolation: true, sandbox: true },
     });
     win.setMenu(null);

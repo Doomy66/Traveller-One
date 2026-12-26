@@ -6,7 +6,7 @@ import type { ShipState } from "./shipstate";
 import { SHIP } from "./ship";
 import type { GameState } from "./game";
 import { ALIVE_KEY, CREW_KEY, NEW_GAME_KEY, GAME_KEY, SAVED_KEYS } from "./keys";
-import { setPaused, clockUp } from "./gameclock";
+import { setPaused, clockUp, dropHeld } from "./gameclock";
 import { broughtUpToDate, textUpToDate } from "./oldsaves";
 import { tenths } from "./trade/cargo";
 import { syncPause } from "./clock";
@@ -119,7 +119,7 @@ function holdForEvent(g: GameState): GameState {
 export function writeGame(state00: GameState, changed?: readonly CrewMember[]): void {
   // A new game was started after this window loaded: it is about to reload, and must not write the old game back.
   try { if (Number(localStorage.getItem(NEW_GAME_KEY) ?? 0) > LOADED_AT) return; } catch { /* no storage */ }
-  const state0 = holdForEvent(state00);
+  const state0 = holdForEvent(dropHeld(state00));
   syncPause(state0.ship.pausedAt);
   setExperts(expertsRunning(state0));
   const state = archived(withBooks(withLedger(clockUp(state0))));

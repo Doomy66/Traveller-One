@@ -32,7 +32,7 @@ export function askRound(g0: GameState, crew: readonly CrewMember[], u: Universe
   const bdm = baseWorkDM(g0, crew), station = stationHere(g0);
   // A hero in the news here (honours.ts heroAt; the user's, 18 December 2026): patrons seek the ship out, DM+1.
   const hero = heroAt(g0, u, here) ? [{ label: "a hero in the news here", dm: 1 }] : [];
-  const c = check(`Asking round at ${here.name}${station ? ` ${station} base` : ""} (${hand.name})`, WORK_TARGET, [...handDMs(hand), { label: "tries here this month", dm: -tries }, { label: "crew unpaid", dm: moraleDM(g0) }, ...(bdm.dm ? [{ label: bdm.why, dm: bdm.dm }] : []), ...hero]);
+  const c = check(`Asking round at ${here.name}${station ? ` ${station} base` : ""} (${hand.name})`, WORK_TARGET, [...handDMs(hand), { label: "tries here this month", dm: -tries }, { label: "crew unpaid", dm: moraleDM(g0) }, ...(bdm.dm ? [{ label: bdm.why, dm: bdm.dm }] : []), ...hero], "Asking round");
   const r = c.success ? rumourAt(u, g0, here, seed) : null;
   // At a naval base, Naval Intelligence; at a scout base, a Scout Service survey; at a corsair base, work for those
   // outside the law; else the startown's patrons.

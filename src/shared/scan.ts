@@ -43,7 +43,7 @@ export function atSensors(g: GameState, crew: readonly CrewMember[], stats: ("IN
 
 function worldScan(g: GameState, world: string, crew: readonly CrewMember[]): WorldScan {
   const { who, dms } = atSensors(g, crew, ["INT", "EDU"]);
-  const c = check(`Detailed sensor scan of ${world} (${who})`, SCAN_TARGET, dms);
+  const c = check(`Detailed sensor scan of ${world} (${who})`, SCAN_TARGET, dms, "Detailed scans");
   return { ok: c.success, effect: c.effect, check: describeCheck(c), minutes: spanD(1) * 10, who };
 }
 

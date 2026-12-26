@@ -14,7 +14,8 @@ import { poolFunds, payday } from "../shared/tick";
 import { showPay } from "./header";
 import { crewPart, crewPooledShares, withSharesPooled, SHARE_CR } from "../shared/funds";
 import { mortgageState } from "../shared/mortgage";
-import { cr, plural } from "../shared/text";
+import { cr, esc, plural } from "../shared/text";
+import { appHasDice } from "../shared/rolling";
 import { sampleSound } from "./groundsound";
 
 /**
@@ -70,6 +71,12 @@ export function settingsPanel(): () => void {
     <fieldset><legend>The HUD</legend>
       ${check("adaptiveQuality", "Ease the graphics when the frame rate drops", "on: the bridge gives up ambient shadowing, then fine anti-aliasing, then some sharpness while it cannot keep up, and takes them back when it can. Off: it keeps the quality chosen, whatever the frame rate")}
       ${check("hudRolls", "Show the rolls on the HUD", "on: each check's dice, DMs and Effect; off: just what came of it (success or failure, and what happened). The log keeps the rolls either way")}
+    </fieldset>
+    <fieldset><legend>Roll Dice</legend>
+      ${radio("rollDice", "off", "Off", "the game rolls every check itself")}
+      ${radio("rollDice", "stay", "On", "each skill check of the crew's stops the game and opens a window: what it is for, who makes it, their DMs and what they need. Enter or a click rolls the dice, or type in your own; the result stays up until the next roll")}
+      ${radio("rollDice", "brief", "On, and closes itself", "the same, but the window goes three seconds after the dice land")}
+      <p class="m">${s.rollSkip.length ? `Skipped, as ticked in the window: ${esc(s.rollSkip.join(", "))}. ` : ""}Turning Roll Dice off or on brings back every roll skipped.${appHasDice() ? "" : " The dice window needs the app: in a browser the game rolls."}</p>
     </fieldset>
     <fieldset><legend>Sound</legend>
       <label class="opt">Volume <input type="range" class="slider" name="volume" min="0" max="100" step="5" value="${s.volume}"><span class="m">the HUD's ping, and shots, blasts, doors and footsteps in a fight on foot; all the way down is silence</span></label>
@@ -128,7 +135,9 @@ export function settingsPanel(): () => void {
     if (key === "poolShipShares" && input.checked && !poolSure()) { input.checked = false; return; }
     if ((key === "poolShipShares" || key === "poolCredits") && !input.checked && !unpoolSure(key)) { input.checked = true; return; }
     const value = input.type === "checkbox" ? input.checked : typeof now0[key] === "number" ? Number(input.value) : input.value;
-    writeSettings({ ...now0, [key]: value } as Settings);
+    // Roll Dice turned off or on: nothing skipped any more (rolling.ts).
+    const fresh = key === "rollDice" && (value === "off") !== (now0.rollDice === "off") ? { rollSkip: [] } : {};
+    writeSettings({ ...now0, [key]: value, ...fresh } as Settings);
     if (key === "volume") sampleSound();
     // The pooled funds and auto-pay follow at once; the bridge picks up the rest from storage.
     poolFunds(S);

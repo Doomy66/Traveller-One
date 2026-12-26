@@ -29,7 +29,8 @@ import { type GameState } from "../game";
 import { exiledFrom } from "../ports";
 import { seededRandom } from "@chargen/engine/dice";
 import type { CrewMember } from "../crew";
-import { bestHand, type Way } from "../skills";
+import { bestHand, handDMs, type Hand, type Way } from "../skills";
+import { rollFor } from "../rolling";
 import { parsecs, systemOfWorld, type Universe, type World } from "../universe";
 import { dayOf } from "../calendar";
 import { bodiesFor } from "../bases";
@@ -131,6 +132,10 @@ export function giveUp(g: GameState, u: Universe, here: World): GameState {
   return withHud({ ...next, ship: { ...next.ship, log: logged(next, ...lines) } }, lines);
 }
 
+/** One of the crew's checks on the passengers' behalf, `dm` all told: its dice. */
+const ask = (what: string, h: Hand, target: number, dm: number, roll: number): number =>
+  rollFor(`${what} (${h.name})`, target, [...handDMs(h), { label: "the crew's pay, their numbers and any lateness", dm: dm - h.dm }], roll);
+
 /**
  * Settle the trips of the passengers leaving here: the service, any event, the reputation, the
  * lottery. `died` gives, for each low group, how many did not wake. Returns the state and log lines.
@@ -185,13 +190,13 @@ export function settleVoyages(g0: GameState, here: World, crew: readonly CrewMem
     let serviceEffect = 0;
     if (p.passage === "high" || p.passage === "middle") {
       const dm = chief.dm + (stretched ? -2 : 0) + morale - late;
-      serviceEffect = d.roll(2) + dm - 8;
+      serviceEffect = ask("Looking after the passengers", chief, 8, dm, d.roll(2)) + dm - 8;
       rep += serviceEffect >= 4 ? 0.5 : serviceEffect >= 0 ? 0.25 : serviceEffect <= -4 ? -1 : -0.5;
       say(`${people} from ${worlds(p.from)?.name ?? p.from} rated the service ${serviceEffect >= 4 ? "excellent" : serviceEffect >= 0 ? "good" : serviceEffect <= -4 ? "dreadful" : "poor"} (${chief.m ? chief.m.name : "nobody"}: Steward check, Effect ${signed(serviceEffect)}${stretched ? ", the stewards stretched" : ""}${late ? `, ${plural(days - promised, "day")} late` : ""}).`);
     }
     if (days > promised) {
       const sm = bestHand(stewards.length ? stewards : crew, CALM);
-      const e = d.roll(2) + sm.dm + morale - 10;
+      const e = ask("Calming a late passenger", sm, 10, sm.dm + morale, d.roll(2)) + sm.dm + morale - 10;
       if (e >= 0) say(`${alone ? `The ${PASSAGE_NAME[p.passage].toLowerCase()} passenger` : `The ${people}`} arrived ${days} days after boarding, later than the ${promised} promised: ${sm.m?.name ?? "the crew"} calmed them (Steward, Effect ${signed(e)}).`);
       else {
         rep -= 0.5;
@@ -211,7 +216,7 @@ export function settleVoyages(g0: GameState, here: World, crew: readonly CrewMem
       // Nobody to quarrel with, travelling alone.
       const rolled = kinds[d.d6() <= 3 ? 0 : 1]!, kind = rolled === "fight" && alone ? "sick" : rolled;
       if (kind === "vip") {
-        const e = d.roll(2) + chief.dm + morale - 8;
+        const e = ask("Pleasing a passenger with exacting tastes", chief, 8, chief.dm + morale, d.roll(2)) + chief.dm + morale - 8;
         if (e >= 0) {
           const tip = d.roll(1) * 1_000;
           rep += 0.5;
@@ -220,12 +225,12 @@ export function settleVoyages(g0: GameState, here: World, crew: readonly CrewMem
         } else { rep -= 0.5; say(`A high passenger with exacting tastes found the table wanting (Steward, Effect ${signed(e)}) and said so at the port.`); }
       } else if (kind === "sick") {
         const medic = bestHand(crew, MEDIC);
-        const e = d.roll(2) + medic.dm - 8;
+        const e = ask("Treating a sick passenger", medic, 8, medic.dm, d.roll(2)) + medic.dm - 8;
         if (e >= 0) say(`${oneOf} fell ill on the way; ${medic.m?.name ?? "the crew"} saw them right (Medic, Effect ${signed(e)}).`);
         else { rep -= 1; say(`${oneOf} fell ill on the way, and ${medic.m ? `${medic.m.name} could do little` : "nobody aboard could help"} (Medic, Effect ${signed(e)}): ${alone && serviceEffect >= 0 && p.passage !== "basic" ? "for all the good service, they left the ship angry" : "they left the ship angry"}.`); }
       } else {
         const keeper = bestHand(crew, QUELL);
-        const e = d.roll(2) + keeper.dm + morale - 8;
+        const e = ask("Settling a quarrel among the passengers", keeper, 8, keeper.dm + morale, d.roll(2)) + keeper.dm + morale - 8;
         if (e >= 0) say(`A drunken quarrel among the ${people} was settled by ${keeper.m?.name ?? "the crew"} before it came to blows (Effect ${signed(e)}).`);
         else {
           const cost = d.roll(1) * 500;

@@ -41,7 +41,7 @@ function universe(): Plugin {
   };
 }
 
-// Two pages: the bridge (main monitor) and the terminal (second monitor).
+// Three pages: the bridge (main monitor), the terminal (second monitor) and the dice (a small window of their own).
 // base is relative so Electron can load the built files from disk.
 /**
  * Developing: the bridge's "[perf]" and "[bridge]" reports (src/bridge/dev.ts sends them), kept in
@@ -74,6 +74,7 @@ export default defineConfig({
       input: {
         bridge: resolve(import.meta.dirname, "index.html"),
         terminal: resolve(import.meta.dirname, "terminal.html"),
+        dice: resolve(import.meta.dirname, "dice.html"),
       },
     },
   },

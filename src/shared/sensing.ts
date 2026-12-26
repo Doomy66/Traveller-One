@@ -217,7 +217,7 @@ export function scanShip(g: GameState, crew: readonly CrewMember[], c: Seen, km:
   const why = shipScanBlock(g, c, km);
   if (why) return why;
   const { who, dms } = sightDMs(c, g, crew, ["INT", "EDU"]), known = identified(c, km, g, crew), her = known ? `the ${c.name}` : "an unidentified ship";
-  const x = check(`Detailed scan of ${her} (${who})`, 6, dms), inside = x.effect >= INSIDE_EFFECT, sh = shipWithin(c, g);
+  const x = check(`Detailed scan of ${her} (${who})`, 6, dms, "Detailed scans"), inside = x.effect >= INSIDE_EFFECT, sh = shipWithin(c, g);
   const found = [`${classOf(c, sh)}, ${c.tons.toLocaleString()} t`, gunsOf(sh, true) || "no weapons", ...(inside ? [`cargo ${cargoText(sh)}`, `${peopleText(sh)} aboard`] : [])].join("; ");
   return quickened(addTask(g, { kind: "scan", label: `Scanning ${her}`, hours: (spanD(1) * 10) / 60, onTheWay: true, hud: true,
     ...(x.success ? { shipScan: { id: c.id, inside } } : {}), log: `${logDate(g)} ${describeCheck(x)}: ${x.success ? `${known ? "" : `she's the ${c.name}. `}${found}` : "nothing more to be made of her"}.` }));

@@ -32,6 +32,7 @@ import { spanD, hoursText } from "./rules";
 import { moraleDM } from "./payroll";
 import { servicesHere } from "./services";
 import { hereOf } from "./whereabouts";
+import { rollFor } from "./rolling";
 import { hashOf, dice } from "./seeded";
 import { tenths } from "./trade/cargo";
 import { withHud } from "./hudlines";
@@ -406,8 +407,8 @@ export function repairerText(g: GameState, crew: readonly CrewMember[], kind: Fa
 }
 
 /** A check's full working for the log: "Repairing the jump drive (Sparky): 2D 7 +4 Engineer (j-drive) +1 EDU = 12 vs 8+, success (Effect +4)". */
-function rollText(name: string, roll: number, target: number, dms: readonly DM[]): { text: string; effect: number } {
-  const c = skillCheck(name, roll, target, [...dms]);
+function rollText(name: string, roll0: number, target: number, dms: readonly DM[]): { text: string; effect: number } {
+  const c = skillCheck(name, rollFor(name, target, [...dms], roll0, "Repairs"), target, [...dms]), roll = c.roll;
   return { text: `${name}: 2D ${roll} ${dmsText(dms)} = ${c.total} vs ${target}+, ${c.success ? "success" : "failure"} (Effect ${signed(c.effect)})`, effect: c.effect };
 }
 

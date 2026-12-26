@@ -13,6 +13,7 @@ import { writeGame } from "../shared/store";
 import { above, inAir, under, WALL, type Field, type Thing } from "../shared/ground/field";
 import { able, barred, blowDMs, blowWith, carryOn, fighter, giveUp, hasActed, inHand, initiative, lockedWith, look, overOrUnder, physNow, roundsFor, shotDMs, turnOrder, unaware, type Fighter, type Ground, type Hold, type Mode, type Nerve, type Order } from "../shared/ground/fight";
 import { ORDERS, playOut, stroll, think, toward } from "../shared/ground/brain";
+import { unasked } from "../shared/rolling";
 import { allHome, creep, drag as dragOff, hushed, play, stealthDMs, strikeFirst, takeDown, takedowns, toDrag, witnesses, type Takedown } from "../shared/ground/quiet";
 import { doneBy, drawBlip, drawFx, drawScar, drawTrace, edgesOn, lifted, scarsOf, staged, type Mark, type Scar, type Shown, type Trace } from "./groundfx";
 import { BANDS } from "./groundpeople";
@@ -167,8 +168,9 @@ function step(): void {
     // Left to themselves nobody's orders are waited for, which is when it is kept: kept as each round begins.
     if (V.auto && (kept.of !== s || s.round !== kept.round)) { kept = { of: s, round: s.round }; V.real?.keep(); }
     V.orders = key === V.turn ? V.orders + 1 : 0; V.turn = key;
-    const o = able(f) && V.orders < ORDERS ? think(g) : ({ do: "done" } as const);
-    if (play(g, o)) play(g, { do: "done" });
+    const o = able(f) && V.orders < ORDERS ? think(g) : ({ do: "done" } as const), go = () => { if (play(g, o)) play(g, { do: "done" }); };
+    // Left to themselves, they make their own rolls (rolling.ts).
+    if (V.auto) unasked(go); else go();
     const news = s.log.slice(lines).filter((l) => l.known[0]);
     seen(news); heard();
     if (news.length || (f.at !== at && (f.team === 0 || s.known[0][f.id]?.now))) {
@@ -308,7 +310,7 @@ function button(what: string): void {
     else if (verb === "belts") { for (const f of s.fighters) if (f.team === 0 && able(f) && f.kit.belt && (!V.who || f.id === V.who)) { const to = overOrUnder(V.g, f, arg === "up"); if (typeof to === "number") f.at = to; else V.note = `${f.name}: ${to}`; } look(V.g, [0]); }
     if (["who", "stop", "belts", "drag"].includes(verb)) { panels(); draw(); return; }
   }
-  if (verb === "skip") { clearTimeout(V.timer); playOut(V.g, SKIP); after(); return; }
+  if (verb === "skip") { clearTimeout(V.timer); unasked(() => playOut(V!.g, SKIP)); after(); return; }
   if (verb === "again") { const f = V.again; endGround(); f(); return; }
   if (verb === "auto") { V.auto = !V.auto; carryOn(V.g.s); V.turn = ""; if (!V.auto) clearTimeout(V.timer); after(); return; }
   if (verb === "key") { keyOpen = !keyOpen; panels(); draw(); return; }

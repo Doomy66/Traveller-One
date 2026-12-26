@@ -27,6 +27,11 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
       ship's work moving on with it, and the game goes back to real time at that moment. An encounter on the way stops it, as it stops
       any fast-forward, and so does a trip, jump or task that ends first: the notice panel then offers <b>Carry on
       waiting</b> until the time.</p>
+      <p><b>Roll Dice.</b> On, in Settings, each skill check your crew makes stops the game and opens a small window: what
+      it is for, who makes it, their DMs and what they need. Press Enter or click the dice to roll them. If you have thrown
+      your own, type them first (62 is a six and a two) and these land the same. Tick <b>Skip rolling for this</b> and
+      the game rolls that kind of check itself from then on; turning Roll Dice off and on brings them all back. Crew left
+      to fight by themselves on foot make their own rolls.</p>
       <p>A new game is set up before it starts: the sector, the ship's name and design, the date, where she starts and
       the money in the account. The crew are rolled up to fly her. Save, load or start a game on Settings' tab The
       game.</p>`,

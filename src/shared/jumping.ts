@@ -10,6 +10,7 @@ import { bodiesOf, bodyByKey, type Body } from "./bodies";
 import { starShadowAu, type StarSystem } from "@planethex/gen/system";
 import { AU_KM } from "@planethex/gen/jump";
 import { bestFor, handAt, type CrewMember } from "./crew";
+import { rollFor } from "./rolling";
 import { chainDM, chance, handDMs, handOf, nobody, skillCheck, type DM, type Hand, totalDM } from "./skills";
 import { check, dice, describeCheck, d6, spanD, hoursText, jumpOutcome } from "./rules";
 import { type Jump, type GameState } from "./game";
@@ -42,14 +43,14 @@ export function jumpTargets(u: Universe, w: World, date: string): Body[] {
 }
 
 /** The astrogator plots the jump: Easy (4+) Astrogation, EDU, -1 per parsec. 1D x 10 minutes, as a span: 5 to 65 minutes. */
-export function plotJump(parsecsToGo: number, crew: readonly CrewMember[], crewDM = 0, roll = dice(2)): { ok: boolean; effect: number; text: string; minutes: number; who: string; roll: number } {
+export function plotJump(parsecsToGo: number, crew: readonly CrewMember[], crewDM = 0, had?: number): { ok: boolean; effect: number; text: string; minutes: number; who: string; roll: number } {
   // The best of the astrogators (skill and EDU), or whoever can best stand in.
   const a = handAt(crew, ["astrogator", "pilot-astrogator", "astrogator-engineer"], "Astrogation", undefined, "EDU");
-  const c = skillCheck(`Astrogation (${a.name})`, roll, 4, [
+  const name = `Astrogation (${a.name})`, dms = [
     ...handDMs(a),
     { label: "parsecs", dm: -Math.max(1, parsecsToGo) },
     { label: "crew unpaid", dm: crewDM },
-  ]);
+  ], roll = had ?? rollFor(name, 4, dms, dice(2)), c = skillCheck(name, roll, 4, dms);
   return { ok: c.success, effect: c.effect, text: describeCheck(c), minutes: spanD(1) * 10, who: a.name, roll };
 }
 

@@ -13,6 +13,7 @@
  * of them clinging on instead (the user's wish: deaths, but not the whole crew).
  */
 import type { CrewMember } from "./crew";
+import { rollFor } from "./rolling";
 import { bestHand, ehexDigit, handDMs, handOf, skillCheck, checkText } from "./skills";
 import { dayOf } from "./calendar";
 import type { GameState } from "./game";
@@ -198,7 +199,8 @@ export function firstAid(crew: readonly CrewMember[], hits: readonly Hit[], date
     medic.free = start + took;
     const i = out.findIndex((m) => m.name === p.name), m = out[i]!;
     const h = handOf(out.find((x) => x.name === medic.name)!, way);
-    const c = skillCheck(medic.name === p.name ? `First aid by ${p.name} on their own wounds` : `First aid for ${p.name} by ${medic.name}`, roll(2), 8, [...handDMs(h), ...(morale ? [{ label: "crew unpaid", dm: morale }] : [])]);
+    const dms = [...handDMs(h), ...(morale ? [{ label: "crew unpaid", dm: morale }] : [])];
+    const c = skillCheck(medic.name === p.name ? `First aid by ${p.name} on their own wounds` : `First aid for ${p.name} by ${medic.name}`, rollFor(`First aid for ${medic.name === p.name ? "their own wounds" : p.name} (${medic.name})`, 8, dms, roll(2), "First aid"), 8, dms);
     if (!c.success) {
       lines.push(`${checkText(c)}: no good.`);
       p.from = medic.free;
