@@ -37,7 +37,7 @@ import { starShadowAu } from "@planethex/gen/system";
 import { type Universe, type World, systemOfWorld } from "./universe";
 import { type Body, portOf, bodyByKey } from "./bodies";
 import { starportOf } from "./starport";
-import { clearOf, along, LOCAL_KM, ORBIT_KM, placeRunHours, placeRunShare, runHours, type Location } from "./travel";
+import { bodyAt, clearOf, along, LOCAL_KM, ORBIT_KM, placeRunHours, placeRunShare, runHours, type Location } from "./travel";
 import { lanesOf, otherEnd, shipsForBtn, type Lane } from "./lanes";
 import { sensorPost, type CrewMember } from "./crew";
 import { canAct, handOf } from "./skills";
@@ -695,17 +695,19 @@ export { clearOf };
  * the port for a berth (half of 1D hours, added to the trip). Seeded by the
  * port and the moment of asking. Inspections are High Guard's, rolled on arriving (trade/inspection.ts).
  * Honours with the polity (honours.ts, the user's, 18 December 2026): our renown in our favour on the roll, and
- * priority docking never holds us off the port.
+ * priority docking never holds us off the port. A port on another world or moon of the system answers for itself, by its
+ * own class; the lanes' ships go to the main world's (the user's, 26 December 2026).
  */
-export function trafficControl(g: GameState, u: Universe): { log: string; hold: number } | null {
-  const here = u.byHex.get(g.at);
-  if (!here || !"ABCD".includes(here.uwp.charAt(0).toUpperCase())) return null;
-  const t = trafficOf(u, here);
+export function trafficControl(g: GameState, u: Universe, to: Location, bodies: readonly Body[]): { log: string; hold: number } | null {
+  const here = u.byHex.get(g.at), body = bodyAt(to, bodies), own = to.mode === "landed" && !body.main ? body : null;
+  // A spaceport's F and G are as a starport's C and D.
+  if (!here || !"ABCDFG".includes((own ? portOf(own) ?? "X" : here.uwp).charAt(0).toUpperCase())) return null;
+  const { name } = own ?? here, arrivals = own ? 0 : trafficOf(u, here).arrivals;
   const d = dice(g.at, g.date, g.hour.toFixed(3), "traffic control");
-  const tc = d.roll(2) + (t.arrivals >= 50 ? 2 : t.arrivals >= 20 ? 1 : 0) + ((g.ship.quirks ?? []).includes("blacklisted") ? 2 : 0) - renownAt(g, u, here);
-  if (tc < 10) return { log: `${here.name} traffic control cleared us straight in.`, hold: 0 };
-  if (priorityDocking(g, u, here)) return { log: `${here.name} traffic control cleared us straight in, ahead of the ships waiting for a berth: priority docking, for our honours with ${authorityOf(here).name}.`, hold: 0 };
+  const tc = d.roll(2) + (arrivals >= 50 ? 2 : arrivals >= 20 ? 1 : 0) + ((g.ship.quirks ?? []).includes("blacklisted") ? 2 : 0) - renownAt(g, u, here);
+  if (tc < 10) return { log: `${name} traffic control cleared us straight in.`, hold: 0 };
+  if (priorityDocking(g, u, here)) return { log: `${name} traffic control cleared us straight in, ahead of the ships waiting for a berth: priority docking, for our honours with ${authorityOf(here).name}.`, hold: 0 };
   // 1D half-hours, as a span (rules.ts spanD).
   const hold = spanD(1, d.random) / 2;
-  return { log: `${here.name} traffic control had us hold off the port for a berth, ${hoursText(hold)}.`, hold };
+  return { log: `${name} traffic control had us hold off the port for a berth, ${hoursText(hold)}.`, hold };
 }

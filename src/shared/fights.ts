@@ -293,7 +293,8 @@ export function standDown(g0: GameState, crew0: CrewMember[], u: Universe): { g:
   // Those lost in a boarding fight (killed, or captured and gone with her: engine.ts loseOurs), and the wounds of the
   // rest; those not on a ship destroyed, where nobody is left to tend or to bury.
   { const lost = new Set(c?.ships.player.lost ?? []), r = casualties(after, crew, { lost, hits: c?.outcome === "destroyed" ? [] : (c?.ships.player.injuries ?? []).filter((h) => !lost.has(h.name)), lostHow: "in the boarding fight", how: "in the fight" }); after = r.g; crew = r.crew; }
-  // An attack of ours on a lawful ship (law.ts): who saw, and what the authorities do about it.
+  // An attack of ours on a lawful ship (law.ts): who saw, and what the authorities do about it. Jumping out of it is no
+  // way round that (the user's, 26 December 2026).
   // Not a ship with nobody aboard (a mission's wreck, called on before that was stopped): no crime, nobody to tell.
   // Each of theirs by her own kind (combat/engine.ts ShipKind): the lawful ones we attacked, a target and her escort.
   // The law come for us and fired on is an attack of ours too (the user's, 15 December 2026: shooting at the police is an
@@ -305,7 +306,7 @@ export function standDown(g0: GameState, crew0: CrewMember[], u: Universe): { g:
   const ownJob = !!official && official === authorityOf(hereOf(u, after)).id;
   const shotLaw = !!c && c.by !== "player" && firedOn(c);
   const lawfulHit = c ? theirShips(c).filter((x) => (c.by === "player" ? x.kind.lawful : shotLaw && ofTheLaw(c, x.kind))) : [];
-  if ((c?.by === "player" || shotLaw) && !ownJob && lawfulHit.length && c.outcome && c.outcome !== "jumped" && c.outcome !== "destroyed" && !nobodyAboard(after, c.contact ?? "")) {
+  if ((c?.by === "player" || shotLaw) && !ownJob && lawfulHit.length && c.outcome && c.outcome !== "destroyed" && !nobodyAboard(after, c.contact ?? "")) {
     const here = hereOf(u, after);
     // One of them left to report it: not destroyed, nor (the last of them) scuttled, nor any that struck paid off or
     // threatened into silence (combat/game.ts hushCrew).

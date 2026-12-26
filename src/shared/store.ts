@@ -5,7 +5,7 @@ import type { Location } from "./travel";
 import type { ShipState } from "./shipstate";
 import { SHIP } from "./ship";
 import type { GameState } from "./game";
-import { CREW_KEY, NEW_GAME_KEY, GAME_KEY, SAVED_KEYS } from "./keys";
+import { ALIVE_KEY, CREW_KEY, NEW_GAME_KEY, GAME_KEY, SAVED_KEYS } from "./keys";
 import { setPaused, clockUp } from "./gameclock";
 import { broughtUpToDate, textUpToDate } from "./oldsaves";
 import { tenths } from "./trade/cargo";
@@ -17,6 +17,7 @@ import type { CrewMember } from "./crew";
 import { withBooks, withLedger } from "./books";
 import { unsavedCrewText, writtenWith } from "./crewstore";
 import { LOG_KEEP, archiveLog } from "./logarchive";
+import { readSettings, writeSettings } from "./settings";
 
 export function freshShip(loc: Location = { mode: "orbit", body: "main" }, fuel = SHIP.fuelCapacity): ShipState {
   return {
@@ -44,6 +45,26 @@ function keepConverted(g: GameState): boolean {
     localStorage.setItem(GAME_KEY, JSON.stringify(g));
     return true;
   } catch { return false; }
+}
+
+/** Shut for longer than this, ms, the game was closed: a hidden window's timers run only once a minute. */
+const SHUT_MS = 90_000;
+/**
+ * The clock stands still while the game is shut (the user's, 26 December 2026: it ran on by all the time since). Each window
+ * calls this as it starts, before it reads the game: what was under way when the last of them closed goes on from there.
+ */
+export function keepTime(): void {
+  const beat = () => { try { localStorage.setItem(ALIVE_KEY, String(Date.now())); } catch { /* no storage */ } };
+  let last = 0;
+  try { last = Number(localStorage.getItem(ALIVE_KEY)) || 0; } catch { /* no storage */ }
+  const g = last && Date.now() - last > SHUT_MS ? readGame() : null;
+  if (g && g.ship.pausedAt === undefined) {
+    const on = setPaused({ ...g, ship: { ...g.ship, pausedAt: Math.max(last, g.ship.idleSince ?? 0) } }, false);
+    if (on.ship.pausedAt === undefined) keepConverted(on);
+  }
+  beat();
+  setInterval(beat, 10_000);
+  window.addEventListener("pagehide", beat);
 }
 
 export function readGame(): GameState | null {
@@ -176,7 +197,7 @@ export function saveGameText(home?: string, log?: readonly string[]): string {
     const v = (k === GAME_KEY ? unsavedGame : k === CREW_KEY ? unsavedCrewText() : undefined) ?? localStorage.getItem(k);
     if (v !== null) data[k] = v;
   }
-  return JSON.stringify({ format: SAVE_FORMAT, version: SAVE_VERSION, savedAt: new Date().toISOString(), ...(home ? { home } : {}), ...(log?.length ? { log } : {}), data }, null, 1);
+  return JSON.stringify({ format: SAVE_FORMAT, version: SAVE_VERSION, savedAt: new Date().toISOString(), ...(home ? { home } : {}), ...(log?.length ? { log } : {}), pooling: poolingNow(), data }, null, 1);
 }
 
 /** The whole galaxy's home sector a saved game's text was saved in (saveGameText), where it says. */
@@ -184,16 +205,26 @@ export function savedHome(text: string): string | undefined {
   try { const h = (JSON.parse(text) as { home?: unknown }).home; return typeof h === "string" ? h : undefined; } catch { return undefined; }
 }
 
+/** Whether the crew's shares and cash are pooled (Settings), which a game carries on by: it goes in the file with it (the user's, 26 December 2026). */
+interface Pooling { shares: boolean; credits: boolean }
+const poolingNow = (): Pooling => { const s = readSettings(); return { shares: s.poolShipShares, credits: s.poolCredits }; };
+/** The same as a file has it; from a file without it, on where the game in it has any pooled. */
+function poolingOf(kept: Pooling | undefined, g: GameState): Pooling {
+  if (kept) return kept;
+  const held = Object.values(g.ship.pooled ?? {}), s = poolingNow();
+  return { shares: s.shares || held.some((h) => h.shares > 0), credits: s.credits || held.some((h) => h.units > 0) };
+}
+
 /** A file's text read as a saved game. Throws, saying why, if it isn't one we can load. */
-export function savedGame(text: string): { savedAt?: string; log?: string[]; data: Record<string, string>; seed: number } {
-  let s: { format?: string; version?: number; savedAt?: string; log?: string[]; data?: Record<string, string> };
+export function savedGame(text: string): { savedAt?: string; log?: string[]; data: Record<string, string>; seed: number; pool: Pooling } {
+  let s: { format?: string; version?: number; savedAt?: string; log?: string[]; pooling?: Pooling; data?: Record<string, string> };
   try { s = JSON.parse(text); } catch { throw new Error("That file is not a saved game."); }
   if (s.format !== SAVE_FORMAT || !s.data || typeof s.data[GAME_KEY] !== "string") throw new Error("That file is not a TravellerOne saved game.");
   if ((s.version ?? 1) > SAVE_VERSION) throw new Error("That game was saved by a newer TravellerOne than this one.");
   let g: GameState | null = null;
   try { g = JSON.parse(s.data[GAME_KEY]!) as GameState; } catch { /* said below */ }
   if (!g?.ship) throw new Error("That saved game is damaged: the game in it can't be read.");
-  return { ...s, data: s.data, seed: g.ship.crewSeed };
+  return { ...s, data: s.data, seed: g.ship.crewSeed, pool: poolingOf(s.pooling, g) };
 }
 
 /**
@@ -216,6 +247,7 @@ export async function loadGameText(text: string): Promise<void> {
     localStorage.setItem(NEW_GAME_KEY, String(Date.now()));
     for (const k of SAVED_KEYS) localStorage.removeItem(k);
     for (const k of SAVED_KEYS) put(k, k === GAME_KEY ? theirs : s.data[k]);
+    writeSettings({ ...readSettings(), poolShipShares: s.pool.shares, poolCredits: s.pool.credits });
   } catch {
     for (const k of keys) localStorage.removeItem(k);
     for (const [k, v] of were) put(k, v);

@@ -27,11 +27,12 @@ import { setHudRolls } from "./hud";
 import { playOn } from "./loop";
 import { setPaused } from "../shared/gameclock";
 import { fastForwardNext } from "../shared/fastforward";
-import { onGame, readGame, writeGame } from "../shared/store";
+import { keepTime, onGame, readGame, writeGame } from "../shared/store";
 import { sectorMissing } from "../shared/newgame";
 
 async function main(): Promise<void> {
   reportToServer();
+  keepTime();
   // The canvas has no alpha channel: nothing shows through it (the page behind is black), and an
   // opaque canvas is one less layer for the browser to blend. Nor has it anti-aliasing of its own: the scene is drawn
   // to the passes' own picture (picture.ts), smoothed there, and only the finished picture comes to the canvas.

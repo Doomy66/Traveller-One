@@ -34,12 +34,13 @@ import { newGameSetup } from "./newgame";
 import { settingsPanel } from "./settingspanel";
 import { fastForwardNext, fastForwarding } from "../shared/fastforward";
 import { watchTrips } from "../shared/arrive";
-import { gameUnsaved, writeGame, onGame, readGame } from "../shared/store";
+import { gameUnsaved, keepTime, writeGame, onGame, readGame } from "../shared/store";
 import { startState, sectorMissing } from "../shared/newgame";
 import { gameFixes, crewFixes } from "../shared/startfixes";
 import { searchAreaHere } from "../shared/missionplay";
 import { SETTINGS_INK } from "./inks";
 
+keepTime();
 const closeBtn = document.getElementById("close") as HTMLButtonElement;
 document.getElementById("shipname")!.innerHTML = `${esc(SHIP.type.toUpperCase())} <b>${esc(SHIP.name.toUpperCase())}</b>`;
 // A new ship or universe, chosen in either window: start again from it.

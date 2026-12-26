@@ -118,7 +118,7 @@ export function courseTo(g0: GameState, crew: readonly CrewMember[], u: Universe
   }
   // Docking or landing at a starport: traffic control answers now, and a hold for a berth lengthens the trip.
   else if (isPort(to, bodies)) {
-    const tc = trafficControl(gNow, u);
+    const tc = trafficControl(gNow, u, to, bodies);
     if (tc) {
       const extra = tc.hold * 3_600_000;
       trip = { ...trip, tcLog: tc.log, hours: trip.hours + tc.hold, realMs: trip.realMs + extra,

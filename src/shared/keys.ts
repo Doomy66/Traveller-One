@@ -21,6 +21,8 @@ export const WELCOME_KEY = "traveller1.welcome";
 /** What the player is told once the terminal has reloaded: the ship moved because the new universe has no world where she was. */
 export const MOVED_NOTE_KEY = "traveller1.movedNote";
 
+/** When the game was last running, ms (store.ts keepTime): the clock stands still from then until it is opened again. */
+export const ALIVE_KEY = "traveller1.alive";
 export const SETTINGS_KEY = "traveller1.settings";
 /** Bumped when the universe file kept in IndexedDB changes, so the other window reloads. */
 export const UNIVERSE_REV_KEY = "traveller1.universe.rev";

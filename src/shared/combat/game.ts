@@ -19,7 +19,7 @@ import { DESIGNS, SHIP, shipOf } from "../ship";
 import { handFor, type CrewMember } from "../crew";
 import { hullLost, type Fault, type FaultKind } from "../upkeep";
 import { GOODS } from "../trade/tables";
-import { act, actions, run, startCombat, outcomeText, boardFightText, playerOpens, cantMove, firepower, theirShips, thrustNow, sheIsBeaten, weGaveIn, type CombatState, type ShipKind, roundMinutes } from "./engine";
+import { act, actions, run, startCombat, outcomeText, boardFightText, playerOpens, cantMove, firepower, theirShips, thrustNow, sheIsBeaten, sheIsDown, weGaveIn, type CombatState, type ShipKind, roundMinutes } from "./engine";
 import { wardShip, standsOff, navyWard } from "../escort";
 import { foeOf, HEAVY_TEMPER, inDanger, companyOf, PACK_SHIPS, STRIKE_BOAT, type FoeId, type PirateDanger } from "./foes";
 import { contactShip, mindOf, contactShipOf } from "./targets";
@@ -776,9 +776,9 @@ export function spareHer(g: GameState, spare: boolean): GameState {
  * December 2026).
  */
 export const ofTheLaw = (c: CombatState, k: ShipKind): boolean => lawShip(k) && (!foeOf(k.foe).take.inspect || c.first === "player");
-/** How many of the law's own ships this fight destroyed or disabled, or that struck to us. */
+/** How many of the law's own ships this fight destroyed or disabled (one that only struck to us goes home: the user's rule, docs/design.md). */
 export const lawLost = (c: CombatState): number =>
-  theirShips(c).filter((b) => ofTheLaw(c, b.kind) && sheIsBeaten(b.outcome)).length;
+  theirShips(c).filter((b) => ofTheLaw(c, b.kind) && sheIsDown(b.outcome)).length;
 
 /** What is left of her cargo after the hits on her hold (the second outlaw run: "the cargo is lost", and we took 31 t of it). */
 export const cargoLeft = (w: CombatShip): { d66: number; name: string; tons: number }[] =>

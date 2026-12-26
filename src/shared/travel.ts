@@ -357,6 +357,8 @@ export interface Trip {
    * (less than none: away from it), and `across` it, map axes, shed little by little. None: from rest.
    */
   head?: { along: number; across: [number, number] };
+  /** The dice of each jump plotted on the way, by the world it is to (jumping.ts plotTo). */
+  plots?: Record<string, number>;
   /** Landing: the Pilot check, rolled on setting out (piloting.ts); a failure costs an hour (already in hours) and hull points. */
   check?: string;
   damage?: number;
@@ -540,7 +542,7 @@ export function changeCourse(trip: Trip, to: Location, system: StarSystem, bodie
   }
   secs += across / acc;
   const hours = secs / 3600 + (to.mode === "landed" ? LANDING_HOURS : to.mode === "docked" ? DOCKING_HOURS : 0);
-  return { ...next, hours, realMs: Math.round(hours * 3_600_000), ...(d > 0 && (v0 || across) ? { head: { along: v0, across: [vx - v0 * ux, vy - v0 * uy] as [number, number] } } : {}) };
+  return { ...next, hours, realMs: Math.round(hours * 3_600_000), ...(trip.plots ? { plots: trip.plots } : {}), ...(d > 0 && (v0 || across) ? { head: { along: v0, across: [vx - v0 * ux, vy - v0 * uy] as [number, number] } } : {}) };
 }
 
 /** A trip begun already moving (Trip.head): how far along the line she is part-way through it (0 to 1; before it or past the end while she turns back), her speed along it, m/s, and whether she is braking. */

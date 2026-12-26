@@ -15,7 +15,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
       <p>There are two windows. The <b>bridge</b> is the 3D view: the crew at their consoles, the view outside, and a
       notice panel at the top right. The <b>terminal</b> has a screen for each station. Click a console on the bridge,
       or press its number, to open its screen.</p>
-      <p>The clock runs in real time. <b>P</b>, or the Pause button at the top of the terminal, stops it.</p>
+      <p>The clock runs in real time. <b>P</b>, or the Pause button at the top of the terminal, stops it. It stands still while the game is closed.</p>
       <p><b>Fast-forward.</b> Anything that takes time (a trip, a jump, refuelling, repairs, plotting a jump, loading
       cargo, refining fuel) shows in the notice panel with a fast-forward button (&#x23E9;). Press it, or <b>F</b> in
       either window, and it plays out in seconds. The clock still moves on by the whole time, so bills fall due and

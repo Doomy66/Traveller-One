@@ -297,9 +297,10 @@ export function buyShip(g: GameState, w: World, l: Listing): GameState | string 
   const faults: Fault[] = l.faults.map((kind, i) => ({ id: `${g.date}-yard-${i}`, kind, text: FAULT_TEXT[kind], since: g.date }));
   // The ship shares pooled into the old ship go on to the new one (tradeIn took them back out of the old).
   // Stakes in a paid-off ship (funds.ts paidShares) carry over: what it fetched went into the account, which pays them out.
-  // Her record with the law, her name as pirates, and what her passengers and markets know her for go with her (fleet.ts VESSEL_KEYS): the new ship has no Warning on her.
+  // Her record with the law and her name as pirates go with her (fleet.ts VESSEL_KEYS); where she has traded and her name with
+  // passengers are kept, at the user's word (docs/design.md): the new ship has no Warning on her.
   // The PRI and any extradition request are the crew's (ShipState.pri), so they stay.
-  const { mortgageRefi: _r, repossessed: _p, laws: _l, pirateName: _n, dronesLost: _d, paxRep: _x, tradedAt: _t, ...ship } = g.ship;
+  const { mortgageRefi: _r, repossessed: _p, laws: _l, pirateName: _n, dronesLost: _d, ...ship } = g.ship;
   // As much of the old ship's fuel as the new tanks hold.
   const fuel = Math.min(ship.fuel, l.ship.fuelCapacity);
   // The additional shares (Settings) were the old ship's: the new one starts without any.

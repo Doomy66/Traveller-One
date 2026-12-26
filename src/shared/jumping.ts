@@ -10,8 +10,8 @@ import { bodiesOf, bodyByKey, type Body } from "./bodies";
 import { starShadowAu, type StarSystem } from "@planethex/gen/system";
 import { AU_KM } from "@planethex/gen/jump";
 import { bestFor, handAt, type CrewMember } from "./crew";
-import { chainDM, chance, handDMs, handOf, nobody, type DM, type Hand, totalDM } from "./skills";
-import { check, describeCheck, d6, spanD, hoursText, jumpOutcome } from "./rules";
+import { chainDM, chance, handDMs, handOf, nobody, skillCheck, type DM, type Hand, totalDM } from "./skills";
+import { check, dice, describeCheck, d6, spanD, hoursText, jumpOutcome } from "./rules";
 import { type Jump, type GameState } from "./game";
 import { addDays } from "./calendar";
 import type { Location } from "./travel";
@@ -42,15 +42,15 @@ export function jumpTargets(u: Universe, w: World, date: string): Body[] {
 }
 
 /** The astrogator plots the jump: Easy (4+) Astrogation, EDU, -1 per parsec. 1D x 10 minutes, as a span: 5 to 65 minutes. */
-export function plotJump(parsecsToGo: number, crew: readonly CrewMember[], crewDM = 0): { ok: boolean; effect: number; text: string; minutes: number; who: string } {
+export function plotJump(parsecsToGo: number, crew: readonly CrewMember[], crewDM = 0, roll = dice(2)): { ok: boolean; effect: number; text: string; minutes: number; who: string; roll: number } {
   // The best of the astrogators (skill and EDU), or whoever can best stand in.
   const a = handAt(crew, ["astrogator", "pilot-astrogator", "astrogator-engineer"], "Astrogation", undefined, "EDU");
-  const c = check(`Astrogation (${a.name})`, 4, [
+  const c = skillCheck(`Astrogation (${a.name})`, roll, 4, [
     ...handDMs(a),
     { label: "parsecs", dm: -Math.max(1, parsecsToGo) },
     { label: "crew unpaid", dm: crewDM },
   ]);
-  return { ok: c.success, effect: c.effect, text: describeCheck(c), minutes: spanD(1) * 10, who: a.name };
+  return { ok: c.success, effect: c.effect, text: describeCheck(c), minutes: spanD(1) * 10, who: a.name, roll };
 }
 
 /** Who makes the jump-drive check: the best of the engineers (skill and EDU), or whoever can best stand in. */
@@ -261,12 +261,15 @@ export function jumpReady(g: GameState, u: Universe): boolean {
 export function plotTo(g0: GameState, crew: readonly CrewMember[], u: Universe, here: World, next: World, aim: string, dest: string | undefined): GameState {
   // A plot already under way (to somewhere else) is dropped for this one.
   const g = cancelTasks(g0, (t) => t.kind === "plot");
-  const p = plotJump(parsecs(here, next), crew, moraleDM(g0));
+  // On the way somewhere, one roll for each jump all the way: plotted again it comes out the same (the user's, 26
+  // December 2026: it takes no time there, and could be had again until it was good).
+  const t = g.ship.trip, had = t?.plots?.[next.at];
+  const p = plotJump(parsecs(here, next), crew, moraleDM(g0), had);
   const plot = { to: next.at, dest, target: aim, ok: p.ok, check: p.text, effect: p.effect };
   const a = aimNameOf(u, next, aim, g.date), where = `${next.name}${a ? `, ${a}` : ""}`;
   // On the way somewhere it is done on the way; otherwise it takes 1D x 10 minutes (5 to 65), in real time.
-  const line = `${p.who} plotted the jump to ${where}: ${p.ok ? "a good plot" : "the plot is bad"}.`;
+  const line = `${p.who} plotted the jump to ${where}${had === undefined ? "" : " again"}: ${p.ok ? "a good plot" : "the plot is bad"}${had === undefined ? "" : ", on the same roll until this trip is over"}.`;
   const said = (s: GameState) => (p.ok ? s : withHud(s, [{ alert: line }]));
-  return g.ship.trip ? said({ ...g, ship: { ...g.ship, plot, log: logged(g, line) } })
+  return t ? said({ ...g, ship: { ...g.ship, trip: { ...t, plots: { ...t.plots, [next.at]: p.roll } }, plot, log: logged(g, line) } })
     : addTask(g, { kind: "plot", label: `Plotting the jump to ${where}`, hours: p.minutes / 60, plot, onTheWay: true, ...(p.ok ? {} : { hud: true, alert: true }), log: `${logDate(g)} ${line}` });
 }

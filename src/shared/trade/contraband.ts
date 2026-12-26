@@ -67,7 +67,7 @@ import { withHud } from "../hudlines";
 import { later, now } from "../gameclock";
 import { atBaseStation, atStarport, hasNavalBase, portSecurityOf } from "../bases";
 import { GOODS, PURCHASE_PCT, SALE_PCT, pctFor, SUPPLIER_BROKER, banOf, type Good } from "./tables";
-import { buyLot, nearestPaying, dmFor, codesOf, canTrade, crewDealerAt, cargoTons, prospectFrom, resaleBlock, shutAway, stolenBlock, type Dealer, type Offer, type Prospect } from "./market";
+import { buyLot, nearestPaying, dmFor, codesOf, canTrade, crewBroker, dealAll, glutDM, glutted, nextBuyer, cargoTons, prospectFrom, resaleBlock, shutAway, stolenBlock, type Dealer, type Offer, type Prospect } from "./market";
 import { SHIP } from "../ship";
 import { reachOf } from "../route";
 import { spanD, hoursText } from "../rules";
@@ -284,7 +284,8 @@ export function hireFixer(g: GameState, w: World): GameState | string {
 export function blackDealer(g: GameState, w: World, crew: readonly CrewMember[]): Dealer {
   const c = contactAt(g, w);
   if (c?.via === "fixer") return { name: `the fixer (Streetwise ${c.skill ?? 0})`, dm: (c.skill ?? 0) + FIXER.dm, cut: FIXER.cut };
-  return crewDealerAt(g, w, crew);
+  // Not their morale, nor the ship's name in the trade: the user's word (docs/design.md).
+  return crewBroker(crew);
 }
 
 // ---- The black market ------------------------------------------------------------
@@ -323,18 +324,22 @@ export function blackPurchasePct(w: World, period: number, good: Good, dealer: D
   return pctFor(PURCHASE_PCT, r + dealer.dm + dmFor(good.buy, codes) - dmFor(good.sell, codes) - SUPPLIER_BROKER);
 }
 
-/** What a black-market buyer offers, % of base. */
-export function blackSalePct(w: World, period: number, good: Good, dealer: Dealer, port = w.at): number {
-  const r = dice(port, period, "black sell", good.d66).roll(3);
-  return pctFor(SALE_PCT, r + dealer.dm + blackSaleDM(good, w) - SUPPLIER_BROKER);
+/** What a black-market buyer offers, % of base: which of them (`buyer`, the first 0), and how far our sales have glutted it (market.ts nextBuyer). */
+export function blackSalePct(w: World, period: number, good: Good, dealer: Dealer, port = w.at, buyer = 0, glut = 0): number {
+  const r = (buyer ? dice(port, period, "black sell", good.d66, buyer) : dice(port, period, "black sell", good.d66)).roll(3);
+  return pctFor(SALE_PCT, r + dealer.dm + blackSaleDM(good, w) - SUPPLIER_BROKER - glut);
 }
 
-/** What a lot of contraband fetches on the black market here now, after any cut. */
-export function blackSaleValue(g: GameState, w: World, crew: readonly CrewMember[], lot: Extract<Lot, { kind: "goods" }>, port = w.at): { perTon: number; total: number; pct: number } {
-  const dealer = blackDealer(g, w, crew);
-  const pct = blackSalePct(w, periodOf(g.date), goodOf(lot.d66), dealer, port);
-  const perTon = Math.round(goodOf(lot.d66).base * pct / 100);
-  return { perTon, total: Math.round(perTon * lot.tons * (1 - dealer.cut)), pct };
+/**
+ * What the next buyer on the black market here gives for a lot of contraband, after any cut: `tons` of it, the rest
+ * (`left`) for the buyers after. They take no more each than those on the open market, and glut it as they do
+ * (market.ts nextBuyer; the user's, 26 December 2026: any tonnage went at one price).
+ */
+export function blackSaleValue(g: GameState, w: World, crew: readonly CrewMember[], lot: Extract<Lot, { kind: "goods" }>, port = w.at): { perTon: number; total: number; pct: number; tons: number; left: number; wants: number; glut: number } {
+  const dealer = blackDealer(g, w, crew), good = goodOf(lot.d66), b = nextBuyer(g, w, good, port);
+  const pct = blackSalePct(w, periodOf(g.date), good, dealer, port, b.index, b.glut);
+  const perTon = Math.round(good.base * pct / 100), tons = Math.min(lot.tons, b.tons);
+  return { perTon, total: Math.round(perTon * tons * (1 - dealer.cut)), pct, tons, left: Math.round((lot.tons - tons) * 10) / 10, wants: b.tons, glut: b.glut };
 }
 
 /** Buy contraband from the black market here. Says why instead if it cannot. */
@@ -345,22 +350,41 @@ export function buyBlack(g: GameState, w: World, crew: readonly CrewMember[], d6
   return buyLot(g, w, { offer, tons, dealer, port, where: `on the black market at ${w.name}`, key: `${w.at}|${period}|black|${d66}`, pct: () => blackPurchasePct(w, period, offer!.good, dealer, port) });
 }
 
-/** Sell a lot of contraband on the black market here. */
-export function sellBlack(g: GameState, w: World, crew: readonly CrewMember[], index: number, port = w.at): GameState | string {
-  const lot = g.ship.hold[index];
-  if (!lot || lot.kind !== "goods") return g;
+/** Why a lot can't be sold on the black market here, or null. */
+function noBlackSale(g: GameState, w: World, lot: Extract<Lot, { kind: "goods" }>, port: string): string | null {
   const held = inspectionBlock(g);
   if (held) return `${held}.`;
   if (!dealing(g, w)) return "Find the black market first.";
   if (!isContraband(lot, w)) return `${lot.name} is legal at ${w.name}: sell it on the open market.`;
-  const why = stolenBlock(g, w, lot, port) ?? resaleBlock(g, w, lot, port) ?? shutAway(g, lot);
-  if (why) return why;
-  const v = blackSaleValue(g, w, crew, lot, port);
-  const gain = v.total - lot.paid * lot.tons;
+  return stolenBlock(g, w, lot, port) ?? resaleBlock(g, w, lot, port) ?? shutAway(g, lot);
+}
+
+/** One buyer's deal there: what they want of the lot, the rest left aboard, the market glutted the more. */
+function blackDeal(g: GameState, w: World, crew: readonly CrewMember[], index: number, port: string): GameState {
+  const lot = g.ship.hold[index] as Extract<Lot, { kind: "goods" }>, v = blackSaleValue(g, w, crew, lot, port);
+  const gain = v.total - lot.paid * v.tons;
   const heard = lot.stolen && atCorsairBase(g) ? corsairsHear(g, "goods") : g;
-  return addTask({ ...heard, ship: { ...heard.ship, credits: g.ship.credits + v.total, books: booked(g.ship, "sales", v.total, lot.name), hold: g.ship.hold.filter((_, i) => i !== index),
-    log: logged(g, `Sold ${lot.tons} t of ${lot.name} on the black market at ${w.name} for ${cr(v.total)} (${gain >= 0 ? "profit" : "loss"} ${cr(Math.abs(gain))}).`) } },
-    { kind: "sell", label: `Selling ${lot.name}`, hours: spanD(1) });
+  const hold = v.left > 0 ? g.ship.hold.map((l, i) => (i === index ? { ...l, tons: v.left } : l)) : g.ship.hold.filter((_, i) => i !== index);
+  return { ...heard, ship: { ...heard.ship, credits: g.ship.credits + v.total, books: booked(g.ship, "sales", v.total, lot.name), hold, gluts: glutted(g, port, goodOf(lot.d66), v.tons, v.wants),
+    log: logged(g, `Sold ${v.tons} t of ${lot.name} on the black market at ${w.name} for ${cr(v.total)} (${v.pct}%; ${gain >= 0 ? "profit" : "loss"} ${cr(Math.abs(gain))})${v.left > 0 ? `: this buyer would take no more, ${v.left} t left aboard` : ""}.`) } };
+}
+
+/** The whole of a lot sold there, buyer after buyer, each at the glut the ones before left. */
+const allBlack = (g: GameState, w: World, crew: readonly CrewMember[], index: number, port: string) =>
+  dealAll(g, (x) => blackSaleValue(x, w, crew, x.ship.hold[index] as Extract<Lot, { kind: "goods" }>, port), (x) => blackDeal(x, w, crew, index, port));
+
+/** What selling the whole of a lot there would bring (sellBlack `all`), Cr. */
+export const allBlackValue = (g: GameState, w: World, crew: readonly CrewMember[], index: number, port = w.at): number =>
+  allBlack(g, w, crew, index, port).g.ship.credits - g.ship.credits;
+
+/** Sell a lot of contraband on the black market here: to the next buyer as much as they want, or (`all`) to buyer after buyer. */
+export function sellBlack(g: GameState, w: World, crew: readonly CrewMember[], index: number, port = w.at, all = false): GameState | string {
+  const lot = g.ship.hold[index];
+  if (!lot || lot.kind !== "goods") return g;
+  const why = noBlackSale(g, w, lot, port);
+  if (why) return why;
+  const r = all ? allBlack(g, w, crew, index, port) : { g: blackDeal(g, w, crew, index, port), buyers: 1 };
+  return addTask(r.g, { kind: "sell", label: `Selling ${lot.name}${r.buyers > 1 ? ` to ${plural(r.buyers, "buyer")}` : ""}`, hours: spanD(r.buyers) });
 }
 
 /**
@@ -378,7 +402,8 @@ export function blackProspects(u: Universe, g: GameState, here: World, good: Goo
   const reach = reachOf(g);
   const within = (jumps: number) => u.worlds
     .filter((w) => w !== here && !exiledFrom(g, w) && parsecs(here, w) <= reach * jumps)
-    .map((w) => blackProspectAt(here, w, Math.ceil(parsecs(here, w) / reach), good, paid, dealer))
+    // A market our sales have glutted counted against it, as on the open market.
+    .map((w) => blackProspectAt(here, w, Math.ceil(parsecs(here, w) / reach), good, paid, { ...dealer, dm: dealer.dm - glutDM(g, w.at, good.d66) }))
     .filter((p): p is Prospect => !!p && p.profit > 0);
   return nearestPaying(within, max);
 }

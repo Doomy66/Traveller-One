@@ -392,15 +392,20 @@ function wantsLeft(g: GameState, w: World, good: Good, port: string, stolen: boo
   return s.n < few.buyers ? buyerTons(port, good, s.n) * few.share - s.taken : 0;
 }
 
+/** Which buyer a good would go to next at a port, the tons they still want, and the glut's DM against their offer. `stolen`: as buyerAt's. */
+export function nextBuyer(g: GameState, w: World, good: Good, port: string, stolen = false): Pick<Buyer, "index" | "tons" | "glut"> {
+  const s = glutNow(g, port, good.d66);
+  return { index: s.n, glut: Math.floor(s.glut + 1e-9), tons: Math.max(0, Math.round(wantsLeft(g, w, good, port, stolen) * 10) / 10) };
+}
+
 /** The buyer a good would go to next at a port, what is left of their wants, and their offer. `stolen`: for stolen goods sold openly (stolenBuyers). */
 export function buyerAt(g: GameState, u: Universe, w: World, good: Good, dealer: Dealer, port = w.at, stolen = false): Buyer {
-  const s = glutNow(g, port, good.d66), glut = Math.floor(s.glut + 1e-9), wants = wantsLeft(g, w, good, port, stolen);
-  return { index: s.n, glut, tons: Math.max(0, Math.round(wants * 10) / 10),
-    pct: salePct(u, w, periodOf(g.date), good, dealer, port, tipDM(g, w, good.d66, "sell"), s.n, glut) };
+  const b = nextBuyer(g, w, good, port, stolen);
+  return { ...b, pct: salePct(u, w, periodOf(g.date), good, dealer, port, tipDM(g, w, good.d66, "sell"), b.index, b.glut) };
 }
 
 /** The gluts after selling `tons` of a good to the current buyer at a port, who wanted `wants`: a buyer filled adds one; spent ones go. */
-function glutted(g: GameState, port: string, good: Good, tons: number, wants: number): Record<string, Glut> {
+export function glutted(g: GameState, port: string, good: Good, tons: number, wants: number): Record<string, Glut> {
   const s = glutNow(g, port, good.d66), taken = s.taken + tons;
   const filled = tons >= wants - 1e-9;
   const out: Record<string, Glut> = {};
@@ -708,24 +713,26 @@ export function sell(g: GameState, u: Universe, w: World, crew: readonly CrewMem
   return addTask(dealOnce(g, u, w, crew, index), { kind: "sell", label: `Selling ${lot.name}`, hours: spanD(1) });
 }
 
-/** The whole of a lot sold here, buyer after buyer, each at the glut the ones before left (sellAll). */
-function dealAll(g: GameState, u: Universe, w: World, crew: readonly CrewMember[], index: number): { g: GameState; buyers: number; lastPct: number } {
+/** The whole of a lot sold, buyer after buyer, each at the glut the ones before left (sellAll; contraband.ts sellBlack): what the next one gives, and their deal. */
+export function dealAll(g: GameState, value: (g: GameState) => { tons: number; left: number; pct: number }, once: (g: GameState) => GameState): { g: GameState; buyers: number; lastPct: number } {
   let buyers = 0, lastPct = 0;
   for (let left = Infinity; left > 0 && buyers < 1000; buyers++) {
-    const v = saleValue(g, u, w, crew, g.ship.hold[index]!);
+    const v = value(g);
     // No buyer left who wants any (stolen goods on a small world: stolenBuyers).
     if (!v.tons) break;
     left = v.left; lastPct = v.pct;
-    g = dealOnce(g, u, w, crew, index);
+    g = once(g);
   }
   return { g, buyers, lastPct };
 }
+const allOpen = (g: GameState, u: Universe, w: World, crew: readonly CrewMember[], index: number) =>
+  dealAll(g, (x) => saleValue(x, u, w, crew, x.ship.hold[index]!), (x) => dealOnce(x, u, w, crew, index));
 
 /** What selling the whole of a lot here would bring, buyer after buyer (sellAll): Cr, the buyers, and the last one's %. */
 export function sellAllValue(g: GameState, u: Universe, w: World, crew: readonly CrewMember[], index: number): { total: number; buyers: number; lastPct: number } {
   const lot = g.ship.hold[index];
   if (!lot || lot.kind !== "goods") return { total: 0, buyers: 0, lastPct: 0 };
-  const r = dealAll(g, u, w, crew, index);
+  const r = allOpen(g, u, w, crew, index);
   return { total: r.g.ship.credits - g.ship.credits, buyers: r.buyers, lastPct: r.lastPct };
 }
 
@@ -735,7 +742,7 @@ export function sellAll(g: GameState, u: Universe, w: World, crew: readonly Crew
   if (!lot || lot.kind !== "goods") return g;
   const why = noSaleOf(g, u, w, lot);
   if (why) return why;
-  const r = dealAll(g, u, w, crew, index);
+  const r = allOpen(g, u, w, crew, index);
   return addTask(r.g, { kind: "sell", label: `Selling ${lot.name} to ${plural(r.buyers, "buyer")}`, hours: spanD(r.buyers) });
 }
 

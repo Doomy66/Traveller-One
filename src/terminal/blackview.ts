@@ -5,7 +5,7 @@ import { cr, signed, esc, possessive } from "../shared/text";
 import type { GameState } from "../shared/game";
 import type { Universe, World } from "../shared/universe";
 import { inspectionChance } from "../shared/trade/inspection";
-import { fixerBriber, briber, isContraband, blackProspects, blackSaleValue, hasBlackMarket, contactAt, streetwise, fixerAt, searchChance, checkChance, finding, FIXER, streetwiseOf, searchParty, portSupplierDM, supplierTries, supplierDM, dealing, blackDealer, blackMarketOf, blackPurchasePct, doctorable, baseDoctoring, doctorAtBase, arrangedAt, policeCost, bribeLawDM, lookForSupplier, doctorLists, arrangePolice, hireFixer, buyBlack, sellBlack } from "../shared/trade/contraband";
+import { fixerBriber, briber, isContraband, blackProspects, blackSaleValue, allBlackValue, hasBlackMarket, contactAt, streetwise, fixerAt, searchChance, checkChance, finding, FIXER, streetwiseOf, searchParty, portSupplierDM, supplierTries, supplierDM, dealing, blackDealer, blackMarketOf, blackPurchasePct, doctorable, baseDoctoring, doctorAtBase, arrangedAt, policeCost, bribeLawDM, lookForSupplier, doctorLists, arrangePolice, hireFixer, buyBlack, sellBlack } from "../shared/trade/contraband";
 import { S } from "./session";
 import { canTrade, resaleBlock, stolenBlock } from "../shared/trade/market";
 import { stolenHtml } from "./stolenview";
@@ -38,10 +38,10 @@ function contrabandHtml(d: Dealings, offered: boolean): string {
       const from = `<td>${esc(l.name)}<span class="m">from ${esc(u.byHex.get(l.from)?.name ?? l.from)}, ${l.bought}${l.hidden ? `, stowed ${l.hidden === "fuel" ? "in the fuel tanks" : "in a hidden compartment"}` : ""}</span></td><td class="num">${l.tons}</td><td class="num">${cr(l.paid)}</td>`;
       if (l.mission) return `<tr>${from}<td><span class="m">A patron's cargo: delivered for the job, not sold.</span></td><td></td></tr>`;
       if (!offered) return `<tr>${from}<td><span class="m">${trading ? "Find a contact to sell it." : "Banned here."}</span></td><td></td></tr>`;
-      const v = blackSaleValue(g, here, S.crew, l, port), gain = v.total - l.paid * l.tons, again = stolenBlock(g, here, l) ?? resaleBlock(g, here, l, port);
+      const v = blackSaleValue(g, here, S.crew, l, port), gain = v.total - l.paid * v.tons, some = v.left > 0, again = stolenBlock(g, here, l) ?? resaleBlock(g, here, l, port);
       return `<tr>${from}
-        <td>${again ? `<span class="m">${esc(again)}</span>` : `<b>${cr(v.perTon)}</b>/t (${v.pct}%): profit <span class="${gain >= 0 ? "gain" : "loss"}">${gain >= 0 ? "+" : "−"}${cr(Math.abs(Math.round(gain / l.tons)))}/t</span> <span class="mi">(${cr(v.total)} for the ${l.tons} t, ${gain >= 0 ? "+" : "−"}${cr(Math.abs(gain))} in all)</span>`}</td>
-        <td class="num">${again ? "" : `<button type="button" class="small" data-bmsell="${i}"${inspected ? ` disabled title="${esc(inspected)}"` : ""}>Sell</button>`}</td></tr>`; }).join("")}</table>` : `<p class="note">None that is banned here.</p>`}`;
+        <td>${again ? `<span class="m">${esc(again)}</span>` : `<b>${cr(v.perTon)}</b>/t (${v.pct}%${v.glut ? `, glutted by our sales: DM−${v.glut}` : ""}): profit <span class="${gain >= 0 ? "gain" : "loss"}">${gain >= 0 ? "+" : "−"}${cr(Math.abs(Math.round(gain / v.tons)))}/t</span> <span class="mi">(${cr(v.total)} for the ${v.tons} t${some ? " this buyer wants" : ""}, ${gain >= 0 ? "+" : "−"}${cr(Math.abs(gain))} in all)</span>`}</td>
+        <td class="num">${again ? "" : `<button type="button" class="small" data-bmsell="${i}"${inspected ? ` disabled title="${esc(inspected)}"` : ""}>Sell${some ? ` (${v.tons} t)` : ""}</button>${some ? `<button type="button" class="small" data-bmsellall="${i}"${inspected ? ` disabled title="${esc(inspected)}"` : ` title="Sell all ${l.tons} t, buyer after buyer: ${cr(allBlackValue(g, here, S.crew, i, port))} in all"`}>Sell all</button>` : ""}`}</td></tr>`; }).join("")}</table>` : `<p class="note">None that is banned here.</p>`}`;
 }
 
 /** Officials to be bought, through the contact (contraband.ts, house rules): the watch lists doctored, the port police arranged. */
@@ -178,5 +178,6 @@ export function wireBlack(b: HTMLElement, d: Dealings): void {
       const n = Number(b.querySelector<HTMLInputElement>(`input[data-bmd66="${set.bmbuy}"]`)?.value ?? 0);
       if (n > 0) written(buyBlack(S.game!, here, S.crew, Number(set.bmbuy), Math.floor(n), port));
     } else if (set.bmsell) written(sellBlack(S.game!, here, S.crew, Number(set.bmsell), port));
+    else if (set.bmsellall) written(sellBlack(S.game!, here, S.crew, Number(set.bmsellall), port, true));
   });
 }
