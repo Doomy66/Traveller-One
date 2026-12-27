@@ -2,12 +2,14 @@
 import { ITEMS } from "@chargen/rules/equipment";
 import type { CrewMember } from "../crew";
 import { andList } from "../text";
-import { ARMOURS, armourOf, COMBAT_DRUGS, GRAV_BELT, MEDIKIT, SOFTSUIT, weaponOf, WEAPONS } from "./kit";
+import { ARMOURS, armourOf, BLADES, COMBAT_DRUGS, GRAV_BELT, MEDIKIT, SOFTSUIT, weaponOf, WEAPONS } from "./kit";
 
 // ---- What there is to carry ----
 
-export type Kind = "guns" | "heavy" | "blades" | "grenades" | "armour" | "other" | "gear";
-export const KIND_NAMES: Readonly<Record<Kind, string>> = { guns: "Guns", heavy: "Heavy weapons", blades: "Blades and clubs", grenades: "Grenades", armour: "Armour and suits", other: "Medikits, drugs, sights, suppressors and grav belts", gear: "Tools, survival gear and sensors" };
+/** Guns by how awkward they are aboard a ship (kit.ts Bulk). */
+export type Kind = "small" | "medium" | "long" | "heavy" | "blades" | "grenades" | "armour" | "other" | "gear";
+export const KIND_NAMES: Readonly<Record<Kind, string>> = { blades: "Melee weapons", small: "Small guns", medium: "Medium guns", long: "Long guns", heavy: "Heavy weapons", grenades: "Grenades", armour: "Armour and suits", other: "Medikits, drugs, sights, suppressors and grav belts", gear: "Tools, survival gear and sensors" };
+export const GUNS: readonly Kind[] = ["small", "medium", "long"], ARMS: readonly Kind[] = ["blades", ...GUNS, "heavy"];
 /** Something sold and carried. `mag`: a magazine for it, what another costs. */
 export interface Thing { id: string; name: string; kind: Kind; tl: number; cost: number; kg: number; stats: string; ban: number; mag?: number }
 /** No Law Level bans it. */
@@ -33,7 +35,7 @@ function banLevel(id: string): number {
   if (id === GRAV_BELT) return NEVER;
   const w = weaponOf(id);
   if (/^(rocket-launcher|frag-grenade)/.test(id)) return 1;
-  if (w.laser || /^[fp]ghp|^plasma/.test(id)) return 2;
+  if (w.laser || /^[fp]ghp|^plasma|^arc-field/.test(id)) return 2;
   if (w.skill === "Heavy Weapons" || w.thrown || /^(gauss-rifle|advanced-combat-rifle)$/.test(id)) return 3;
   if (/^(submachine-gun|assault-rifle|autorifle)$/.test(id)) return 4;
   if (/^stun/.test(id) || w.spec === "blade") return 8;
@@ -48,28 +50,32 @@ const GEAR: Thing[] = ([
   ["portable-airlock", "Portable Airlock", 9, 1000, 8, "For two in vacc suits"],
 ] as const).map(([id, name, tl, cost, kg, stats]) => ({ id, name, kind: "gear" as const, tl, cost, kg, stats, ban: NEVER }));
 /** Everything sold for going out on foot: the Core Rulebook's, and what a ship must carry to keep her licence. */
-export const THINGS: ReadonlyMap<string, Thing> = new Map([...ITEMS, SOFTSUIT].flatMap((i): Thing[] => {
+export const THINGS: ReadonlyMap<string, Thing> = new Map([...ITEMS, SOFTSUIT, ...BLADES].flatMap((i): Thing[] => {
   const w = WEAPONS.get(i.id), kind: Kind | null = ARMOURS.has(i.id) ? "armour" : i.id in MEDIKIT || i.id === LASER_SIGHT || i.id === SUPPRESSOR || i.id === COMBAT_DRUGS || i.id === GRAV_BELT ? "other" : ["toolkit", "survival", "sensor"].includes(i.category) ? "gear"
-    : !w ? null : w.thrown ? "grenades" : w.range === 0 ? "blades" : w.skill === "Heavy Weapons" ? "heavy" : "guns";
+    : !w ? null : w.thrown ? "grenades" : w.range === 0 ? "blades" : w.skill === "Heavy Weapons" ? "heavy" : w.bulk === "hand" ? "small" : w.bulk === "carbine" ? "medium" : "long";
   return kind ? [{ id: i.id, name: i.name, kind, tl: i.tl, cost: i.cost, kg: i.kg ?? 0, stats: i.stats ?? "", ban: kind === "gear" ? NEVER : banLevel(i.id), ...(w?.magazine && w.reload ? { mag: w.reload } : {}) }] : [];
 }).concat(GEAR).map((t) => [t.id, t]));
+/** What a weapon's shots come in: an energy weapon has a power pack, one of its own (Core p128). */
+export const loadName = (weapon: string): string => (weaponOf(weapon).spec === "energy" ? "power pack" : "magazine");
 /** What the locker calls an item, a magazine for one included; and its price. */
 export function lockerItem(id: string): { name: string; cost: number; tl: number; ban: number } | undefined {
   const mag = id.startsWith("mag:"), t = THINGS.get(mag ? id.slice(4) : id);
   // A launcher's magazine is six fragmentation grenades (kit.ts), which are banned before it is.
-  return t && (mag ? t.mag === undefined ? undefined : { name: `${t.name} magazine`, cost: t.mag, tl: t.tl, ban: /launcher/.test(t.id) ? 1 : t.ban } : t);
+  return t && (mag ? t.mag === undefined ? undefined : { name: `${t.name} ${loadName(t.id)}`, cost: t.mag, tl: t.tl, ban: /launcher/.test(t.id) ? 1 : t.ban } : t);
 }
 
 // ---- What somebody owns ----
 
-const BY_NAME = [...THINGS.keys()].flatMap((id) => [id, ...(THINGS.get(id)!.mag !== undefined ? [magOf(id)] : [])]).map((id) => ({ id, name: lockerItem(id)!.name.toLowerCase() })).sort((a, b) => b.name.length - a.name.length);
+/** A thing's plain name in a record: Char-Gen calls a power pack a magazine too, and reads these. */
+const inRecord = (id: string): string => lockerItem(id)!.name.replace(/ power pack$/, " magazine");
+const BY_NAME = [...THINGS.keys()].flatMap((id) => [id, ...(THINGS.get(id)!.mag !== undefined ? [magOf(id)] : [])]).map((id) => ({ id, name: inRecord(id).toLowerCase() })).sort((a, b) => b.name.length - a.name.length);
 /** The thing a line of somebody's record is ("Cutlass (Range Melee, Dmg 3D)"), as crew.ts keeps possessions, by item. */
 export function thingCalled(text: string): string | undefined {
   const plain = text.toLowerCase();
   return BY_NAME.find((x) => plain === x.name || plain.startsWith(`${x.name} (`))?.id;
 }
 /** The line for one in somebody's record. */
-export const recordOf = (id: string): string => { const t = THINGS.get(id); return t?.stats ? `${t.name} (${t.stats})` : lockerItem(id)!.name; };
+export const recordOf = (id: string): string => { const t = THINGS.get(id); return t?.stats ? `${t.name} (${t.stats})` : inRecord(id); };
 /** What somebody owns of use on foot, by item: what they mustered out with and what they have bought. */
 export const owned = (m: Pick<CrewMember, "benefits">): string[] => (m.benefits?.possessions ?? []).flatMap((p) => thingCalled(p) ?? []);
 /** Two counts of things added. */

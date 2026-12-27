@@ -8,15 +8,15 @@ import { cap, esc, plural, signed } from "../shared/text";
 import type { GameState } from "../shared/game";
 import { writeGame } from "../shared/store";
 import type { CrewMember } from "../shared/crew";
-import { armourOf, weaponOf } from "../shared/ground/kit";
-import { fightingWorth } from "../shared/ground/people";
+import { armourOf, weaponOf, type Kit } from "../shared/ground/kit";
+import { fighterOf, fightingWorth } from "../shared/ground/people";
 import { FOES } from "../shared/ground/practice";
 import { beginRaid, cameToNothing, prospect, raidable, raiders, raidNow, raidOver, raidUnderWay, type Prospect } from "../shared/ground/raid";
 import { siteCameToNothing, beginSite, siteGround, siteOver, siteProspect, siteStop, siteUnderWay, type SitePatron, type SiteProspect } from "../shared/ground/siteraid";
 import { scanOffer, siteBand } from "../shared/ground/shipscan";
 import type { RangeBand } from "../shared/distance";
 import { howMany, isMany, sitesHere, type SiteJob } from "../shared/sitejobs";
-import type { Ground } from "../shared/ground/fight";
+import { placeDMs, skillDMs, type Ground } from "../shared/ground/fight";
 import type { Built } from "../shared/ground/places";
 import type { Body } from "../shared/bodies";
 import { withPatron } from "../shared/byid";
@@ -26,9 +26,8 @@ import { powerName } from "../shared/polity";
 import { rng } from "../shared/seeded";
 import type { StarSystem } from "@planethex/gen/system";
 import { probeSpot } from "./planetview";
-import { charDM, currentPhys } from "../shared/injury";
 import { peoplesAt } from "../shared/peoples";
-import { skillOf, untrainedDM } from "../shared/skills";
+import { skillOf, totalDM } from "../shared/skills";
 import { hereOf, systemNow } from "../shared/whereabouts";
 import { page } from "./boardview";
 import { cameThrough } from "./fightview";
@@ -149,15 +148,15 @@ function siteDeck({ p, b, ground }: NonNullable<ReturnType<typeof siteUnderWay>>
 }
 
 /** One raid or another, as the page to choose who goes shows it. */
-interface Going { title: string; /** How far off the ship is, for her sensors. */ band: RangeBand; outdoors: boolean; ready: boolean; airless: boolean; gravity: number; lead: string; aim: string; them: string; loss: string; go: (names: readonly string[]) => Promise<GameState | string>; still: () => boolean; slip: string }
-const basePlan = (p: Prospect): Going => ({ ...p, band: "Adjacent", outdoors: true, title: `Raid the corsair base on ${p.base.name}`, aim: AIM, slip: "Slip off the ship",
+interface Going { title: string; /** How far off the ship is, for her sensors. */ band: RangeBand; outdoors: boolean; /** Fought in the corridors of a station or a ship. */ aboard: boolean; ready: boolean; airless: boolean; gravity: number; lead: string; aim: string; them: string; loss: string; go: (names: readonly string[]) => Promise<GameState | string>; still: () => boolean; slip: string }
+const basePlan = (p: Prospect): Going => ({ ...p, band: "Adjacent", outdoors: true, aboard: false, title: `Raid the corsair base on ${p.base.name}`, aim: AIM, slip: "Slip off the ship",
   lead: p.ready ? "They know us for an enemy, and they are ready: there is no slipping off the ship." : "They take us for a customer. We can slip off the ship and be on them before they know it: most of them will be unarmed, or asleep.",
   them: `Perhaps ${Math.max(3, p.n - 2)} to ${p.n + 2} corsairs, mostly trained, a few of them veterans, with ${FOES.pirates.text}. Their ships come 1D hours after the alarm.`,
   loss: "Whoever doesn't get back is lost, unless we take the base. Won or lost, the corsairs won't forget it.",
   go: (names) => beginRaid(S.game!, S.crew, p, names, peoplesAt(S.universe!, hereOf(S.universe!, S.game!))), still: () => !!S.game && !!raidable(S.game) });
 const sitePlan = (q: SiteProspect, bodies: readonly Body[]): Going => {
-  const s = q.p.mission.site, id = q.p.id;
-  return { ...q, band: siteBand(S.game!, s), outdoors: s.from !== "orbit", title: cap(s.name), aim: siteAim(s, siteGround(s, q)), slip: "Slip in",
+  const s = q.p.mission.site, id = q.p.id, ground = siteGround(s, q);
+  return { ...q, band: siteBand(S.game!, s), outdoors: s.from !== "orbit", aboard: ground.field.aboard, title: cap(s.name), aim: siteAim(s, ground), slip: "Slip in",
     lead: q.ready ? "They have seen us here before, and they are ready for us: there is no slipping in." : `Nobody expects us. We can slip in and be ${s.does === "take" ? "on them" : "out again"} before they know it.`,
     them: `${cap(howMany(q.n))} ${s.them}, ${["untrained", "few of them trained", "mostly trained", "veterans", "the best there are"][s.skill + 1]}, with ${FOES[s.foe].text}.`,
     loss: `Whoever doesn't get back is lost, unless nobody is left to stop us.${s.crime ? ` It is a crime${s.enemy ? ` to ${powerName(s.enemy)}` : ""}: once the alarm is given it is reported, and worse for anyone hurt or killed.` : ""}`,
@@ -170,16 +169,16 @@ function choose(p: Going): void {
   const g = S.game!, { title } = p, { sheet, strip, side } = page(title);
   side.innerHTML = groundHelp();
   strip.innerHTML = `<p class="m">Whatever happens to them out there is real: wounds, and deaths. The game waits while it is fought.</p>`;
-  const people = [...raiders(g, S.crew, null, false).fit].sort((x, y) => fightingWorth(y) - fightingWorth(x)), stealth = (m: CrewMember) => { const l = skillOf(m, "Stealth"); return (l >= 0 ? l : untrainedDM(m)) + charDM(currentPhys(m).DEX); };
+  const people = [...raiders(g, S.crew, null, false).fit].sort((x, y) => fightingWorth(y) - fightingWorth(x)), stealth = (m: CrewMember, k: Kit) => { const f = fighterOf(m, 0, 0, k); return totalDM([...skillDMs(f, "Stealth"), ...placeDMs(p, f, true)]); };
   if (!choosing!.going) {
     // The best fighters who can go out there, somebody left aboard.
-    const fitted = raiders(g, S.crew, null, p.airless).kits, suited = p.airless ? people.filter((m) => armourOf(fitted.get(m)?.armour)?.sealed) : people;
+    const fitted = raiders(g, S.crew, null, p.airless, p.aboard).kits, suited = p.airless ? people.filter((m) => armourOf(fitted.get(m)?.armour)?.sealed) : people;
     const trained = suited.filter((m) => skillOf(m, "Gun Combat") >= 0 || skillOf(m, "Melee") >= 0);
     choosing!.going = new Set((trained.length ? trained : suited).slice(0, Math.min(PARTY, S.crew.filter((m) => !m.dead && !m.away).length - 1)).map((m) => m.name));
   }
   const draw = () => {
-    const { going, kits, why } = raiders(g, S.crew, [...choosing!.going!], p.airless);
-    const carrying = (m: CrewMember) => { const k = kits.get(m); return `Stealth DM${signed(stealth(m))}${k ? `. ${[...k.arms.map((x) => weaponOf(x.weapon).name), armourOf(k.armour)?.name ?? "no armour", ...(k.belt ? ["grav belt"] : [])].join(", ")}` : ""}`; };
+    const { going, kits, why } = raiders(g, S.crew, [...choosing!.going!], p.airless, p.aboard);
+    const carrying = (m: CrewMember) => { const k = kits.get(m); return `Stealth DM${signed(stealth(m, k ?? { arms: [], spare: {}, grenades: {} }))}${k ? `. ${[...k.arms.map((x) => weaponOf(x.weapon).name), armourOf(k.armour)?.name ?? "no armour", ...(k.belt ? ["grav belt"] : [])].join(", ")}` : ""}`; };
     sheet.innerHTML = `<h3 class="top">${esc(title)}</h3>
       <p>${esc(p.lead)}</p>
       <p>${esc(p.aim)}</p>

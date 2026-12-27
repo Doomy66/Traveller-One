@@ -5,11 +5,11 @@ import { cr, signed, esc, errText, possessive, plural, cap } from "../shared/tex
 import { appFiles } from "../shared/appfiles";
 import type { GameState } from "../shared/game";
 import { termsDue, ageNow, defaultPlan, ageingRolls, ownAnagathics, ANAGATHICS_CR, termEnds, termsOf, aimOptions, TERM_DAYS, termPension, SKILL_CHOICES, skillLevel, CAREER_CHOICES, tablesFor, LOSE_ORDERS, DOSES_A_TERM, DOSE_CR, aimedPlan, type TermPlan, type AnagathicsPay } from "../shared/ageing";
-import { shareCount, shipEquity, statScore, postStat, standardRoles, rolesText, skillChips, skillStatOf, aboardText, type CrewMember } from "../shared/crew";
+import { bestStat, shareCount, shipEquity, statScore, postStat, standardRoles, rolesText, skillChips, skillStatOf, aboardText, type CrewMember, type SkillChip } from "../shared/crew";
 import { S } from "./session";
 import { memberKey, sharesLeft, SHARE_CR, holdingOf, ownCash, worth } from "../shared/funds";
 import { readSettings } from "../shared/settings";
-import { augmentedSkill, bookStats, canAct, outCold } from "../shared/skills";
+import { augmentedSkill, bookStats, canAct, outCold, type Stat } from "../shared/skills";
 import { show, showMessage } from "./shell";
 import { portraitOf } from "./portrait";
 import { saveCharacter, editInCharGen } from "./chargen";
@@ -68,18 +68,18 @@ function holdingText(g: GameState, m: CrewMember): string {
     h.shares ? `${plural(h.shares, "ship share")}` : ""].filter(Boolean).join("; ");
 }
 
+/** What hovering a skill shows: the characteristic paired with it, its score (and what `boost` adds to it, battle dress say, already in `m.dm`) and DM, and the two together. `stats`, where only some will do. */
+export function skillTip(m: CrewMember, c: SkillChip, postId: string, boost?: Partial<Record<string, number>>, stats?: readonly Stat[]): string {
+  const own = stats && bestStat(m, stats), ss = own ? { stat: own } : skillStatOf(m, c.name, c.spec, c.post, postId), st = ss?.stat;
+  if (!st) return /^Jack/.test(c.name) ? "Never rolled on its own: it softens the penalty for untrained checks" : "No usual characteristic: the check decides";
+  const imp = c.level >= 0 && augmentedSkill(m as CrewMember) === c.name ? 1 : 0, score = statScore(m, st), d = m.dm[st] ?? 0, sum = c.level + d + imp;
+  return `${st}${score !== null ? ` ${score}` : ""}${boost?.[st] ? ` +${boost[st]}` : ""}, DM ${signed(d)}: ${c.text.replace(/ -?\d+$/, "")}${imp ? ", Skill Augmentation +1" : ""} ${signed(sum)} in all${ss && "fallback" in ss ? " (the role's characteristic: the book gives the skill none)" : ""}`;
+}
 /** Skills as chips, the post's own first and marked, with the characteristic DM that goes with them. */
 export function skillsHtml(m: CrewMember, postId: string): string {
   const stat = postStat(m, postId);
-  // Hovering a skill shows the characteristic paired with it, its score and DM, and the two together.
-  const tip = (c: ReturnType<typeof skillChips>[number]) => {
-    const ss = skillStatOf(m, c.name, c.spec, c.post, postId), st = ss?.stat;
-    if (!st) return /^Jack/.test(c.name) ? "Never rolled on its own: it softens the penalty for untrained checks" : "No usual characteristic: the check decides";
-    const imp = c.level >= 0 && augmentedSkill(m as CrewMember) === c.name ? 1 : 0, score = statScore(m, st), d = m.dm[st] ?? 0, sum = c.level + d + imp;
-    return `${st}${score !== null ? ` ${score}` : ""}, DM ${signed(d)}: ${c.text.replace(/ -?\d+$/, "")}${imp ? ", Skill Augmentation +1" : ""} ${signed(sum)} in all${ss!.fallback ? " (the role's characteristic: the book gives the skill none)" : ""}`;
-  };
   return `<p class="chips">${skillChips(m, postId).map((c) =>
-    `<span class="chip${c.post ? " post" : ""}" title="${esc(tip(c))}">${esc(c.text)}${c.post && stat ? ` <span class="dm">${stat}</span>` : ""}</span>`).join("")}</p>`;
+    `<span class="chip${c.post ? " post" : ""}" title="${esc(skillTip(m, c, postId))}">${esc(c.text)}${c.post && stat ? ` <span class="dm">${stat}</span>` : ""}</span>`).join("")}</p>`;
 }
 
 /** A crew member's record; the skills highlighted are those of the role they were picked in (else their main one). */

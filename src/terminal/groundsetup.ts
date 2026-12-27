@@ -74,7 +74,7 @@ export async function startGround(shown: () => void): Promise<void> {
   const where = ground(), { going } = goers();
   if (!where.place || !going.length || S.game?.ship.combat) return;
   // As they are fitted out now, or what they would have from an armoury of a ton.
-  const had = issue(S.game?.ship.locker, S.crew, SHIP.tl, armouryTons(), going).of;
+  const had = issue(S.game?.ship.locker, S.crew, SHIP.tl, armouryTons(), going, false, where.place.field.aboard).of;
   const pretend = pick.arms === "armoury" && !armouryTons(), o = objectivesOf(where.place).find((x) => x.id === pick.objective)!;
   try {
     const g = await practice({ place: where.place, objective: pick.objective, foe: pick.foe, strength: pick.strength, count: pick.count, ours: going, armoury: pretend ? 1 : 0, ...(pretend ? {} : { kits: going.map((m) => had.get(m)!.kit) }), tl: SHIP.tl, seed: Date.now() % 1_000_000 });

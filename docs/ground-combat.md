@@ -9,7 +9,7 @@ What the user asked for:
 
 - Floor plans from the ship designer. Characters from the character generator, with their equipment kept properly.
 - Enemies from the character generator too, with the brains to fight, stay alive and go after an objective.
-- The books' combat rules as written, with as few house rules as possible. Only the core book's kit for now.
+- The books' combat rules as written, with as few house rules as possible. The core book's kit, and six advanced blades from the Central Supply Catalogue.
 - Fog of war for both sides.
 - For boarding: a full replacement for the quick rule, but optional.
 - Test on a floor plan that suits. The user will mend faulty plans later.
@@ -50,6 +50,8 @@ Core Rulebook 2022 unless said.
   DM+2. Grappling (p78).
 - **Damage (p77).** Dice + Effect, less armour. END first, then STR or DEX. One of those at 0 is unconscious, all three
   dead. An Effect of 6+ always does at least a point.
+- **Advanced blades (Central Supply Catalogue pp131-136).** The user's, 27 December 2026. Arc-field weapon, monofilament axe, monoblade, static axe and blade (TL12) and
+  chaindrive sword. Their AP counts. A Smasher can't be parried, nor an arc-field by anything of a lower Tech Level. Enemies don't carry them yet.
 - **Weapon traits (p79).** AP, Auto (burst and full auto), Blast, Bulky, Scope, Smart, Stun, Zero-G, Radiation.
 - **Hiding (pp77-78, 84).** Cover adds to Protection when you are out of sight. Recon against Stealth to spot somebody
   who is hiding.
@@ -57,6 +59,8 @@ Core Rulebook 2022 unless said.
 - **First aid and coming round (pp82-83).** First aid within a minute, once for each injury: hurt again, they can have it again. An END check each minute to wake.
 - **The place (pp80-82).** High, low and zero gravity, vacuum, heat and cold, radiation, running out of air.
 - **Weight (p98).** STR + END + Athletics in kilograms, worn armour at a quarter. Over it, DM-2.
+- **Battle dress (p100).** STR and DEX +4, or STR +6 at TL14, for every check, blow, load and bulky weapon, and who goes first, but not for wounds,
+  which come off their own. Whatever they fire has the Scope trait. It weighs its wearer nothing.
 - **Ships' doors (p162).** Iris valves are airtight and cabin doors are not. The checks to open each kind of lock.
   Gravity off, tranq gas and venting the air, for whoever holds the bridge.
 - **Aboard ship (High Guard pp130-133).** Cutting or blowing a way in, with each door's Resilience. Carbines at DM-1,
@@ -97,7 +101,7 @@ Core Rulebook 2022 unless said.
     and spares are counted.
 17. **What a ship's locker starts with.** The Central Supply Catalogue (p10) lists what her licence calls for, and gives her other kit worth a
     thousandth of her price. The choice of that kit is ours, from what High Guard (p3) says lockers hold: a cutlass each, pistols and shotguns with spare
-    magazines, laser pistols for those who shoot them better, cloth armour, a little survival gear, then the best vacc suits it runs to. It
+    magazines, laser pistols for those who shoot them better, stunners for those with no gun skill (the user's, 27 December 2026), cloth armour, a little survival gear, then the best vacc suits it runs to. It
     is stocked once in a game, old or new, and goes with the crew when they change ships.
 18. **Whose kit it is.** The ship buys for her locker from her account. One of the crew buys with their own cash and keeps what they buy. It goes with them
     if they leave, and into the locker if they die. That goes for what they mustered out with too.
@@ -147,6 +151,10 @@ Core Rulebook 2022 unless said.
     The books have no table, but their forces are near the top of what their polity makes: High Guard's Imperial warships are TL14 and 15 and its scout ships TL12 to 14, and the Glorious Empire's shock troops TL14. Core p259 sells navy-surplus weapons at naval bases, and the Field Catalogue (p65) puts what mercenaries can commonly get at TL12.
     Average and highest, mostly from the Traveller Wiki: the Imperium and the Hive Federation 12 and 15, the Solomani 11 and 15, the Zhodani 10 and 15, the Aslan Hierate 10 and 14, the Darrians 12 and 16, the Sword Worlds 11 and 12. Any other polity's are both the best of its systems, and an independent world's its own. src/shared/ground/permits.ts.
 42. **Encumbrance** is a setting (the user's, 26 December 2026): by the book (Core p98, the default), twice as much before it counts, or ignored. It is the same for both sides.
+43. **Kit nobody was given by hand** (the user's, 27 December 2026) goes to the marines first, then gunners with Gun Combat, then the others, the best fighters of each first and the badly hurt last.
+    Guns are chosen by where the fight is: aboard a ship or a station by High Guard's DMs for its corridors, in the open by reach, with the gun in hand. Heavy weapons are never shared out, and melee weapons only to those with the skill. Somebody with no gun skill is given a stunner, or no gun at all.
+    Everybody going with Medic 1 or better has a medikit while they last, the best medics first; if nobody going is that good, the best medic there is has one.
+    Battle dress is worn aboard ships too, by whoever is trained for it (the share-out gives it to nobody else, though the player can): its DEX makes up for the DM-1 it costs over combat armour there, and it protects better.
 
 An armoury holds a cutlass, a club, a snub pistol, a laser pistol (a stunner below its Tech Level), and cloth armour (a jack
 below that). Each marine aboard can have a gauss rifle too, or an accelerator rifle below TL12 (High Guard p58). A ton of it serves 25 of the
@@ -280,7 +288,7 @@ whole party is nearly always seen on the field.
   What they mustered out with stays in their record as it was, so nothing is lost. The locker counts what the ship has,
   and each of the crew keeps only a list of what they go out with. Whoever leaves or dies leaves the ship's things behind.
   Buying goes by the world's Tech Level and its Law Level's bans (p256), and selling is at half price (p97). Nothing is free or
-  unlimited except an armoury's basic arms. The Kit page marks the ship's own kit in use with a rocket.
+  unlimited except an armoury's basic arms. The Kit page shows the ship's own kit in use in a gold colour.
 - **Wounds and deaths** are the crew's real ones, healed as they are now.
 
 ## Stages

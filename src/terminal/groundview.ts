@@ -28,6 +28,8 @@ import { mixedUnit } from "../shared/seeded";
 import { S } from "./session";
 import { rollText } from "./combatview";
 import { actButton, onButton, typing, writeLive } from "./html";
+import { loadName } from "../shared/ground/things";
+import { kitIcons } from "./kiticons";
 
 interface View {
   g: Ground; title: string; aim: string;
@@ -437,6 +439,8 @@ function quietPanel(): void {
 /** What the ship's sensors go on telling us, under what we are there for. */
 const scanNote = (): string => { const x = V!.g.s.scan; return x || V!.known.size < V!.g.field.squares.length ? `<p class="m">${esc([x ? scanText(x) : "", x?.cameras || x?.plan === "all" ? "" : "The rest of the plan fills in as our people see it: go up to a door, or just past it, to look beyond."].filter(Boolean).join(" "))}</p>` : ""; };
 
+/** One of somebody's own characteristics as it stands, and what battle dress adds: "8 +6". */
+const statText = (f: Fighter, k: "STR" | "DEX" | "END", of = ""): string => { const n = Math.max(0, physNow(f)[k]), b = k === "END" ? 0 : armourOf(f.kit.armour)?.boost?.[k]; return `${n}${of}${b ? `${of ? "," : ""} +${b}` : ""}`; };
 function condition(f: Fighter): string {
   return f.down === "dead" ? "Dead" : f.down === "out" ? "Unconscious" : f.down === "gone" ? "Got away" : f.down === "yielded" ? "Taken" : [f.stunned ? `Stunned, ${plural(f.stunned, "round")}` : "", f.stance === "standing" ? "" : f.stance === "prone" ? "Prone" : "Crouched", f.hidden ? "Hidden" : "", f.grip ? "Grappling" : "", f.spinning ? "Spinning" : "", f.fatigued ? "Fatigued" : "", f.shaken === "routed" ? "Panicking" : f.shaken ? "Shaken" : "", f.team === 1 && V!.g.s.calm?.asleep.includes(f.id) ? "Asleep" : unaware(V!.g.s, f) ? "Hasn't noticed" : ""].filter(Boolean).join(", ");
 }
@@ -460,8 +464,8 @@ function panels(): void {
   const team = (t: 0 | 1) => s.fighters.filter((x) => x.team === t);
   // Everybody we can see, in the order they act (Core p73); once it is over, everybody we ever saw.
   const there = turnOrder(s).filter((x) => x.team === 0 || (s.over !== undefined ? s.known[0][x.id] : s.known[0][x.id]?.now)), ours = `<h3>Turn order</h3><ul class="ground-team">${there.map((x) => {
-    const p = physNow(x), c = condition(x), has = x.team === 0 ? `STR ${Math.max(0, p.STR)} DEX ${Math.max(0, p.DEX)} END ${p.END}` : inHand(x).id === "unarmed" ? "Nothing in hand" : esc(inHand(x).name), acted = !x.down && s.over === undefined && !unaware(s, x) && hasActed(s, x);
-    return `<li class="${x.team ? "them" : ""}${x.down ? " gone" : acted ? " acted" : ""}${x.id === s.now ? " on" : ""}" title="Initiative ${signed(initiative(s, x))}${acted ? ", acted this round" : ""}"><b class="mark">${badge(x)}</b>${deep && bandOf(x) ? `<i class="band" style="background:${bandOf(x)}" title="The colour they wear"></i>` : ""} ${esc(x.name)} <span class="m">${has}${c ? ` · ${c}` : ""}</span></li>`; }).join("")}</ul>`;
+    const c = condition(x), has = x.team === 0 ? `STR ${statText(x, "STR")} DEX ${statText(x, "DEX")} END ${statText(x, "END")}` : inHand(x).id === "unarmed" ? "Nothing in hand" : esc(inHand(x).name), acted = !x.down && s.over === undefined && !unaware(s, x) && hasActed(s, x);
+    return `<li class="${x.team ? "them" : ""}${x.down ? " gone" : acted ? " acted" : ""}${x.id === s.now ? " on" : ""}" title="Initiative ${signed(initiative(s, x))}${acted ? ", acted this round" : ""}"><b class="mark">${badge(x)}</b>${deep && bandOf(x) ? `<i class="band" style="background:${bandOf(x)}" title="The colour they wear"></i>` : ""} ${esc(x.name)}${x.team === 0 ? ` ${kitIcons(x.kit)}` : ""} <span class="m">${has}${c ? ` · ${c}` : ""}</span></li>`; }).join("")}</ul>`;
   if (s.quiet && s.over === undefined) { quietPanel(); return; }
   const foot = `<div class="ground-foot">${actButton({ label: V.auto ? "Give the orders" : "Leave them to it", data: `data-gr="auto"`, title: V.auto ? "Take the crew's turns yourself again" : "Our side fights for itself until you take over again" }, true)} ${V.auto ? `${actButton({ label: "Skip to the end", data: `data-gr="skip"`, title: "The rest of it worked out at once, both sides fighting for themselves" }, true)} ` : ""}${V.real ? actButton({ label: V.real.off.label, data: `data-gr="off"` }, true) : actButton({ label: "End the practice", data: `data-gr="leave"` }, true)}</div>`;
   const head = `<h2>Sensors</h2><h3>${esc(V.title)}</h3><p class="note">${esc(V.aim)}</p>${s.over === undefined ? scanNote() : ""}`;
@@ -493,7 +497,7 @@ function panels(): void {
       }
       if (close) { const x = blowWith(f), dm = blowDMs(g, f, x, t); b(`Strike ${odds(dm)}`, "strike", no, `${x.name}. ${working(dm)}`); b("Grapple", "grapple|hold", no, "Opposed Melee (unarmed): hold them, then choose what to do with it"); }
     }
-    if (gun && w.magazine) b(`Reload (${f.kit.spare[w.id] ?? 0} spare)`, "reload", few ?? (gun.shots >= w.magazine ? "It's full" : (f.kit.spare[w.id] ?? 0) ? null : "No more magazines"));
+    if (gun && w.magazine) b(`Reload (${f.kit.spare[w.id] ?? 0} spare)`, "reload", few ?? (gun.shots >= w.magazine ? "It's full" : (f.kit.spare[w.id] ?? 0) ? null : `No more ${loadName(w.id)}s`));
     for (const [id, n] of Object.entries(f.kit.grenades)) if (n) b(`${V.throwing === id ? "Throw it: click where" : weaponOf(id).name} (${n})`, `throw|${id}`, f.big && f.small ? null : "It takes a Significant and a Minor Action", "Everyone within 9 metres in sight of it");
     for (const x of s.fighters) if (x.team === 1 && x.stunned && !x.down && s.known[0][x.id]?.now && beside(g.field, s, f.at, x.at)) b(`Take ${x.name} prisoner`, `bind|${x.id}`, no, "Stunned: disarmed and tied up, out of the fight");
     for (const x of doors) b(s.open[x.id] ? "Shut the door" : "Open the door", `door|${x.id}`, few);
@@ -513,7 +517,7 @@ function panels(): void {
   writeLive(side, `${head}<p class="world"><b>${badge(f)} ${esc(f.name)}</b> <span class="m">Round ${s.round}</span></p>
     ${s.calm ? `<p class="note">The others haven't noticed. ${s.calm.radio ? "Whoever has can tell them all by radio" : "Whoever has can shout to those within thirty metres"}, given a turn; held in a grapple they can't. ${w.range && !hushed(gun) ? "A shot from this gun would tell everyone." : "Keep it quiet: only those close by would hear."}</p>` : ""}
     <p class="ground-left">${f.big ? `<b>1 Significant Action</b> and ${plural(f.small, "Minor Action")}` : `<b>${plural(f.small, "Minor Action")}</b>`}${f.stride >= 1.5 ? `, ${f.stride.toFixed(1)} m left to walk` : ""}</p>
-    <dl><dt>STR, DEX, END</dt><dd>${(["STR", "DEX", "END"] as const).map((k) => `${Math.max(0, p[k])}${p[k] < f.chars[k] ? ` of ${f.chars[k]}` : ""}`).join(", ")}</dd><dt>Armour</dt><dd>${a ? `${esc(a.name)} (+${a.protection})` : "None"}</dd>
+    <dl><dt>STR, DEX, END</dt><dd>${(["STR", "DEX", "END"] as const).map((k) => statText(f, k, p[k] < f.chars[k] ? ` of ${f.chars[k]}` : "")).join(", ")}</dd><dt>Armour</dt><dd>${a ? `${esc(a.name)} (+${a.protection})` : "None"}</dd>
       ${cond ? `<dt>Now</dt><dd>${cond}</dd>` : ""}${f.tired ? `<dt>Reactions</dt><dd>DM${signed(-f.tired)} this turn</dd>` : ""}</dl>
     <label class="row">In hand <select data-gr-pick="arm">${f.kit.arms.map((c, i) => { const x = weaponOf(c.weapon); return `<option value="${i}"${i === f.hand ? " selected" : ""}>${esc(x.name)}${x.magazine ? `, ${c.shots} of ${x.magazine}` : ""}</option>`; }).join("")}<option value="-1"${f.hand < 0 ? " selected" : ""}>Bare hands</option></select></label>
     <label class="row">Shot at <select data-gr-pick="nerve">${NERVES.map(([v, l]) => `<option value="${v}"${v === f.nerve ? " selected" : ""}>${l}</option>`).join("")}</select></label>

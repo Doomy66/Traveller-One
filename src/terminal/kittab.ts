@@ -1,24 +1,32 @@
 /** Admin's Kit tab: what each of the crew goes out with on foot, the ship's locker, and buying and selling for it (shared/ground/locker.ts). */
 import { ownCash } from "../shared/funds";
-import { skillChips, type CrewMember, type Outfit } from "../shared/crew";
+import { bestStat, skillChips, skillStatOf, type CrewMember, type Outfit, type SkillChip } from "../shared/crew";
 import type { GameState } from "../shared/game";
-import { armouryTons, bannedAt, buyKit, importedAt, buyOwn, issue, served, outfitOf, priceAt, saleAt, sellKit, sellOwn, shopAt, type Issue, type Issued, type Source } from "../shared/ground/locker";
-import { counted, KIND_NAMES, LASER_SIGHT, listed, lockerItem, magOf, owned, SUPPRESSOR, suppressible, THINGS, type Kind, type Thing } from "../shared/ground/things";
-import { ARMOURY_CREW_A_TON, ARMOURY_MARINES_A_TON, armoury, armouryStock, armourOf, canCarry, COMBAT_DRUGS, diceText, GRAV_BELT, MEDIKIT, weaponOf, weightOf, type Kit } from "../shared/ground/kit";
-import { skillWith, wears } from "../shared/ground/people";
+import { armouryTons, bannedAt, buyKit, carried, givable, loserOf, importedAt, buyOwn, issue, served, outfitOf, priceAt, saleAt, sellKit, sellOwn, shopAt, withOne, type Issue, type Issued, type Source } from "../shared/ground/locker";
+import { ARMS, counted, GUNS, KIND_NAMES, LASER_SIGHT, listed, loadName, lockerItem, magOf, owned, SUPPRESSOR, suppressible, THINGS, type Kind, type Thing } from "../shared/ground/things";
+import { ABOARD_DM, ARMOURY_CREW_A_TON, ARMOURY_MARINES_A_TON, armoury, armouryStock, armourOf, bulkDM, canCarry, COMBAT_DRUGS, diceText, GRAV_BELT, inArmour, MEDIKIT, suitDM, weaponOf, weightOf, type Kit } from "../shared/ground/kit";
+import { SECTIONS, sectionOf, skillWith, usedWith, wears } from "../shared/ground/people";
+import { statsAfoot } from "../shared/ground/fight";
 import { writeCrew } from "../shared/crewstore";
-import { currentPhys, physOf } from "../shared/injury";
+import { charDM, currentPhys, physOf } from "../shared/injury";
 import { SHIP } from "../shared/ship";
-import { cr, esc, signed } from "../shared/text";
+import { andList, cr, esc, signed } from "../shared/text";
 import type { World } from "../shared/universe";
+import { skillTip } from "./crewside";
 import { actButton } from "./html";
-import { skillOf } from "../shared/skills";
+import { kitIcons } from "./kiticons";
+import { skillOf, totalDM } from "../shared/skills";
 import { S } from "./session";
 import { show, written } from "./shell";
 
 /** Whose kit is open beside the page, by name; and which kinds of goods are folded out. */
 let who = "";
-const open = new Set<Kind>(["guns"]);
+const open = new Set<Kind>(GUNS);
+/** The table's sections of the crew folded away, by name. */
+const shut = new Set<string>();
+/** Which sort of fight the page shows them fitted out for: guns are chosen by where it is (locker.ts issue). */
+let forShips = false;
+const issued = (g: GameState, crew: readonly CrewMember[] = S.crew, tons = armouryTons()): Issue => issue(g.ship.locker, crew, SHIP.tl, tons, undefined, false, forShips);
 /** Only what can be bought or is aboard. */
 let handy = true;
 /** Who is buying: "" for the ship, for her locker, or one of the crew by name, for themselves. */
@@ -33,16 +41,27 @@ const kg = (n: number): string => `${Math.round(n * 10) / 10} kg`;
 /** "3D−3, 10 m, Auto 2" */
 export function weaponText(id: string): string {
   const w = weaponOf(id), t = w.traits;
-  return [w.damage ? diceText(w.damage) : "no damage", w.range ? `${w.range} m` : "close", t.auto ? `Auto ${t.auto}` : "", t.ap ? `AP ${t.ap}` : "", t.blast ? `Blast ${t.blast}` : "", t.stun ? "Stun" : "", t.zeroG ? "Zero-G" : "", t.scope ? "Scope" : "", t.veryBulky ? "Very Bulky" : t.bulky ? "Bulky" : ""].filter(Boolean).join(", ");
+  return [w.damage ? diceText(w.damage) : "no damage", w.range ? `${w.range} m` : "close", t.auto ? `Auto ${t.auto}` : "", t.ap ? `AP ${t.ap}` : "", t.blast ? `Blast ${t.blast}` : "", t.stun ? "Stun" : "", t.zeroG ? "Zero-G" : "", t.parriedBy ? t.parriedBy === Infinity ? "can't be parried" : `can't be parried below TL${t.parriedBy}` : "", t.scope ? "Scope" : "", t.veryBulky ? "Very Bulky (STR 12)" : t.bulky ? "Bulky (STR 9)" : ""].filter(Boolean).join(", ");
 }
-const armourText = (id: string): string => { const a = armourOf(id)!; return `Protection ${a.protection}${a.vsLaser !== undefined ? ` (${a.vsLaser} against lasers)` : ""}${a.needs !== undefined ? `, needs Vacc Suit ${a.needs}` : ""}`; };
+const armourText = (id: string): string => { const a = armourOf(id)!; return `Protection ${a.protection}${a.vsLaser !== undefined ? ` (${a.vsLaser} against lasers)` : ""}${a.boost ? `, STR +${a.boost.STR}, DEX +${a.boost.DEX}` : ""}${a.needs !== undefined ? `, needs Vacc Suit ${a.needs}` : ""}`; };
 const thingText = (t: Thing): string => (t.kind === "gear" ? t.stats : t.kind === "armour" ? armourText(t.id) : t.kind === "other" ? (t.id in MEDIKIT ? `First aid DM${signed(MEDIKIT[t.id]!)}` : t.id === GRAV_BELT ? "Flies: 100 km/h in a fight, for four hours. Out of doors only; needs Flyer (grav)" : t.id === COMBAT_DRUGS ? "Initiative DM+4, a free Reaction, 2 off all damage, for ten minutes" : "DM+1 to aimed shots under 50 m") : weaponText(t.id));
 /** The skills a fight on foot asks for, shown before the rest. */
 const AFOOT = ["Gun Combat", "Melee", "Heavy Weapons", "Athletics", "Vacc Suit", "Medic", "Stealth", "Recon", "Tactics", "Leadership", "Explosives", "Flyer"];
-/** STR, DEX and END as they are now, and every skill, those of use on foot first. */
-function skillsHtml(m: CrewMember): string {
-  const p = currentPhys(m), chips = skillChips(m, m.post), on = chips.filter((c) => AFOOT.includes(c.name)).sort((a, b) => AFOOT.indexOf(a.name) - AFOOT.indexOf(b.name)), rest = chips.filter((c) => !AFOOT.includes(c.name));
-  return `<p class="m">STR ${p.STR}, DEX ${p.DEX}, END ${p.END}${on.length ? "" : ". No skill of use on foot"}</p><p class="chips">${[...on, ...rest].map((c, i) => `<span class="chip${i < on.length ? " post" : ""}">${esc(c.text)}</span>`).join("")}</p>`;
+/** STR, DEX and END as they are now and what they wear adds, and every skill, those of use on foot first with their stat DM, as the crew tab has them (the user's, 27 December 2026). */
+function skillsHtml(m: CrewMember, armour: string | undefined): string {
+  const p = currentPhys(m), worn = inArmour(p, armour), boost = armourOf(armour)?.boost, inIt: CrewMember = { ...m, dm: { ...m.dm, ...(boost ? { STR: charDM(worn.STR), DEX: charDM(worn.DEX) } : {}) } };
+  const chips = skillChips(m, m.post), on = chips.filter((c) => AFOOT.includes(c.name)).sort((a, b) => AFOOT.indexOf(a.name) - AFOOT.indexOf(b.name)), rest = chips.filter((c) => !AFOOT.includes(c.name));
+  const statOf = (c: SkillChip) => { const only = statsAfoot(c.name, c.spec), st = only ? bestStat(inIt, only) : skillStatOf(inIt, c.name, c.spec, false, "")?.stat, dm = st ? inIt.dm[st] ?? 0 : 0; return dm ? ` <span class="dm">${st} ${signed(dm)}</span>` : ""; };
+  return `<p class="m">STR ${p.STR}${boost ? ` +${boost.STR}` : ""}, DEX ${p.DEX}${boost ? ` +${boost.DEX}` : ""}, END ${p.END}${on.length ? "" : ". No skill of use on foot"}</p><p class="chips">${[...on, ...rest].map((c, i) => `<span class="chip${i < on.length ? " post" : ""}" title="${esc(skillTip(inIt, c, "", boost, statsAfoot(c.name, c.spec)))}">${esc(c.text)}${i < on.length ? statOf(c) : ""}</span>`).join("")}</p>`;
+}
+/** Their level with a weapon or a medikit and their stat DM in what they wear, as the crew tab writes them: "2", "DEX +3". */
+function levelWith(m: CrewMember, id: string, armour: string | undefined): { level: string; stat: string; tip: string } {
+  const dms = usedWith(m, id, armour), [skill, stat] = dms, implant = dms[2], has = id in MEDIKIT ? skillOf(m, "Medic") : skillWith(m, id), boost = armourOf(armour)?.boost?.[stat!.label as "STR" | "DEX"];
+  return { level: has < 0 ? "untrained" : String(has), stat: stat!.dm ? `${stat!.label} ${signed(stat!.dm)}` : "", tip: `${skill!.label} ${signed(skill!.dm)}, ${stat!.label} ${signed(stat!.dm)}${boost ? ` with +${boost} from ${lockerItem(armour!)?.name}` : ""}${implant ? `, ${implant.label} ${signed(implant.dm)}` : ""}: ${signed(totalDM(dms))} in all` };
+}
+function withDM(m: CrewMember, id: string, armour: string | undefined): string {
+  const x = levelWith(m, id, armour);
+  return `<span title="${esc(x.tip)}">${x.level}${x.stat ? ` <span class="m stat">${x.stat}</span>` : ""}</span>`;
 }
 /** How somebody is with a thing: the skill it is used with, or null if it asks for none. */
 function skillFor(m: CrewMember, id: string): { name: string; level: number; short: boolean } | null {
@@ -55,11 +74,35 @@ function skillFor(m: CrewMember, id: string): { name: string; level: number; sho
   const w = weaponOf(id);
   return of(w.skill, w.spec || undefined);
 }
-/** The shop's Skill column: how somebody is with a thing, red if not trained enough, and the skill's name. */
-function skillCell(m: CrewMember, id: string): string {
-  const s = skillFor(m, id);
-  return s ? `<span class="lv${s.short ? " bad" : ""}"${s.short ? ` title="${esc(m.name)} isn't trained enough for it"` : ""}>${signed(s.level)}</span> <span class="m">${esc(s.name)}</span>` : "";
+const WEIGHT = `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.6 5a2.9 2.9 0 1 1 4.8 0H13l1.6 9.5H1.4L3 5zM8 2a1.4 1.4 0 1 0 0 2.8A1.4 1.4 0 0 0 8 2z"/></svg>`;
+/** A red weight with the DM something costs them, and why, to point at. */
+const weight = (label: string, dm: number, why: string): string => ` <span class="bulk" role="img" aria-label="${label}, DM${signed(dm)}" title="${why}">${WEIGHT}${signed(dm)}</span>`;
+/** The same weight by the name of anybody whose STR has a negative DM in what they wear (the user's, 27 December 2026); battle dress takes it away. */
+function weakMark(m: CrewMember, armour: string | undefined): string {
+  const STR = Math.max(0, inArmour(currentPhys(m), armour).STR), dm = charDM(STR);
+  return dm < 0 ? weight("Weak", dm, `STR ${STR}: DM${signed(dm)} to their melee damage, and they can carry less. Bulky weapons want STR 9`) : "";
 }
+/** And by armour they aren't trained for. */
+function suitMark(m: CrewMember, armour: string | undefined): string {
+  const dm = suitDM(m, armour), needs = armourOf(armour)?.needs;
+  return dm < 0 ? weight("Not trained for it", dm, `It needs Vacc Suit ${needs}, and ${esc(m.name)} has ${skillOf(m, "Vacc Suit") < 0 ? "none" : skillOf(m, "Vacc Suit")}. DM${signed(dm)} to everything they do in it`) : "";
+}
+/** The same in words, for a list that takes no picture. */
+const bulkText = (m: CrewMember, id: string, armour: string | undefined): string => { const dm = bulkDM(weaponOf(id), inArmour(currentPhys(m), armour).STR); return dm ? `, DM${signed(dm)} too heavy` : ""; };
+/** One by a Bulky weapon somebody hasn't the STR for in what they wear (Core p79; the user's, 27 December 2026); nothing if they have, or it isn't one. */
+function bulkMark(m: CrewMember, id: string, armour: string | undefined): string {
+  const t = THINGS.get(id);
+  if (!t || !ARMS.includes(t.kind)) return "";
+  const w = weaponOf(id), STR = inArmour(currentPhys(m), armour).STR, dm = bulkDM(w, STR), what = w.traits.veryBulky ? "Very Bulky: it wants STR 12" : "Bulky: it wants STR 9";
+  return dm ? weight("Too heavy for them", dm, `${what}, and ${esc(m.name)} has ${Math.max(0, STR)}. DM${signed(dm)} to every attack with it`) : "";
+}
+/** The shop's Skill column: how somebody is with a thing, red if not trained enough, and the skill's name. */
+function skillCell(m: CrewMember, id: string, armour: string | undefined): string {
+  const s = skillFor(m, id);
+  return s ? `<span class="lv${s.short ? " bad" : ""}"${s.short ? ` title="${esc(m.name)} isn't trained enough for it"` : ""}>${ARMS.includes(THINGS.get(id)!.kind) || THINGS.get(id)!.kind === "grenades" || id in MEDIKIT ? withDM(m, id, armour) : s.level < 0 ? "untrained" : s.level}</span> ${bulkMark(m, id, armour)}<span class="m">${esc(s.name)}</span>` : "";
+}
+/** What a kind of weapon is up against aboard a ship, for its heading (High Guard p131): small guns nothing. */
+const aboardText = (k: Kind): string => { const t = GUNS.includes(k) || k === "heavy" ? [...THINGS.values()].find((x) => x.kind === k) : undefined, dm = t ? ABOARD_DM[weaponOf(t.id).bulk] : 0; return t ? ` · ${dm ? `DM${signed(dm)}` : "no penalty"} aboard ship` : ""; };
 const nameOf = (id: string): string => lockerItem(id)?.name ?? id;
 
 /** A thing of theirs by name, or `text`, coloured if it is the ship's. */
@@ -69,40 +112,54 @@ function kitLine(x: Issued): string {
   const { kit } = x, spare = (id: string) => (kit.spare[id] ? ` ${named(x, magOf(id), `(${kit.spare[id]} spare)`)}` : "");
   return [...kit.arms.map((c) => `${named(x, c.weapon)}${c.sight || c.quiet ? ` (${[c.sight ? "sight" : "", c.quiet ? "suppressor" : ""].filter(Boolean).join(", ")})` : ""}${spare(c.weapon)}`), ...Object.entries(kit.grenades).map(([id, n]) => named(x, id, `${n} × ${esc(nameOf(id))}`)), kit.medikit ? named(x, kit.medikit) : "", kit.drugs ? named(x, COMBAT_DRUGS) : "", kit.belt ? named(x, GRAV_BELT) : ""].filter(Boolean).join(", ") || "unarmed";
 }
-const loadOf = (m: CrewMember, kit: Kit) => { const has = weightOf(kit), can = canCarry(physOf(m), m); return { has, can, over: has > can }; };
+const loadOf = (m: CrewMember, kit: Kit) => { const has = weightOf(kit), can = canCarry(inArmour(physOf(m), kit.armour), m); return { has, can, over: has > can }; };
+
+/** Whose kit is open: whoever was picked, or the first on the page. */
+const shown = (living: readonly CrewMember[]): CrewMember | undefined => living.find((m) => m.name === who) ?? [...living].sort((a, b) => sectionOf(a) - sectionOf(b))[0];
 
 export function kitHtml(g: GameState, here: World | null): string {
-  const iss = issue(g.ship.locker, S.crew), shop = shopAt(g, here, S.universe), tons = armouryTons(), living = S.crew.filter((m) => !m.dead), one = living.find((m) => m.name === buyer);
+  const iss = issued(g), shop = shopAt(g, here, S.universe), tons = armouryTons(), living = S.crew.filter((m) => !m.dead), one = living.find((m) => m.name === buyer);
   if (!one) buyer = "";
-  const rows = living.map((m) => {
+  who = shown(living)?.name ?? "";
+  const row = (m: CrewMember): string => {
     const x = iss.of.get(m)!, l = loadOf(m, x.kit), arm = x.kit.arms[0]?.weapon;
-    return `<tr data-kit-who="${esc(m.name)}"${m.name === who ? ` class="on"` : ""}><td class="who">${esc(m.name)}<span class="m">${esc(m.postName || "no role")}</span></td>
-      <td>${x.kit.armour ? named(x, x.kit.armour) : "None"}</td><td>${kitLine(x)}</td>
-      <td class="num">${arm ? signed(skillWith(m, arm)) : ""}</td><td class="num${l.over ? " bad" : ""}" title="${l.can === Infinity ? "Encumbrance is ignored (Settings)" : `They can carry ${kg(l.can)} without penalty`}">${kg(l.has)}</td><td class="num">${cr(ownCash(g, m))}</td><td class="m">${x.auto ? "as suits them" : "chosen"}</td></tr>`;
-  }).join("");
+    return `<tr data-kit-who="${esc(m.name)}"${m.name === who ? ` class="on"` : ""}><td class="who">${esc(m.name)}${weakMark(m, x.kit.armour)}<span class="m">${esc(m.postName || "no role")}</span></td>
+      <td>${x.kit.armour ? named(x, x.kit.armour) + suitMark(m, x.kit.armour) : "None"}</td><td>${kitLine(x)}</td>
+      <td class="num">${arm ? `${withDM(m, arm, x.kit.armour)}${bulkMark(m, arm, x.kit.armour)}` : ""}</td><td class="num${l.over ? " bad" : ""}" title="${l.can === Infinity ? "Encumbrance is ignored (Settings)" : `They can carry ${kg(l.can)} without penalty`}">${kg(l.has)}</td><td class="kit-icons">${kitIcons(x.kit)}</td><td class="m">${x.auto ? "as suits them" : "chosen"}</td></tr>`;
+  };
+  const sections = SECTIONS.map(([name], i) => { const of = living.filter((m) => sectionOf(m) === i); return of.length ? `<tbody data-kit-sect="${name}"${shut.has(name) ? ` class="shut"` : ""}><tr class="sect"><td colspan="7"><button type="button" aria-expanded="${!shut.has(name)}" title="Show or hide them"><span class="caret"></span>${name} <span class="m">${of.length}</span></button></td></tr>${of.map(row).join("")}</tbody>` : ""; }).join("");
   // The table is the buyer's: what the ship holds, or what they own themselves.
   const money = one ? ownCash(g, one) : g.ship.credits, has = one ? counted(owned(one)) : g.ship.locker ?? {}, count = (id: string) => has[id] ?? 0, free = (id: string) => (one ? count(id) : iss.loose[id] ?? 0);
+  const using = one ? carried(iss.of.get(one)!) : {};
+  /** How many of what is in the table somebody is to go out with, whoever chose it; and whose hands the ship's are in. */
+  const assigned = (id: string): number => (one ? Math.min(count(id), using[id] ?? 0) : count(id) - (iss.free[id] ?? 0));
+  const holders = (id: string): string => {
+    if (one) return "";
+    const from = (s: Source) => living.filter((m) => iss.of.get(m)!.from[id] === s).map((m) => m.name), arms = from("armoury").length;
+    return [from("locker").join(", "), arms ? `${arms} of the crew have the armoury's` : ""].filter(Boolean).join("; ");
+  };
   const several = Math.min(6, living.length);
   /** Whose skills the shop shows: the buyer's, or whoever is open beside the page when the ship is buying. */
-  const reader = one ?? living.find((m) => m.name === who) ?? living[0];
+  const reader = one ?? living.find((m) => m.name === who);
   const line = (id: string, name: string, tl: string, text: string) => {
-    const p = priceAt(shop, id), s = saleAt(shop, id), n = count(id), left = free(id);
+    const p = priceAt(shop, id), s = saleAt(shop, id), n = count(id), left = free(id), out = assigned(id);
     const buy = (k: number) => actButton({ label: k === 1 ? "Buy" : `Buy ${k}`, data: `data-kit-buy="${id}" data-n="${k}"`, why: p.why ?? (p.cost * k > money ? `${one ? `${one.name} has` : "The account holds"} ${cr(money)}` : null), title: cr(p.cost * k) }, true, true);
-    return `<tr><td>${esc(name)}<span class="m">${esc(text)}</span></td><td data-kit-skill="${esc(id)}">${reader ? skillCell(reader, id) : ""}</td><td class="num">${tl}</td><td class="num">${cr(p.cost)}${bannedAt(shop, id) && !shop.why ? ` <span class="bad" title="Banned here at Law Level ${lockerItem(id)!.ban} and up">banned</span>` : ""}${importedAt(shop, id) > 1 && !p.why ? ` <span class="m" title="${esc(here!.name)} makes nothing over TL${shop.makes}: brought in, at ${importedAt(shop, id)} times the price">imported ×${importedAt(shop, id)}</span>` : ""}</td>
-      <td class="num">${n ? `${n}${left < n ? ` <span class="m">${left} not given out</span>` : ""}` : ""}</td>
-      <td class="num"><div class="crew-acts">${buy(1)}${one || several < 2 ? "" : buy(several)}${n ? actButton({ label: "Sell", data: `data-kit-sell="${id}"`, why: s.why ?? (left ? null : "Every one is in the kit you chose for somebody"), title: cr(s.each) }, true, true) : ""}</div></td></tr>`;
+    return `<tr><td>${esc(name)}<span class="m">${esc(text)}</span></td><td data-kit-skill="${esc(id)}">${reader ? skillCell(reader, id, iss.of.get(reader)!.kit.armour) : ""}</td><td class="num">${tl}</td><td class="num">${cr(p.cost)}${bannedAt(shop, id) && !shop.why ? ` <span class="bad" title="Banned here at Law Level ${lockerItem(id)!.ban} and up">banned</span>` : ""}${importedAt(shop, id) > 1 && !p.why ? ` <span class="m" title="${esc(here!.name)} makes nothing over TL${shop.makes}: brought in, at ${importedAt(shop, id)} times the price">imported ×${importedAt(shop, id)}</span>` : ""}</td>
+      <td class="num">${n || ""}</td><td class="num" data-kit-out="${esc(id)}"${n && holders(id) ? ` title="${esc(holders(id))}"` : ""}>${n ? out : ""}</td>
+      <td class="num"><div class="crew-acts">${n ? actButton({ label: "Sell", data: `data-kit-sell="${id}"`, why: s.why ?? (left ? null : "Every one is in the kit you chose for somebody"), title: cr(s.each) }, true, true) : ""}${buy(1)}${one || several < 2 ? "" : buy(several)}</div></td></tr>`;
   };
   const kinds = (Object.keys(KIND_NAMES) as Kind[]).map((k) => {
     const all = [...THINGS.values()].filter((t) => t.kind === k), some = handy ? all.filter((t) => !priceAt(shop, t.id).why || count(t.id) || count(magOf(t.id))) : all;
     if (!some.length) return "";
-    return `<details data-kit-kind="${k}"${open.has(k) ? " open" : ""}><summary>${KIND_NAMES[k]} <span class="m">${some.length}${some.length < all.length ? ` of ${all.length}` : ""}</span></summary>
-      <table class="crew kit-shop"><tr><th></th><th>Skill <span class="m" data-kit-reader>${esc(reader?.name ?? "")}</span></th><th class="num">TL</th><th class="num">Price</th><th class="num">${one ? "Theirs" : "Aboard"}</th><th></th></tr>
-      ${some.map((t) => line(t.id, t.name, String(t.tl), `${thingText(t)}${t.kg ? `, ${kg(t.kg)}` : ""}`) + (t.mag !== undefined ? line(magOf(t.id), `${t.name} magazine`, "", `${weaponOf(t.id).magazine} shots`) : "")).join("")}</table></details>`;
+    return `<details data-kit-kind="${k}"${open.has(k) ? " open" : ""}><summary>${KIND_NAMES[k]} <span class="m">${some.length}${some.length < all.length ? ` of ${all.length}` : ""}${aboardText(k)}</span></summary>
+      <table class="crew kit-shop"><tr><th></th><th>Skill <span class="m" data-kit-reader>${esc(reader?.name ?? "")}</span></th><th class="num">TL</th><th class="num">Price</th><th class="num">${one ? "Theirs" : "Aboard"}</th><th class="num" title="${one ? "How many of theirs they go out with" : "How many of the ship's the crew go out with: point at a number for who has them"}">Assigned</th><th></th></tr>
+      ${some.map((t) => line(t.id, t.name, String(t.tl), `${thingText(t)}${t.kg ? `, ${kg(t.kg)}` : ""}`) + (t.mag !== undefined ? line(magOf(t.id), `${t.name} ${loadName(t.id)}`, "", `${weaponOf(t.id).magazine} shots`) : "")).join("")}</table></details>`;
   }).join("");
   return `<h3 class="top">Kit for going out on foot</h3>
-    <table class="crew kit-crew"><tr><th>Name</th><th>Wears</th><th>Carries</th><th class="num">Skill</th><th class="num">Weight</th><th class="num" title="What they have of their own to spend, apart from anything in the ship's account">Own cash</th><th></th></tr>${rows}</table>
-    ${living.some((m) => m.outfit) ? `<p>${actButton({ label: "Share out the best aboard", data: "data-kit-reset", title: "Your choices are dropped, and the best fighters choose first, from their own things and the ship's" })}</p>` : ""}
-    <p class="m"><span class="ships">This colour</span> is the ship's kit; the rest is their own. Those you haven't chosen for have the best of what is aboard, the best fighters first.${tons ? "" : " She has no armoury."}</p>
+    <label class="row">Shown for a fight <select data-kit-place><option value="">in the open</option><option value="aboard"${forShips ? " selected" : ""}>aboard a ship or station</option></select></label>
+    <table class="crew kit-crew"><tr><th>Name</th><th>Wears</th><th>Carries</th><th class="num" title="With the weapon in hand: their skill and their stat DM, in what they wear. Point at a figure for the sum">Skill</th><th class="num">Weight</th><th title="A heavy weapon, a medikit or a grav belt">Special</th><th></th></tr>${sections}</table>
+    ${living.some((m) => m.outfit) ? `<p>${actButton({ label: "Share out the best aboard", data: "data-kit-reset", title: "Your choices are dropped, and all choose from their own things and the ship's" })}</p>` : ""}
+    <p class="m"><span class="ships">This colour</span> is the ship's kit; the rest is their own. Those you haven't chosen for have the best of what is aboard: marines choose first, then gunners with gun skills, then the others, the best fighters of each before the rest. Their guns are chosen for where the fight is; whatever you choose for somebody goes with them everywhere, and is taken from the share-out if there is none left. Heavy weapons are only yours to give.${tons ? "" : " She has no armoury."}</p>
     ${tons ? armouryHtml(tons, iss) : ""}
     <h3>${one ? `${esc(one.name)}'s own kit` : "The ship's locker"}</h3>
     <label class="row">Buying for <select data-kit-buyer><option value="">The ship's locker (${cr(g.ship.credits)} in the account)</option>${living.map((m) => `<option value="${esc(m.name)}"${m === one ? " selected" : ""}>${esc(m.name)} (${cr(ownCash(g, m))} of their own)</option>`).join("")}</select>${one ? ` ${BACK}` : ""}</label>
@@ -121,40 +178,43 @@ function armouryHtml(tons: number, iss: Issue): string {
 
 /** One of the crew, and all they could have. */
 export function kitSide(side: HTMLElement, g: GameState): void {
-  const iss = issue(g.ship.locker, S.crew), living = S.crew.filter((m) => !m.dead), m = living.find((x) => x.name === who) ?? living[0];
+  const iss = issued(g), living = S.crew.filter((m) => !m.dead), m = shown(living);
   if (!m) { side.innerHTML = `<h2>Admin</h2><p class="note">Nobody aboard.</p>`; return; }
   who = m.name;
-  side.innerHTML = memberHtml(m, iss, ownCash(g, m));
+  side.innerHTML = memberHtml(g, m, iss, ownCash(g, m));
 }
-function memberHtml(m: CrewMember, iss: Issue, cash: number): string {
+function memberHtml(g: GameState, m: CrewMember, iss: Issue, cash: number): string {
   const x = iss.of.get(m)!, { kit } = x, l = loadOf(m, kit), o = outfitOf(x), mine = owned(m), all = served(S.crew.filter((y) => !y.dead), SHIP.tl, armouryTons()).get(m) ?? [];
   const used = [kit.armour, kit.medikit, ...o.arms].filter((id): id is string => !!id && x.from[id] === "own");
   /** Where another of a thing would come from, if there is one. */
   const has = (id: string): number => mine.filter((y) => y === id).length;
-  const source = (id: string): string | null => (mine.filter((y) => y === id).length > used.filter((y) => y === id).length ? "their own" : all.includes(id) ? FROM.armoury : iss.stock[id] ? `${iss.stock[id]} in the armoury` : iss.free[id] ? `${iss.free[id]} in the locker` : null);
+  // Asked more than once of each thing, and finding who would lose one takes a share-out.
+  const found = new Map<string, string | null>(), tons = armouryTons(), source = (id: string): string | null => { if (!found.has(id)) found.set(id, sourceOf(id)); return found.get(id)!; };
+  const sourceOf = (id: string): string | null => (mine.filter((y) => y === id).length > used.filter((y) => y === id).length ? "their own" : all.includes(id) ? FROM.armoury : iss.stock[id] ? `${iss.stock[id]} in the armoury` : iss.free[id] ? `${iss.free[id]} in the locker` : givable(iss, m, id) > 0 ? `from ${loserOf(iss, S.crew, m, id, (crew) => issued(g, crew, tons))?.name ?? "the locker"}` : null);
   /** Whether the one they have, or the next they could have, is the ship's. */
   const ships = (id: string, on: boolean) => (on ? x.from[id] !== "own" : source(id) !== "their own");
   const opt = (id: string, text: string, on = false) => `<option value="${id}"${id && ships(id, on) ? ` class="ships"` : ""}${on ? " selected" : ""}>${esc(text)}</option>`;
   const wearing = (id: string | undefined) => (id && ships(id, true) ? ` class="ships"` : "");
-  const kinds = (f: (t: Thing) => boolean) => [...THINGS.values()].filter(f), dm = (id: string) => signed(skillWith(m, id));
-  const suits = kinds((t) => t.kind === "armour" && (t.id === kit.armour || source(t.id) !== null)), arms = kinds((t) => ["guns", "heavy", "blades"].includes(t.kind) && source(t.id) !== null && !o.arms.includes(t.id));
+  const kinds = (f: (t: Thing) => boolean) => [...THINGS.values()].filter(f), dm = (id: string) => withDM(m, id, kit.armour), plain = (id: string) => { const y = levelWith(m, id, kit.armour); return y.stat ? `${y.level}, ${y.stat}` : y.level; };
+  // Armour they aren't trained for is only ever the player's to give, at its penalty (the user's, 27 December 2026).
+  const suits = kinds((t) => t.kind === "armour" && (t.id === kit.armour || source(t.id) !== null)), arms = kinds((t) => ARMS.includes(t.kind) && source(t.id) !== null && !o.arms.includes(t.id));
   const packs = kinds((t) => t.id in MEDIKIT && (t.id === kit.medikit || source(t.id) !== null)), bombs = kinds((t) => t.kind === "grenades" && (!!kit.grenades[t.id] || source(t.id) !== null));
   const step = (what: string, id: string, n: number, more: boolean, less: boolean) => `<button type="button" class="small" data-kit-${what}="${id}" data-by="-1"${less ? "" : " disabled data-quiet"}>−</button> ${n} <button type="button" class="small" data-kit-${what}="${id}" data-by="1"${more ? "" : ` disabled data-quiet title="No more aboard"`}>+</button>`;
   return `<h2>Admin</h2><h3 class="top">${esc(m.name)}</h3>
     <p class="m">${esc(m.postName || "No role")}. Carrying ${kg(l.has)}${l.can === Infinity ? "" : ` of ${kg(l.can)}`}${l.over ? ` <span class="bad">Overloaded: DM−2 to everything bodily</span>` : ""}.</p>
-    <h4>Skills</h4>${skillsHtml(m)}
+    <h4>Skills</h4>${skillsHtml(m, kit.armour)}
     <h4>Armour</h4>
-    <label class="row">Wears <select data-kit-armour${wearing(kit.armour)}>${opt("", "Nothing", !kit.armour)}${suits.map((t) => opt(t.id, `${t.name}: ${armourText(t.id)} (${t.id === kit.armour ? FROM[x.from[t.id]!] : source(t.id)})${wears(m, t.id) ? "" : ", not trained for it"}`, t.id === kit.armour)).join("")}</select></label>
-    ${kit.armour && !wears(m, kit.armour) ? `<p class="bad">They haven't the Vacc Suit skill it needs: a penalty to everything they do.</p>` : ""}
+    <label class="row">Wears <select data-kit-armour${wearing(kit.armour)}>${opt("", "Nothing", !kit.armour)}${suits.map((t) => opt(t.id, `${t.name}: ${armourText(t.id)} (${t.id === kit.armour ? FROM[x.from[t.id]!] : source(t.id)})${wears(m, t.id) ? "" : `, not trained for it: DM${signed(suitDM(m, t.id))}`}`, t.id === kit.armour)).join("")}</select></label>
+    ${kit.armour && !wears(m, kit.armour) ? `<p class="bad">They haven't the Vacc Suit skill it needs: DM${signed(suitDM(m, kit.armour))} to everything they do.</p>` : ""}
     <h4>Arms</h4>
-    ${o.arms.length ? `<ul class="kit-arms">${kit.arms.map((c, i) => { const w = weaponOf(c.weapon), id = c.weapon, spare = kit.spare[id] ?? 0, bought = o.spare?.[id] ?? 0; return `<li><b>${named(x, id, esc(w.name))}</b> <span class="m">${esc(weaponText(id))} · skill ${dm(id)} · ${shipsOwn(FROM[x.from[id]!], x.from[id])}</span>
+    ${o.arms.length ? `<ul class="kit-arms">${kit.arms.map((c, i) => { const w = weaponOf(c.weapon), id = c.weapon, spare = kit.spare[id] ?? 0, bought = o.spare?.[id] ?? 0; return `<li><b>${named(x, id, esc(w.name))}</b> <span class="m">${esc(weaponText(id))} · skill ${dm(id)}${bulkMark(m, id, kit.armour)} · ${shipsOwn(FROM[x.from[id]!], x.from[id])}</span>
       <div>${i ? `<button type="button" class="small" data-kit-first="${id}" title="In hand as a fight begins">Draw first</button>` : `<span class="m">In hand</span>`}
-      ${w.magazine && w.reload ? `<span class="m">Spare magazines</span> ${step("mag", id, spare, !!iss.free[magOf(id)] || has(magOf(id)) > bought, bought > 0)}` : ""}
-      ${w.range && (c.sight || iss.free[LASER_SIGHT] || has(LASER_SIGHT) > kit.arms.filter((y) => y.sight).length) ? `<label><input type="checkbox" data-kit-sight="${id}"${c.sight ? " checked" : ""}> Laser sight</label>` : ""}
-      ${suppressible(id) && (c.quiet || iss.free[SUPPRESSOR] || has(SUPPRESSOR) > kit.arms.filter((y) => y.quiet).length) ? `<label title="Its shots are heard no farther than a scuffle"><input type="checkbox" data-kit-quiet="${id}"${c.quiet ? " checked" : ""}> Suppressor</label>` : ""}
+      ${w.magazine && w.reload ? `<span class="m">Spare ${loadName(id)}s</span> ${step("mag", id, spare, givable(iss, m, magOf(id)) > 0 || has(magOf(id)) > bought, bought > 0)}` : ""}
+      ${w.range && (c.sight || givable(iss, m, LASER_SIGHT) > 0 || has(LASER_SIGHT) > kit.arms.filter((y) => y.sight).length) ? `<label><input type="checkbox" data-kit-sight="${id}"${c.sight ? " checked" : ""}> Laser sight</label>` : ""}
+      ${suppressible(id) && (c.quiet || givable(iss, m, SUPPRESSOR) > 0 || has(SUPPRESSOR) > kit.arms.filter((y) => y.quiet).length) ? `<label title="Its shots are heard no farther than a scuffle"><input type="checkbox" data-kit-quiet="${id}"${c.quiet ? " checked" : ""}> Suppressor</label>` : ""}
       <button type="button" class="small" data-kit-drop="${id}">Put back</button></div></li>`; }).join("")}</ul>` : `<p class="note">None: fists.</p>`}
-    ${arms.length ? `<label class="row">Add <select data-kit-add>${opt("", "Choose…", true)}${arms.map((t) => opt(t.id, `${t.name}: ${weaponText(t.id)}, skill ${dm(t.id)} (${source(t.id)})`)).join("")}</select></label>` : ""}
-    ${bombs.length ? `<h4>Grenades</h4><ul class="kit-arms">${bombs.map((t) => `<li>${esc(t.name)} <span class="m">${esc(weaponText(t.id))}</span> <div>${step("bomb", t.id, kit.grenades[t.id] ?? 0, mine.filter((y) => y === t.id).length > (kit.grenades[t.id] ?? 0) || !!iss.stock[t.id] || !!iss.free[t.id], !!kit.grenades[t.id])}</div></li>`).join("")}</ul>` : ""}
+    ${arms.length ? `<label class="row">Add <select data-kit-add>${opt("", "Choose…", true)}${ARMS.map((k) => { const of = arms.filter((t) => t.kind === k); return of.length ? `<optgroup label="${KIND_NAMES[k]}${aboardText(k)}">${of.map((t) => opt(t.id, `${t.name}: ${weaponText(t.id)}, skill ${plain(t.id)}${bulkText(m, t.id, kit.armour)} (${source(t.id)})`)).join("")}</optgroup>` : ""; }).join("")}</select></label>` : ""}
+    ${bombs.length ? `<h4>Grenades</h4><ul class="kit-arms">${bombs.map((t) => `<li>${esc(t.name)} <span class="m">${esc(weaponText(t.id))}</span> <div>${step("bomb", t.id, kit.grenades[t.id] ?? 0, mine.filter((y) => y === t.id).length > (kit.grenades[t.id] ?? 0) || !!iss.stock[t.id] || givable(iss, m, t.id) > 0, !!kit.grenades[t.id])}</div></li>`).join("")}</ul>` : ""}
     ${packs.length ? `<label class="row">Medikit <select data-kit-medikit${wearing(kit.medikit)}>${opt("", "None", !kit.medikit)}${packs.map((t) => opt(t.id, `${t.name} (${t.id === kit.medikit ? FROM[x.from[t.id]!] : source(t.id)})`, t.id === kit.medikit)).join("")}</select></label>` : ""}
     ${kit.drugs || source(COMBAT_DRUGS) !== null ? `<label><input type="checkbox" data-kit-drugs${kit.drugs ? " checked" : ""}> Combat drugs <span class="m">(${kit.drugs ? shipsOwn(FROM[x.from[COMBAT_DRUGS]!], x.from[COMBAT_DRUGS]) : source(COMBAT_DRUGS)})</span></label>` : ""}
     ${kit.belt || source(GRAV_BELT) !== null ? `<label><input type="checkbox" data-kit-belt${kit.belt ? " checked" : ""}> Grav belt <span class="m">(${kit.belt ? shipsOwn(FROM[x.from[GRAV_BELT]!], x.from[GRAV_BELT]) : source(GRAV_BELT)}${skillOf(m, "Flyer", "grav") < 0 ? "; no Flyer skill, so clumsy in the air" : ""})</span></label>` : ""}
@@ -174,7 +234,20 @@ export function wireKit(b: HTMLElement, side: HTMLElement, g: GameState, here: W
       if (d.kitBuy) { if (written(one ? buyOwn(now, S.crew, one, shop, d.kitBuy, Number(d.n)) : buyKit(now, shop, d.kitBuy, Number(d.n)))) show("admin"); return; }
       if (d.kitSell) { if (written(one ? sellOwn(now, S.crew, one, shop, d.kitSell) : sellKit(now, shop, S.crew, d.kitSell))) show("admin"); return; }
       if (d.kitShip !== undefined) { buyer = ""; show("admin"); return; }
-      if (d.kitReset !== undefined) { crewNow(S.crew.map(bare)); return; }
+      if (d.kitReset !== undefined) {
+        // It drops what the player picked, so it asks first (the user's, 27 December 2026).
+        const picked = S.crew.filter((m) => m.outfit && !m.dead).map((m) => m.name);
+        if (picked.length && !confirm(`Share out the best aboard?\n\nThis drops the kit you chose for ${andList(picked)}: everybody picks again, marines first.`)) return;
+        crewNow(S.crew.map(bare)); return;
+      }
+    }
+    const sect = el.closest("tr.sect")?.closest<HTMLElement>("tbody[data-kit-sect]");
+    if (sect) {
+      const name = sect.dataset.kitSect!, now = !shut.delete(name);
+      if (now) shut.add(name);
+      sect.classList.toggle("shut", now);
+      sect.querySelector("button")!.setAttribute("aria-expanded", String(!now));
+      return;
     }
     const row = el.closest<HTMLElement>("tr[data-kit-who]");
     if (!row) return;
@@ -184,19 +257,20 @@ export function wireKit(b: HTMLElement, side: HTMLElement, g: GameState, here: W
     // The shop's Skill column is theirs too, unless somebody else is buying.
     const m = S.crew.find((x) => x.name === (buyer || who) && !x.dead);
     if (!m) return;
-    for (const c of panel.querySelectorAll<HTMLElement>("[data-kit-skill]")) c.innerHTML = skillCell(m, c.dataset.kitSkill!);
+    const armour = issued(g).of.get(m)?.kit.armour;
+    for (const c of panel.querySelectorAll<HTMLElement>("[data-kit-skill]")) c.innerHTML = skillCell(m, c.dataset.kitSkill!, armour);
     for (const h of panel.querySelectorAll("[data-kit-reader]")) h.textContent = m.name;
   });
-  panel.addEventListener("change", (e) => { const el = e.target as HTMLInputElement; if (el.dataset.kitHandy !== undefined) { handy = el.checked; show("admin"); } else if (el.dataset.kitBuyer !== undefined) { buyer = el.value; if (buyer) who = buyer; show("admin"); } });
+  panel.addEventListener("change", (e) => { const el = e.target as HTMLInputElement; if (el.dataset.kitHandy !== undefined) { handy = el.checked; show("admin"); } else if (el.dataset.kitPlace !== undefined) { forShips = el.value === "aboard"; show("admin"); } else if (el.dataset.kitBuyer !== undefined) { buyer = el.value; if (buyer) who = buyer; show("admin"); } });
   for (const x of panel.querySelectorAll<HTMLDetailsElement>("details[data-kit-kind]")) x.addEventListener("toggle", () => { const k = x.dataset.kitKind as Kind; if (x.open) open.add(k); else open.delete(k); });
   // A change to one of them starts from what they have now, whoever chose it.
-  const change = (f: (o: Outfit) => Outfit) => { const m = S.crew.find((x) => x.name === who && !x.dead), x = m && issue(g.ship.locker, S.crew).of.get(m); if (x) crewNow(S.crew.map((y) => (y === m ? { ...y, outfit: f(outfitOf(x)) } : y))); };
+  const change = (f: (o: Outfit) => Outfit) => { const m = S.crew.find((x) => x.name === who && !x.dead), x = m && issued(g).of.get(m); if (x) crewNow(S.crew.map((y) => (y === m ? { ...y, outfit: f(outfitOf(x)) } : y))); };
   const bump = (r: Record<string, number> | undefined, id: string, by: number): Record<string, number> => ({ ...r, [id]: Math.max(0, (r?.[id] ?? 0) + by) });
   side.addEventListener("change", (e) => {
     const el = e.target as HTMLSelectElement & HTMLInputElement, d = el.dataset, v = el.value;
-    if (d.kitArmour !== undefined) change(({ armour: _a, ...o }) => (v ? { ...o, armour: v } : o));
-    else if (d.kitAdd !== undefined && v) change((o) => ({ ...o, arms: [...o.arms, v] }));
-    else if (d.kitMedikit !== undefined) change(({ medikit: _m, ...o }) => (v ? { ...o, medikit: v } : o));
+    if (d.kitArmour !== undefined) change(({ armour: _a, ...o }) => (v ? withOne(o, v) : o));
+    else if (d.kitAdd !== undefined && v) change((o) => withOne(o, v));
+    else if (d.kitMedikit !== undefined) change(({ medikit: _m, ...o }) => (v ? withOne(o, v) : o));
     else if (d.kitBelt !== undefined) change(({ belt: _b, ...o }) => (el.checked ? { ...o, belt: true } : o));
     else if (d.kitDrugs !== undefined) change(({ drugs: _d, ...o }) => (el.checked ? { ...o, drugs: true } : o));
     else if (d.kitQuiet) change((o) => ({ ...o, quiet: el.checked ? [...(o.quiet ?? []), d.kitQuiet!] : (o.quiet ?? []).filter((x) => x !== d.kitQuiet) }));

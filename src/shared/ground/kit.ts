@@ -1,17 +1,20 @@
 /**
  * Arms and armour (Core pp98-134), read from Char-Gen's equipment list, whose figures are a line of text ("Range 10m,
- * Dmg 3D-3, Mag 15 (Cr10)"), into numbers a fight can use. The Core Rulebook's kit only, for now (docs/ground-combat.md).
+ * Dmg 3D-3, Mag 15 (Cr10)"), into numbers a fight can use. The Core Rulebook's kit, and the Central Supply Catalogue's advanced blades (docs/ground-combat.md).
  */
 import { ITEMS, type Item } from "@chargen/rules/equipment";
+import { charDM } from "../injury";
 import { skillOf, type Skilled } from "../skills";
 import { readSettings } from "../settings";
 
 export interface Dice { n: number; plus: number; /** Destructive (Core p78, "2DD"): the total times 10. */ destructive?: true }
 /** How awkward a weapon is aboard a ship (High Guard p131): pistols and blades not at all, the rest DM-1, -2 and -4. */
 export type Bulk = "hand" | "carbine" | "long" | "heavy";
+export const ABOARD_DM: Readonly<Record<Bulk, number>> = { hand: 0, carbine: -1, long: -2, heavy: -4 };
 export interface Traits {
   ap?: number; auto?: number; blast?: number; bulky?: true; veryBulky?: true; scope?: true; smart?: true; stun?: true;
   zeroG?: true; radiation?: true; /** DM to parrying with it (rapier), or skill added (shield). */ parry?: number; shield?: true;
+  /** The lowest Tech Level of weapon that can parry it: an arc-field's own, and none at all for a Smasher (Central Supply Catalogue pp131, 134). */ parriedBy?: number;
 }
 export interface Weapon {
   id: string; name: string; tl: number; cost: number; kg: number;
@@ -37,6 +40,8 @@ export interface Armour {
   /** Aboard ship (High Guard p131): combat armour DM-1 to physical actions, battle dress DM-2. */
   cramped: 0 | -1 | -2;
   powered: boolean;
+  /** What battle dress adds to its wearer's STR and DEX (Core p100), for everything but taking damage. */
+  boost?: { STR: number; DEX: number };
 }
 
 export function readDice(text: string): Dice | null {
@@ -57,6 +62,7 @@ function readWeapon(i: Item): Weapon | null {
   const traits: Traits = {};
   for (const [k, v] of [["ap", num(/\bAP (\d+)/)], ["auto", num(/\bAuto (\d+)/)], ["blast", num(/\bBlast (\d+)/)], ["parry", num(/Parry DM\+(\d+)/)]] as const) if (v) traits[k] = v;
   for (const [k, re] of [["veryBulky", /Very Bulky/], ["bulky", /(?<!Very )Bulky/], ["scope", /Scope/], ["smart", /Smart/], ["stun", /\bStun\b/], ["zeroG", /Zero-G/], ["radiation", /Radiation/], ["shield", /when parrying/]] as const) if (re.test(s)) traits[k] = true;
+  if (/Smasher/.test(s)) traits.parriedBy = Infinity; else if (/Arc-field/.test(s)) traits.parriedBy = i.tl;
   if (launcher) traits.blast = 9;
   const melee = skill[1] === "Melee", thrown = i.category === "grenade", oneHanded = melee ? !traits.bulky && i.id !== "staff" : ONE_HAND.test(i.name);
   // A launcher is loaded with grenades (Core p132): frag ones, at Cr30 each.
@@ -73,16 +79,22 @@ function readArmour(i: Item): Armour | null {
   const m = /Protection \+(\d+)(?: \((?:\+(\d+) )?vs\. lasers only\))?/.exec(i.stats ?? "");
   if (!m) return null;
   // Reflec is "+10 (vs. lasers only)": nothing against the rest. Ablat "+1 (+6 vs. lasers only)".
-  const only = /^Protection \+\d+ \(vs/.test(i.stats!), needs = /Requires Vacc Suit (\d+)/.exec(i.stats!), rad = /Rad (\d+)/.exec(i.stats!);
+  const only = /^Protection \+\d+ \(vs/.test(i.stats!), both = /STR\/DEX \+(\d+)/.exec(i.stats!), str = both ?? /STR \+(\d+)/.exec(i.stats!), dex = both ?? /DEX \+(\d+)/.exec(i.stats!), needs = /Requires Vacc Suit (\d+)/.exec(i.stats!), rad = /Rad (\d+)/.exec(i.stats!);
   return {
     id: i.id, name: i.name, tl: i.tl, cost: i.cost, kg: i.kg ?? 0, protection: only ? 0 : Number(m[1]),
     ...(only ? { vsLaser: Number(m[1]) } : m[2] ? { vsLaser: Number(m[2]) } : {}), rad: Number(rad?.[1] ?? 0),
     ...(needs ? { needs: Number(needs[1]) } : {}), sealed: !!needs,
     cramped: /^battle-dress/.test(i.id) ? -2 : /^combat-armour/.test(i.id) ? -1 : 0, powered: /^battle-dress/.test(i.id),
+    ...(str || dex ? { boost: { STR: Number(str?.[1] ?? 0), DEX: Number(dex?.[1] ?? 0) } } : {}),
   };
 }
 
-const ARMS = ITEMS.filter((i) => ["blade", "melee", "gun", "heavy", "grenade"].includes(i.category));
+/** The Central Supply Catalogue's advanced blades (p135; the user's, 27 December 2026), written as Char-Gen writes the Core Rulebook's. */
+export const BLADES: readonly Item[] = ([
+  ["arc-field-weapon", "Arc-Field Weapon", 14, "5D+2", 4, 25000, "AP 30, Arc-field"], ["monofilament-axe", "Monofilament Axe", 12, "4D", 4, 3000, "AP 15, Bulky, Smasher"], ["monoblade", "Monoblade", 12, "3D", 1, 2500, "AP 10"],
+  ["static-axe-tl12", "Static Axe (TL12)", 12, "4D+2", 4, 1000, "AP 8, Smasher"], ["static-blade-tl12", "Static Blade (TL12)", 12, "3D+2", 2, 900, "AP 6"], ["chaindrive-sword", "Chaindrive Sword", 10, "4D", 4, 500, "AP 2"],
+] as const).map(([id, name, tl, dmg, kg, cost, traits]) => ({ id, name, category: "blade", tl, cost, kg, stats: `Range Melee, Dmg ${dmg}, ${traits}`, skill: "Melee (blade)", source: { book: "CSC", page: 135 } }));
+const ARMS = [...ITEMS, ...BLADES].filter((i) => ["blade", "melee", "gun", "heavy", "grenade"].includes(i.category));
 /** Bare hands, what comes to hand, and a gun swung as a club (Core pp76, 124). */
 export const UNARMED: Weapon = {
   id: "unarmed", name: "Bare hands", tl: 0, cost: 0, kg: 0, skill: "Melee", spec: "unarmed", range: 0, damage: { n: 1, plus: 0 },
@@ -102,6 +114,16 @@ export const MEDIKIT: Readonly<Record<string, number>> = { "medikit-tl8": 0, "me
 export interface Carried { weapon: string; shots: number; /** A laser sight fitted (Core p74). */ sight?: true; /** A suppressor on (Core p135). */ quiet?: true }
 export interface Kit { armour?: string; arms: Carried[]; spare: Record<string, number>; grenades: Record<string, number>; medikit?: string; /** A dose of combat drugs. */ drugs?: boolean; /** A grav belt on (Core p118). */ belt?: boolean }
 export const loaded = (id: string): Carried => ({ weapon: id, shots: weaponOf(id).magazine });
+
+/** Somebody's characteristics as what they wear makes them: battle dress adds to STR and DEX, whatever they have lost of their own (Core p100). Not for taking damage. */
+export function inArmour<P extends { STR: number; DEX: number }>(p: P, armour: string | undefined): P { const b = armourOf(armour)?.boost; return b ? { ...p, STR: Math.max(0, p.STR) + b.STR, DEX: Math.max(0, p.DEX) + b.DEX } : p; }
+
+/** Cloth armour's Protection at TL10 (Core p99): what most people worth shooting at have on. */
+export const CLOTH = 8;
+/** The DM to everything somebody does in armour they haven't the Vacc Suit skill for (Core p100): what they are short by, or -3 with none at all. */
+export const suitDM = (m: Skilled, armour: string | undefined): number => { const needs = armourOf(armour)?.needs, has = skillOf(m, "Vacc Suit"); return needs === undefined ? 0 : has < 0 ? -3 : Math.min(0, has - needs); };
+/** The DM for using a Bulky or Very Bulky weapon at a STR (Core p79). */
+export const bulkDM = (w: Weapon, STR: number): number => (w.traits.bulky && STR < 9 ? Math.min(0, charDM(STR) - 1) : w.traits.veryBulky && STR < 12 ? Math.min(0, charDM(STR) - 2) : 0);
 
 /** What it weighs (Core p98): armour worn at a quarter, and battle dress nothing. */
 export function weightOf(k: Kit): number {

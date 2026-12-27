@@ -76,7 +76,7 @@ function choose(c: CombatState, a: Aboard): void {
   side.innerHTML = groundHelp();
   strip.innerHTML = `<p class="m">The fight between the ships waits. Whatever happens to them here is real: wounds, and deaths.</p>`;
   const draw = () => {
-    const pick = choosing!, going = people.filter((m) => pick.going.has(m.name)), had = issue(S.game!.ship.locker, all, SHIP.tl, armouryTons(), going).of;
+    const pick = choosing!, going = people.filter((m) => pick.going.has(m.name)), had = issue(S.game!.ship.locker, all, SHIP.tl, armouryTons(), going, false, true).of;
     const carrying = (m: CrewMember) => { const k = had.get(m)?.kit; return k ? [...k.arms.map((x) => weaponOf(x.weapon).name), armourOf(k.armour)?.name ?? "no armour"].join(", ") : ""; };
     const f = FOES[a.kind];
     sheet.innerHTML = `<h3 class="top">${esc(titleOf(a))}</h3>

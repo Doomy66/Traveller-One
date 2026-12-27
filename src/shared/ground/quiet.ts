@@ -56,7 +56,7 @@ function walk(g: Ground, f: Fighter, to: number, most: number, dark?: ReadonlySe
 }
 
 /** What somebody's keeping out of sight is worth. */
-export const stealthDMs = (g: Ground, f: Fighter) => [...skillDMs(f, "Stealth", undefined, "DEX"), ...burdens(g, f, true)];
+export const stealthDMs = (g: Ground, f: Fighter) => [...skillDMs(f, "Stealth"), ...burdens(g, f, true)];
 /** Who of ours a given one of theirs has in sight, and how far off the nearest is. */
 const inView = (g: Ground, e: Fighter): { who: Fighter[]; d: number } => { const who = g.s.fighters.filter((f) => f.team === 0 && able(f) && !!line(g.field, g.s, e.at, f.at)); return { who, d: Math.min(Infinity, ...who.map((f) => metres(g.field, e.at, f.at))) }; };
 
@@ -70,7 +70,7 @@ function noticed(g: Ground): string[] {
     if (!who.length || (had && q.tick - had.tick < AGAIN && (had.near || !near))) continue;
     q.tried[e.id] = { tick: q.tick, near };
     const sneak = (f: Fighter) => totalDM(stealthDMs(g, f)), worst = who.reduce((a, b) => (sneak(b) < sneak(a) ? b : a));
-    const theirs = check(s, e.name, "noticing anything", [...skillDMs(e, "Recon", undefined, "INT"), ...burdens(g, e, false)]), ours = check(s, worst.name, "keeping out of sight", stealthDMs(g, worst));
+    const theirs = check(s, e.name, "noticing anything", [...skillDMs(e, "Recon"), ...burdens(g, e, false)]), ours = check(s, worst.name, "keeping out of sight", stealthDMs(g, worst));
     const roll: Roll = { ...ours, target: theirs.total, effect: ours.total - theirs.total };
     if (theirs.total > ours.total) { say(g, `${e.name} has seen ${worst.name}.`, [worst, e], roll); out.push(e.id); }
     else say(g, `${worst.name} slips by ${s.known[0][e.id]?.now ? e.name : "somebody"} unseen.`, [worst], roll);
@@ -87,7 +87,7 @@ function found(g: Ground): string[] {
     if (metres(g.field, e.at, b.at) > NEAR) {
       if (q.looked?.includes(key)) continue;
       (q.looked ??= []).push(key);
-      if (check(s, e.name, "noticing somebody down", [...skillDMs(e, "Recon", undefined, "INT"), ...burdens(g, e, false)]).effect < 0) continue;
+      if (check(s, e.name, "noticing somebody down", [...skillDMs(e, "Recon"), ...burdens(g, e, false)]).effect < 0) continue;
     }
     say(g, `${e.name} finds ${b.name} lying there.`, [e]); out.push(e.id);
   }
@@ -236,7 +236,7 @@ export function takedowns(g: Ground, who: string | null = null): Takedown[] {
       if (beside(field, s, f.at, e.at)) {
         // A blade or a club, a long gun swung as one, or bare hands.
         for (const i of [-1, ...f.kit.arms.keys()]) { const w = blowWith({ ...f, hand: i }); offer(f, "strike", i, totalDM(blowDMs(g, f, w)) * 2 + hurt(w.damage)); }
-        offer(f, "hold", f.hand, totalDM([...skillDMs(f, "Melee", "unarmed", "STR", "DEX"), ...burdens(g, f, true)]));
+        offer(f, "hold", f.hand, totalDM([...skillDMs(f, "Melee", "unarmed"), ...burdens(g, f, true)]));
       }
       for (const [i, c] of f.kit.arms.entries()) { const w = weaponOf(c.weapon); if (!hushed(c) || !w.damage || (w.magazine && !c.shots)) continue; const d = shotDMs(g, { ...f, hand: i }, e, w); if (typeof d !== "string") offer(f, "shoot", i, totalDM(d.dms) * 2 + hurt(w.damage)); }
     }

@@ -135,8 +135,8 @@ export interface Setup { place: Place; objective: Objective; foe: FoeKind; stren
 export const canGo = (crew: readonly CrewMember[]): CrewMember[] => crew.filter((m) => !m.dead && !m.away && !m.refusing && !physDown(currentPhys(m)));
 
 /** What each of ours has if it isn't said: the best of their own, an armoury's of so many tons, and a cutlass, a vacc suit and a medikit such as any ship has. */
-export const autoKits = (ours: readonly CrewMember[], tons: number, tl: number): Kit[] => {
-  const n = ours.length, bare = ours.map(({ outfit: _o, ...m }) => m), had = issue({ cutlass: n, [tl >= 12 ? "vacc-suit-tl12" : tl >= 10 ? "vacc-suit-tl10" : "vacc-suit-tl8"]: n, [tl >= 10 ? "medikit-tl10" : "medikit-tl8"]: 1 }, bare, tl, tons).of;
+export const autoKits = (ours: readonly CrewMember[], tons: number, tl: number, aboard = true): Kit[] => {
+  const n = ours.length, bare = ours.map(({ outfit: _o, ...m }) => m), had = issue({ cutlass: n, [tl >= 12 ? "vacc-suit-tl12" : tl >= 10 ? "vacc-suit-tl10" : "vacc-suit-tl8"]: n, [tl >= 10 ? "medikit-tl10" : "medikit-tl8"]: 1 }, bare, tl, tons, undefined, false, aboard).of;
   return bare.map((m) => had.get(m)!.kit);
 };
 
@@ -177,7 +177,7 @@ export async function practice(o: Setup): Promise<Ground> {
   if (o.objective !== "clear") inside.push(...near(goalAt, Math.ceil(others / 2), goalRoom));
   const clear = from(entry), rooms = field.rooms.filter((r) => r.squares.filter(free).length >= 2 && r.squares.some((i) => (clear.get(i) ?? 0) > 15));
   while (inside.length < others) { const r = rooms[Math.floor(random() * rooms.length)] ?? goal, got = near(r.squares.find((i) => main.has(i)) ?? goalAt, 1); if (!got.length) break; inside.push(...got); }
-  const mine = o.objective === "repel" ? inside : comeIn, theirs = o.objective === "repel" ? comeIn : inside, aims: Record<string, Aim> = {}, kits = o.kits ?? autoKits(o.ours, o.armoury, o.tl);
+  const mine = o.objective === "repel" ? inside : comeIn, theirs = o.objective === "repel" ? comeIn : inside, aims: Record<string, Aim> = {}, kits = o.kits ?? autoKits(o.ours, o.armoury, o.tl, field.aboard);
   const fighters: Fighter[] = o.ours.slice(0, mine.length).map((m, i) => { const f = fighterOf(m, 0, mine[i]!, kits[i]!, `us${i}`); aims[f.id] = o.objective === "repel" ? { kind: goalRoom(f.at) ? "hold" : "take", room: goal.id } : o.objective === "clear" ? { kind: "hunt" } : { kind: "take", room: goal.id }; return f; });
   rolled.slice(0, theirs.length).forEach((m, i) => {
     const f = enemyOf(m, { id: `them${i}`, name: `${o.called ?? FOES[o.foe].one} ${i + 1}`, at: theirs[i]!, kit: theirKit(o.foe, i, o.tl), level: o.strength, leads: i === 0 }), r = field.squares[f.at]!.room;

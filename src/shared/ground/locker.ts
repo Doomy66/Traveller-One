@@ -14,21 +14,21 @@ import { rolesOf, type CrewMember, type Outfit } from "../crew";
 import { ownCash } from "../funds";
 import type { GameState } from "../game";
 import { servicesAt, type Service } from "../honours";
-import { physOf } from "../injury";
+import { charDM, currentPhys, physOf } from "../injury";
 import { exiledFrom } from "../ports";
 import { fitOf } from "../refit";
 import { readShipChoice, SHIP } from "../ship";
 import { logged } from "../shiplog";
-import { skillOf } from "../skills";
+import { chance, skillOf } from "../skills";
 import { worldTL } from "../software";
 import { cr } from "../text";
 import { dealing } from "../trade/contraband";
 import { canTrade } from "../trade/market";
 import type { Universe, World } from "../universe";
-import { armoury, ARMOURS, ARMOURY_CREW_A_TON, ARMOURY_MARINES_A_TON, armouryStock, armourOf, canCarry, COMBAT_DRUGS, GRAV_BELT, loaded, MEDIKIT, weaponOf, WEAPONS, weightOf, type Kit } from "./kit";
+import { ABOARD_DM, armoury, ARMOURS, bulkDM, ARMOURY_CREW_A_TON, ARMOURY_MARINES_A_TON, armouryStock, armourOf, canCarry, CLOTH, COMBAT_DRUGS, GRAV_BELT, inArmour, loaded, MEDIKIT, weaponOf, WEAPONS, weightOf, type Kit, type Weapon } from "./kit";
 import { termsAt } from "./permits";
-import { fightingWorth, hits, skillWith, wears } from "./people";
-import { added, counted, LASER_SIGHT, lockerItem, magOf, NEVER, owned, recordOf, SUPPRESSOR, suppressible, thingCalled, THINGS } from "./things";
+import { hits, pickWorth, sectionOf, skillWith, wears } from "./people";
+import { added, counted, GUNS, LASER_SIGHT, lockerItem, magOf, NEVER, owned, recordOf, SUPPRESSOR, suppressible, thingCalled, THINGS, type Kind } from "./things";
 
 // ---- What a ship starts with ----
 
@@ -37,19 +37,19 @@ import { added, counted, LASER_SIGHT, lockerItem, magOf, NEVER, owned, recordOf,
  * for each of the crew and a rescue bubble for each passenger, tools, patches, an iris valve opener and a portable airlock, a
  * survival kit for everybody awake and a medikit for every eight. And on top, kit worth a thousandth of what she cost
  * (`budget`, Cr): what High Guard (p3) finds in one, in this order while the money lasts: a cutlass each, a pistol for two in three and a
- * shotgun for the rest with two spare magazines (a laser pistol for the `energy` of them who shoot those better), cloth armour,
+ * shotgun for the rest with two spare magazines (a laser pistol for the `energy` of them who shoot those better, and from TL8 a stunner for the `unskilled` who shoot nothing: the user's, 27 December 2026), cloth armour,
  * shelters and survival gear, then a vacc suit each, the best there are for as many as it runs to.
  */
-export function startingLocker(crew: number, passengers: number, tl: number, budget: number, energy = 0): Record<string, number> {
+export function startingLocker(crew: number, passengers: number, tl: number, budget: number, energy = 0, unskilled = 0): Record<string, number> {
   const out: Record<string, number> = {}, all = crew + passengers, put = (id: string, n: number) => { if (n > 0) out[id] = (out[id] ?? 0) + n; };
   put("emergency-softsuit", crew); put("rescue-bubble", passengers); put(tl >= 10 ? "survival-kit-tl10" : "survival-kit-tl5", all);
   for (const id of ["electronics-toolkit", "mechanical-toolkit", "engineering-toolkit", "bulkhead-patches", "iris-valve-opener", "portable-airlock"]) put(id, 1);
   put(tl >= 10 ? "medikit-tl10" : "medikit-tl8", Math.ceil(all / 8));
   let left = budget;
   const buy = (id: string, n: number) => { const each = lockerItem(id)!.cost, k = Math.min(n, Math.floor(left / each)); if (k > 0) { put(id, k); left -= k * each; } };
-  const shotguns = Math.floor(crew / 3), lasers = tl >= 9 ? Math.min(energy, crew - shotguns) : 0, pistols = crew - shotguns - lasers, laser = tl >= 11 ? "laser-pistol-tl11" : "laser-pistol-tl9";
+  const stunners = tl >= 8 ? Math.min(unskilled, crew) : 0, armed = crew - stunners, shotguns = Math.min(Math.floor(crew / 3), armed), lasers = tl >= 9 ? Math.min(energy, armed - shotguns) : 0, pistols = armed - shotguns - lasers, stunner = tl >= 12 ? "stunner-tl12" : tl >= 10 ? "stunner-tl10" : "stunner-tl8", laser = tl >= 11 ? "laser-pistol-tl11" : "laser-pistol-tl9";
   buy("cutlass", crew);
-  buy("autopistol", pistols); buy(magOf("autopistol"), 2 * pistols); buy("shotgun", shotguns); buy(magOf("shotgun"), 2 * shotguns); buy(laser, lasers);
+  buy("autopistol", pistols); buy(magOf("autopistol"), 2 * pistols); buy("shotgun", shotguns); buy(magOf("shotgun"), 2 * shotguns); buy(laser, lasers); buy(stunner, stunners);
   buy(tl >= 10 ? "cloth-tl10" : tl >= 7 ? "cloth-tl7" : "jack", crew);
   buy("filter-mask", crew); buy("tent-tl7", Math.ceil(crew / 4)); buy("binoculars-tl8", 1); buy("climbing-kit-tl8", 1); buy("geiger-counter-tl10", 1);
   // A suit each comes before a better one for some: the plainest she can carry, then changed for better ones with what is left.
@@ -62,8 +62,8 @@ export function startingLocker(crew: number, passengers: number, tl: number, bud
 /** Her locker stocked, once in a game: added to whatever has been bought for it already. */
 export function stocked(g: GameState, crew: readonly CrewMember[], told: boolean): GameState {
   const living = crew.filter((m) => !m.dead), n = Math.max(living.length, SHIP.crew.reduce((t, c) => t + c.count, 0)), berths = Math.max(0, SHIP.staterooms - Math.ceil(n / (SHIP.doubleOccupancy ? 2 : 1)));
-  const energy = living.filter((m) => skillWith(m, "laser-pistol-tl9") > skillWith(m, "autopistol")).length, budget = Math.round(SHIP.cost * 1000);
-  return { ...g, ship: { ...g.ship, locker: added(g.ship.locker, startingLocker(n, berths, SHIP.tl, budget, energy)), repaired: [...(g.ship.repaired ?? []), STOCKED],
+  const energy = living.filter((m) => skillWith(m, "laser-pistol-tl9") > skillWith(m, "autopistol")).length, unskilled = living.filter((m) => skillOf(m, "Gun Combat") < 0).length, budget = Math.round(SHIP.cost * 1000);
+  return { ...g, ship: { ...g.ship, locker: added(g.ship.locker, startingLocker(n, berths, SHIP.tl, budget, energy, unskilled)), repaired: [...(g.ship.repaired ?? []), STOCKED],
     ...(told ? { log: logged(g, `The ship's locker has been stocked: what her licence calls for, and ${cr(budget)} of kit for the crew (Admin, Kit).`) } : {}) } };
 }
 /** In ship.repaired once her locker has been stocked. */
@@ -104,27 +104,40 @@ export function served(living: readonly CrewMember[], tl: number, tons: number):
 const SPARES = 2;
 const STUN = "stun-grenade";
 
-/** The best somebody could go out with, of what `has` says is there: a gun and something for close work by how they use each and what it does, and the best armour they are trained to wear, a sealed suit before any where there is no air. */
-function best(m: CrewMember, mine: readonly string[], has: (id: string) => boolean, airless = false): Outfit {
-  const pick = (ids: readonly string[], v: (id: string) => number) => ids.filter(has).map((id) => ({ id, v: v(id) + (mine.includes(id) ? 0.1 : 0) })).sort((a, b) => b.v - a.v)[0]?.id;
-  // A level of skill is worth a die; a gun for a boarding party is one that isn't awkward in a corridor (High Guard p131).
-  const worth = (id: string) => { const w = weaponOf(id); return skillWith(m, id) * 3.5 + hits(id) + (w.traits.auto ?? 0) + (w.traits.ap ?? 0) / 2 - ({ hand: 0, carbine: 3.5, long: 7, heavy: 14 } as const)[w.bulk]; };
-  const of = (k: string) => [...THINGS.values()].filter((t) => t.kind === k).map((t) => t.id), suits = of("armour").filter((id) => wears(m, id)), armour = (airless ? pick(suits.filter((id) => armourOf(id)!.sealed), (id) => armourOf(id)!.protection) : undefined) ?? pick(suits, (id) => armourOf(id)!.protection), blade = pick(of("blades"), worth);
-  // Somebody trained with nothing is still better off with a pistol than a blade.
-  const gun = pick(of("guns").filter((id) => skillWith(m, id) >= 0), worth) ?? (blade && skillWith(m, blade) >= 0 ? undefined : pick(of("guns").filter((id) => weaponOf(id).oneHanded), worth));
-  const arms = [gun, blade].filter((x): x is string => !!x).sort((a, b) => worth(b) - worth(a) || (weaponOf(b).range ? 1 : -1));
-  // Nobody is sent out overloaded for the sake of a second weapon.
-  if (arms.length > 1 && weightOf({ ...(armour ? { armour } : {}), arms: arms.map(loaded), spare: {}, grenades: {} }) > canCarry(physOf(m), m)) arms.length = 1;
-  return { ...(armour ? { armour } : {}), arms, sights: arms.filter((id) => weaponOf(id).range > 0), quiet: arms.filter(suppressible), spare: Object.fromEntries(arms.map((id) => [id, mine.includes(id) ? mine.filter((x) => x === magOf(id)).length : SPARES])), grenades: counted(mine.filter((id) => weaponOf(id).thrown)) };
+/** The best somebody could go out with, of what `has` says is there: a gun and something for close work by how they use each and what it does, and the best armour they are trained to wear, a sealed suit before any where there is no air. `also` is what else they are to carry. */
+function best(m: CrewMember, mine: readonly string[], has: (id: string) => boolean, also: Pick<Kit, "medikit" | "grenades">, airless: boolean, aboard: boolean): Outfit {
+  // The best by `v`, their own before the like of it.
+  const pick = (ids: readonly string[], v: (id: string) => number, own = 0.1) => ids.filter(has).map((id) => ({ id, v: v(id) + (mine.includes(id) ? own : 0) })).sort((a, b) => b.v - a.v)[0]?.id;
+  // In the open, fifty metres away: long range, extreme range, and past what it can reach at all, which is still better than nothing (Core p75).
+  const where = (w: Weapon): number => (aboard ? ABOARD_DM[w.bulk] : !w.range || w.range >= 50 ? 0 : w.range >= 25 ? -2 : w.range >= 12.5 ? -4 : -6);
+  // Each DM is worth a die, as a level of skill is: aboard a ship, for a gun awkward in a corridor (High Guard p131); anywhere else, for one past its range at fifty metres (Core p75).
+  const worth = (id: string) => { const w = weaponOf(id); return skillWith(m, id) * 3.5 + hits(id) + (w.traits.auto ?? 0) + (w.traits.ap ?? 0) / 2 + 3.5 * where(w) + 3.5 * bulkDM(w, inArmour(currentPhys(m), armour).STR); };
+  // Which gun: the chance of a hit, at ten metres aboard and fifty in the open (short range for a longer gun, Core p75), by what gets through, against somebody with no armour and somebody in cloth; between two they can hardly hit with, by `worth`.
+  const shot = (id: string) => {
+    const w = weaponOf(id), p = inArmour(currentPhys(m), armour), each = hits(id) + (w.traits.auto ?? 0), past = Math.max(0, CLOTH * (w.pellets ? 2 : 1) - (w.traits.ap ?? 0));
+    return chance(skillWith(m, id) + charDM(p.DEX) + where(w) + (w.range >= 4 * (aboard ? 10 : 50) ? 1 : 0) + (aboard ? armourOf(armour)?.cramped ?? 0 : 0) + bulkDM(w, p.STR), 8) * (each + Math.max(0, each - past)) + worth(id) / 1000;
+  };
+  // A better blade isn't drawn before the gun for what it is made of, only for how well they use it; and in the open, anybody who can shoot has the gun in hand.
+  const first = (id: string) => (weaponOf(id).range ? worth(id) + (!aboard && skillWith(m, id) >= 0 ? 100 : 0) : Math.min(worth(id), skillWith(m, id) * 3.5 + hits("broadsword")));
+  const of = (...k: Kind[]) => [...THINGS.values()].filter((t) => k.includes(t.kind)).map((t) => t.id), suits = of("armour").filter((id) => wears(m, id)), armour = (airless ? pick(suits.filter((id) => armourOf(id)!.sealed), (id) => armourOf(id)!.protection) : undefined) ?? pick(suits, (id) => armourOf(id)!.protection), blade = pick(of("blades").filter((id) => skillWith(m, id) >= 0), worth);
+  // Blades and clubs only for those trained with them (the user's, 27 December 2026); somebody trained with no gun has a stunner, or none: nothing that could kill a friend. Those who can shoot leave the stunners to them.
+  const gun = pick(of(...GUNS).filter((id) => skillWith(m, id) >= 0 && !weaponOf(id).traits.stun), shot, 0.0001) ?? pick(of("small").filter((id) => weaponOf(id).traits.stun), shot, 0.0001);
+  const both = [gun, blade].filter((x): x is string => !!x).sort((a, b) => first(b) - first(a) || (weaponOf(b).range ? 1 : -1));
+  // Nobody is sent out overloaded for the sake of a second weapon, or of the first if the other would do; nor of a stun grenade.
+  const own = counted(mine.filter((id) => weaponOf(id).thrown)), fits = (ids: readonly string[], grenades: Record<string, number>) => weightOf({ ...also, ...(armour ? { armour } : {}), arms: ids.map(loaded), spare: {}, grenades }) <= canCarry(inArmour(physOf(m), armour), m);
+  const arms = fits(both, own) ? both : both.filter((id) => fits([id], own)).concat(both).slice(0, 1), more = { ...also.grenades, ...own }, grenades = fits(arms, more) ? more : own;
+  return { ...(armour ? { armour } : {}), ...(also.medikit ? { medikit: also.medikit } : {}), arms, sights: arms.filter((id) => weaponOf(id).range > 0), quiet: arms.filter(suppressible), spare: Object.fromEntries(arms.map((id) => [id, mine.includes(id) ? mine.filter((x) => x === magOf(id)).length : SPARES])), grenades };
 }
 
 /**
  * What each of the crew has. The player's choices first, in the crew's order, each thing taken from their own, then the
  * armoury, then the ship's locker; one that is no longer to be had (sold, or given to somebody earlier) is left out. Then
- * the best of the rest to everybody else, the best fighters first, those `going` before the others, and a medikit to the best
- * medic of those going if none of them has one. `airless`: there is nothing to breathe where they are going.
+ * the best of the rest to everybody else, by section and the best fighters first (people.ts pickWorth), those `going` before the others, and a medikit to
+ * those going with Medic 1 or better, or the best medic of them if none has. `airless`: there is nothing to breathe where they are going.
+ * `aboard`: the fight is aboard a ship or a station, so the guns are chosen for its corridors, not for the open (the user's, 27 December 2026).
+ * Heavy weapons are only ever the player's to give (theirs too).
  */
-export function issue(locker: Readonly<Record<string, number>> | undefined, crew: readonly CrewMember[], tl = SHIP.tl, tons = armouryTons(), going?: readonly CrewMember[], airless = false): Issue {
+export function issue(locker: Readonly<Record<string, number>> | undefined, crew: readonly CrewMember[], tl = SHIP.tl, tons = armouryTons(), going?: readonly CrewMember[], airless = false, aboard = false): Issue {
   const free: Record<string, number> = { ...locker }, of = new Map<CrewMember, Issued>(), living = crew.filter((m) => !m.dead), basic = served(living, tl, tons), stock = armouryStock(tl, tons), party = going ?? living;
   const give = (m: CrewMember, o: Outfit, auto: boolean) => {
     const mine = owned(m), kit: Kit = { arms: [], spare: {}, grenades: {} }, from: Record<string, Source> = {};
@@ -151,26 +164,47 @@ export function issue(locker: Readonly<Record<string, number>> | undefined, crew
     of.set(m, { kit, from, auto });
   };
   for (const m of living) if (m.outfit) give(m, m.outfit, false);
-  const loose = { ...free }, value = new Map(living.map((m) => [m, fightingWorth(m) + (party.includes(m) ? 1000 : 0)]));
+  const loose = { ...free }, value = new Map(living.map((m) => [m, pickWorth(m) + (party.includes(m) ? 1000 : 0)]));
+  // A medikit put by for everybody with Medic 1 or better, the best medics first (the user's, 27 December 2026); with nobody that good, for the best there is. First of all, so that they are armed to carry it.
+  const medics = party.filter((m) => !m.dead && !m.outfit).sort((a, b) => skillOf(b, "Medic") - skillOf(a, "Medic")), some = party.some((m) => of.get(m)?.kit.medikit), packs = new Map<CrewMember, string>();
+  for (const [i, medic] of medics.entries()) {
+    if (skillOf(medic, "Medic") < 1 && (some || i)) break;
+    const mine = owned(medic), pack = Object.keys(MEDIKIT).filter((id) => mine.includes(id) || (free[id] ?? 0) > 0).sort((a, b) => MEDIKIT[b]! - MEDIKIT[a]!)[0];
+    if (!pack) continue;
+    packs.set(medic, pack);
+    if (!mine.includes(pack)) free[pack]!--;
+  }
   for (const m of living.filter((x) => !x.outfit).sort((a, b) => value.get(b)! - value.get(a)!)) {
-    const mine = owned(m);
-    const o = best(m, mine, (id) => mine.includes(id) || !!basic.get(m)?.includes(id) || (free[id] ?? 0) > 0, airless && party.includes(m));
+    const mine = owned(m), pack = packs.get(m);
+    if (pack && !mine.includes(pack)) free[pack]!++;
     // A stun grenade each from the armoury, while they last; its frag grenades and its drugs are for the player to give.
-    give(m, (stock[STUN] ?? 0) > 0 && basic.has(m) && !o.grenades?.[STUN] ? { ...o, grenades: { ...o.grenades, [STUN]: 1 } } : o, true);
+    give(m, best(m, mine, (id) => mine.includes(id) || !!basic.get(m)?.includes(id) || (free[id] ?? 0) > 0, { ...(pack ? { medikit: pack } : {}), grenades: (stock[STUN] ?? 0) > 0 && basic.has(m) ? { [STUN]: 1 } : {} }, airless && party.includes(m), aboard), true);
   }
-  if (!party.some((m) => of.get(m)?.kit.medikit)) {
-    const medic = party.filter((m) => of.get(m)?.auto).sort((a, b) => skillOf(b, "Medic") - skillOf(a, "Medic"))[0], x = medic && of.get(medic)!, mine = medic ? owned(medic) : [];
-    const pack = Object.keys(MEDIKIT).filter((id) => mine.includes(id) || (free[id] ?? 0) > 0).sort((a, b) => MEDIKIT[b]! - MEDIKIT[a]!)[0];
-    if (x && pack) { x.kit.medikit = pack; x.from[pack] = mine.includes(pack) ? "own" : "locker"; if (x.from[pack] === "locker") free[pack]!--; }
-  }
-  // Grav belts to those left to be fitted out who can fly one, the best at it first, their own or the locker's.
-  for (const m of party.filter((x) => of.get(x)?.auto && skillOf(x, "Flyer", "grav") >= 0).sort((a, b) => skillOf(b, "Flyer", "grav") - skillOf(a, "Flyer", "grav"))) {
+  // Grav belts to those left to be fitted out who can fly one and carry it, by section and the best at it first, their own or the locker's.
+  for (const m of party.filter((x) => of.get(x)?.auto && skillOf(x, "Flyer", "grav") >= 0).sort((a, b) => sectionOf(a) - sectionOf(b) || skillOf(b, "Flyer", "grav") - skillOf(a, "Flyer", "grav"))) {
     const x = of.get(m)!, own = owned(m).includes(GRAV_BELT);
-    if (!own && !(free[GRAV_BELT] ?? 0)) continue;
+    if ((!own && !(free[GRAV_BELT] ?? 0)) || weightOf({ ...x.kit, belt: true }) > canCarry(inArmour(physOf(m), x.kit.armour), m)) continue;
     x.kit.belt = true; x.from[GRAV_BELT] = own ? "own" : "locker";
     if (!own) free[GRAV_BELT]!--;
   }
   return { of, free, stock, loose };
+}
+
+/** How many more of a thing of the ship's could be given to somebody by hand: those in the locker, and those only shared out to others, who then have the next best. */
+export function givable(iss: Issue, m: CrewMember, id: string): number {
+  const x = iss.of.get(m)!, n = carried(x)[id] ?? 0;
+  // What they were themselves shared out is theirs already.
+  return (iss.loose[id] ?? 0) - (x.auto && x.from[id] === "locker" ? n - Math.min(n, owned(m).filter((y) => y === id).length) : 0);
+}
+/** A choice with one more thing in it: armour or a medikit in place of any they have, and anything else besides. */
+export function withOne(o: Outfit, id: string): Outfit {
+  return ARMOURS.has(id) ? { ...o, armour: id } : id in MEDIKIT ? { ...o, medikit: id } : id === GRAV_BELT ? { ...o, belt: true } : id === COMBAT_DRUGS ? { ...o, drugs: true }
+    : weaponOf(id).thrown ? { ...o, grenades: added(o.grenades ?? {}, { [id]: 1 }) } : { ...o, arms: [...o.arms, id] };
+}
+/** Who would lose a thing that was only shared out to them if it were given to `m`, if anybody would: found by sharing out `again` with it given. */
+export function loserOf(iss: Issue, crew: readonly CrewMember[], m: CrewMember, id: string, again: (crew: readonly CrewMember[]) => Issue): CrewMember | undefined {
+  const to = crew.map((y) => (y === m ? { ...y, outfit: withOne(outfitOf(iss.of.get(m)!), id) } : y)), then = again(to), has = (x: Issued | undefined) => (x ? carried(x)[id] ?? 0 : 0);
+  return crew.find((y) => y !== m && has(iss.of.get(y)) > has(then.of.get(y)));
 }
 
 /** The player's choice as it stands, to change: what they have now, whoever picked it. */
@@ -178,6 +212,12 @@ export function outfitOf(x: Issued): Outfit {
   const { kit } = x, sights = kit.arms.filter((c) => c.sight).map((c) => c.weapon), quiet = kit.arms.filter((c) => c.quiet).map((c) => c.weapon);
   const spare = Object.fromEntries(Object.entries(kit.spare).map(([id, n]) => [id, n - (x.from[id] === "locker" ? 0 : SPARES)] as const).filter(([, n]) => n > 0));
   return { ...(kit.armour ? { armour: kit.armour } : {}), arms: kit.arms.map((c) => c.weapon), ...(sights.length ? { sights } : {}), ...(quiet.length ? { quiet } : {}), ...(Object.keys(spare).length ? { spare } : {}), ...(Object.keys(kit.grenades).length ? { grenades: { ...kit.grenades } } : {}), ...(kit.medikit ? { medikit: kit.medikit } : {}), ...(kit.drugs ? { drugs: true as const } : {}), ...(kit.belt ? { belt: true as const } : {}) };
+}
+/** How many of each thing somebody goes out with, by item, but for the magazines that come with a gun. */
+export function carried(x: Issued): Record<string, number> {
+  const o = outfitOf(x);
+  return added(counted([o.armour, ...o.arms, ...(o.sights ?? []).map(() => LASER_SIGHT), ...(o.quiet ?? []).map(() => SUPPRESSOR), o.medikit, o.drugs && COMBAT_DRUGS, o.belt && GRAV_BELT].filter((id): id is string => !!id)),
+    added(Object.fromEntries(Object.entries(o.spare ?? {}).map(([id, n]) => [magOf(id), n])), o.grenades ?? {}));
 }
 
 // ---- Buying and selling ----

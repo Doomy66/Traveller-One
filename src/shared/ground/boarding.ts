@@ -51,7 +51,7 @@ export async function fightOnFoot(g: GameState, crew: readonly CrewMember[], nam
   if (a.n < 1) return "There is nobody aboard her who will fight.";
   const { all, fit } = fitNow(c, crew), going = fit.filter((m) => names.includes(m.name));
   if (!going.length) return "Nobody is going.";
-  const had = issue(g.ship.locker, all, SHIP.tl, armouryTons(), going).of;
+  const had = issue(g.ship.locker, all, SHIP.tl, armouryTons(), going, false, true).of;
   const ground = await practice({ place: a.place, objective: a.ours ? "bridge" : "repel", foe: a.kind, strength: a.strength, count: a.n, ours: going, armoury: 0, kits: going.map((m) => had.get(m)!.kit), tl: a.ours ? a.ship.tl : Math.max(a.ship.tl, 8),
     seed: (c.seed ^ Math.imul(c.rolls + 1, 0x9e3779b1)) >>> 1, ...(a.called ? { called: a.called } : {}), ...(a.vargr ? { peoples: { aslan: 0, vargr: 1 } } : {}), tube: a.tube });
   if (a.ours) scanFor(ground, g, fit, going, "Adjacent", ground.s.dice, [sensorsHit(c.ships.player)]); else camerasFor(ground);

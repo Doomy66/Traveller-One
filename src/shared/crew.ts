@@ -310,7 +310,7 @@ const POST_STAT: Readonly<Record<string, keyof CrewMember["dm"]>> = {
 const gameStats = (name: string, spec?: string): Stat[] => (name === "Profession" && spec === "belter" ? ["INT", "EDU"] : []);
 
 /** Of these characteristics, the one with the crew member's best DM (the first of them on a tie), or null if none. */
-const bestStat = (m: Pick<CrewMember, "dm">, stats: readonly Stat[]): Stat | null =>
+export const bestStat = (m: Pick<CrewMember, "dm">, stats: readonly Stat[]): Stat | null =>
   stats.reduce<Stat | null>((a, s) => (a === null || (m.dm[s] ?? 0) > (m.dm[a] ?? 0) ? s : a), null);
 
 /**

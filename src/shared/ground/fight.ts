@@ -12,7 +12,8 @@ import { charDM, hurtPhys, physDown, type Phys } from "../injury";
 import { mulberry32 } from "../seeded";
 import { ourDice } from "../rolling";
 import { skillOf, untrainedDM, totalDM, type Skilled, type Stat } from "../skills";
-import { armourOf, canCarry, MEDIKIT, UNARMED, weaponOf, weightOf, type Dice, type Kit, type Weapon } from "./kit";
+import { ABOARD_DM, armourOf, bulkDM, canCarry, inArmour, MEDIKIT, suitDM, UNARMED, weaponOf, weightOf, type Dice, type Kit, type Weapon } from "./kit";
+import { loadName } from "./things";
 import { above, inAir, METRES, under, type Field } from "./field";
 import { beside, coverAt, coverNear, line, metres, stepsFrom, waysFrom, wayTo, type Cover, type Doors } from "./sight";
 
@@ -28,6 +29,8 @@ export interface Fighter extends Skilled {
   id: string; name: string; team: Team;
   /** Who they are to look at, for the view in three dimensions (looks.ts). */
   who?: Person;
+  /** The skill an implant of theirs serves (skills.ts augmentedSkill). */
+  implant?: string;
   /** Unhurt; `hurt` is what wounds have taken off, `stun` what stunning has taken off END. */
   chars: Record<Stat, number>; hurt: Record<Phys, number>; stun: number;
   /** The wounds they came in with, in `hurt` too: first aid here is for the rest. */
@@ -178,7 +181,11 @@ export const fighter = (g: Ground, id: string | null | undefined): Fighter | und
 export function physNow(f: Fighter): Record<Phys, number> {
   return f.ghost ?? { STR: f.chars.STR - f.hurt.STR, DEX: f.chars.DEX - f.hurt.DEX, END: Math.max(0, f.chars.END - f.hurt.END - f.stun) };
 }
-export const statDM = (f: Fighter, k: Stat): number => charDM(k === "STR" || k === "DEX" || k === "END" ? physNow(f)[k] : f.chars[k]);
+/** The same with what their armour adds: for every check, blow and burden, but never for what a wound does to them. */
+export const physWorn = (f: Fighter): Record<Phys, number> => inArmour(physNow(f), f.kit.armour);
+export const statDM = (f: Fighter, k: Stat): number => charDM(k === "STR" || k === "DEX" || k === "END" ? physWorn(f)[k] : f.chars[k]);
+/** The DEX that settles who goes first of two with the same Initiative. */
+const quick = (f: Fighter): number => inArmour(f.chars, f.kit.armour).DEX;
 const levelOf = (f: Fighter, skill: string, spec?: string): number => { const l = skillOf(f, skill, spec); return l >= 0 ? l : untrainedDM(f); };
 /** On their feet and in it. */
 export const up = (f: Fighter): boolean => !f.down || !!f.ghost;
@@ -193,17 +200,31 @@ const GAP = (s: Fight, t: Fighter): DMs[number] => ({ label: "where their armour
 export const inHand = (f: Fighter): Weapon => weaponOf(f.kit.arms[f.hand]?.weapon);
 
 const best = (f: Fighter, ...ks: Stat[]): Stat => ks.reduce((a, b) => (statDM(f, b) > statDM(f, a) ? b : a));
-export const skillDMs = (f: Fighter, skill: string, spec: string | undefined, ...stats: Stat[]): DMs => { const k = best(f, ...stats); return [{ label: spec ? `${skill} (${spec})` : skill, dm: levelOf(f, skill, spec) }, { label: k, dm: statDM(f, k) }]; };
+/** The characteristics a skill goes with in a fight on foot, whichever is best for them; none for one it never rolls. */
+const AFOOT_STATS: Readonly<Record<string, readonly Stat[]>> = { "Gun Combat": ["DEX"], "Heavy Weapons": ["DEX"], Melee: ["STR", "DEX"], Stealth: ["DEX"], Recon: ["INT"], Medic: ["EDU"], Tactics: ["INT", "EDU"], Leadership: ["INT", "EDU", "SOC"] };
+export const statsAfoot = (skill: string, spec?: string): readonly Stat[] | undefined => (skill === "Athletics" ? (spec === "dexterity" ? ["DEX"] : undefined) : AFOOT_STATS[skill]);
+/** A skill's DMs in a fight: their level, the characteristic's, and a Skill Augmentation's for it (Core p106). */
+export const skillDMs = (f: Fighter, skill: string, spec?: string): DMs => {
+  const k = best(f, ...(statsAfoot(skill, spec) ?? ["DEX"]));
+  return [{ label: spec ? `${skill} (${spec})` : skill, dm: levelOf(f, skill, spec) }, { label: k, dm: statDM(f, k) }, ...(f.implant === skill && skillOf(f, skill, spec) >= 0 ? [{ label: "Skill Augmentation", dm: 1 }] : [])];
+};
+/** Their skill with a weapon. */
+export const weaponDMs = (f: Fighter, w: Weapon): DMs => skillDMs(f, w.skill, w.spec || undefined);
+/** And with a medikit. */
+export const aidDMs = (f: Fighter): DMs => skillDMs(f, "Medic");
 
 /** What weighs on all a person does (Core pp75, 80-81, 98, 100; High Guard p131), the bodily part only on bodily things. */
 export function burdens(g: Ground, f: Fighter, bodily: boolean): DMs {
-  const a = armourOf(f.kit.armour), vacc = skillOf(f, "Vacc Suit"), short = a?.needs === undefined ? 0 : vacc < 0 ? 3 : Math.max(0, a.needs - vacc);
   return [
-    { label: "reactions", dm: -f.tired }, { label: "fatigued", dm: f.fatigued ? -2 : 0 }, { label: "not used to the suit", dm: -short },
-    { label: "not used to flying", dm: inAir(g.field, f.at) ? Math.min(0, levelOf(f, "Flyer", "grav")) : 0 }, { label: "high gravity", dm: g.field.gravity >= 1.4 ? -1 : 0 }, { label: "low gravity", dm: bodily && g.field.gravity <= 0.7 ? -1 : 0 },
-    { label: "overloaded", dm: bodily && weightOf(f.kit) > canCarry(f.chars, f) ? -2 : 0 }, { label: "bulky armour aboard ship", dm: bodily && g.field.aboard ? a?.cramped ?? 0 : 0 },
+    { label: "reactions", dm: -f.tired }, { label: "fatigued", dm: f.fatigued ? -2 : 0 }, { label: "not used to flying", dm: inAir(g.field, f.at) ? Math.min(0, levelOf(f, "Flyer", "grav")) : 0 },
+    ...placeDMs(g.field, f, bodily),
   ];
 }
+/** The part of it that what they wear and carry and the place itself make, known before anybody goes there. */
+export const placeDMs = (at: Pick<Field, "gravity" | "aboard">, f: Fighter, bodily: boolean): DMs => [
+  { label: "not used to the suit", dm: suitDM(f, f.kit.armour) }, { label: "high gravity", dm: at.gravity >= 1.4 ? -1 : 0 }, { label: "low gravity", dm: bodily && at.gravity <= 0.7 ? -1 : 0 },
+  { label: "overloaded", dm: bodily && weightOf(f.kit) > canCarry(inArmour(f.chars, f.kit.armour), f) ? -2 : 0 }, { label: "bulky armour aboard ship", dm: bodily && at.aboard ? armourOf(f.kit.armour)?.cramped ?? 0 : 0 },
+];
 /** A DM+1 a leader gave, or a DM-1 from the other side's hand, on one check (Core p74: one to a check). */
 function spare(g: Ground, f: Fighter, mine = true): DMs {
   const t = f.team, out: DMs = [];
@@ -343,25 +364,26 @@ export function shotDMs(g: Ground, f: Fighter, t: Fighter, w: Weapon, mode: Mode
   if (!way) return "No line of sight.";
   const d = metres(fl, f.at, t.at), aimed = mode === "single" && f.aim?.at === t.id ? f.aim.n : 0, stats = f.kit.arms[f.hand];
   if (d > w.range * 4) return "Out of range.";
-  const beyond = d > 100 && !(w.traits.scope && aimed);
+  // In battle dress, everything fired has a scope (Core p100).
+  const beyond = d > 100 && !((w.traits.scope || armourOf(f.kit.armour)?.powered) && aimed);
   const range = beyond || d > w.range * 2 ? { label: "extreme range", dm: -4 } : d > w.range ? { label: "long range", dm: -2 } : d <= w.range / 4 ? { label: "short range", dm: 1 } : { label: "range", dm: 0 };
-  const cover = coverAt(fl, s, f.at, t.at), STR = statDM(f, "STR"), tl = armourOf(t.kit.armour)?.tl ?? 0, near = beside(fl, s, f.at, t.at);
+  const cover = coverAt(fl, s, f.at, t.at), tl = armourOf(t.kit.armour)?.tl ?? 0, near = beside(fl, s, f.at, t.at);
   const hazy = s.clouds.some((c) => c.kind === "smoke" && fl.squares[c.at]!.level === fl.squares[t.at]!.level && metres(fl, c.at, t.at) <= c.radius);
   return {
     behind: t.hidden || (t.dived?.round === s.round) ? t.dived?.round === s.round ? t.dived.behind ?? cover : cover : null,
     dms: [
-      ...skillDMs(f, w.skill, w.spec || undefined, "DEX"), range,
+      ...weaponDMs(f, w), range,
       { label: "aim", dm: aimed + (aimed && stats?.sight && d < SIGHT_M ? 1 : 0) }, { label: "target in cover", dm: cover ? -2 : 0 },
       { label: "target prone", dm: t.stance === "prone" && !near && t.dived?.round !== s.round ? -1 : 0 }, { label: "target moving fast", dm: inAir(fl, t.at) ? 0 : -Math.floor(t.moved / 10) }, { label: "speed", dm: -Math.abs(speedBand(g, f) - speedBand(g, t)) },
       { label: "target diving", dm: t.dived?.round === s.round ? (t.dived.behind ? -2 : -1) : 0 }, { label: "smoke", dm: hazy ? -2 : 0 },
-      { label: "bulky weapon", dm: w.traits.bulky && physNow(f).STR < 9 ? Math.min(0, STR - 1) : w.traits.veryBulky && physNow(f).STR < 12 ? Math.min(0, STR - 2) : 0 },
+      { label: "bulky weapon", dm: bulkDM(w, physWorn(f).STR) },
       { label: "smart rounds", dm: w.traits.smart ? Math.min(6, Math.max(1, w.tl - tl)) : 0 },
-      { label: "long gun aboard ship", dm: fl.aboard ? { hand: 0, carbine: -1, long: -2, heavy: -4 }[w.bulk] : 0 }, { label: "antique", dm: /^antique/.test(w.id) ? -1 : 0 },
+      { label: "long gun aboard ship", dm: fl.aboard ? ABOARD_DM[w.bulk] : 0 }, { label: "antique", dm: /^antique/.test(w.id) ? -1 : 0 },
       ...(mode === "single" && !w.traits.blast ? [GAP(s, t)] : []), ...burdens(g, f, true),
     ],
   };
 }
-export function blowDMs(g: Ground, f: Fighter, w: Weapon, t?: Fighter): DMs { return [...skillDMs(f, "Melee", w.spec, "STR", "DEX"), ...(t ? [GAP(g.s, t)] : []), ...burdens(g, f, true)]; }
+export function blowDMs(g: Ground, f: Fighter, w: Weapon, t?: Fighter): DMs { return [...weaponDMs(f, w), { label: "bulky weapon", dm: bulkDM(w, physWorn(f).STR) }, ...(t ? [GAP(g.s, t)] : []), ...burdens(g, f, true)]; }
 /** The Companion's Knockout Blow (p50), for somebody taken unawares only: all their END gone at one blow, and they are out. Asked before it, and settled by what it gives back, after. */
 function unawares(g: Ground, t: Fighter): () => void {
   const fresh = unaware(g.s, t) && !t.hurt.END && !t.stun;
@@ -388,7 +410,7 @@ function react(g: Ground, t: Fighter, by: Fighter, w: Weapon, how: "shot" | "blo
   const dodge = w.pellets ? 0 : Math.max(statDM(t, "DEX"), skillOf(t, "Athletics", "dexterity"));
   // Knocking a blow, or a pistol in close combat, aside: their Melee skill, a shield adding one and a rapier's guard another.
   const shield = t.kit.arms.some((a) => weaponOf(a.weapon).traits.shield) ? 1 : 0;
-  const parry = near && (how === "blow" || w.oneHanded) ? Math.max(0, skillOf(t, "Melee", parryWith.range ? "bludgeon" : parryWith.spec)) + shield + (parryWith.traits.parry ?? 0) : 0;
+  const parry = near && (how === "blow" || w.oneHanded) && parryWith.tl >= (w.traits.parriedBy ?? 0) ? Math.max(0, skillOf(t, "Melee", parryWith.range ? "bludgeon" : parryWith.spec)) + shield + (parryWith.traits.parry ?? 0) : 0;
   const most = Math.max(dodge, parry);
   if (most <= 0) return [];
   t.reacts++; delete t.aim;
@@ -398,7 +420,7 @@ function react(g: Ground, t: Fighter, by: Fighter, w: Weapon, how: "shot" | "blo
 /** In zero gravity a weapon with recoil, or a blow, needs a check or it misses and sets them spinning (Core p81). */
 function steady(g: Ground, f: Fighter, w: Weapon): boolean {
   if (g.field.gravity > 0.05 || (w.range > 0 && w.traits.zeroG)) return true;
-  const r = check(g.s, f.name, "keeping steady in zero gravity", [...skillDMs(f, "Athletics", "dexterity", "DEX"), ...burdens(g, f, true)]);
+  const r = check(g.s, f.name, "keeping steady in zero gravity", [...skillDMs(f, "Athletics", "dexterity"), ...burdens(g, f, true)]);
   if (r.effect >= 0) return true;
   f.spinning = true;
   say(g, `${f.name} misses, and spins out of control.`, [f], r);
@@ -472,7 +494,7 @@ function blow(g: Ground, f: Fighter, t: Fighter, free = false): void {
   if (++f.blows > physNow(f).END) f.fatigued = true;
   if (r.effect < 0) { say(g, `${f.name} strikes at ${t.name} and misses.`, [f, t], r); return; }
   const done = unawares(g, t);
-  wound(g, t, { damage: w.damage!, bare: gap(g.s, t), plus: statDM(f, "STR"), effect: r.effect, stun: w.traits.stun }, f.name, r, [f, t]);
+  wound(g, t, { damage: w.damage!, bare: gap(g.s, t), plus: statDM(f, "STR"), effect: r.effect, ap: w.traits.ap, stun: w.traits.stun }, f.name, r, [f, t]);
   done();
 }
 
@@ -633,7 +655,7 @@ function carryOut(g: Ground, o: Order): string | null {
       if (metres(fl, f.at, o.to) > w.range * 4) return "Too far.";
       if (!f.big || f.small < 1) return "It takes a Minor Action to get out and a Significant one to throw.";
       f.big = false; f.small--; f.kit.grenades[o.id] = n - 1; delete f.hidden; f.blows = 0;
-      const d = metres(fl, f.at, o.to), r = check(s, f.name, `throwing a ${w.name.toLowerCase()}`, [...skillDMs(f, "Athletics", "dexterity", "DEX"), { label: "range", dm: d <= w.range / 4 ? 1 : d <= w.range ? 0 : d <= 2 * w.range ? -2 : -4 }, ...burdens(g, f, true), ...spare(g, f)]);
+      const d = metres(fl, f.at, o.to), r = check(s, f.name, `throwing a ${w.name.toLowerCase()}`, [...skillDMs(f, "Athletics", "dexterity"), { label: "range", dm: d <= w.range / 4 ? 1 : d <= w.range ? 0 : d <= 2 * w.range ? -2 : -4 }, ...burdens(g, f, true), ...spare(g, f)]);
       say(g, `${f.name} throws a ${w.name.toLowerCase()}${r.effect < 0 ? ", and it goes wide" : ""}.`, [f], r, { how: "thrown", by: f.id, from: f.at, to: o.to, hit: r.effect >= 0, ...(r.effect >= 0 && !w.cloud ? { blast: w.traits.blast! } : {}) });
       if (r.effect >= 0) { if (w.cloud) s.clouds.push({ kind: w.cloud, at: o.to, radius: w.traits.blast!, until: s.round + die(s) * 3 }); else blast(g, o.to, w, r.effect, f); }
       look(g); if (!w.cloud) heard(g, f);
@@ -653,7 +675,7 @@ function carryOut(g: Ground, o: Order): string | null {
       if (!t || t.down || !beside(fl, s, f.at, t.at)) return "Not beside them.";
       if (!f.big) return NO_BIG;
       f.big = false; f.small = 0; delete f.hidden;
-      const dms = (x: Fighter) => [...skillDMs(x, "Melee", "unarmed", "STR", "DEX"), ...burdens(g, x, true)];
+      const dms = (x: Fighter) => [...skillDMs(x, "Melee", "unarmed"), ...burdens(g, x, true)];
       const a = check(s, f.name, `grappling ${t.name}`, dms(f)), b = check(s, t.name, `grappling ${f.name}`, able(t) ? dms(t) : [{ label: "helpless", dm: -6 }]);
       const won = a.total - b.total, roll: Roll = { ...a, target: b.total, effect: won };
       if (++f.blows > physNow(f).END) f.fatigued = true;
@@ -691,10 +713,10 @@ function carryOut(g: Ground, o: Order): string | null {
     case "reload": {
       const gun = f.kit.arms[f.hand], w = inHand(f), n = gun ? f.kit.spare[gun.weapon] ?? 0 : 0;
       if (!gun || !w.magazine || gun.shots >= w.magazine) return "Nothing to reload.";
-      if (!n) return "No more magazines.";
+      if (!n) return `No more ${loadName(gun.weapon)}s.`;
       if (!small(f)) return NO_SMALL;
       // An antique pistol takes a check to reload (Core p126).
-      if (gun.weapon === "antique-pistol") { const r = check(s, f.name, "reloading", [...skillDMs(f, "Gun Combat", "slug", "DEX"), ...burdens(g, f, true)]); if (r.effect < 0) { say(g, `${f.name} fumbles the reload.`, [f], r); break; } }
+      if (gun.weapon === "antique-pistol") { const r = check(s, f.name, "reloading", [...skillDMs(f, "Gun Combat", "slug"), ...burdens(g, f, true)]); if (r.effect < 0) { say(g, `${f.name} fumbles the reload.`, [f], r); break; } }
       f.kit.spare[gun.weapon] = n - 1; gun.shots = w.magazine;
       break;
     }
@@ -712,9 +734,9 @@ function carryOut(g: Ground, o: Order): string | null {
       // Somebody hidden with a line to them (Core p84: Recon against Stealth). Only whoever looks learns if anyone was there.
       const there = s.fighters.filter((x) => x.team !== f.team && x.hidden && !x.down && !s.spotted[f.team].includes(x.id) && !!line(fl, s, f.at, x.at));
       if (!small(f)) return NO_SMALL;
-      const r = check(s, f.name, "looking for anyone hiding", [...skillDMs(f, "Recon", undefined, "INT"), ...burdens(g, f, false)]);
+      const r = check(s, f.name, "looking for anyone hiding", [...skillDMs(f, "Recon"), ...burdens(g, f, false)]);
       let found = 0;
-      for (const x of there) { const h = check(s, x.name, "keeping hidden", [...skillDMs(x, "Stealth", undefined, "DEX"), ...burdens(g, x, true)]); if (r.total > h.total) { s.spotted[f.team].push(x.id); found++; } }
+      for (const x of there) { const h = check(s, x.name, "keeping hidden", [...skillDMs(x, "Stealth"), ...burdens(g, x, true)]); if (r.total > h.total) { s.spotted[f.team].push(x.id); found++; } }
       look(g);
       say(g, `${f.name} looks for anyone hiding${found ? ", and finds them" : ""}.`, [f], r);
       break;
@@ -722,7 +744,7 @@ function carryOut(g: Ground, o: Order): string | null {
     case "steady": {
       if (!f.spinning) return "They're steady.";
       if (!small(f)) return NO_SMALL;
-      const r = check(s, f.name, "steadying themselves", [...skillDMs(f, "Athletics", "dexterity", "DEX"), ...burdens(g, f, true)]);
+      const r = check(s, f.name, "steadying themselves", [...skillDMs(f, "Athletics", "dexterity"), ...burdens(g, f, true)]);
       if (r.effect >= 0) delete f.spinning;
       say(g, `${f.name} ${r.effect >= 0 ? "steadies themselves" : "is still spinning"}.`, [f], r);
       break;
@@ -748,7 +770,7 @@ function carryOut(g: Ground, o: Order): string | null {
       if (!t.fresh || s.round - t.fresh.round > 10) return "It's more than a minute since they were hurt.";
       if (!f.big) return NO_BIG;
       f.big = false;
-      const r = check(s, f.name, `first aid for ${t.name}`, [...skillDMs(f, "Medic", undefined, "EDU"), { label: "medikit", dm: MEDIKIT[kit] ?? 0 }, ...burdens(g, f, false)]);
+      const r = check(s, f.name, `first aid for ${t.name}`, [...aidDMs(f), { label: "medikit", dm: MEDIKIT[kit] ?? 0 }, ...burdens(g, f, false)]);
       if (r.effect >= 0) { const n = mend(t, Math.min(t.fresh.pts, Math.max(1, r.effect))); t.aided = true; t.raw = Math.max(0, (t.raw ?? 0) - t.fresh.pts); say(g, `${f.name} patches up ${t === f ? "themselves" : t.name}: ${n} back.`, [f, t], r); }
       else say(g, `${f.name} can't do much for ${t === f ? "themselves" : t.name}.`, [f, t], r);
       break;
@@ -756,7 +778,7 @@ function carryOut(g: Ground, o: Order): string | null {
     case "lead": {
       if (!f.big) return NO_BIG;
       f.big = false;
-      const r = check(s, f.name, "giving orders", [...skillDMs(f, "Leadership", undefined, "INT", "EDU", "SOC"), ...burdens(g, f, false)]);
+      const r = check(s, f.name, "giving orders", [...skillDMs(f, "Leadership"), ...burdens(g, f, false)]);
       if (r.effect > 0) s.orders[f.team] = Math.max(s.orders[f.team], r.effect); else if (r.effect < 0) s.muddle[f.team] = Math.max(s.muddle[f.team], -r.effect);
       say(g, `${f.name} gives orders${r.effect > 0 ? "" : r.effect < 0 ? ", and muddles everyone" : " to no effect"}.`, [f], r);
       break;
@@ -815,7 +837,7 @@ function challenge(g: Ground, mover: Fighter, shown: boolean): void {
 
 /** Initiative this round: an ambush's DM counts in the first only (Core p73). */
 const initNow = (s: Fight, f: Fighter): number => f.init + (s.round === (s.struck ?? 1) && s.ambush !== undefined ? (s.ambush === f.team ? 6 : -6) : 0);
-export const inOrder = (s: Fight, a: Fighter, b: Fighter): number => initNow(s, b) - initNow(s, a) || b.chars.DEX - a.chars.DEX || (a.id < b.id ? -1 : 1);
+export const inOrder = (s: Fight, a: Fighter, b: Fighter): number => initNow(s, b) - initNow(s, a) || quick(b) - quick(a) || (a.id < b.id ? -1 : 1);
 /** Everybody in the order they act this round, those out of the fight last; and whether somebody has had their turn. */
 export const turnOrder = (s: Fight): Fighter[] => [...s.fighters].sort((a, b) => Number(!!a.down) - Number(!!b.down) || inOrder(s, a, b));
 export const hasActed = (s: Fight, f: Fighter): boolean => s.now !== f.id && !s.queue.includes(f.id) && !s.waiting.includes(f.id);
@@ -842,7 +864,7 @@ function next(g: Ground): void {
       if (f.forgo) { delete f.forgo; delete f.ghost; f.tired = 0; say(g, `${f.name} is still down behind cover.`, [f]); continue; }
       f.big = true; f.small = 1; s.now = id;
       // Those tied with them on Initiative and DEX act at the same moment, whatever is done to them in it.
-      for (const q of s.queue) { const e = fighter(g, q)!; if (e.team !== f.team && !e.down && initNow(s, e) === initNow(s, f) && e.chars.DEX === f.chars.DEX && !e.ghost) e.ghost = physNow(e); }
+      for (const q of s.queue) { const e = fighter(g, q)!; if (e.team !== f.team && !e.down && initNow(s, e) === initNow(s, f) && quick(e) === quick(f) && !e.ghost) e.ghost = physNow(e); }
       continue;
     }
     if (s.waiting.length) {
@@ -991,7 +1013,7 @@ export function opened(g: Ground, lead?: string): void {
   for (const f of fighters) f.init = check(s, f.name, "Initiative", [...(() => { const k = best(f, "DEX", "INT"); return [{ label: k, dm: statDM(f, k) }]; })(), ...burdens(g, f, false)]).effect + (drugged(s, f) ? DRUG_INIT : 0);
   for (const t of [0, 1] as const) {
     if (s.ambush === other(t)) continue;
-    const mine = fighters.filter((f) => f.team === t && !f.down && !unaware(s, f)), dms = (f: Fighter) => skillDMs(f, "Tactics", "military", "INT", "EDU"), lead = mine.sort((a, b) => totalDM(dms(b)) - totalDM(dms(a)))[0];
+    const mine = fighters.filter((f) => f.team === t && !f.down && !unaware(s, f)), dms = (f: Fighter) => skillDMs(f, "Tactics", "military"), lead = mine.sort((a, b) => totalDM(dms(b)) - totalDM(dms(a)))[0];
     if (!lead || totalDM(dms(lead)) < 2) continue;
     const r = check(s, lead.name, "Tactics", dms(lead));
     for (const f of fighters) if (f.team === t) f.init += r.effect;
