@@ -23,6 +23,7 @@ import { marketHtml, holdHtml, wireGuides, wireMarket } from "./marketview";
 import { freightHtml, passengersHtml, wireLoads } from "./loadview";
 import { wireBlack } from "./blackview";
 import { wireStolen } from "./stolenview";
+import { relicsHtml, wireRelics } from "./relicsview";
 import { contactsHtml, marqueSide, contactsSide, wireContacts } from "./contactsview";
 import { fleetHtml, yardHtml, wireYard } from "./yardview";
 import { askNavyEscort, navyEscortAsk } from "../shared/escort";
@@ -34,7 +35,7 @@ export function comms(): () => void {
   // The panels: the open trades first, then the contacts and black market (letters of marque are on Admin's Law tab).
   const hold = holdHtml(d);
   const panels: { id: CommsPanel; label: string; html: string; wire: ((b: HTMLElement, d: Dealings) => void)[] }[] = [
-    { id: "market", label: "Market", html: `${marketHtml(d)}${hold}`, wire: [wireGuides, wireMarket, wireStolen] },
+    { id: "market", label: "Market", html: `${relicsHtml(d)}${marketHtml(d)}${hold}`, wire: [wireGuides, wireMarket, wireStolen, wireRelics] },
     { id: "freight", label: "Freight and mail", html: `${freightHtml(d)}${hold}`, wire: [wireGuides, wireMarket, wireStolen, wireLoads] },
     { id: "passengers", label: "Passengers", html: passengersHtml(d), wire: [wireLoads] },
     { id: "yard", label: "Shipyard", html: fleetHtml(d) + yardHtml(d), wire: [wireYard] },

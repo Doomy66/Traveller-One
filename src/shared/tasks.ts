@@ -60,7 +60,7 @@ export interface Task {
   /** Other results, when done: a plotted jump, a fault fixed, spare parts used, hull mended, a line for the log. */
   plot?: ShipState["plot"];
   /** A detailed sensor scan of a world (scan.ts), recorded when done: the world's seed and whether it found anything. */
-  scan?: { seed: string; ok: boolean; deep?: boolean; base?: FoundBase };
+  scan?: { seed: string; ok: boolean; deep?: boolean; base?: FoundBase; ruin?: import("./ruins").Ruin };
   /** A Detailed Scan of a ship that told us who she is (sensing.ts scanShip), kept when done. */
   shipScan?: { id: string; inside: boolean };
   /** Can be finished on the way (plotting a jump): it doesn't stop the ship leaving, and is done when it sets off. */

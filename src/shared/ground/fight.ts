@@ -14,6 +14,7 @@ import { ourDice } from "../rolling";
 import { chance, skillOf, untrainedDM, totalDM, type Skilled, type Stat } from "../skills";
 import { ABOARD_DM, armourOf, bulkDM, canCarry, inArmour, MEDIKIT, suitDM, UNARMED, weaponOf, weightOf, type Dice, type Kit, type Weapon } from "./kit";
 import { loadName } from "./things";
+import { breedOf, isAnimal, isRobot, paceOf } from "./breeds";
 import { above, inAir, METRES, under, type Field } from "./field";
 import { beside, coverAt, coverNear, line, metres, stepsFrom, waysFrom, wayTo, type Cover, type Doors } from "./sight";
 
@@ -27,6 +28,8 @@ export type Down = "out" | "dead" | "yielded" | "gone";
 
 export interface Fighter extends Skilled {
   id: string; name: string; team: Team;
+  /** An animal or a robot, and which (breeds.ts): their END is its Hits, and their STR and DEX are never touched. `fierce`, an animal that has made up its mind to come at us. */
+  breed?: string; fierce?: true;
   /** Who they are to look at, for the view in three dimensions (looks.ts). */
   who?: Person;
   /** The skill an implant of theirs serves (skills.ts augmentedSkill). */
@@ -213,6 +216,9 @@ const AFOOT_STATS: Readonly<Record<string, readonly Stat[]>> = { "Gun Combat": [
 export const statsAfoot = (skill: string, spec?: string): readonly Stat[] | undefined => (skill === "Athletics" ? (spec === "dexterity" ? ["DEX"] : undefined) : AFOOT_STATS[skill]);
 /** A skill's DMs in a fight: their level, the characteristic's, and a Skill Augmentation's for it (Core p106). */
 export const skillDMs = (f: Fighter, skill: string, spec?: string): DMs => {
+  const b = breedOf(f);
+  // An animal's or a robot's is the whole of its DM (Core p84), but for its senses and its colouring.
+  if (b) return [{ label: skill, dm: levelOf(f, skill, skill === "Melee" ? "natural" : spec) }, { label: "keen senses", dm: b.keen && skill === "Recon" ? 1 : 0 }, { label: "camouflage", dm: b.camouflaged && skill === "Stealth" ? 2 : 0 }];
   const k = best(f, ...(statsAfoot(skill, spec) ?? ["DEX"]));
   return [{ label: spec ? `${skill} (${spec})` : skill, dm: levelOf(f, skill, spec) }, { label: k, dm: statDM(f, k) }, ...(f.implant === skill && skillOf(f, skill, spec) >= 0 ? [{ label: "Skill Augmentation", dm: 1 }] : [])];
 };
@@ -330,6 +336,8 @@ function wound(g: Ground, f: Fighter, h: Hit, by: string, roll?: Roll, who: Figh
   dmg -= dulled(g.s, f);
   if (h.radiation) irradiate(g, f, sum(throwDice(s, 2)) * 20);
   if (dmg <= 0) { say(g, `${by} hits ${f.name}, but it doesn't get through${h.behind ? ` ${h.behind.what} and` : ""} their armour.`, who, roll, h.fx); return; }
+  // House reading: there is nothing in a robot to stun.
+  if (h.stun && isRobot(f)) { say(g, `${by} hits ${f.name}, which takes no notice.`, who, roll, h.fx); return; }
   if (h.stun) {
     const left = physNow({ ...f, ghost: undefined }).END;
     f.stun += Math.min(left, dmg);
@@ -348,7 +356,7 @@ export const drugged = (s: Fight, f: Fighter): boolean => f.dosed !== undefined 
 const dulled = (s: Fight, f: Fighter): number => (drugged(s, f) ? 2 : 0);
 /** Points of damage, armour and all seen to. */
 function hurtBy(g: Ground, f: Fighter, dmg: number, text: string, who: Fighter[] = [f], roll?: Roll, fx?: Fx): void {
-  const had = { STR: f.chars.STR - f.hurt.STR, DEX: f.chars.DEX - f.hurt.DEX, END: f.chars.END - f.hurt.END }, left = hurtPhys(had, dmg);
+  const had = { STR: f.chars.STR - f.hurt.STR, DEX: f.chars.DEX - f.hurt.DEX, END: f.chars.END - f.hurt.END }, b = breedOf(f), left = b ? { ...had, END: Math.max(0, had.END - dmg) } : hurtPhys(had, dmg);
   // A fight saved before this was counted: all of theirs in it so far, or none of it if it was seen to.
   f.raw ??= f.aided ? 0 : ("STR DEX END".split(" ") as Phys[]).reduce((n, k) => n + Math.max(0, f.hurt[k] - (f.came?.[k] ?? 0)), 0);
   for (const k of ["STR", "DEX", "END"] as const) f.hurt[k] = f.chars[k] - left[k];
@@ -359,7 +367,7 @@ function hurtBy(g: Ground, f: Fighter, dmg: number, text: string, who: Fighter[]
   delete f.aim;
   // Where they were hit, as a belt may set them down elsewhere.
   if (!fx && roll?.effect !== undefined && who.length === 2 && who[0]!.team !== who[1]!.team) fx = { how: "blow", by: who[0]!.id, from: who[0]!.at, to: who[1]!.at, hit: true };
-  const now = physDown(left), was = f.down;
+  const now = b ? hitsDown(f, left.END) : physDown(left), was = f.down;
   if (now && was !== "dead") {
     if (!was || now === "dead") f.down = now;
     if (!was) { f.fell = g.s.round; f.tries = 0; }
@@ -369,8 +377,13 @@ function hurtBy(g: Ground, f: Fighter, dmg: number, text: string, who: Fighter[]
   }
   // Their first wound, and one that has worn all their END away, try their nerve when the round is out.
   if (!now && g.s.morale[f.team]) { if (left.END <= 0 && !f.maimed) { f.maimed = f.bled = true; f.shock = 2; } else if (!f.bled) { f.bled = true; f.shock ??= 1; } }
-  say(g, `${text}${now === "dead" && was !== "dead" ? `. ${f.name} is dead` : now && !was ? `. ${f.name} goes down` : ""}.`, who, roll, fx);
+  // Driven off at half its Hits (Core p85), which nothing gives it the nerve to come back from.
+  const off = !now && !was && isAnimal(f) && f.shaken !== "routed" && left.END * 2 <= f.chars.END;
+  if (off) { f.shaken = "routed"; delete f.fierce; letGo(g, f); }
+  say(g, `${text}${off ? `, and it has had enough` : now === "dead" && was !== "dead" ? `. ${f.name} is ${isRobot(f) ? "wrecked" : "dead"}` : now && !was ? `. ${f.name} goes down` : ""}.`, who, roll, fx);
 }
+/** An animal is senseless at a tenth of its Hits and dead with none (Core p85); a robot goes on until it has none. */
+const hitsDown = (f: Fighter, left: number): "dead" | "out" | null => (left <= 0 ? "dead" : isAnimal(f) && left * 10 <= f.chars.END ? "out" : null);
 /** Rads taken at once (Core p81), less what armour stops. */
 function irradiate(g: Ground, f: Fighter, rads: number): void {
   const got = Math.max(0, rads - (armourOf(f.kit.armour)?.rad ?? 0));
@@ -416,6 +429,7 @@ export function shotDMs(g: Ground, f: Fighter, t: Fighter, w: Weapon, mode: Mode
       { label: "target prone", dm: t.stance === "prone" && !near && t.dived?.round !== s.round ? -1 : 0 }, { label: "target moving fast", dm: inAir(fl, t.at) ? 0 : -Math.floor(t.moved / 10) }, { label: "speed", dm: -Math.abs(speedBand(g, f) - speedBand(g, t)) },
       { label: "target diving", dm: t.dived?.round === s.round ? (t.dived.behind ? -2 : -1) : 0 }, { label: "smoke", dm: hazy ? -2 : 0 },
       { label: "bulky weapon", dm: bulkDM(w, physWorn(f).STR) },
+      { label: (breedOf(t)?.size ?? 0) > 0 ? "large target" : "small target", dm: breedOf(t)?.size ?? 0 },
       { label: "smart rounds", dm: w.traits.smart ? Math.min(6, Math.max(1, w.tl - tl)) : 0 },
       { label: "long gun aboard ship", dm: fl.aboard ? ABOARD_DM[w.bulk] : 0 }, { label: "antique", dm: /^antique/.test(w.id) ? -1 : 0 },
       ...(mode === "single" && !w.traits.blast ? [GAP(s, t)] : []), ...burdens(g, f, true),
@@ -438,7 +452,8 @@ function react(g: Ground, t: Fighter, by: Fighter, w: Weapon, how: "shot" | "blo
   if (!able(t) || t.down || unaware(g.s, t) || !g.s.known[t.team][by.id]?.now) return [];
   const near = beside(g.field, g.s, by.at, t.at), covered = how !== "blow" && !!coverAt(g.field, g.s, by.at, t.at), parryWith = inHand(t);
   // Not whoever acts at the same moment as the one attacking: that would cost them the turn they are having.
-  if (how !== "blow" && !near && !t.ghost && !t.grip && !(how === "shot" && t.stance === "prone") && !inAir(g.field, t.at) && t.nerve !== "never" && t.dived?.round !== g.s.round && (how === "blast" || (t.nerve === "dive" && !covered))) {
+  // No animal or robot throws itself flat, or knocks a blow aside.
+  if (how !== "blow" && !near && !t.breed && !t.ghost && !t.grip && !(how === "shot" && t.stance === "prone") && !inAir(g.field, t.at) && t.nerve !== "never" && t.dived?.round !== g.s.round && (how === "blast" || (t.nerve === "dive" && !covered))) {
     const behind = coverNear(g.field, t.at);
     if (how === "shot" || behind) {
       t.dived = { round: g.s.round, behind }; t.forgo = true; t.stance = "prone"; t.reacts++; delete t.aim;
@@ -452,7 +467,7 @@ function react(g: Ground, t: Fighter, by: Fighter, w: Weapon, how: "shot" | "blo
   const dodge = w.pellets ? 0 : Math.max(statDM(t, "DEX"), skillOf(t, "Athletics", "dexterity"));
   // Knocking a blow, or a pistol in close combat, aside: their Melee skill, a shield adding one and a rapier's guard another.
   const shield = t.kit.arms.some((a) => weaponOf(a.weapon).traits.shield) ? 1 : 0;
-  const parry = near && (how === "blow" || w.oneHanded) && parryWith.tl >= (w.traits.parriedBy ?? 0) ? Math.max(0, skillOf(t, "Melee", parryWith.range ? "bludgeon" : parryWith.spec)) + shield + (parryWith.traits.parry ?? 0) : 0;
+  const parry = near && !t.breed && (how === "blow" || w.oneHanded) && parryWith.tl >= (w.traits.parriedBy ?? 0) ? Math.max(0, skillOf(t, "Melee", parryWith.range ? "bludgeon" : parryWith.spec)) + shield + (parryWith.traits.parry ?? 0) : 0;
   const most = Math.max(dodge, parry);
   if (most <= 0) return [];
   t.reacts++; delete t.aim;
@@ -564,7 +579,7 @@ export type Order =
   | { do: "strike"; at: string } | { do: "grapple"; at: string; then: Hold }
   | { do: "ready"; arm: number } | { do: "reload" } | { do: "stance"; stance: Stance } | { do: "hide" } | { do: "spot"; at?: string } | { do: "steady" }
   | { do: "aid"; who: string } | { do: "bind"; who: string } | { do: "lead" } | { do: "drug" }
-  | { do: "nerve"; nerve: Nerve } | { do: "wait"; watch?: boolean } | { do: "yield" } | { do: "leave" } | { do: "call" } | { do: "done" };
+  | { do: "nerve"; nerve: Nerve } | { do: "wait"; watch?: boolean } | { do: "yield" } | { do: "leave" } | { do: "slink" } | { do: "call" } | { do: "done" };
 
 const small = (f: Fighter): boolean => { if (f.small < 1 && f.big) { f.big = false; f.small += 2; } if (f.small < 1) return false; f.small--; return true; };
 const NO_SMALL = "No actions left.", NO_BIG = "No Significant Action left.";
@@ -610,6 +625,11 @@ function carryOut(g: Ground, o: Order): string | null {
     if (!breakOff(g, f)) { if (s.now === f.id) finish(g, f); over(g); return null; }
     letGo(g, f); say(g, `${f.name} gets away.`, [f]); f.down = "gone"; if (s.fetch?.by === f.id) s.fetch.out = true; finish(g, f); return null;
   }
+  // An animal off by a way of its own (house reading), once it is out of sight.
+  if (o.do === "slink") {
+    if (!isAnimal(f) || s.fighters.some((e) => e.team !== f.team && able(e) && sees(g, e, f))) return "Still in sight.";
+    letGo(g, f); f.down = "gone"; say(g, `${f.name} has gone.`, [f]); finish(g, f); return null;
+  }
   const locked = lockedWith(g, f), seen = (id: string) => { const t = fighter(g, id); return t && t.team !== f.team && t.down !== "gone" ? t : undefined; };
   switch (o.do) {
     case "move": {
@@ -623,9 +643,9 @@ function carryOut(g: Ground, o: Order): string | null {
       // As far as the first square they could stop on (past friends, or slow going) can take more than one action: all it needs, or none.
       const stop = way.findIndex((w) => !mine.has(w.to)), first = way.slice(0, stop + 1).reduce((t, w) => t + w.cost * slow, 0);
       if (f.stride < first - 1e-9) {
-        const need = Math.ceil((first - f.stride) / 6 - 1e-9), have = f.small + (f.big ? 2 : 0);
+        const need = Math.ceil((first - f.stride) / paceOf(f) - 1e-9), have = f.small + (f.big ? 2 : 0);
         if (need > have) return NO_SMALL;
-        for (let i = 0; i < need; i++) { small(f); f.stride += 6; }
+        for (let i = 0; i < need; i++) { small(f); f.stride += paceOf(f); }
       }
       delete f.hidden; s.spotted[other(f.team)] = s.spotted[other(f.team)].filter((x) => x !== f.id);
       const from = f.at;
@@ -766,7 +786,7 @@ function carryOut(g: Ground, o: Order): string | null {
       const [w, l, then] = won > 0 ? [f, t, o.then] : [t, f, "hurt" as Hold];
       const text = `${w.name} gets the better of ${l.name}`, hand = l.kit.arms[l.hand], small1 = inHand(w), held = w.kit.arms[w.hand], eff = Math.abs(won);
       if (then === "prone") { l.stance = "prone"; say(g, `${text} and puts them on the floor.`, [w, l], roll); }
-      else if (then === "disarm" && hand) { l.kit.arms.splice(l.hand, 1); l.hand = -1; if (eff >= 6) w.kit.arms.push({ ...hand, of: hand.of ?? l.team }); else if ((hand.of ?? l.team) === 1) (s.dropped ??= []).push(hand.weapon); say(g, `${text} and ${eff >= 6 ? "takes" : "knocks away"} their ${weaponOf(hand.weapon).name.toLowerCase()}.`, [w, l], roll); }
+      else if (then === "disarm" && hand && !l.breed) { l.kit.arms.splice(l.hand, 1); l.hand = -1; if (eff >= 6) w.kit.arms.push({ ...hand, of: hand.of ?? l.team }); else if ((hand.of ?? l.team) === 1) (s.dropped ??= []).push(hand.weapon); say(g, `${text} and ${eff >= 6 ? "takes" : "knocks away"} their ${weaponOf(hand.weapon).name.toLowerCase()}.`, [w, l], roll); }
       else if (then === "throw") { letGo(g, w); l.stance = "prone"; hurtBy(g, l, Math.max(0, die(s) - dulled(s, l)), `${text} and throws them`, [w, l], roll); }
       else if (then === "weapon" && small1.oneHanded && small1 !== UNARMED && small1.damage && !(small1.magazine && !held?.shots)) { if (small1.magazine) held!.shots--; wound(g, l, { damage: small1.damage, plus: small1.range ? 0 : statDM(w, "STR"), effect: 0, ap: small1.traits.ap, laser: small1.laser, stun: small1.traits.stun, ...(small1.range ? { fx: shotFx(w, l.at, small1, "single", true) } : {}) }, w.name, roll, [w, l]); if (small1.range) heard(g, w); }
       else if (then === "escape") { letGo(g, w); w.small = Math.max(w.small, w === f ? 1 : 0); w.stride += w === f ? 0 : 0; say(g, `${w.name} breaks free of ${l.name}.`, [w, l], roll); }
@@ -837,7 +857,7 @@ function carryOut(g: Ground, o: Order): string | null {
       if (!f.big) return NO_BIG;
       f.big = false;
       delete t.stunned; t.down = "yielded"; letGo(g, t);
-      say(g, `${f.name} takes ${t.name} prisoner.`, [f, t]);
+      say(g, `${f.name} ${t.breed ? "ties up" : "takes"} ${t.name}${t.breed ? "" : " prisoner"}.`, [f, t]);
       break;
     }
     case "aid": {
@@ -866,7 +886,7 @@ function carryOut(g: Ground, o: Order): string | null {
     case "call": {
       if (!f.big) return NO_BIG;
       f.big = false; f.small = 0; f.stride = 0;
-      say(g, `${f.name} ${s.calm?.radio ? "calls for help over the radio" : "shouts for help"}.`, [f]);
+      say(g, `${f.name} ${isRobot(f) ? "signals the others" : s.calm?.radio ? "calls for help over the radio" : "shouts for help"}.`, [f]);
       break;
     }
     case "wait": {
@@ -936,6 +956,18 @@ function finish(g: Ground, f: Fighter): void {
   delete f.ghost; f.big = false; f.small = 0; f.stride = 0; f.tired = 0;
   if (g.s.now === f.id) { g.s.now = null; next(g); }
 }
+/** What an animal makes of us (Core p90, Fight or Flight), at the start of its turn: once it knows of us, until it comes at us or is off. */
+function temper(g: Ground, f: Fighter): void {
+  const s = g.s, t = breedOf(f)!.temper!, foes = s.fighters.filter((e) => e.team !== f.team && !e.down && s.known[f.team][e.id]?.now), near = foes.some((e) => beside(g.field, s, f.at, e.at));
+  if (f.fierce || f.shaken || !(foes.length || f.hurt.END)) return;
+  const off = (why: string, r?: Roll) => { f.shaken = "routed"; say(g, `${f.name} ${why}.`, [f], r); }, on = (r?: Roll) => { f.fierce = true; say(g, `${f.name} comes at us.`, [f], r); };
+  // With surprise, or without it; past the first moment it is as any other hunter.
+  if (t.surprise && s.round === (s.struck ?? 1) && s.ambush !== undefined) return s.ambush === f.team ? on() : off("is off");
+  const size = (e: Fighter) => e.chars.STR + e.chars.DEX + e.chars.END, most = Math.max(0, ...foes.map(size)), mates = s.fighters.filter((e) => e.team === f.team && e.breed === f.breed && able(e) && !e.shaken).length;
+  const r = check(s, f.name, "fight or flight", [], t.smaller !== undefined && f.chars.END <= most ? t.smaller : t.fight);
+  // House reading: one we have come right up to has nothing left to think about.
+  if (r.total <= t.flee && !near) off("turns tail", r); else if (near || (t.pack ? mates > foes.length : r.effect >= 0)) on(r); else say(g, `${f.name} stands its ground.`, [f], r);
+}
 /** On to the next to act, and to the next round when all have. */
 function next(g: Ground): void {
   const s = g.s;
@@ -951,6 +983,7 @@ function next(g: Ground): void {
       f.tired = 0; reacted(s, f); f.moved = 0; f.stride = 0; delete f.waited;
       if (f.forgo) { delete f.forgo; delete f.ghost; f.tired = 0; say(g, `${f.name} is still down behind cover.`, [f]); continue; }
       f.big = true; f.small = 1; s.now = id;
+      if (isAnimal(f)) temper(g, f);
       // Those tied with them on Initiative and DEX act at the same moment, whatever is done to them in it.
       for (const q of s.queue) { const e = fighter(g, q)!; if (e.team !== f.team && !e.down && initNow(s, e) === initNow(s, f) && quick(e) === quick(f) && !e.ghost) e.ghost = physNow(e); }
       continue;
@@ -987,7 +1020,7 @@ function endRound(g: Ground): void {
 /** A check to come round each minute, easier each time (Core p83); not while somebody stands over them on the same square, as there is room for one. */
 function waking(g: Ground, f: Fighter): void {
   const s = g.s;
-  if (f.down === "out" && !f.tied && !s.fighters.some((x) => x !== f && !x.down && x.at === f.at) && f.fell !== undefined && s.round > f.fell && (s.round - f.fell) % 10 === 0) {
+  if (f.down === "out" && !isRobot(f) && !f.tied && !s.fighters.some((x) => x !== f && !x.down && x.at === f.at) && f.fell !== undefined && s.round > f.fell && (s.round - f.fell) % 10 === 0) {
     const left = { STR: f.chars.STR - f.hurt.STR, DEX: f.chars.DEX - f.hurt.DEX, END: f.chars.END - f.hurt.END };
     const r = check(s, f.name, "coming round", [{ label: "END", dm: charDM(left.END) }, { label: "tries before", dm: f.tries ?? 0 }]);
     if (r.effect >= 0) { delete f.down; delete f.fell; say(g, `${f.name} comes round.`, [f], r); } else f.tries = (f.tries ?? 0) + 1;
@@ -1118,7 +1151,7 @@ export function startFight(field: Field, fighters: Fighter[], seed: number, o: {
 export function opened(g: Ground, lead?: string): void {
   const s = g.s, fighters = s.fighters;
   if (s.round) s.struck = s.round + 1;
-  for (const f of fighters) f.init = check(s, f.name, "Initiative", [...(() => { const k = best(f, "DEX", "INT"); return [{ label: k, dm: statDM(f, k) }]; })(), ...burdens(g, f, false)]).effect + (drugged(s, f) ? DRUG_INIT : 0);
+  for (const f of fighters) f.init = check(s, f.name, "Initiative", [...(() => { const k = best(f, "DEX", "INT"); return [{ label: k, dm: statDM(f, k) }]; })(), { label: "metabolism", dm: breedOf(f)?.quick ?? 0 }, ...burdens(g, f, false)]).effect + (drugged(s, f) ? DRUG_INIT : 0);
   for (const t of [0, 1] as const) {
     if (s.ambush === other(t)) continue;
     const mine = fighters.filter((f) => f.team === t && !f.down && !unaware(s, f)), dms = (f: Fighter) => [...skillDMs(f, "Tactics", "military"), ...burdens(g, f, false)], lead = mine.sort((a, b) => totalDM(dms(b)) - totalDM(dms(a)))[0];

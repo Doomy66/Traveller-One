@@ -9,7 +9,7 @@ import type { Weapon } from "../shared/ground/kit";
 import type { Thing } from "../shared/ground/field";
 
 /** A box (or a drum standing, or lying along z): its middle, its size, its colour. */
-type Part = readonly [x: number, y: number, z: number, w: number, h: number, d: number, colour: string, shape?: "drum" | "tube" | "ball"];
+export type Part = readonly [x: number, y: number, z: number, w: number, h: number, d: number, colour: string, shape?: "drum" | "tube" | "ball"];
 const STEEL = "#6d7780", DARK = "#2c3238", PALE = "#98a3ab", RED = "#9c3a2c", GLOW = "#8fdcff", AMBER = "#ffb84a", WOOD = "#a9713a", EDGE = "#6b431d", CLOTH = "#5c5470", BLACK = "#1b1e22";
 
 /** Every kind of thing drawn. Those a fight can see over are under 1.3 m, as the rules have it (field.ts Thing), and those it can't are over it. */
@@ -145,6 +145,8 @@ export class Models {
     return m;
   }
   private copy(of: B.Mesh, name: string): B.Mesh { const m = of.clone(name, null)!; m.setEnabled(true); m.isPickable = false; return m; }
+  /** One of something put together elsewhere (groundbeasts.ts), its parts asked for the first time only. */
+  built(key: string, parts: () => readonly Part[], name: string): B.Mesh { return this.copy(this.keep(key, () => assemble(this.scene, key, parts())), name); }
   make(kind: "helmet", name: string): B.Mesh { return this.copy(this.model(kind), name); }
   weapon(w: Weapon, name: string): B.Mesh {
     return this.copy(this.keep(`weapon|${w.id}`, () => { const { parts, reach } = weaponParts(w); this.ends.set(w.id, reach); return assemble(this.scene, w.id, parts); }), name);

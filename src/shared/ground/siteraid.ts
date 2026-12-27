@@ -4,6 +4,8 @@
  * What it came to is given back here: wounds and losses, the job's goals, and what the law hears of it.
  */
 import { withPatron } from "../byid";
+import { isAnimal, isRobot } from "./breeds";
+import { relicOf } from "../ruins";
 import { dayOf } from "../calendar";
 import { forTheDead } from "../combat/game";
 import { rollApplicants, type CrewMember } from "../crew";
@@ -12,19 +14,18 @@ import { passTime, setPaused } from "../gameclock";
 import { authorityOf, lawless, reportAttack } from "../law";
 import { coverOf } from "../marque";
 import { captivesAboard, tick } from "../missionplay";
-import type { Patron } from "../patrons";
 import type { Peoples } from "../peoples";
 import { dice, hashByChar, rng } from "../seeded";
-import { ON_GUARD_DAYS, siteBlock, siteWhere, type SiteJob } from "../sitejobs";
+import { ON_GUARD_DAYS, siteBlock, siteById, siteWhere, withSite, type Site, type SiteJob } from "../sitejobs";
 import type { Body } from "../bodies";
 import { logDate, loggedInOrder } from "../shiplog";
 import { starportOf } from "../starport";
-import { cap } from "../text";
+import { cap, cr } from "../text";
 import type { Universe, World } from "../universe";
 import type { Field } from "./field";
 import { look, opened, setDown, type Aim, type Fighter, type Ground } from "./fight";
 import type { Kit } from "./kit";
-import { fighterOf } from "./people";
+import { beastOf, fighterOf } from "./people";
 import { PLACES, type Built } from "./places";
 import { enemyOf, FOES, noBetter, theirKit } from "./practice";
 import { seenBy, spent, unseen, untouched } from "./quiet";
@@ -33,14 +34,12 @@ import { scanFor, siteBand } from "./shipscan";
 import { line, waysFrom } from "./sight";
 import { added, counted, listed } from "./things";
 
-export type SitePatron = Patron & { mission: { site: SiteJob } };
-
 /** How it would be: how many there may be, whether they are ready for us, and the ground outside. `b`, the body it is on. */
-export interface SiteProspect { p: SitePatron; n: number; ready: boolean; gravity: number; airless: boolean }
-export function siteProspect(g: GameState, p: SitePatron, b: Body): SiteProspect {
-  const s = p.mission.site, out = outThere(b.uwp ?? "");
+export interface SiteProspect { q: Site; n: number; ready: boolean; gravity: number; airless: boolean }
+export function siteProspect(g: GameState, q: Site, b: Body): SiteProspect {
+  const s = q.site, out = outThere(b.uwp ?? "");
   // Aboard a station there is gravity and air; in a town there is air, under a dome if need be.
-  return { p, n: Math.max(1, s.n - (s.dead ?? 0)), ready: !!s.roused && dayOf(g.date) - dayOf(s.roused) < ON_GUARD_DAYS, gravity: s.from === "orbit" ? 1 : out.gravity, airless: s.from === "wild" && out.airless };
+  return { q, n: Math.max(Math.min(1, s.n), s.n - (s.dead ?? 0)), ready: !!s.roused && s.n > 0 && !isAnimal(s) && dayOf(g.date) - dayOf(s.roused) < ON_GUARD_DAYS, gravity: s.from === "orbit" ? 1 : out.gravity, airless: s.from === "wild" && out.airless };
 }
 
 let made: { key: string; b: Built } | null = null;
@@ -61,7 +60,7 @@ const ROUNDS = /corridor|concourse|lobby|plaza|dust|street|lawn|overgrown|docks|
 
 /** Both sides set down: ours by the way in; theirs at their posts if they are ready for us, else two or three on their rounds and the rest about the place or, but for guards on their shift, asleep. */
 export async function siteFight(b: Built, s: SiteJob, o: { n: number; ready: boolean; airless: boolean; tl: number; seed: number; ours: readonly CrewMember[]; kits: readonly Kit[]; peoples?: Peoples | null }): Promise<Ground> {
-  const { field } = b, random = rng("site", o.seed), rolled = await rollApplicants("marine", o.seed, o.peoples ?? null, o.n), { near, somewhere } = posts(field, random), way = b.ways[0]!, goal = b.goals[s.room]!.room;
+  const { field } = b, random = rng("site", o.seed), rolled: (CrewMember | undefined)[] = s.breed || !o.n ? Array.from({ length: o.n }) : await rollApplicants("marine", o.seed, o.peoples ?? null, o.n), { near, somewhere } = posts(field, random), way = b.ways[0]!, goal = b.goals[s.room]!.room;
   const starts = near(way, o.ours.length, (j) => field.squares[j]!.level !== field.sky?.level), aims: Record<string, Aim> = {}, fighters: Fighter[] = o.ours.map((m, i) => fighterOf(m, 0, starts[i]!, o.kits[i]!, `us${i}`));
   for (const f of fighters) aims[f.id] = { kind: "take", room: goal };
   // Nobody of theirs begins in sight of the way in, or near it.
@@ -88,22 +87,23 @@ export async function siteFight(b: Built, s: SiteJob, o: { n: number; ready: boo
         if (at !== undefined) beat = [at, any(on), any(on)].filter((x): x is number => x !== undefined);
       }
     } else {
-      const sleeps = !shift && bunks.length > 0 && (i - onWatch) % 2 === 1, room = any(sleeps ? bunks : about);
+      const sleeps = !shift && !isRobot(s) && bunks.length > 0 && (i - onWatch) % 2 === 1, room = any(sleeps ? bunks : about);
       at = room === undefined ? undefined : somewhere(room); bare = !shift; aim = i % 3 === 0 ? { kind: "take", room: goal } : { kind: "hunt" };
       if (sleeps && at !== undefined) asleep.push(id);
     }
     // Nowhere for them: with the others in the first room there is, or out on the rounds.
     at ??= about.map(somewhere).find((x) => x !== undefined) ?? near(any(rounds) ?? field.rooms[goal]!.squares[0]!, 1, (j) => field.squares[j]!.level !== field.sky?.level && (from.get(j) ?? 0) > 18)[0];
     if (at === undefined) return;
-    const { armour: _off, ...light } = kit, f = enemyOf(noBetter(m, level), { id, name: leads ? "Their leader" : `${s.called} ${i + 1}`, at, kit: suited(bare && !(o.airless && outside(at)) ? light : kit, at), level, leads });
-    if (bare) { f.hand = -1; f.busy = upIn(random, asleep.includes(id)); }
+    const { armour: _off, ...light } = kit, f = s.breed ? beastOf(s.breed, id, o.n > 1 ? `${s.called} ${i + 1}` : s.called, at) : enemyOf(noBetter(m!, level), { id, name: leads ? "Their leader" : `${s.called} ${i + 1}`, at, kit: suited(bare && !(o.airless && outside(at)) ? light : kit, at), level, leads });
+    if (bare && !s.breed) { f.hand = -1; f.busy = upIn(random, asleep.includes(id)); }
     if (beat.length > 1) watch[id] = { beat, to: 1 };
     fighters.push(f); aims[id] = aim;
   });
-  const g = setDown(field, fighters, o.seed, { aims, morale: [null, { mrl: FOES[s.foe].mrl, leader: `them${o.n - 1}`, tested: 0 }], exits: [way, null], goal: { team: 0, room: goal },
-    ...(s.does === "take" ? {} : { fetch: { what: s.what!, ...(s.does === "rescue" ? { person: true as const } : {}) } }) });
+  const g = setDown(field, fighters, o.seed, { aims, morale: [null, s.breed ? null : { mrl: FOES[s.foe].mrl, leader: `them${o.n - 1}`, tested: 0 }], exits: [way, null], goal: { team: 0, room: goal },
+    // No animal can open a door: theirs have stood open for years.
+    ...(isAnimal(s) ? { open: field.doors.flatMap((d, i) => (d.outer ? [] : [i])) } : {}), ...(s.does === "take" ? {} : { fetch: { what: s.what!, ...(s.does === "rescue" ? { person: true as const } : {}) } }) });
   g.s.fallBack = true;
-  if (o.ready) opened(g); else { g.s.quiet = { tick: 0, watch, asleep, tried: {}, ...(RADIOS.has(s.foe) ? { radio: true as const } : {}) }; look(g, [0]); }
+  if (o.ready) opened(g); else { g.s.quiet = { tick: 0, watch, asleep, tried: {}, ...((s.breed ? isRobot(s) : RADIOS.has(s.foe)) ? { radio: true as const } : {}) }; look(g, [0]); }
   return g;
 }
 
@@ -111,33 +111,35 @@ export async function siteFight(b: Built, s: SiteJob, o: { n: number; ready: boo
 const RADIOS: ReadonlySet<string> = new Set(["security", "soldiers", "marines", "elite"]);
 
 /** Why it can't be begun now, or null: where the ship is, or no room aboard for whoever is to be brought out. */
-export function siteStop(g: GameState, crew: readonly CrewMember[], p: SitePatron, bodies: readonly Body[]): string | null {
-  const why = siteBlock(g, p.mission.site, bodies);
-  if (why || p.mission.site.does !== "rescue") return why;
-  return brought(g, crew, p) ? null : `No room aboard for ${p.mission.site.what}`;
+export function siteStop(g: GameState, crew: readonly CrewMember[], q: Site, bodies: readonly Body[]): string | null {
+  const why = siteBlock(g, q.site, bodies);
+  if (why || q.site.does !== "rescue") return why;
+  return brought(g, crew, q) ? null : `No room aboard for ${q.site.what}`;
 }
 /** Whoever was held, aboard; null if there is nowhere to put them. */
-function brought(g: GameState, crew: readonly CrewMember[], p: SitePatron): GameState | null {
-  const after = captivesAboard(g, crew, p, 1, false, "rescued", () => g, p.mission.site.what!);
+function brought(g: GameState, crew: readonly CrewMember[], q: Site): GameState | null {
+  const after = q.p ? captivesAboard(g, crew, q.p, 1, false, "rescued", () => g, q.site.what!) : g;
   return (after.ship.passengers ?? []).length > (g.ship.passengers ?? []).length ? after : null;
 }
 
 /** Begin it, with these of ours. The game's clock stops for it. */
 export async function beginSite(g: GameState, crew: readonly CrewMember[], q: SiteProspect, names: readonly string[], bodies: readonly Body[], w: World, peoples: Peoples | null): Promise<GameState | string> {
-  const s = q.p.mission.site, stop = siteStop(g, crew, q.p, bodies), { going, kits, why } = raiders(g, crew, names, q.airless, siteGround(s, q).field.aboard);
+  const s = q.q.site, stop = siteStop(g, crew, q.q, bodies), { going, kits, why } = raiders(g, crew, names, q.airless, siteGround(s, q).field.aboard);
   if (stop ?? why) return `${stop ?? why}.`;
-  const ground = await siteFight(siteGround(s, q), s, { n: q.n, ready: q.ready, airless: q.airless, tl: s.foe === "elite" ? 13 : s.foe === "marines" ? 12 : Math.max(8, Math.min(12, w.profile.tech)), seed: hashByChar(`${q.p.id}|site|${g.date}|${g.hour.toFixed(3)}`), ours: going, kits: going.map((m) => kits.get(m)!), peoples });
+  const ground = await siteFight(siteGround(s, q), s, { n: q.n, ready: q.ready, airless: q.airless, tl: s.foe === "elite" ? 13 : s.foe === "marines" ? 12 : Math.max(8, Math.min(12, w.profile.tech)), seed: hashByChar(`${q.q.id}|site|${g.date}|${g.hour.toFixed(3)}`), ours: going, kits: going.map((m) => kits.get(m)!), peoples });
   scanFor(ground, g, crew, going, siteBand(g, s), ground.s.dice);
-  const raid: Raid = { job: q.p.id, at: g.at, body: s.body, name: s.bodyName, seed: String(s.seed), tons: 0, gravity: q.gravity, airless: q.airless, ready: q.ready, s: ground.s, before: hurtsBefore(ground.s) };
-  return setPaused({ ...g, ship: { ...g.ship, raid } }, true);
+  const raid: Raid = { job: q.q.id, at: g.at, body: s.body, name: s.bodyName, seed: String(s.seed), tons: 0, gravity: q.gravity, airless: q.airless, ready: q.ready, s: ground.s, before: hurtsBefore(ground.s) };
+  // Whoever is in it stays as strong as we found them, for ruins of our own finding.
+  const kept = q.q.p ? g : withSite(g, q.q.id, () => s);
+  return setPaused({ ...kept, ship: { ...kept.ship, raid } }, true);
 }
 
 /** The job's raid under way, on its ground; null if there is none, or its ground has changed since it was saved. */
-export function siteUnderWay(g: GameState): { raid: Raid; p: SitePatron; b: Built; ground: Ground } | null {
-  const raid = g.ship.raid, p = raid?.job ? (g.ship.patrons ?? []).find((x): x is SitePatron => x.id === raid.job && !!x.mission.site) : undefined;
-  if (!raid || !p) return null;
-  const b = siteGround(p.mission.site, raid);
-  return raid.s.fighters.every((f) => f.at < b.field.squares.length) ? { raid, p, b, ground: { field: b.field, s: raid.s } } : null;
+export function siteUnderWay(g: GameState): { raid: Raid; q: Site; b: Built; ground: Ground } | null {
+  const raid = g.ship.raid, q = raid?.job ? siteById(g, raid.job) : undefined;
+  if (!raid || !q) return null;
+  const b = siteGround(q.site, raid);
+  return raid.s.fighters.every((f) => f.at < b.field.squares.length) ? { raid, q, b, ground: { field: b.field, s: raid.s } } : null;
 }
 
 /** 2D for one of those we got away from to know us again (house rule). */
@@ -149,8 +151,8 @@ const circumstance = (dead: number, hurt: number): number => (dead ? forTheDead(
 export function siteCameToNothing(g: GameState): boolean {
   const on = siteUnderWay(g), s = g.ship.raid?.s;
   if (!on || !s) return true;
-  const { site } = on.p.mission;
-  return untouched(s) && !(site.does === "explore" && s.been[0][on.b.goals[1 - site.room]!.room] !== undefined);
+  const { site } = on.q;
+  return untouched(s) && !(on.q.p && site.does === "explore" && s.been[0][on.b.goals[1 - site.room]!.room] !== undefined);
 }
 
 /** It is over, or we have slipped away: what it cost us, what we got, and what the law hears of it. */
@@ -158,31 +160,33 @@ export function siteOver(g0: GameState, crew0: readonly CrewMember[], u: Univers
   const on = siteUnderWay(g0), { raid, ...ship } = g0.ship, clear = setPaused({ ...g0, ship }, false);
   const s = raid?.s;
   if (!raid || !on || !s || siteCameToNothing(g0)) return { g: clear, crew: [...crew0] };
-  const slipped = unseen(s), { p, b } = on, site = p.mission.site, theirs = s.fighters.filter((f) => f.team === 1), beaten = theirs.every((f) => !!f.down), take = site.does === "take";
+  const slipped = unseen(s), { q, b } = on, { p, site } = q, theirs = s.fighters.filter((f) => f.team === 1), beaten = theirs.every((f) => !!f.down), take = site.does === "take";
   // Ours to look round at leisure: the place taken, or nobody of theirs left in it.
   const ours = s.over === 0 && (take || beaten), got = (slipped && !!s.fetch?.by) || ours || !!s.fetch?.out, seen = seenBy(s), harm = theirs.some((f) => f.down);
   const dead = theirs.filter((f) => f.down === "dead").length, hurt = theirs.filter((f) => f.down !== "dead" && (f.down === "out" || f.hurt.STR + f.hurt.DEX + f.hurt.END > 0)).length;
   let g = passTime(clear, spent(s) / 600);
   const cost = whatItCost(g, crew0, raid, ours || slipped || s.over === "nobody", site.name), where = siteWhere(site), said: string[] = [];
   g = cost.g;
-  said.push(take ? (ours ? `${cap(site.name)} ${where} is taken: ${dead === theirs.length ? `all ${dead} of the ${site.them} dead` : dead ? `${dead} of the ${site.them} dead, the other ${theirs.length - dead} in our hands` : `all ${theirs.length} of the ${site.them} in our hands`}.` : `The raid on ${site.name} ${where} has failed.`)
+  const relic = got && !p ? relicOf(q) : null;
+  said.push(relic ? `We have ${relic.what} out of ${site.name} ${where}${theirs.length && !harm ? ", and nothing in there knew it" : ""}: worth ${cr(relic.worth)} to the Scouts, or on a high-tech world.` : take ? (ours ? `${cap(site.name)} ${where} is taken: ${dead === theirs.length ? `all ${dead} of the ${site.them} dead` : dead ? `${dead} of the ${site.them} dead, the other ${theirs.length - dead} in our hands` : `all ${theirs.length} of the ${site.them} in our hands`}.` : `The raid on ${site.name} ${where} has failed.`)
     : got ? `We have ${site.what} out of ${site.name} ${where}${seen ? "" : harm ? ", and nobody can say who did it" : ", and nobody saw us"}.` : `We came away from ${site.name} ${where} without ${site.what}.`);
   // Only once it is ours are their arms for the taking.
   const arms = ours ? counted(leftBehind(s)) : {};
   if (Object.keys(arms).length) { g = { ...g, ship: { ...g.ship, locker: added(g.ship.locker, arms) } }; said.push(`Arms for the locker: ${listed(arms)}.`); }
   g = { ...g, ship: { ...g.ship, log: loggedInOrder(g, ...said) } };
-  const change = (f: (x: SiteJob) => SiteJob, ...done: string[]) => { g = withPatron(g, p.id, (x) => done.reduce<Patron>((y, id) => tick(y, id, g.date), { ...x, mission: { ...x.mission, site: f(x.mission.site!) } })); };
+  if (relic) g = { ...g, ship: { ...g.ship, relics: [...(g.ship.relics ?? []), relic] } };
+  const change = (f: (x: SiteJob) => SiteJob, ...done: string[]) => { g = withSite(g, q.id, f); if (p) g = withPatron(g, p.id, (x) => done.reduce((y, id) => tick(y, id, g.date), x)); };
   const other = b.goals[1 - site.room]!.room;
   // What was seen in there is only told by somebody who got back.
   const home = slipped || s.fighters.some((f) => f.team === 0 && f.down === "gone");
   change((x) => ({ ...x, ...(dead ? { dead: (x.dead ?? 0) + dead } : {}), ...(seen || harm ? { roused: g.date } : {}), ...(got ? { got: g.date } : {}) }),
     ...(got && take ? ["site"] : []), ...(site.does === "explore" && (ours || (home && s.been[0][other] !== undefined)) ? ["seen"] : []));
-  if (got && site.does === "rescue") g = brought(g, cost.crew, p) ?? g;
+  if (got && site.does === "rescue") g = brought(g, cost.crew, q) ?? g;
   // Whoever led them, alive, for the brig; the rest are left for those who sent us.
-  if (ours && take && theirs.some((f) => f.id === s.morale[1]?.leader && f.down !== "dead" && f.down !== "gone")) g = captivesAboard(g, cost.crew, p, 1, false, "captive", () => g, "their leader");
+  if (p && ours && take && theirs.some((f) => f.id === s.morale[1]?.leader && f.down !== "dead" && f.down !== "gone")) g = captivesAboard(g, cost.crew, p, 1, false, "captive", () => g, "their leader");
   // Nobody got away to tell of it: those in our hands go to whoever sent us (house rule 30).
   const silent = take && ours && !seen && !dead && !theirs.some((f) => f.down === "gone");
-  if (site.crime && (seen || (harm && !silent))) {
+  if (p && site.crime && (seen || (harm && !silent))) {
     // Their word against us: named if one of ours was left there, or somebody would know our faces again.
     const left = cost.lost > 0, faces = !left && seen && dice(p.id, g.date, g.hour.toFixed(3), "faces").roll(2) >= KNOWN_ON, cover = site.crime === "raid" ? coverOf(g, u, w, {}) : null;
     const r = reportAttack(g, { auth: authorityOf(w), at: w.at, where: w.name, port: starportOf(w.uwp, w.seed).cls, victim: site.name.replace(/^the /, ""), fight: raid.s.fighters.length * 1000 + s.round, survived: true, reporters: site.them, distress: false, witnesses: 0,

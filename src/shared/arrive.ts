@@ -107,7 +107,8 @@ function scansAfter(ship: ShipState, done: readonly Task[], date: string): Pick<
   if (!now.length) return scanned;
   const found = done.flatMap((k) => (k.scan?.base ? [{ ...k.scan.base, date }] : []))
     .filter((b) => !(ship.corsairs ?? []).some((c) => c.at === b.at && c.seed === b.seed));
-  return { ...scanned, scans: [...now, ...(ship.scans ?? []).filter((s) => !now.some((x) => x.seed === s.seed))].slice(0, 200),
+  const ruins = done.flatMap((k) => (k.scan?.ruin ? [{ ...k.scan.ruin, date }] : [])).filter((r) => !(ship.ruins ?? []).some((x) => x.id === r.id));
+  return { ...scanned, ...(ruins.length ? { ruins: [...(ship.ruins ?? []), ...ruins] } : {}), scans: [...now, ...(ship.scans ?? []).filter((s) => !now.some((x) => x.seed === s.seed))].slice(0, 200),
     ...(found.length ? { corsairs: [...(ship.corsairs ?? []), ...found] } : {}) };
 }
 

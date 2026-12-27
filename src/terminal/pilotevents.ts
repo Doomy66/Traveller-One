@@ -1,6 +1,7 @@
 /**
  * What waits on the captain at Piloting: encounters, courts, searches, and being stranded.
  */
+import { ruinKnown, ruinsShown } from "../shared/ruins";
 import { isBerthed } from "../shared/travel";
 import { cameOf } from "../shared/shiplog";
 import { esc, possessive, cr, plural } from "../shared/text";
@@ -116,15 +117,18 @@ export function eventsHtml(c: Chart, q: Courses): string {
       <p class="note">${beacon ? "Average (8+) Electronics or Mechanic, EDU, by the best aboard; a failure costs the hours, and it can be tried again." : `Report the watch at a ${p.station ?? "scout"} base afterwards.`}</p>`;
   }).join("");
   // Jobs done on foot here (sitejobs.ts): how to get there, and going in.
+  // Ruins that a scan from before there were any to find would have shown are found by it now.
+  const shown = ruinsShown(g, here, bodies);
+  if (shown) queueMicrotask(() => { const now = S.game; if (now && now.at === g.at && !ruinKnown(now, g.at)) writeGame({ ...now, ship: { ...now.ship, ruins: [...(now.ship.ruins ?? []), shown] } }); });
   const siteHtml = sitesHere(g).map((p) => {
-    const s = p.mission.site, b = bodyByKey(bodies, s.body), why = siteStop(g, S.crew, p, bodies), out = siteLanding(p), there = !why;
+    const s = p.site, b = bodyByKey(bodies, s.body), why = siteStop(g, S.crew, p, bodies), out = siteLanding(s), there = !why;
     if (!b) return "";
     if (s.from === "wild" && !out) void findLanding(p, b, system);
     const way = there || g.ship.raid || trip ? "" : s.from === "orbit" ? go({ mode: "orbit", body: b.key }, `Go into orbit round ${esc(b.name)}`)
       : s.from === "wild" ? (out ? go(out, `Land out near ${esc(s.name)} (${TARGET_NAME[out.spot!.target]})`) : `<p class="note">Looking for somewhere near it to set down.</p>`)
       : `${canLand(b) ? go({ mode: "landed", body: b.key }, `Land at ${esc(b.name)} starport`) : ""}${highport ? go({ mode: "docked", body: "highport" }, `Dock at ${esc(highport.name)}`) : ""}`;
-    return `<h3 class="mission-head">${esc(p.mission.text)}: ${esc(s.name)}</h3>
-      <p class="m">${possessive(esc(p.who))} job, on foot${s.from === "orbit" ? ", from alongside it in orbit" : s.from === "wild" ? `, out in the wilds of ${esc(b.name)}` : `, from ${possessive(esc(b.name))} starport`}.</p>
+    return `<h3 class="mission-head">${p.p ? `${esc(p.p.mission.text)}: ${esc(s.name)}` : `Ruins on ${esc(b.name)}`}</h3>
+      <p class="m">${p.p ? `${possessive(esc(p.p.who))} job, on foot` : "Found by our own scan. Go in on foot for what is in there"}${s.from === "orbit" ? ", from alongside it in orbit" : s.from === "wild" ? `, out in the wilds of ${esc(b.name)}` : `, from ${possessive(esc(b.name))} starport`}.</p>
       ${way}
       <div class="acts"><button type="button" class="act" data-site-plan="${esc(p.id)}" ${why ? `disabled title="${esc(why)}"` : ""}>Choose who goes</button></div>`;
   }).join("");

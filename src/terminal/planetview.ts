@@ -571,6 +571,8 @@ export interface LandingView {
   mark: LandingMark | null; reading: boolean; cannot: string | null;
   /** A hidden corsair base found on this body: when, and where on the map (null until the worker has placed it). */
   base?: { date: string; at: [number, number][] | null } | null;
+  /** Ruins found on it (shared/ruins.ts). */
+  ruins?: import("../shared/ruins").Ruin | null;
   /** Why the sensors can't search round the mark for a safe site now (null: they can), and their DM. */
   search?: string | null;
   searchDM?: number;
@@ -580,10 +582,11 @@ export interface LandingView {
 function landingHtml(b: Body, l: LandingView): string {
   // A corsair base found here: where, and marking its landing field for the pilot.
   const at = l.base?.at?.[0];
-  const base = l.base ? `<h3>Corsair base</h3>
+  const ruins = l.ruins ? `<h3>Ruins</h3><dl><dt>Found</dt><dd>${esc(l.ruins.date)}</dd></dl><p class="note">${l.ruins.site.got ? `Empty: we had what was in them on ${esc(l.ruins.site.got)}.` : "Out in the wilds. Piloting has a landing near them, and going in."}</p>` : "";
+  const base = ruins + (l.base ? `<h3>Corsair base</h3>
     <dl><dt${at ? ` class="goto" data-at="${at[0].toFixed(5)},${at[1].toFixed(5)}" title="Show on the map"` : ""}><span class="poi-key" style="background:${BASE_COLOUR}"></span>Corsair base</dt><dd>hidden; found ${esc(l.base.date)}</dd></dl>
     <p class="m">Enough to refuel and maintain corsair ships (CRB p259), and where their raids are staged from. Its landing field is a prepared pad: Routine (6+), as at a starport.</p>
-    ${at && !l.mark?.base ? `<p><button type="button" id="mark-base" class="small">Mark it for landing</button></p>` : ""}` : "";
+    ${at && !l.mark?.base ? `<p><button type="button" id="mark-base" class="small">Mark it for landing</button></p>` : ""}` : "");
   return base + landingSite(b, l);
 }
 

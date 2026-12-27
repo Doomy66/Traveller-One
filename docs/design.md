@@ -804,7 +804,7 @@ At an asteroid belt, Sensors has a Belt tab (prospectview.ts, prospect.ts), ther
 
 More immediate issues.
 
-- Ruins found outside missions, with animals or robots living in them (2026-12-27, the user's). The ruins themselves, a landing near them and the fight on foot are built (Explore a ruin, ground/siteraid.ts), with looters only. Animals are in Core from p84. How they are found is open: see also Opportunities 3 below.
+Nothing at the moment.
 
 ## Roadmap
 
@@ -815,7 +815,7 @@ Larger work for later, not yet started or only partly built.
 - Opportunities from the newer books (logged 2026-11-23 for later; none agreed yet):
   1. Contacts and patrons (2026-11-23; the Contacts tab, asking round, patrons and rumours are built): the crew's own lifepath contacts and allies (the user: too complex for what it gives, for now); missions the ship can't yet play out (finding a lost cargo, salvage, exploring ruins: with opportunity 5).
   2. Hiding in a gas giant's layers (Companion p164): DM-2 to detection a layer down, for lying in wait, escaping hunters, and the bases. Needs the ship's layer kept as where she is.
-  3. Things a scan could find: wrecks to salvage (Referee's Briefing 2 p15) and ruins of vanished peoples (pp12-13); wonders as rumours (the Krenall Effect, p10, could hide a base). The book leaves their placing to the referee, so where they are is a house rule.
+  3. Things a scan could find: wrecks to salvage (Referee's Briefing 2 p15); ruins of vanished peoples (pp12-13) are built (27 December 2026, docs/ground-combat.md, Ruins we find ourselves); wonders as rumours (the Krenall Effect, p10, could hide a base). The book leaves their placing to the referee, so where they are is a house rule.
   4. A ship's air/raft (Vehicle Handbook p95: Cr250,000, 4 t) or ATV (p115), with travel times over terrain (Referee's Briefing 6 pp3-5), to reach sites the ship can't land at.
   5. Jump variance (Companion pp150-153; misjumps are built), minefields, weapons sold under the counter or as sealed cargo (p147, which differs from the game's local bans).
   6. Bounty hunters and agents sent after the crew (Companion p144): the law's reach logs them, but they don't hunt the ship yet. Port defences (p142).

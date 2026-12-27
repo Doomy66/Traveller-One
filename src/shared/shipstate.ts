@@ -129,6 +129,9 @@ export interface Whereabouts {
   scans?: { seed: string; date: string; ok: boolean; deep?: boolean }[];
   /** Hidden corsair bases the ship's scans have found (corsair.ts): known for good. */
   corsairs?: FoundBase[];
+  /** Ruins found the same way (ruins.ts), known for good; and what we have brought out of them and not sold. */
+  ruins?: import("./ruins").Ruin[];
+  relics?: import("./ruins").Relic[];
 }
 
 /** What the game's time is spent on, and what holds it. */

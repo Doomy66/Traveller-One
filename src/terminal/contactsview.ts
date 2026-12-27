@@ -1,6 +1,7 @@
 /**
  * Comms' Contacts tab: asking round, missions, offers, rumours and the black market, and what is picked in full.
  */
+import { ruinWordDone } from "../shared/ruins";
 import { patronOf } from "../shared/byid";
 import { signed, esc, cr, plural } from "../shared/text";
 import type { GameState } from "../shared/game";
@@ -105,7 +106,7 @@ export function contactsHtml(d: Dealings): string {
     return mv.offer(p, V.missionPick === p.id, act); }).join("");
   // A base rumour disproved (every world and moon scanned closely, no base) drops out of the list; Admin > Law still
   // shows it as "searched: none found" (the user's pick 27.1a, 15 December 2026).
-  const rumours = (g.ship.rumours ?? []).filter((r) => (!r.until || dayOf(r.until) >= today) && !(r.kind === "base" && ((g.ship.corsairs ?? []).some((f) => f.at === r.about) || baseRumourDisproved(g, u, r.about))))
+  const rumours = (g.ship.rumours ?? []).filter((r) => (!r.until || dayOf(r.until) >= today) && !(r.kind === "base" && ((g.ship.corsairs ?? []).some((f) => f.at === r.about) || baseRumourDisproved(g, u, r.about))) && !(r.kind === "ruins" && ruinWordDone(g, r)))
     .sort((a, b) => dayOf(b.heard) - dayOf(a.heard));
   const rumourHtml = rumours.map((r) => `<div class="contact rumour"><button type="button" class="forget" data-forget="${esc(r.id)}" title="Forget this rumour" aria-label="Forget this rumour">×</button><b${routeSet.has(r.about) ? ` class="on-route" title="On your route"` : ""}>${esc(u.byHex.get(r.about)?.name ?? r.about)}${routeSet.has(r.about) ? ` <span class="m">on your route</span>` : ""}</b><span class="m">Heard at ${esc(r.where)}, ${r.heard}</span><p>${esc(r.text)}${r.kind === "market" ? ` <span class="m">DM+${TIP_DM} on the ${r.side === "sell" ? "sale" : "purchase"} roll there until ${r.until}.</span>` : r.kind === "port" ? ` <span class="m">Until ${r.until}.</span>` : ""}</p></div>`).join("");
   return box("Asking round", askHtml(d), askWhere)

@@ -10,6 +10,8 @@ import { lookOf, type Look } from "../shared/looks";
 import { armourOf, weaponOf, type Weapon } from "../shared/ground/kit";
 import type { Fighter } from "../shared/ground/fight";
 import type { Models } from "./groundthings";
+import { Beast } from "./groundbeasts";
+import { breedOf } from "../shared/ground/breeds";
 
 const v3 = (x: number, y: number, z: number) => new B.Vector3(x, y, z), mix = (a: number, b: number, t: number) => a + (b - a) * t;
 /** The turn that points a thing's own +z along `dir`, its top as near `up` as that allows. */
@@ -41,6 +43,8 @@ export class Actor {
   private tilt: B.TransformNode;
   private rig: Rig | null = null;
   private stand: B.Mesh;
+  /** An animal or a robot, in place of a figure. */
+  private beast: Beast | null = null;
   private gun: B.AbstractMesh | null = null;
   private gunId = "";
   private helmet: B.AbstractMesh | null = null;
@@ -67,11 +71,13 @@ export class Actor {
     // Somebody to see until their figure is dressed, or if it can't be.
     this.stand = B.MeshBuilder.CreateCapsule(`stand-${f.id}`, { height: 1.75, radius: 0.24, tessellation: 10 }, scene);
     this.stand.position.y = 0.88; this.stand.parent = this.tilt; this.stand.isPickable = false; this.stand.material = this.models.plain(f.team ? "#8a4b40" : "#3f7f9c");
+    const breed = breedOf(f);
+    if (breed) { this.beast = new Beast(scene, models, breed, f.id, this.tilt); this.stand.setEnabled(false); }
   }
 
   /** Their figure, dressed: made once, while the fight goes on. */
   async dress(figures: Figures): Promise<void> {
-    if (this.gone) return;
+    if (this.gone || this.beast) return;
     let rest: Pose = new Map(), restAt = new Map<string, B.Vector3>(), grip: Pose = new Map();
     const hands = [...armBones("l"), ...armBones("r")];
     const look = dressed(this.f), fig = await figures.build(look, `ground-${this.f.id}`, "Driving_Loop", 0, false, (bones, _root, r, at) => { rest = r; restAt = at; grip = snap(bones, hands); });
@@ -120,9 +126,9 @@ export class Actor {
     // Felled flat on their front, they stay on it.
     const front = down && this.lie > 0.5;
     this.want = { low: f.down === "yielded" || f.stance === "crouched" || f.stunned ? 1 : 0, lie: front || (!down && f.stance === "prone") ? 1 : 0, fall: (down && !front) || (asleep && !f.down) ? 1 : 0, aim: alert && !f.down && !f.stunned ? 1 : 0 };
-    const w = weaponOf(f.hand >= 0 ? f.kit.arms[f.hand]?.weapon : undefined), id = f.down ? "unarmed" : w.id;
+    const w = weaponOf(f.hand >= 0 ? f.kit.arms[f.hand]?.weapon : undefined), id = (f.down && !this.beast) || !w.range && this.beast ? "unarmed" : w.id;
     if (id !== this.gunId) {
-      const lost = this.gun && (f.down || !f.kit.arms.some((a) => a.weapon === this.gunId));
+      const lost = this.gun && !this.beast && (f.down || !f.kit.arms.some((a) => a.weapon === this.gunId));
       this.gunId = id;
       if (lost) {
         fallen = this.gun!; fallen.parent = null;
@@ -130,7 +136,7 @@ export class Actor {
         fallen.position.copyFrom(at).addInPlaceFromFloats(Math.sin(u) * 0.5, 0.05, Math.cos(u) * 0.5); fallen.rotationQuaternion = pointing(v3(Math.sin(u + 1.4), 0, Math.cos(u + 1.4)), v3(Math.cos(u + 1.4), 0.15, -Math.sin(u + 1.4)));
       } else this.gun?.dispose();
       this.gun = null;
-      if (id !== "unarmed") { this.gun = this.models.weapon(w, `gun-${f.id}`); this.gun.parent = this.tilt; }
+      if (id !== "unarmed") { this.gun = this.models.weapon(w, `gun-${f.id}`); this.gun.parent = this.beast?.body ?? this.tilt; if (this.beast) this.gun.position.copyFrom(this.beast.mount); }
       this.stale = true; this.trunk = "";
     }
     return fallen;
@@ -162,9 +168,9 @@ export class Actor {
     if (this.gun) { this.gun.computeWorldMatrix(true); return B.Vector3.TransformCoordinates(v3(0, 0.03, this.models.reach(this.gunId)), this.gun.getWorldMatrix()); }
     return this.chest();
   }
-  chest(): B.Vector3 { return this.holder.position.add(v3(0, this.fall > 0.5 || this.lie > 0.5 ? 0.25 : this.low > 0.5 ? 0.85 : 1.25, 0)); }
+  chest(): B.Vector3 { if (this.beast) return this.holder.position.add(v3(0, this.beast.middle * (this.fall > 0.5 ? 0.4 : 1), 0)); return this.holder.position.add(v3(0, this.fall > 0.5 || this.lie > 0.5 ? 0.25 : this.low > 0.5 ? 0.85 : 1.25, 0)); }
   /** Over their head, for their number. */
-  crown(): B.Vector3 { return this.holder.position.add(v3(0, mix(mix(2.1, 1.75, this.low), 0.75, Math.max(this.lie, this.fall)), 0)); }
+  crown(): B.Vector3 { if (this.beast) return this.holder.position.add(v3(0, this.beast.middle * (this.fall > 0.5 ? 0.8 : 1.6) + 0.35, 0)); return this.holder.position.add(v3(0, mix(mix(2.1, 1.75, this.low), 0.75, Math.max(this.lie, this.fall)), 0)); }
   show(on: boolean): void { this.shown = on; this.holder.setEnabled(on); }
 
   /** Moved on by `dt` seconds: whether anything about them changed. */
@@ -205,6 +211,7 @@ export class Actor {
     const fell = this.fall * this.fall, lies = this.lie;
     // Lying forward on their front, or fallen on their back.
     const over = () => { this.tilt.rotation.x = (lies - fell) * Math.PI / 2; this.tilt.position.set(0, 0.13 * Math.max(lies, fell), (fell - lies) * 0.85); };
+    if (this.beast) { this.beast.pose(this.walked, this.way.length > 0, fell, this.blow ? 1 - this.blow : 0, this.hurt); return; }
     if (!this.rig) { this.stand.scaling.y = mix(1, 0.7, this.low); this.stand.position.y = 0.88 * this.stand.scaling.y; over(); return; }
     const { fig, bones, rest, open, grip, right, ankle, hip } = this.rig, flying = this.holder.position.y > 0.5, back = this.unplaced(), flat = Math.max(lies, fell), walking = this.way.length > 0 && !flying;
     const bone = (n: string) => bones.get(n)!, place = (n: string) => bone(n).getAbsolutePosition().clone();
@@ -281,7 +288,7 @@ export class Actor {
   }
 
   /** What casts their shadow. */
-  meshes(): B.AbstractMesh[] { return [...(this.rig?.fig.meshes ?? []), ...(this.helmet ? [this.helmet] : []), ...this.trim]; }
+  meshes(): B.AbstractMesh[] { return [...(this.beast?.meshes ?? []), ...(this.rig?.fig.meshes ?? []), ...(this.helmet ? [this.helmet] : []), ...this.trim]; }
 
   dispose(): void {
     this.gone = true;

@@ -11,6 +11,7 @@ import { readSettings } from "./settings";
 import { SHIP } from "./ship";
 import { moraleDM } from "./payroll";
 import { hiddenBaseBody, BASE_EFFECT, scanAdds } from "./corsair";
+import { ruinBody, ruinFound, ruinKnown } from "./ruins";
 import type { Body } from "./bodies";
 import { addTask, fastForwardTask, lastTask } from "./tasks";
 import { logDate } from "./shiplog";
@@ -77,6 +78,9 @@ export function scanBody(g: GameState, crew: readonly CrewMember[], here: World,
   // A hidden corsair base on it (corsair.ts): found on Effect 4+, and known for good.
   const hb = hiddenBaseBody(here, bodies), known = (g.ship.corsairs ?? []).some((c) => c.at === here.at);
   const found = s.ok && s.effect >= BASE_EFFECT && hb?.key === b.key && !known;
+  // And ruins (ruins.ts), found the same way.
+  const ruin = s.ok && s.effect >= BASE_EFFECT && !ruinKnown(g, here.at) && ruinBody(here, bodies)?.key === b.key ? ruinFound(here, b, g.date) : null;
+  const noRuins = s.ok && s.effect >= BASE_EFFECT && !ruin && (g.ship.rumours ?? []).some((r) => r.kind === "ruins" && r.seed === seed) && !ruinKnown(g, here.at) ? " There are no ruins on it: the rumour was false." : "";
   // How many of the system's bodies are scanned and how many are left, after every scan; the last one said so,
   // with the bridge's ping (the user's, 6 December 2026). Every body the Sensors can scan, by the scans that
   // succeeded, those still under way too; and a rumoured base ruled out, if every world and moon was scanned
@@ -92,10 +96,10 @@ export function scanBody(g: GameState, crew: readonly CrewMember[], here: World,
   // Too rough to show a hidden base (under Effect 4), said so whether there is one or not (the user's, 6 December
   // 2026), unless an earlier scan was close enough. A failed scan again leaves the one before it standing.
   const before = (g.ship.scans ?? []).find((x) => x.seed === seed), stands = !s.ok && !!before && lastScan(g.ship.scans, seed, g.date)?.holds;
-  const rough = s.ok && s.effect < BASE_EFFECT && !found && !baseSearched(before) ? ", but too rough a scan to show a hidden corsair base (that needs Effect 4+)" : "";
-  const line = `${s.check}: ${s.ok ? `what is on it shows on the Planet map${found ? ", and a hidden corsair base" : rough}` : stands ? `nothing more to be made of it: the scan of ${before!.date} stands` : "nothing to be made of it"}.${all}`;
+  const rough = s.ok && s.effect < BASE_EFFECT && !found && !baseSearched(before) ? ", but too rough a scan to show a hidden corsair base, or ruins (that needs Effect 4+)" : "";
+  const line = `${s.check}: ${s.ok ? `what is on it shows on the Planet map${found ? `, and a hidden corsair base${ruin ? ", and ruins" : ""}` : ruin ? ", and ruins that nobody has looked into" : rough}` : stands ? `nothing more to be made of it: the scan of ${before!.date} stands` : "nothing to be made of it"}.${noRuins}${all}`;
   const base = found ? { base: { at: here.at, body: b.key, seed, name: b.name, date: g.date, ...(pad ? { x: pad[0], y: pad[1] } : {}) } } : {};
-  return quickened(addTask(g, { kind: "scan", label: `Scanning ${b.name}`, hours: s.minutes / 60, scan: { seed, ok: s.ok, deep: s.ok && s.effect >= BASE_EFFECT, ...base }, onTheWay: true, hud: true, ...(sc.finished || (s.ok && found) ? { alert: true as const } : {}), log: `${logDate(g)} ${line}` }));
+  return quickened(addTask(g, { kind: "scan", label: `Scanning ${b.name}`, hours: s.minutes / 60, scan: { seed, ok: s.ok, deep: s.ok && s.effect >= BASE_EFFECT, ...base, ...(ruin ? { ruin } : {}) }, onTheWay: true, hud: true, ...(sc.finished || (s.ok && (found || ruin)) ? { alert: true as const } : {}), log: `${logDate(g)} ${line}` }));
 }
 
 /**

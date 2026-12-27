@@ -6,6 +6,7 @@ import { ITEMS, type Item } from "@chargen/rules/equipment";
 import { charDM } from "../injury";
 import { skillOf, type Skilled } from "../skills";
 import { readSettings } from "../settings";
+import { BREEDS } from "./breeds";
 
 export interface Dice { n: number; plus: number; /** Destructive (Core p78, "2DD"): the total times 10. */ destructive?: true }
 /** How awkward a weapon is aboard a ship (High Guard p131): pistols and blades not at all, the rest DM-1, -2 and -4. */
@@ -104,8 +105,13 @@ export const WEAPONS: ReadonlyMap<string, Weapon> = new Map([[UNARMED.id, UNARME
 /** The Central Supply Catalogue's emergency softsuit (p10), which every ship carries for her crew: air for four hours and no protection. */
 export const SOFTSUIT: Item = { id: "emergency-softsuit", name: "Emergency Softsuit", category: "armour", tl: 10, cost: 2000, kg: 10, stats: "Protection +0, Requires Vacc Suit 0", source: { book: "CSC", page: 28 } };
 export const ARMOURS: ReadonlyMap<string, Armour> = new Map([...ITEMS, SOFTSUIT].filter((i) => i.category === "armour").flatMap((i): [string, Armour][] => { const a = readArmour(i); return a ? [[a.id, a]] : []; }));
-export const weaponOf = (id: string | undefined): Weapon => WEAPONS.get(id ?? "") ?? UNARMED;
-export const armourOf = (id: string | undefined): Armour | undefined => ARMOURS.get(id ?? "");
+/** An animal's bite, and the hide or the casing of whatever isn't one of us (breeds.ts): never on sale, and never left for anybody to pick up. */
+export const biteId = (breed: string): string => `bite:${breed}`;
+export const hideId = (breed: string): string => `hide:${breed}`;
+const BITES: ReadonlyMap<string, Weapon> = new Map(Object.values(BREEDS).flatMap((b): [string, Weapon][] => (b.bite ? [[biteId(b.id), { ...UNARMED, id: biteId(b.id), name: b.bite.name, spec: "natural", damage: { n: b.bite.dice, plus: 0 } }]] : [])));
+const HIDES: ReadonlyMap<string, Armour> = new Map(Object.values(BREEDS).map((b): [string, Armour] => [hideId(b.id), { id: hideId(b.id), name: b.temper ? "its hide" : "its casing", tl: 0, cost: 0, kg: 0, protection: b.armour, rad: 0, sealed: true, cramped: 0, powered: false }]));
+export const weaponOf = (id: string | undefined): Weapon => WEAPONS.get(id ?? "") ?? BITES.get(id ?? "") ?? UNARMED;
+export const armourOf = (id: string | undefined): Armour | undefined => ARMOURS.get(id ?? "") ?? HIDES.get(id ?? "");
 
 /** First aid's DM with a medikit (Core p114), by its id, or undefined for anything else. */
 export const MEDIKIT: Readonly<Record<string, number>> = { "medikit-tl8": 0, "medikit-tl10": 1, "medikit-tl12": 2, "medikit-tl14": 3 };

@@ -163,6 +163,9 @@ Core Rulebook 2022 unless said.
 45. **Crew no use in a fight** (no weapon, no grenade, no Melee skill), left to themselves, stay close behind those who are, out of the enemy's sight. With nobody left who can fight, they make for the way out.
 46. **Size 0 worlds** have no gravity, so the book's zero gravity rules (p81) hold on them: a blow, a throw, or a gun without the Zero-G trait takes an Athletics (dexterity) check, or it misses and sets them spinning.
 47. **Boarders taken prisoner** that no job wants are handed over for the bounty, as those of a corsair base are, even if their ship gets away.
+48. **Animals and robots** (the user's, 27 December 2026; breeds.ts). Animals are as Core pp84-90 and the Companion have them: Hits, Speed, traits, and Fight or Flight as their turn starts. The books list their skills together with their DMs, so there is no DM for characteristics.
+    An animal at half its Hits has had enough and makes off; out of everybody's sight it is gone. One with no way to go turns and fights. Animals can't open doors, so the inside doors of a ruin stand open where they live. They don't tell each other about us, and don't dive or parry.
+    There is nothing in a robot to stun, and it is wrecked at 0 Hits. Robots signal each other as guards with radios do. How Strange animals unnerve people is left out.
 
 An armoury holds a cutlass, a club, a snub pistol, a laser pistol (a stunner below its Tech Level), and cloth armour (a jack
 below that). Each marine aboard can have a gauss rifle too, or an accelerator rifle below TL12 (High Guard p58). A ton of it serves 25 of the
@@ -244,6 +247,25 @@ get to the place and has a **Choose who goes** button. From there it is fought a
   one left aboard, by the best of their skill and weapon and their armour. A job keeps its grade whatever we hire or buy afterwards. Another power's bases are only offered from strongly guarded up.
   Tested with both sides played by the game and the guards alerted, those four crews win 100%, 95%, 75% and 73% at their own grade, and about none to one in six a grade above. Corsair bases go by it too (house rule 25).
 
+
+## Ruins we find ourselves
+
+The user's picks 1a to 7a, 27 December 2026 (src/shared/ruins.ts, ground/dwellers.ts, ground/breeds.ts, terminal/relicsview.ts, groundbeasts.ts).
+
+- **Where.** One system in ten, always the same ones and on the same body. A detailed scan of it with Effect 4+ finds them, as it does a corsair base, or did if it was made before there were any to find. Word of some within 4 parsecs is one of the rumours, true on 2D 5+.
+- **Who is there** (1D for the place): 1 nobody, 2 looters, otherwise animals where there is air and water and robots where there isn't.
+- **How many** goes by the grade, taken near our strength when we first go in and kept. Those we kill stay dead. Looters are as a job's.
+
+| Grade | Animals | Robots |
+| --- | --- | --- |
+| Lightly guarded | 3-5 amuar predators, 2-3 boroznin, 2-3 tao'khekhiyas, or 1-2 Alversen's nightmares | 1-2 combat or guard robots |
+| Guarded | 6-8 khta, 3-4 garinaembreights, 4-6 tao'khekhiyas, 4-5 boroznin, or 4-5 nightmares | 4-6 guard robots or 6-9 combat robots |
+| Strongly guarded | 7-9 garinaembreights, 9-12 Thebun lions, 6-8 carthuses, 3-4 pseudosaurs, or 9-12 nightmares | 6-8 security robots or 11-15 guard robots |
+| Like a fortress | 11-14 carthuses or 6-8 pseudosaurs | 14-18 security robots |
+
+- **What is there** is a relic. The books don't price them, so it is worth 3D x Cr10,000, times what a job of that grade pays over an ordinary one. The Scouts buy them at a scout base, and collectors at the starport of a world of Tech Level 12 or more. It takes up no room.
+- **Afterwards** they are empty, and stay on the maps. Nobody hears of it, since there is no law out there.
+- **In 3D** they are simple shapes (the user asked for a worm: Alversen's nightmare, Companion p95).
 
 ## Boarding
 

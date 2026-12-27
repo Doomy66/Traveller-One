@@ -12,14 +12,15 @@ import { armourOf, type Kit } from "../shared/ground/kit";
 import { fighterOf, fightingWorth } from "../shared/ground/people";
 import { FOES } from "../shared/ground/practice";
 import { beginRaid, cameToNothing, lootSeen, prospect, raidable, raiders, raidNow, raidOver, raidUnderWay, type Prospect } from "../shared/ground/raid";
-import { siteCameToNothing, beginSite, siteGround, siteOver, siteProspect, siteStop, siteUnderWay, type SitePatron, type SiteProspect } from "../shared/ground/siteraid";
+import { siteCameToNothing, beginSite, siteGround, siteOver, siteProspect, siteStop, siteUnderWay, type SiteProspect } from "../shared/ground/siteraid";
 import { scanOffer, siteBand } from "../shared/ground/shipscan";
 import type { RangeBand } from "../shared/distance";
-import { GRADES, howMany, isMany, sitesHere, type SiteJob } from "../shared/sitejobs";
+import { GRADES, howMany, isMany, sitesHere, withSite, type Site, type SiteJob } from "../shared/sitejobs";
+import { ruinNow } from "../shared/ground/dwellers";
+import { isAnimal, isRobot } from "../shared/ground/breeds";
 import { placeDMs, skillDMs, type Ground } from "../shared/ground/fight";
 import type { Built } from "../shared/ground/places";
 import type { Body } from "../shared/bodies";
-import { withPatron } from "../shared/byid";
 import { netTriangle } from "../shared/icosanet";
 import { landingTarget } from "../shared/landing";
 import { powerName } from "../shared/polity";
@@ -57,11 +58,11 @@ const TRIES = 40;
  * Somewhere for the ship to set down near a place out in the wilds: dry land, as level as can be found, always the same for the
  * same place. The ground is read as the Planet map's marks are, and put in the job.
  */
-export async function findLanding(p: SitePatron, b: Body, system: StarSystem): Promise<void> {
+export async function findLanding(p: Site, b: Body, system: StarSystem): Promise<void> {
   if (looking.has(p.id)) return;
   looking.add(p.id);
   try {
-    const r = rng("site landing", p.mission.site.seed);
+    const r = rng("site landing", p.site.seed);
     let best: { x: number; y: number; target: 8 | 10 | 12; rank: number } | null = null;
     for (let i = 0; i < TRIES && !(best && best.rank === 8); i++) {
       const [p0, p1, p2] = netTriangle(Math.floor(r() * 20)), a = Math.sqrt(r()), c = r(), at = (k: 0 | 1) => (1 - a) * p0[k] + a * (1 - c) * p1[k] + a * c * p2[k], x = at(0), y = at(1), t = await probeSpot(b, system, x, y);
@@ -69,7 +70,7 @@ export async function findLanding(p: SitePatron, b: Body, system: StarSystem): P
       const target = landingTarget(t) as 8 | 10 | 12, rank = target + (t.water ? 20 : t.iced ? 10 : 0);
       if (!best || rank < best.rank) best = { x, y, target, rank };
     }
-    if (best && S.game) { const { x, y, target } = best; writeGame(withPatron(S.game, p.id, (q) => (q.mission.site ? { ...q, mission: { ...q.mission, site: { ...q.mission.site, x, y, target } } } : q))); }
+    if (best && S.game) { const { x, y, target } = best; writeGame(withSite(S.game, p.id, (s) => ({ ...s, x, y, target }))); }
   } finally { looking.delete(p.id); }
 }
 
@@ -87,9 +88,11 @@ export function showRaid(): boolean {
   }
   const job = choosing && sitesHere(g).find((p) => p.id === choosing!.of);
   if (job) {
-    const { bodies } = systemNow(g, S.universe!), body = bodies.find((b) => b.key === job.mission.site.body);
+    const { bodies } = systemNow(g, S.universe!), body = bodies.find((b) => b.key === job.site.body);
     if (!body || siteStop(g, S.crew, job, bodies)) { choosing = null; return false; }
-    choose(sitePlan(siteProspect(g, job, body), bodies));
+    // Ruins of our own finding have in them what would be a match for us, until we have been in.
+    const site = job.p ? job.site : ruinNow(g, S.crew, job.site, body.uwp ?? "");
+    choose(sitePlan(siteProspect(g, { ...job, site }, body), bodies));
     return true;
   }
   const base = choosing && raidable(g);
@@ -131,17 +134,17 @@ function onGround(ground: Ground, title: string, aim: string, o: Pick<Real, "hom
 }
 
 /** What is to be done there, and what a place is called at the head of a page. */
-const siteAim = (s: SiteJob, b: Built): string => {
+const siteAim = (s: SiteJob, b: Built, job: boolean): string => {
   const where = b.goals[s.room]!.name, back = "and get back to the way in with";
   return s.does === "take" ? `Take ${where}: end a round with someone in there and nobody of theirs able to stop them, and the rest give up. Or beat them all.`
     : s.does === "rescue" ? `${s.what} is in ${where}. Reach them, ${back} them. If whoever has them falls, another of us must go to them.`
-    : `${cap(s.what!)} ${isMany(s.what!) ? "are" : "is"} in ${where}. Get there, ${back} ${isMany(s.what!) ? "them" : "it"}. If whoever has ${isMany(s.what!) ? "them" : "it"} falls, another of us must take ${isMany(s.what!) ? "them" : "it"} up.${s.does === "explore" ? ` Have a look into ${b.goals[1 - s.room]!.name} as well: a record of it is worth something.` : ""}`;
+    : `${cap(s.what!)} ${isMany(s.what!) ? "are" : "is"} in ${where}. Get there, ${back} ${isMany(s.what!) ? "them" : "it"}. If whoever has ${isMany(s.what!) ? "them" : "it"} falls, another of us must take ${isMany(s.what!) ? "them" : "it"} up.${job && s.does === "explore" ? ` Have a look into ${b.goals[1 - s.room]!.name} as well: a record of it is worth something.` : ""}`;
 };
-function siteDeck({ p, b, ground }: NonNullable<ReturnType<typeof siteUnderWay>>): void {
-  const s = p.mission.site, ship = s.from !== "port";
-  onGround(ground, cap(s.name), siteAim(s, b), {
+function siteDeck({ q, b, ground }: NonNullable<ReturnType<typeof siteUnderWay>>): void {
+  const s = q.site, ship = s.from !== "port";
+  onGround(ground, cap(s.name), siteAim(s, b, !!q.p), {
     home: ship ? "Back aboard our ship" : "Back to the starport", slip: s.from === "port" ? "Slip away" : "Slip back aboard",
-    laden: () => s.does === "explore" && ground.s.been[0][b.goals[1 - s.room]!.room] !== undefined,
+    laden: () => !!q.p && s.does === "explore" && ground.s.been[0][b.goals[1 - s.room]!.room] !== undefined,
     off: { label: "Call them back", back: true, ask: "Call them back? They make for the way in. Anyone who can't walk is left behind, and lost." },
     after: () => (s.does === "take" ? (ground.s.over === 0 ? "It is ours, and the rest give up." : "It is still theirs. Those who got back are with us; the rest are lost.")
       : ground.s.fetch?.out ? "We have what we came for, and are away." : ground.s.over === 0 ? "There is nobody left to stop us: we have what we came for." : "It is still in there. Those who got back are with us; the rest are lost."),
@@ -157,12 +160,19 @@ const basePlan = (p: Prospect): Going => ({ ...p, band: "Adjacent", outdoors: tr
   them: `It looks ${GRADES[p.grade]!.text}. ${cap(howMany(p.n))} corsairs, ${TRAINED[p.skill + 1]}, with ${FOES[p.foe].text}. Their ships come 1D hours after the alarm.`,
   loss: "Whoever doesn't get back is lost, unless we take the base. The corsairs won't forget it, unless none of them ever sees us.",
   go: (names) => beginRaid(S.game!, S.crew, p, names, peoplesAt(S.universe!, hereOf(S.universe!, S.game!))), still: () => !!S.game && !!raidable(S.game) });
+/** What is known of whoever is in ruins of our own finding, from outside. Robots and nobody look the same from there. */
+function ruinsThem(q: SiteProspect): string {
+  const s = q.q.site, who = isAnimal(s) ? "animals" : isRobot(s) ? "robots" : s.n ? "looters" : "nobody", some = q.n === 1 ? "one" : howMany(q.n);
+  return who === "animals" ? `Animals have their lair in it: ${s.them}, by the tracks, ${some} of them. Hurt one badly enough and it runs.`
+    : who === "looters" ? `Somebody is there before us: ${s.them}, ${some} of them.` : s.roused && who === "robots" ? `Old robots are still on guard in there: ${s.them}, ${some} of them. They don't lose their nerve, and a stunner does nothing to them.`
+    : "No tracks, no lights, and nothing moving that we can see from here. That doesn't mean there is nothing in there.";
+}
 const sitePlan = (q: SiteProspect, bodies: readonly Body[]): Going => {
-  const s = q.p.mission.site, id = q.p.id, ground = siteGround(s, q);
-  return { ...q, band: siteBand(S.game!, s), outdoors: s.from !== "orbit", aboard: ground.field.aboard, title: cap(s.name), aim: siteAim(s, ground), slip: "Slip in",
-    lead: q.ready ? "They have seen us here before, and they are ready for us: there is no slipping in." : `Nobody expects us. We can slip in and be ${s.does === "take" ? "on them" : "out again"} before they know it.`,
-    them: `${q.n === 1 ? `Only one of the ${s.them} left` : `${cap(howMany(q.n))} ${s.them}`}, ${TRAINED[s.skill + 1]}, with ${FOES[s.foe].text}.`,
-    loss: `Whoever doesn't get back is lost, unless nobody is left to stop us.${s.crime ? ` It is a crime${s.enemy ? ` to ${powerName(s.enemy)}` : ""}: once the alarm is given it is reported, and worse for anyone hurt or killed.` : ""}`,
+  const s = q.q.site, id = q.q.id, ruins = !q.q.p, ground = siteGround(s, q);
+  return { ...q, band: siteBand(S.game!, s), outdoors: s.from !== "orbit", aboard: ground.field.aboard, title: cap(s.name), aim: siteAim(s, ground, !ruins), slip: "Slip in",
+    lead: ruins ? (q.ready ? "They have seen us here before, and they are ready for us: there is no slipping in." : "Nobody has ever looked into these. We go in quietly, and with luck we are out again before anything in there knows of us.") : q.ready ? "They have seen us here before, and they are ready for us: there is no slipping in." : `Nobody expects us. We can slip in and be ${s.does === "take" ? "on them" : "out again"} before they know it.`,
+    them: ruins ? ruinsThem(q) : `${q.n === 1 ? `Only one of the ${s.them} left` : `${cap(howMany(q.n))} ${s.them}`}, ${TRAINED[s.skill + 1]}, with ${FOES[s.foe].text}.`,
+    loss: `Whoever doesn't get back is lost, unless nobody is left to stop us.${ruins ? " What we bring out is ours to sell." : ""}${s.crime ? ` It is a crime${s.enemy ? ` to ${powerName(s.enemy)}` : ""}: once the alarm is given it is reported, and worse for anyone hurt or killed.` : ""}`,
     go: (names) => beginSite(S.game!, S.crew, q, names, bodies, hereOf(S.universe!, S.game!), peoplesAt(S.universe!, hereOf(S.universe!, S.game!))), still: () => !!S.game && sitesHere(S.game).some((x) => x.id === id) && !S.game.ship.raid };
 };
 

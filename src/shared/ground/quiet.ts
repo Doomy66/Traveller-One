@@ -11,6 +11,7 @@ import type { Roll } from "../combat/engine";
 import { totalDM } from "../skills";
 import { unasked } from "../rolling";
 import { SCUFFLE, able, act, blowDMs, blowWith, burdens, check, fighter, inOrder, letFall, look, opened, say, setDown, shotDMs, skillDMs, takeUp, timePasses, unaware, type Fight, type Fighter, type Ground, type Order } from "./fight";
+import { isAnimal } from "./breeds";
 import { above, inAir, under } from "./field";
 import { weaponOf, type Carried, type Dice } from "./kit";
 import { beside, line, metres, waysFrom, wayTo } from "./sight";
@@ -44,7 +45,7 @@ function walk(g: Ground, f: Fighter, to: number, most: number, dark?: ReadonlySe
   const { field, s } = g, held = new Set(s.fighters.filter((x) => x !== f && !x.down).map((x) => x.at)), foes = new Set(s.fighters.filter((x) => x.team !== f.team && !x.down).map((x) => x.at));
   const from = f.at;
   let left = most, behind = f.at, door = false;
-  for (const st of wayTo(waysFrom(field, s, f.at, { through: true, ...(dark ? { shut: dark } : {}) }), to)) {
+  for (const st of wayTo(waysFrom(field, s, f.at, { through: !isAnimal(f), ...(dark ? { shut: dark } : {}) }), to)) {
     if (st.door !== undefined && !s.open[st.door]) { s.open[st.door] = true; door = true; break; }
     left -= st.cost;
     // One square at least, however slow the going.

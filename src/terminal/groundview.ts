@@ -11,6 +11,7 @@ import { esc, plural, signed } from "../shared/text";
 import { setPaused } from "../shared/gameclock";
 import { writeGame } from "../shared/store";
 import { above, inAir, under, WALL, type Field, type Thing } from "../shared/ground/field";
+import { isAnimal, isRobot, paceOf } from "../shared/ground/breeds";
 import { able, barred, blowDMs, blowWith, byFetch, carryOn, fighter, frontOf, firstAidDMs, giveUp, hasActed, inBlast, inCloud, inHand, initiative, leadDMs, lockedWith, look, overOrUnder, physNow, roundsFor, shotDMs, spareDMs, steadyOdds, throwDMs, turnOrder, unaware, type Fighter, type Ground, type Hold, type Mode, type Nerve, type Order } from "../shared/ground/fight";
 import { ORDERS, playOut, stroll, think, toward } from "../shared/ground/brain";
 import { unasked } from "../shared/rolling";
@@ -454,7 +455,7 @@ function quietPanel(): void {
   writeLive(side!, `<h2>Sensors</h2><h3>${esc(V!.title)}</h3><p class="note">Nobody has noticed us. Click where to go: there are no turns until somebody does, or we strike.</p>
     <p class="note">${esc(V!.aim)}</p>
     ${scanNote()}
-    <p class="m">Whoever comes into a guard's sight risks being seen: their Recon against our Stealth, the clumsiest of ours in view rolling for all, and again within ten metres. Keep behind things, and leave the clumsy behind. Whoever has seen us tells the others ${s.quiet!.radio ? "by radio, all at once" : "by shouting, to thirty metres"}, given a turn to do it.</p>
+    <p class="m">Whoever comes into a guard's sight risks being seen: their Recon against our Stealth, the clumsiest of ours in view rolling for all, and again within ten metres. Keep behind things, and leave the clumsy behind. ${wild() ? "Animals don't tell each other." : `Whoever has seen us tells the others ${s.quiet!.radio ? "by radio, all at once" : "by shouting, to thirty metres"}, given a turn to do it.`}</p>
     <h3>Who goes</h3><ul class="ground-team"><li class="${who ? "" : "on"}"><button type="button" class="small${who ? "" : " due"}" data-gr="who|">Everyone</button></li>${us.map((f) => `<li class="${who === f.id ? "on" : ""}"><button type="button" class="small${who === f.id ? " due" : ""}" data-gr="who|${f.id}">${badge(f)}</button> ${esc(f.name)} ${kitIcons(f.kit)} <span class="m">Stealth DM${dm(f)}${inAir(g.field, f.at) ? " · in the air" : ""}</span></li>`).join("")}</ul>
     ${downButtons()}
     <div class="act-grid">${dragButtons(us)}${actButton({ label: "Strike first", data: `data-gr="strike"`, why: foes.length ? null : "Nobody in sight to strike at", title: "Everyone at once, and never mind the noise. An ambush: DM+6 to our Initiative in the first round and DM-6 to theirs" }, false, true)}
@@ -464,6 +465,8 @@ function quietPanel(): void {
     ${foes.length ? `<p class="m">In sight: ${foes.map((f) => `${esc(badge(f))} ${esc(f.name)}${s.quiet!.asleep.includes(f.id) ? ", asleep" : ""}`).join("; ")}.</p>` : ""}`);
 }
 
+/** Whether it is animals we are up against. */
+const wild = (): boolean => V!.g.s.fighters.some((f) => f.team === 1 && isAnimal(f));
 /** Whether ours know every square there is, but for the sky. */
 const allKnown = (): boolean => { const { field } = V!.g; return field.squares.every((q) => V!.known.has(q.i) || inAir(field, q.i)); };
 /** What the ship's sensors go on telling us, under what we are there for. */
@@ -472,7 +475,7 @@ const scanNote = (): string => { const x = V!.g.s.scan; return x || !allKnown() 
 /** One of somebody's own characteristics as it stands, and what battle dress adds: "8 +6". */
 const statText = (f: Fighter, k: "STR" | "DEX" | "END", of = ""): string => { const n = Math.max(0, physNow(f)[k]), b = k === "END" ? 0 : armourOf(f.kit.armour)?.boost?.[k]; return `${n}${of}${b ? `${of ? "," : ""} +${b}` : ""}`; };
 function condition(f: Fighter): string {
-  return f.down === "dead" ? "Dead" : f.down === "out" ? "Unconscious" : f.down === "gone" ? "Got away" : f.down === "yielded" ? "Taken" : [f.stunned ? `Stunned, ${plural(f.stunned, "round")}` : "", f.stance === "standing" ? "" : f.stance === "prone" ? "Prone" : "Crouched", f.hidden ? "Hidden" : "", f.grip ? "Grappling" : "", f.spinning ? "Spinning" : "", f.fatigued ? "Fatigued" : "", f.shaken === "routed" ? "Panicking" : f.shaken ? "Shaken" : "", f.team === 1 && V!.g.s.calm?.asleep.includes(f.id) ? "Asleep" : unaware(V!.g.s, f) ? "Hasn't noticed" : ""].filter(Boolean).join(", ");
+  return f.down === "dead" ? (isRobot(f) ? "Wrecked" : "Dead") : f.down === "out" ? "Unconscious" : f.down === "gone" ? "Got away" : f.down === "yielded" ? "Taken" : [f.stunned ? `Stunned, ${plural(f.stunned, "round")}` : "", f.stance === "standing" ? "" : f.stance === "prone" ? "Prone" : "Crouched", f.hidden ? "Hidden" : "", f.grip ? "Grappling" : "", f.spinning ? "Spinning" : "", f.fatigued ? "Fatigued" : "", f.shaken === "routed" ? (isAnimal(f) ? "Driven off" : "Panicking") : f.shaken ? "Shaken" : "", f.team === 1 && V!.g.s.calm?.asleep.includes(f.id) ? "Asleep" : unaware(V!.g.s, f) ? "Hasn't noticed" : ""].filter(Boolean).join(", ");
 }
 /** Whether there is anything to show of a level: some of it known, or somebody there by the ship's sensors or by the noise. */
 function levelKnown(i: number): boolean {
@@ -553,7 +556,7 @@ function written(): void {
   if (free && f.kit.belt) { const up = !inAir(g.field, f.at), to = overOrUnder(g, f, up); if (g.field.sky) b(up ? "Up on the grav belt" : "Come down", up ? "rise" : "set", few ?? (typeof to === "string" ? to : null), up ? "Fifteen metres up: 55 metres to a Minor Action, over anything; nothing on the ground is cover from there, and there is none there. The faster either flies, the harder both are to hit" : "Down on the ground under them"); }
   b("End turn", "done", null);
   writeLive(side, `${head}<p class="world"><b>${badge(f)} ${esc(f.name)}</b> <span class="m">Round ${s.round}</span></p>
-    ${s.calm ? `<p class="note">The others haven't noticed. ${s.calm.radio ? "Whoever has can tell them all by radio" : "Whoever has can shout to those within thirty metres"}, given a turn; held in a grapple they can't. ${w.range && !hushed(gun) ? "A shot from this gun would tell everyone." : "Keep it quiet: only those close by would hear."}</p>` : ""}
+    ${s.calm ? `<p class="note">The others haven't noticed. ${wild() ? "Animals don't tell each other: only what they see and hear for themselves rouses them." : `${s.calm.radio ? "Whoever has can tell them all by radio" : "Whoever has can shout to those within thirty metres"}, given a turn; held in a grapple they can't.`} ${w.range && !hushed(gun) ? "A shot from this gun would tell everyone." : "Keep it quiet: only those close by would hear."}</p>` : ""}
     <p class="ground-left">${f.big ? `<b>1 Significant Action</b> and ${plural(f.small, "Minor Action")}` : `<b>${plural(f.small, "Minor Action")}</b>`}${f.stride >= 1.5 ? `, ${f.stride.toFixed(1)} m left to walk` : ""}</p>
     <dl><dt>STR, DEX, END</dt><dd>${(["STR", "DEX", "END"] as const).map((k) => statText(f, k, p[k] < f.chars[k] ? ` of ${f.chars[k]}` : "")).join(", ")}</dd><dt>Armour</dt><dd>${a ? `${esc(a.name)} (+${a.protection})` : "None"}</dd>
       ${cond ? `<dt>Now</dt><dd>${cond}</dd>` : ""}${f.tired ? `<dt>Reactions</dt><dd>DM${signed(-f.tired)} this turn</dd>` : ""}</dl>
@@ -712,7 +715,7 @@ function floor(ctx: CanvasRenderingContext2D, q: Shape, lit: ReadonlySet<number>
   for (const n of s.noise[0]) if (n.round >= s.round - 1) over(n.room, "noise");
   // How far they can walk: with one Minor Action, and with all they have left.
   if (f && levelAt(f.at) === level && !V!.throwing && !f.grip) {
-    const slow = f.stance === "prone" ? 4 : 1, one = (f.stride >= 1.5 ? f.stride : f.small || f.big ? 6 : 0) / slow, most = (f.stride + 6 * (f.small + (f.big ? 2 : 0))) / slow;
+    const slow = f.stance === "prone" ? 4 : 1, one = (f.stride >= 1.5 ? f.stride : f.small || f.big ? paceOf(f) : 0) / slow, most = (f.stride + paceOf(f) * (f.small + (f.big ? 2 : 0))) / slow;
     const foes = new Set([...barred(g, f), ...V!.dark]), friends = new Set(s.fighters.filter((e) => e.team === 0 && !e.down).map((e) => e.at));
     for (const [i, c] of waysFrom(field, s, f.at, { most, shut: foes, through: true }).cost) { const o = field.squares[under(field, i)]!; if (o.level !== level || friends.has(i) || !known.has(o.i)) continue; if (o.thing) continue; ctx.globalAlpha = deep ? 0.6 : 1; tile(ctx, c <= one + 1e-9 ? "step" : "far", X(o.x), Y(o.y), k); ctx.globalAlpha = 1; }
   }

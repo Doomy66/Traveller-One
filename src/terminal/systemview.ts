@@ -12,6 +12,7 @@
  * Wheel: zoom about the pointer. Drag: pan. Right-drag (or Shift-drag):
  * rotate and tilt. Double-click a body: centre on it. Click: select.
  */
+import { RUIN_MARK } from "../shared/ruins";
 import { kmText, kmBetween } from "../shared/distance";
 import { type StarSystem, starShadowAu } from "@planethex/gen/system";
 import { AU_KM } from "@planethex/gen/jump";
@@ -58,6 +59,8 @@ export interface SystemViewOptions {
   scanned?: () => ReadonlySet<string>;
   /** The bodies with a corsair base we have found (corsair.ts), by key: a violet diamond by each (the user's, 20 December 2026). */
   corsairs?: () => ReadonlySet<string>;
+  /** The bodies with ruins we have found (shared/ruins.ts), by key, and whether we have had what was in them: two stones and a lintel by each. */
+  ruins?: () => ReadonlyMap<string, boolean>;
 }
 
 /** The view kept between drawings of a map (SystemViewOptions.keep). */
@@ -368,7 +371,7 @@ export function mountSystemView(
     // Bodies. Their names are gathered and placed afterwards, clear of one another.
     const dots: { b: Body; x: number; y: number; r: number }[] = [];
     const labels: { b: Body; x: number; y: number; size: number; port: string | null }[] = [];
-    const scannedSet = opts.scanned?.(), corsairSet = opts.corsairs?.();
+    const scannedSet = opts.scanned?.(), corsairSet = opts.corsairs?.(), ruinSet = opts.ruins?.();
     for (const b of bodies) {
       if (b.kind === "belt" && !b.main) continue; // the dotted ring is the belt
       if (!visible(b)) continue;
@@ -411,6 +414,12 @@ export function mountSystemView(
       if (corsairSet?.has(b.key)) {
         ctx.font = "15px Segoe UI Symbol, Segoe UI, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
         ctx.fillStyle = CORSAIR_INK; ctx.fillText("◆", x + size + (port ? 10 : 7), y - size - (port ? 8 : 6));
+        ctx.textAlign = "start"; ctx.textBaseline = "alphabetic";
+      }
+      // Ruins: top left, clear of the diamond.
+      if (ruinSet?.has(b.key)) {
+        ctx.font = "bold 14px Segoe UI, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillStyle = ruinSet.get(b.key) ? RUIN_MARK.spent : RUIN_MARK.ink; ctx.fillText(RUIN_MARK.glyph, x - size - (port ? 10 : 7), y - size - (port ? 8 : 6));
         ctx.textAlign = "start"; ctx.textBaseline = "alphabetic";
       }
       dots.push({ b, x, y, r: size + (port ? 4 : 1) });
@@ -641,6 +650,9 @@ export function mountSystemView(
         ...(corsairSet?.size ? [{ text: "Corsair base (found)", draw: (x: number, y: number) => {
           ctx.font = "13px Segoe UI Symbol, Segoe UI, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
           ctx.fillStyle = CORSAIR_INK; ctx.fillText("◆", x, y); ctx.textAlign = "start"; ctx.textBaseline = "alphabetic"; } }] : []),
+        ...(ruinSet?.size ? [{ text: "Ruins (found)", draw: (x: number, y: number) => {
+          ctx.font = "bold 13px Segoe UI, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+          ctx.fillStyle = RUIN_MARK.ink; ctx.fillText(RUIN_MARK.glyph, x, y); ctx.textAlign = "start"; ctx.textBaseline = "alphabetic"; } }] : []),
         { text: "Jump shadow", draw: (x, y) => {
           ctx.beginPath(); ctx.arc(x, y, 7, 0, Math.PI * 2); ctx.fillStyle = SHADOW_FILL; ctx.fill();
           ctx.strokeStyle = SHADOW_EDGE; ctx.lineWidth = 1.2; ctx.setLineDash([2, 3]); ctx.stroke(); ctx.setLineDash([]); } },

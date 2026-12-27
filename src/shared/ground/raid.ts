@@ -181,7 +181,7 @@ export function whatItCost(g: GameState, crew: readonly CrewMember[], raid: Raid
   return { ...casualties(g, [...crew], { lost, hits, lostHow: `in the raid on ${where}`, how: "in the raid" }), lost: lost.size };
 }
 /** The weapons and armour of theirs, left to whoever holds the place. */
-export const leftBehind = (s: Fight): string[] => [...s.fighters.filter((f) => f.down !== "gone" || f.team === 0).flatMap((f) => [...f.kit.arms.filter((c) => (c.of ?? f.team) === 1).map((c) => c.weapon), ...(f.team === 1 && f.kit.armour ? [f.kit.armour] : [])]), ...(s.dropped ?? [])].filter((id) => weaponOf(id).id === id || armourOf(id));
+export const leftBehind = (s: Fight): string[] => [...s.fighters.filter((f) => f.down !== "gone" || f.team === 0).flatMap((f) => [...f.kit.arms.filter((c) => (c.of ?? f.team) === 1 && !f.breed).map((c) => c.weapon), ...(f.team === 1 && !f.breed && f.kit.armour ? [f.kit.armour] : [])]), ...(s.dropped ?? [])].filter((id) => weaponOf(id).id === id || armourOf(id));
 
 /** Whether nothing came of a raid on a base (a job's: siteraid.ts siteCameToNothing): nobody the wiser, and nobody of ours got as far as anything worth taking, that we haven't had already. */
 export function cameToNothing(g: GameState, raid: Raid): boolean {

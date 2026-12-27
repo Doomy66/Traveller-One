@@ -117,6 +117,7 @@ function viewsOf(d: Desk, g: GameState, system: StarSystem, bodies: Body[], show
   const landing: LandingView = {
     mark: m && m.at === here.at && m.body === shown.key ? m : null, reading: markReading, cannot: cannotLandOn(shown) ?? lawBarsWild(shown),
     base: foundBase ? { date: foundBase.date, at: shown.seed ? baseOf(shown.seed) : null } : null,
+    ruins: (g.ship.ruins ?? []).find((r) => r.site.at === here.at && r.site.body === shown.key) ?? null,
     // The search round the mark (landing.ts): made flying over the world, from orbit or lower, not from the ground.
     search: (g.ship.busy?.tasks ?? []).some((t) => t.siteSearch) ? "Searching…" : g.ship.trip ? "Under way"
       : loc.mode === "landed" ? "Landed: lift off to search from the air" : km > 2 * ORBIT_KM ? "Too far: it is searched from orbit or lower" : null,

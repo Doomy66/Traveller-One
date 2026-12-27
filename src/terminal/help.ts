@@ -358,6 +358,10 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         (elite troops, one perhaps in battle dress). Most are about what we could manage when it is offered, by how many of us could go, how well they fight and what they have; some are a step easier or harder. The pay goes with it. Whoever doesn't get back is lost, unless nobody is left to stop us. Once the alarm
         has been given they are ready for us for 14 days. A theft is a crime, and a raid on another power's base is one to that power: never seen and nobody hurt, nobody hears of it. Otherwise it is reported, worse for
         anyone hurt or killed, but if nobody saw us nobody can name us.</li>
+        <li><b>Ruins:</b> about one system in ten has ruins on one of its worlds or moons. A scan with Effect 4+ finds them, and rumours tell which world to scan, though not all are true. Found ones are marked <b>Π</b> on the maps and stay so.
+        Land out near them from Piloting, then <b>Choose who goes</b>. Animals live in them where there is air and water, robots guard them where there isn't, and now and then there are looters, or nobody. How many, and what kind, is matched to our crew when we first go in and stays so.
+        Animals bite, can't open doors and don't tell each other about us, and run once they are badly hurt; one with no way out turns and fights. Robots can't be stunned, and signal each other. What we bring out is a <b>relic</b>, kept at the top of Comms' Market:
+        the Scouts buy them at their bases, and collectors on worlds of Tech Level 12 or more. Harder ruins hold dearer ones. Once it is out there is no more to find there.</li>
         <li><b>Search and rescue:</b> fly to the search area (shaded on Piloting; arriving, the map zooms in on it) and Search it from Piloting's panel, which fast-forwards the hours it takes:
         each sweep is an Average (8+) Electronics (sensors) check of 1D hours, covering a patch, or two on Effect 4+.
         Another ship may come to search too: a rival, shown in purple and labelled "rival", not in the mission's

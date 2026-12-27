@@ -8,6 +8,7 @@
 import { chance, skillOf, totalDM } from "../skills";
 import { able, act, barred, blowDMs, breathless, blowWith, byFetch, comeDown, fighter, inBlast, inHand, lockedWith, ownCaught, roundsFor, shotDMs, statDM, steadyOdds, unaware, type Aim, type Fighter, type Ground, type Mode, type Order, type Plan, type Team } from "./fight";
 import { hushed, play, reached } from "./quiet";
+import { isAnimal, paceOf } from "./breeds";
 import { armourOf, MEDIKIT, weaponOf, type Weapon } from "./kit";
 import { above, inAir, under, type Room } from "./field";
 import { shown } from "./scanned";
@@ -35,14 +36,14 @@ export function toward(g: Ground, f: Fighter, to: number, dark: ReadonlySet<numb
   const { field, s } = g, mates = new Set(s.fighters.filter((x) => x !== f && !x.down && x.team === f.team).map((x) => x.at)), acts = f.small + (f.big ? 2 : 0), slow = f.stance === "prone" ? 4 : 1;
   // Nothing left to go with: no need to look for the way, which takes a while in a big place.
   if (!acts && f.stride < 1.5) return null;
-  const foes = barred(g, f), out = [...breathless(g, f), ...dark];
-  let way = wayTo(waysFrom(field, s, f.at, { through: true, shut: new Set([...foes, ...out]) }), to);
-  if (!way.length && foes.size) way = wayTo(waysFrom(field, s, f.at, { through: true, shut: new Set(out) }), to);
+  const foes = barred(g, f), out = [...breathless(g, f), ...dark], through = !isAnimal(f);
+  let way = wayTo(waysFrom(field, s, f.at, { through, shut: new Set([...foes, ...out]) }), to);
+  if (!way.length && foes.size) way = wayTo(waysFrom(field, s, f.at, { through, shut: new Set(out) }), to);
   let spent = 0, end: number | null = null, at = f.at;
   for (const st of way) {
     if (st.door !== undefined) { if (at === f.at) return acts ? { do: "door", door: st.door } : null; break; }
     spent += st.cost * slow;
-    if (foes.has(st.to) || spent > f.stride + acts * 6 + 1e-9 || (end !== null && spent > (f.stride >= 1.5 ? f.stride : 6) + 1e-9)) break;
+    if (foes.has(st.to) || spent > f.stride + acts * paceOf(f) + 1e-9 || (end !== null && spent > (f.stride >= 1.5 ? f.stride : paceOf(f)) + 1e-9)) break;
     at = st.to;
     if (!mates.has(at)) end = at;
   }
@@ -61,7 +62,7 @@ export function stroll(g: Ground, f: Fighter, to: number, dark: ReadonlySet<numb
     if (o.do !== "move") break;
     const slow = me.stance === "prone" ? 4 : 1, steps = wayTo(waysFrom(g.field, here.s, me.at, { shut: new Set([...barred(here, me), ...dark]) }), o.to), cost = steps.reduce((t, x) => t + x.cost * slow, 0);
     if (!steps.length) break;
-    while (me.stride < cost - 1e-9 && have()) { spend(); me.stride += 6; }
+    while (me.stride < cost - 1e-9 && have()) { spend(); me.stride += paceOf(f); }
     me.stride = Math.max(0, me.stride - cost); me.at = o.to; way.push(...steps.map((x) => x.to));
   }
   const reach = way.length - 1;
@@ -109,9 +110,9 @@ function planned(g: Ground, t: Team): Plan | null {
 const choke = (g: Ground, i: number): boolean => g.field.doors.some((d) => !d.outer && d.between.some((p) => p.includes(i)));
 
 /** Out of sight of every enemy they know of, by the shortest way; null if there is nowhere to go. */
-function hideaway(g: Ground, f: Fighter, most: number): number | null {
+export function hideaway(g: Ground, f: Fighter, most: number): number | null {
   const { field, s } = g, eyes = Object.entries(s.known[f.team]).filter(([id, c]) => !fighter(g, id)!.down && s.round - c.round <= 2).map(([, c]) => c.at), taken = new Set(s.fighters.filter((x) => x !== f && !x.down).map((x) => x.at));
-  const ways = waysFrom(field, s, f.at, { through: true, most, shut: barred(g, f) });
+  const ways = waysFrom(field, s, f.at, { through: !isAnimal(f), most, shut: barred(g, f) });
   return [...ways.cost].filter(([i]) => !taken.has(i) && !eyes.some((e) => line(field, s, e, i))).sort((a, b) => a[1] - b[1])[0]?.[0] ?? null;
 }
 /** Somebody no use in a fight, behind the nearest of those who are: near them, out of any enemy's sight, and not in a doorway. Null if they are there. */
@@ -141,7 +142,7 @@ function frightened(g: Ground, f: Fighter, foes: readonly Fighter[], locked: boo
     if (o) return o;
   }
   if (!foes.length) { const far = f.shaken === "routed" ? hideaway(g, f, 12) : null; return (far !== null && far !== f.at && toward(g, f, far)) || { do: "done" }; }
-  const to = hideaway(g, f, f.stride + 6 * (f.small + (f.big ? 2 : 0)));
+  const to = hideaway(g, f, f.stride + paceOf(f) * (f.small + (f.big ? 2 : 0)));
   const go = to !== null ? toward(g, f, to) : null;
   return go ?? (close || f.shaken === "routed" ? { do: "yield" } : f.stance !== "prone" && (f.small || f.big) ? { do: "stance", stance: "prone" } : { do: "done" });
 }
@@ -170,6 +171,7 @@ function throwAt(g: Ground, f: Fighter, foes: readonly Fighter[]): Order | null 
 /** The next order for whoever's turn it is. */
 export function think(g: Ground): Order {
   const { field, s } = g, f = fighter(g, s.now)!, aim: Aim = beaten(g, f) ? { kind: "leave" } : s.aims[f.id] ?? { kind: "hunt" }, known = s.known[f.team], w = inHand(f);
+  if (isAnimal(f)) return prowl(g, f);
   // Somebody who can be told is told before anything else; whoever has hold of them has to be got off first.
   if (s.calm && f.team === 1 && f.big && !f.grip && reached(g, f).length) return { do: "call" };
   if (f.busy && !f.grip) return { do: "done" };
@@ -234,7 +236,7 @@ export function think(g: Ground): Order {
   if (foes.length && f.big && f.small > 0 && !hushing) { const o = throwAt(g, f, foes); if (o) return o; }
   if (foes.length && armed) {
     // Those already hurt first, of those as easily hit: one out of it is worth two wounded.
-    const t = foes.map((x) => ({ x, v: worth(g, f, x, w) * (x.hurt.END ? 1.25 : 1) })).sort((a, b) => b.v - a.v)[0]!;
+    const t = foes.map((x) => ({ x, v: worth(g, f, x, w) * (isAnimal(x) && x.shaken ? 0.3 : x.hurt.END ? 1.25 : 1) })).sort((a, b) => b.v - a.v)[0]!;
     // Too long a shot to try: closer, or a longer aim.
     if (t.v <= 0 && !ownCaught(g, f, t.x.at, w)) {
       // No hope of it however long the aim: closer, or out of their sight, rather than aim for ever.
@@ -328,6 +330,30 @@ export function think(g: Ground): Order {
   }
   for (const to of goals) { const m = toward(g, f, to); if (m) return m; }
   return { do: "done" };
+}
+
+/** What an animal does on its turn (Core pp89-90): off, out of our sight and away; at whoever it can get to soonest; or it stands its ground until somebody comes too near. */
+function prowl(g: Ground, f: Fighter): Order {
+  const { field, s } = g, foes = s.fighters.filter((t) => t.team !== f.team && !t.down && s.known[f.team][t.id]?.now), locked = lockedWith(g, f), DONE = { do: "done" } as const;
+  if (f.grip) return f.big ? { do: "grapple", at: f.grip, then: f.shaken ? "escape" : "weapon" } : DONE;
+  if (f.spinning) return f.big || f.small ? { do: "steady" } : DONE;
+  const spent = !f.small && !f.big && f.stride < 1.5, bite = (at: readonly Fighter[]): Order => (at.length && f.big ? { do: "strike", at: at.slice().sort((a, b) => Number(!!a.stunned) - Number(!!b.stunned) || b.hurt.END - a.hurt.END)[0]!.id } : DONE);
+  if (f.shaken) {
+    if (!foes.length && !s.fighters.some((e) => e.team !== f.team && able(e) && line(field, s, e.at, f.at))) return { do: "slink" };
+    const to = spent ? null : hideaway(g, f, 90), go = to !== null && to !== f.at ? toward(g, f, to) : null;
+    return go ?? bite(locked);
+  }
+  if (locked.length) return bite(locked);
+  if (spent || (foes.length && !f.fierce)) return DONE;
+  const ways = waysFrom(field, s, f.at, { shut: barred(g, f) }).cost, free = (i: number) => !field.squares[i]!.thing?.solid && !s.fighters.some((x) => x !== f && !x.down && x.at === i);
+  const at = foes.length ? [...ways].filter(([i]) => free(i) && foes.some((t) => beside(field, s, i, t.at))).sort((a, b) => a[1] - b[1])[0]?.[0] : undefined;
+  if (at !== undefined) { const go = at === f.at ? null : toward(g, f, at); if (go) return go; return bite(foes.filter((t) => beside(field, s, f.at, t.at))); }
+  // No getting at them (up in the air, or behind a shut door): out of their sight.
+  if (foes.length) { const to = hideaway(g, f, 30), go = to !== null && to !== f.at ? toward(g, f, to) : null; return go ?? DONE; }
+  // Where it last saw one of us, or heard a shot.
+  const signs = [...Object.values(s.known[f.team]).filter((c) => s.round - c.round <= 5).map((c) => c.at), ...s.noise[f.team].filter((n) => s.round - n.round <= 3).flatMap((n) => field.rooms[n.room]!.squares.filter((i) => ways.has(i)).slice(0, 1))];
+  for (const i of signs) { const go = i !== f.at && ways.has(i) ? toward(g, f, i) : null; if (go) return go; }
+  return DONE;
 }
 
 /** More orders than anyone can use in a turn (two a round for waiting): past it, their turn is ended. */

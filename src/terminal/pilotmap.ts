@@ -16,6 +16,7 @@ import { DERELICT_COLOUR, contactColour } from "./contacts";
 import { contactsIn, contactPosition, type Contact } from "../shared/traffic";
 import { scannedClosely } from "../shared/corsair";
 import { BASE_MARK } from "../shared/bases";
+import { RUIN_MARK } from "../shared/ruins";
 import { bodyByKey, type Body } from "../shared/bodies";
 import { esc } from "../shared/text";
 import { trackEnd, trackState, type Vec } from "../shared/track";
@@ -29,10 +30,16 @@ import type { Chart } from "./courses";
  * enough to count (corsair.ts scannedClosely; the user's, 15 December 2026), and those with a corsair base we found
  * (the user's, 20 December 2026).
  */
-export const knownMarks = (at: string, bodies: readonly Body[]): Pick<SystemViewOptions, "scanned" | "corsairs"> => ({
+export const knownMarks = (at: string, bodies: readonly Body[]): Pick<SystemViewOptions, "scanned" | "corsairs" | "ruins"> => ({
   scanned: () => { const sc = S.game!.ship.scans ?? []; return new Set(bodies.filter((b) => b.seed && sc.some((x) => x.seed === b.seed && scannedClosely(b, x))).map((b) => b.key)); },
   corsairs: () => new Set((S.game!.ship.corsairs ?? []).filter((c) => c.at === at).map((c) => c.body)),
+  ruins: () => new Map((S.game!.ship.ruins ?? []).filter((r) => r.site.at === at).map((r) => [r.site.body, !!r.site.got])),
 });
+
+/** And the ruins (shared/ruins.ts): "" if none. */
+export function ruinRow(at: string, bodies: readonly Body[], here: boolean): string {
+  return (S.game!.ship.ruins ?? []).filter((r) => r.site.at === at).map(({ site: s, date }) => `<dt>Ruins</dt><dd><span style="color:${s.got ? RUIN_MARK.spent : RUIN_MARK.ink}">${RUIN_MARK.glyph}</span> on ${esc(bodyByKey(bodies, s.body)?.name ?? s.bodyName)} <span class="m">${s.got ? `empty: we had what was in them on ${s.got}` : `found ${date}${here ? "; go in from the courses" : ""}`}</span></dd>`).join("");
+}
 
 /** The corsair bases we found in a system, as a row for its Piloting panel ("" if none). */
 export function corsairRow(at: string, bodies: readonly Body[], here: boolean): string {

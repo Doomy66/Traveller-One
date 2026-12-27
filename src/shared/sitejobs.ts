@@ -10,6 +10,7 @@ import type { Body } from "./bodies";
 import { hasGround } from "./corsair";
 import type { GameState } from "./game";
 import type { FoeKind } from "./ground/practice";
+import { withPatron } from "./byid";
 import type { Goal, NewMission } from "./missions";
 import type { Patron } from "./patrons";
 import { authorityOf, ENEMIES, powerName, samePower } from "./polity";
@@ -41,6 +42,8 @@ export interface SiteJob {
   grade?: Grade;
   /** Those who hold it: their kind, what each is called, who they all are, how many, and their skill (-1, untrained). */
   foe: FoeKind; called: string; them: string; n: number; skill: number;
+  /** Animals or robots, in place of people (ground/breeds.ts): which. Only in ruins we found ourselves (ruins.ts). */
+  breed?: string;
   /** A crime where it is: a theft, or a raid on another power's base (its id). */
   crime?: "theft" | "raid"; enemy?: string;
   /** Out near it, where the ship can set down (the Planet map's net units), and the Pilot check to; once the ground has been read. */
@@ -62,7 +65,7 @@ export const HELD: readonly ((d: Dice) => { n: number; skill: number })[] = [
 ];
 /** What they are armed as at each grade, but for one that is guarded: that goes by who they are. And who holds a place that isn't the Navy's to raid, where it is more than its own people can. */
 const ARMED: readonly (FoeKind | null)[] = ["toughs", null, "soldiers", "elite"];
-const HIRED: readonly ({ called: string; them: string } | null)[] = [null, null, { called: "Gunman", them: "hired gunmen" }, { called: "Mercenary", them: "mercenaries" }];
+export const HIRED: readonly ({ called: string; them: string } | null)[] = [null, null, { called: "Gunman", them: "hired gunmen" }, { called: "Mercenary", them: "mercenaries" }];
 /** Mostly at our own level, now and then a grade easier or harder. */
 export const gradeNear = (d: Dice, level: Grade): Grade => { const x = d.d6(); return Math.max(0, Math.min(3, level + (x === 1 ? -1 : x === 6 ? 1 : 0))) as Grade; };
 /** How many there may be, to say: near enough. */
@@ -100,7 +103,7 @@ const LOOT: Readonly<Record<string, readonly [what: string, room: 0 | 1][]>> = {
 };
 /** Whether what is wanted is more than one thing, to say "are" of. */
 export const isMany = (what: string): boolean => /s$/.test(what) && !/^an? /.test(what);
-const FINDS = ["an inscribed tablet", "a sealed casket", "a machine nobody can name", "a carved figure"];
+export const FINDS = ["an inscribed tablet", "a sealed casket", "a machine nobody can name", "a carved figure"];
 
 /**
  * One of these jobs, or null if nothing round here suits: within two jumps. `o`: whose job it is to report (missions.ts), the
@@ -154,13 +157,19 @@ export function siteMission(u: Universe, g: GameState, here: World, d: Dice, doe
   return { kind: "site", text: held, to: s.at, toName: s.atName, days: jobDays(28, jumps, 4, true), pay: 0, goals, brief, site: s };
 }
 
-/** The jobs of this kind taken, with it still to do, in this system. */
-export const sitesHere = (g: GameState): (Patron & { mission: { site: SiteJob } })[] =>
-  (g.ship.patrons ?? []).filter((p): p is Patron & { mission: { site: SiteJob } } => !!p.taken && !p.done && p.mission.site?.at === g.at && !p.mission.site.got);
+/** A place to go into on foot: a job's, with whose it is, or ruins we found ourselves (ruins.ts). */
+export interface Site { id: string; site: SiteJob; p?: Patron }
+const ofJob = (p: Patron): Site[] => (p.mission.site ? [{ id: p.id, site: p.mission.site, p }] : []);
+/** The jobs of this kind taken, with it still to do, in this system; and the ruins found in it that still have something in them. */
+export const sitesHere = (g: GameState): Site[] =>
+  [...(g.ship.patrons ?? []).filter((p) => !!p.taken && !p.done).flatMap(ofJob), ...(g.ship.ruins ?? [])].filter((q) => q.site.at === g.at && !q.site.got);
+export const siteById = (g: GameState, id: string): Site | undefined => (g.ship.patrons ?? []).filter((p) => p.id === id).flatMap(ofJob)[0] ?? (g.ship.ruins ?? []).find((r) => r.id === id);
+/** One of them changed. */
+export const withSite = (g: GameState, id: string, f: (s: SiteJob) => SiteJob): GameState => (g.ship.ruins?.some((r) => r.id === id) ? { ...g, ship: { ...g.ship, ruins: g.ship.ruins.map((r) => (r.id === id ? { ...r, site: f(r.site) } : r)) } }
+  : withPatron(g, id, (p) => (p.mission.site ? { ...p, mission: { ...p.mission, site: f(p.mission.site) } } : p)));
 
 /** The landing out near one, once the ground there has been read. */
-export function siteLanding(p: { id: string; mission: { site: SiteJob } }): Location | null {
-  const s = p.mission.site;
+export function siteLanding(s: SiteJob): Location | null {
   return s.from === "wild" && s.x !== undefined && s.y !== undefined ? { mode: "landed", body: s.body, site: "spot", spot: { x: s.x, y: s.y, target: s.target ?? 8, near: s.name } } : null;
 }
 

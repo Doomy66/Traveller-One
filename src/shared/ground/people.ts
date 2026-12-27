@@ -3,7 +3,8 @@ import { rolesOf, type CrewMember } from "../crew";
 import { currentPhys, physOf, type Hit, type Phys } from "../injury";
 import { augmentedSkill, ehexDigit, skillOf } from "../skills";
 import { personKey } from "../looks";
-import { armourOf, MEDIKIT, weaponOf, type Kit } from "./kit";
+import { armourOf, biteId, hideId, loaded, MEDIKIT, weaponOf, type Kit } from "./kit";
+import { breedOf } from "./breeds";
 import { aidDMs, newFighter, weaponDMs, type DMs, type Fighter, type Team } from "./fight";
 
 /** Whether they are trained to wear it: a sealed suit asks for Vacc Suit at some level (Core p100), and untrained is DM-3 to everything. */
@@ -42,6 +43,12 @@ export function fighterOf(m: CrewMember, team: Team, at: number, kit: Kit, id = 
   const d = (i: number) => ehexDigit(m.upp[i]), p = physOf(m), w = m.wounds, implant = augmentedSkill(m);
   const who = { name: m.name, lookKey: personKey(m), upp: m.upp, age: m.age, gender: m.gender, species: m.species, post: m.post };
   return newFighter({ id, name: m.name, team, at, kit, who, skills: m.skills, ...(implant ? { implant } : {}), chars: { ...p, INT: d(3), EDU: d(4), SOC: d(5) }, ...(w ? { hurt: { STR: w.STR, DEX: w.DEX, END: w.END }, came: { STR: w.STR, DEX: w.DEX, END: w.END } } : {}) });
+}
+
+/** An animal or a robot (breeds.ts): its Hits kept as END, and nothing it does goes by a characteristic. A robot is strong enough for its own gun. */
+export function beastOf(breed: string, id: string, name: string, at: number): Fighter {
+  const b = breedOf({ breed })!, seven = { STR: b.gun ? 9 : 7, DEX: 7, END: b.hits, INT: 7, EDU: 7, SOC: 7 };
+  return newFighter({ id, name, breed, team: 1, at, skills: b.skills, chars: seven, nerve: b.gun ? "never" : "open", kit: { armour: hideId(breed), arms: [b.gun ? loaded(b.gun) : { weapon: biteId(breed), shots: 0 }], spare: b.gun ? { [b.gun]: 3 } : {}, grenades: {} } });
 }
 
 /** What somebody adds to a roll with a weapon or a medikit in what they wear, by the fight's own sums: their skill, and the DM of the characteristic it goes with (the user's, 27 December 2026). */

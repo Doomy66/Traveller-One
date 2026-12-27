@@ -32,6 +32,7 @@ import { now } from "./gameclock";
 import { patronOf } from "./byid";
 import { signed, possessive, cr } from "./text";
 import { type GameState } from "./game";
+import { ruinWord } from "./ruins";
 import { rumourLine } from "./hudlines";
 import { parsecs, systemOfWorld, type Universe, type World } from "./universe";
 import { dayOf, addDays, periodOf, periodEnd, clockHours } from "./calendar";
@@ -68,7 +69,7 @@ export const CONTACT_DAYS = 28;
 export const OVERHEARD = 1 / 3;
 export const WORK_TARGET = 8;
 
-export type RumourKind = "market" | "base" | "port" | "target";
+export type RumourKind = "market" | "base" | "ruins" | "port" | "target";
 
 export interface Rumour {
   id: string;
@@ -83,6 +84,8 @@ export interface Rumour {
   d66?: number;
   side?: "buy" | "sell";
   until?: string;
+  /** Ruins: the body they are said to be on, by its seed. */
+  seed?: string;
   /** A base rumour that is wrong. */
   untrue?: boolean;
 }
@@ -283,6 +286,13 @@ function baseRumour(u: Universe, here: World, d: Dice, date: string, found: Read
     text: `Corsairs are said to come and go from somewhere in the ${w.name} system: a hidden base, for a ship whose sensors look hard enough.` };
 }
 
+/** Ruins said to be somewhere near, and which world or moon to scan for them (ruins.ts). */
+function ruinRumour(u: Universe, g: GameState, here: World, d: Dice): Rumour | null {
+  const r = ruinWord(u, g, here, d, (w) => parsecs(here, w));
+  return r && { id: `${here.at}|${g.date}|r${r.w.at}`, heard: g.date, where: here.name, kind: "ruins", about: r.w.at, seed: r.body.seed!, ...(r.untrue ? { untrue: true } : {}),
+    text: `There are said to be old ruins on ${r.body.name}${r.body.name.startsWith(r.w.name) ? "" : `, in the ${r.w.name} system`}, that nobody has ever looked into: a good scan of it from orbit would show them.` };
+}
+
 /** What is going on at a starport round here (2 jumps) this period (ports.ts): true, and good until the period ends. */
 function portRumour(u: Universe, g: GameState, here: World, d: Dice): Rumour | null {
   const date = g.date, reach = reachOf(g) * 2, period = periodOf(date);
@@ -295,7 +305,7 @@ function portRumour(u: Universe, g: GameState, here: World, d: Dice): Rumour | n
     text: `${e.name} at ${possessive(w.name)} starport: ${e.text}.` };
 }
 
-/** A rumour, rolled from `seed`: a market tip, or (one in three) a corsair base, or (one in six) news of a port. */
+/** A rumour, rolled from `seed`: a market tip, or (one in three) a corsair base, or (one in six each) ruins, or news of a port. */
 export function rumourAt(u: Universe, g: GameState, here: World, seed: string): Rumour | null {
   const d = dice(seed, "rumour");
   // Word of a target ship missed (missions.ts, house rule): where she is now, very likely true (2D 3+); the rumour
@@ -315,7 +325,7 @@ export function rumourAt(u: Universe, g: GameState, here: World, seed: string): 
   const heard = new Set((g.ship.rumours ?? []).map((r) => r.about));
   for (let i = 0; i < 4; i++) {
     const k = d.d6();
-    const r = k <= 2 ? baseRumour(u, here, d, g.date, found) : k === 3 ? portRumour(u, g, here, d) ?? marketRumour(u, g, here, d) : marketRumour(u, g, here, d);
+    const r = k <= 2 ? baseRumour(u, here, d, g.date, found) : k === 3 ? portRumour(u, g, here, d) ?? marketRumour(u, g, here, d) : k === 4 ? ruinRumour(u, g, here, d) ?? marketRumour(u, g, here, d) : marketRumour(u, g, here, d);
     if (r && !heard.has(r.about)) return r;
   }
   return null;
