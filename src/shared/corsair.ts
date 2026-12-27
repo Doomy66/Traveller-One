@@ -12,6 +12,7 @@ import { publishedCorsairBase, bodiesFor, servesIn } from "./bases";
 import { dayOf } from "./calendar";
 import { parsecs, systemOfWorld, type Universe, type World } from "./universe";
 import type { Body } from "./bodies";
+import type { Grade } from "./sitejobs";
 import type { GameState } from "./game";
 import { mixedUnit } from "./seeded";
 import { authorityOf, realmName, samePower } from "./polity";
@@ -157,7 +158,9 @@ export interface FoundBase { at: string; body: string; seed: string; name: strin
   /** Corsairs of its killed in a raid that didn't take it, and when: not made up at once. */
   thin?: { n: number; date: string };
   /** Carried off in a raid that didn't take it: their cash, what was in the racks. Gone until others move in. */
-  taken?: { cash?: true; racks?: true } }
+  taken?: { cash?: true; racks?: true };
+  /** How strongly those there now hold it, once we have gone for it: until then it goes by our own strength (ground/raid.ts). */
+  grade?: Grade }
 
 /** The body a world's hidden corsair base is on, its system worked out from the charts; null if none (or the charts fail). */
 function baseBodyOf(u: Universe, g: GameState, w: World): Body | null {

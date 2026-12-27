@@ -11,7 +11,7 @@ import { esc, plural, signed } from "../shared/text";
 import { setPaused } from "../shared/gameclock";
 import { writeGame } from "../shared/store";
 import { above, inAir, under, WALL, type Field, type Thing } from "../shared/ground/field";
-import { able, barred, blowDMs, blowWith, byFetch, carryOn, fighter, frontOf, firstAidDMs, giveUp, hasActed, inBlast, inCloud, inHand, initiative, leadDMs, lockedWith, look, overOrUnder, physNow, roundsFor, shotDMs, spareDMs, throwDMs, turnOrder, unaware, type Fighter, type Ground, type Hold, type Mode, type Nerve, type Order } from "../shared/ground/fight";
+import { able, barred, blowDMs, blowWith, byFetch, carryOn, fighter, frontOf, firstAidDMs, giveUp, hasActed, inBlast, inCloud, inHand, initiative, leadDMs, lockedWith, look, overOrUnder, physNow, roundsFor, shotDMs, spareDMs, steadyOdds, throwDMs, turnOrder, unaware, type Fighter, type Ground, type Hold, type Mode, type Nerve, type Order } from "../shared/ground/fight";
 import { ORDERS, playOut, stroll, think, toward } from "../shared/ground/brain";
 import { unasked } from "../shared/rolling";
 import { allHome, creep, drag as dragOff, hushed, play, stealthDMs, strikeFirst, takeDown, takedowns, toDrag, witnesses, type Takedown } from "../shared/ground/quiet";
@@ -21,7 +21,7 @@ import { floorOf } from "./groundthings";
 import { doorSound, fallSound, feet, shotSound } from "./groundsound";
 import { ground3d, ground3dMade, WALL_HIGH, WALL_LEAST, WALL_MOST, type Ground3d } from "./ground3d";
 import { GROUND_CLOSE_KEY, GROUND_VIEW_KEY, GROUND_WALLS_KEY } from "../shared/keys";
-import { armourOf, diceText, weaponOf } from "../shared/ground/kit";
+import { armourOf, diceText, weaponOf, type Weapon } from "../shared/ground/kit";
 import { charted, darkIn, learnt, scanText, shown, watched } from "../shared/ground/scanned";
 import { beside, coverAt, coverNear, line, metres, seenFrom, waysFrom } from "../shared/ground/sight";
 import { mixedUnit } from "../shared/seeded";
@@ -356,11 +356,13 @@ function nextTarget(): void {
   const i = levelAt(fighter(g, V.pick)!.at); if (i !== V.level) V.level = i;
   panels(); draw();
 }
+/** What they would hit them with: the gun in their hand, if it can be used on them, or a blow. */
+function hitWith(f: Fighter, t: Fighter): Weapon { const w = inHand(f), locked = lockedWith(V!.g, f); return w.range && w.damage && (!locked.length || (w.oneHanded && locked.includes(t))) ? w : blowWith(f); }
 /** The DMs of whoever's turn it is to hit somebody with what is in their hand, or null if they can't be got at now. */
 function hitDMs(f: Fighter, t: Fighter): readonly { label: string; dm: number }[] | null {
-  const { g } = V!, w = inHand(f), locked = lockedWith(g, f);
-  if (w.range && w.damage && (!locked.length || (w.oneHanded && locked.includes(t)))) { const d = shotDMs(g, f, t, w); return typeof d === "string" ? null : [...d.dms, ...spareDMs(g, f)]; }
-  return beside(g.field, g.s, f.at, t.at) ? [...blowDMs(g, f, blowWith(f), t), ...spareDMs(g, f)] : null;
+  const { g } = V!, w = hitWith(f, t);
+  if (w.range) { const d = shotDMs(g, f, t, w); return typeof d === "string" ? null : [...d.dms, ...spareDMs(g, f)]; }
+  return beside(g.field, g.s, f.at, t.at) ? [...blowDMs(g, f, w, t), ...spareDMs(g, f)] : null;
 }
 /** What each key does on the player's own turn, as the button it stands for; two, where the first may not be there. */
 const KEYS: Readonly<Record<string, string[]>> = { n: ["next"], s: ["shoot|single", "strike"], b: ["shoot|burst"], a: ["aim"], t: ["strike"], r: ["reload"], c: ["stance|crouched", "stance|standing"], x: ["stance|prone"], e: ["done"], v: ["view"] };
@@ -403,7 +405,9 @@ const HOLDS: [Hold, string, string][] = [["hurt", "Hurt them", "2 and the Effect
 /** What takes a Minor Action. */
 const MINOR: ReadonlySet<string> = new Set(["aim", "reload", "door", "stance", "drug", "hide", "spot", "rise", "set"]);
 /** The odds of an attack before they do anything about it, and its DMs on hover. */
-const odds = (dms: readonly { label: string; dm: number }[]): string => `${Math.round(chance(totalDM(dms), 8) * 100)}%`;
+const odds = (dms: readonly { label: string; dm: number }[], steady = 1): string => `${Math.round(chance(totalDM(dms), 8) * steady * 100)}%`;
+/** What zero gravity does to it, to say: "" where it makes no odds. */
+const drift = (f: Fighter, w: Weapon): string => { const p = steadyOdds(V!.g, f, w); return p < 1 ? ` Zero gravity: ${Math.round(p * 100)}% to keep steady, or it misses and sets them spinning.` : ""; };
 const working = (dms: readonly { label: string; dm: number }[]): string => `8+ on 2D: ${dms.filter((d) => d.dm).map((d) => `${signed(d.dm)} ${d.label}`).join(", ") || "no DMs"}. They may dodge.`;
 
 /** The ways to take somebody down from where we stand, worked out once for as long as nobody moves. */
@@ -525,10 +529,10 @@ function written(): void {
         const short = locked.length && !w.oneHanded ? "Too long for close combat" : locked.length && !locked.includes(t) ? "Locked in close combat" : !view ? "No line of sight" : null;
         const lots = ["single", ...(w.traits.auto ? ["burst", "auto"] : [])] as Mode[];
         for (const m of lots) { const shot = contact.now ? shotDMs(g, f, t, w, m) : null, r = shot && typeof shot !== "string" ? { dms: [...shot.dms, ...spareDMs(g, f)] } : shot, empty = w.magazine && gun!.shots < roundsFor(w, m) ? "Not enough rounds" : null, say = m === "single" ? "Shoot" : m === "burst" ? "Burst" : "Full auto";
-          b(`${say}${r && typeof r !== "string" && !short ? ` ${odds(r.dms)}` : ""}`, `shoot|${m}`, no ?? short ?? empty ?? (typeof r === "string" ? r : null), r && typeof r !== "string" ? `${working(r.dms)} ${m === "auto" ? `${w.traits.auto} attacks, ${roundsFor(w, m)} rounds, shared among the enemies in sight within 6 metres of one another, but not those stunned; each ` : ""}${diceText(w.damage)}${m === "burst" ? ` +${w.traits.auto}` : ""} damage and the Effect.${m !== "single" && f.aim?.at === t.id ? " Aiming doesn't count for it." : ""}${w.traits.blast ? ` Everyone within ${w.traits.blast} metres of them is caught, ours too.` : ""}` : "Where they were last seen"); }
+          b(`${say}${r && typeof r !== "string" && !short ? ` ${odds(r.dms, steadyOdds(g, f, w))}` : ""}`, `shoot|${m}`, no ?? short ?? empty ?? (typeof r === "string" ? r : null), r && typeof r !== "string" ? `${working(r.dms)} ${m === "auto" ? `${w.traits.auto} attacks, ${roundsFor(w, m)} rounds, shared among the enemies in sight within 6 metres of one another, but not those stunned; each ` : ""}${diceText(w.damage)}${m === "burst" ? ` +${w.traits.auto}` : ""} damage and the Effect.${m !== "single" && f.aim?.at === t.id ? " Aiming doesn't count for it." : ""}${w.traits.blast ? ` Everyone within ${w.traits.blast} metres of them is caught, ours too.` : ""}${drift(f, w)}` : "Where they were last seen"); }
         if (!short) b(`Aim${f.aim?.at === t.id ? ` (+${f.aim.n})` : ""}`, "aim", few ?? (!contact.now ? "They can't be seen" : f.aim?.at === t.id && f.aim.n >= 6 ? "As steady as it gets" : null), "DM+1 to the next shot at them, up to +6, as long as nothing else is done");
       }
-      if (close) { const x = blowWith(f), dm = [...blowDMs(g, f, x, t), ...spareDMs(g, f)]; b(`Strike ${odds(dm)}`, "strike", no, `${x.name}. ${working(dm)}`); b("Grapple", "grapple|hold", no, "Opposed Melee (unarmed): hold them, then choose what to do with it"); }
+      if (close) { const x = blowWith(f), dm = [...blowDMs(g, f, x, t), ...spareDMs(g, f)]; b(`Strike ${odds(dm, steadyOdds(g, f, x))}`, "strike", no, `${x.name}. ${working(dm)}${drift(f, x)}`); b("Grapple", "grapple|hold", no, "Opposed Melee (unarmed): hold them, then choose what to do with it"); }
     }
     if (gun && w.magazine) b(`Reload (${f.kit.spare[w.id] ?? 0} spare)`, "reload", few ?? (gun.shots >= w.magazine ? "It's full" : (f.kit.spare[w.id] ?? 0) ? null : `No more ${loadName(w.id)}s`));
     for (const [id, n] of Object.entries(f.kit.grenades)) if (n) b(`${V.throwing === id ? "Throw it: click where" : weaponOf(id).name} (${n})`, `throw|${id}`, locked.length ? "Locked in close combat" : f.big && f.small ? null : "It takes a Significant and a Minor Action", "Everyone within 9 metres in sight of it");
@@ -675,7 +679,7 @@ function marks(lit: ReadonlySet<number>): Mark[] {
     if (t.down) continue;
     const c = s.known[0][t.id], ring = t.id === s.now && t.team === 0 ? C.turn : t.id === V!.pick ? C.target : undefined, how = { f: t, text: badge(t), small: t.stance !== "standing", ...(ring ? { ring } : {}) };
     if (t.team === 0) out.push({ ...how, at: t.at, fill: t.stunned ? "#7a93a5" : C.ours, name: t.name.split(/\s+/)[0]!, ...(bandOf(t) ? { band: bandOf(t)! } : {}) });
-    else if (c?.now || over) { const d = c?.now && turn ? hitDMs(turn, t) : null; out.push({ ...how, at: t.at, fill: t.stunned ? "#a5807a" : C.theirs, ...(d ? { odds: odds(d) } : {}), ...(!over && (t.stunned || dozing(t)) ? { name: t.stunned ? "Stunned" : dozing(t)! } : {}) }); }
+    else if (c?.now || over) { const d = c?.now && turn ? hitDMs(turn, t) : null; out.push({ ...how, at: t.at, fill: t.stunned ? "#a5807a" : C.theirs, ...(d ? { odds: odds(d, steadyOdds(V!.g, turn!, hitWith(turn!, t))) } : {}), ...(!over && (t.stunned || dozing(t)) ? { name: t.stunned ? "Stunned" : dozing(t)! } : {}) }); }
     else if (told.has(t)) out.push({ ...how, at: t.at, fill: C.theirs, text: "", hollow: true, blip: true, ...(s.scan!.minds === "each" && dozing(t) === "Asleep" ? { name: "Asleep" } : {}) });
     else if (c && !lit.has(c.at)) out.push({ ...how, at: c.at, fill: C.theirs, text: "?", hollow: true });
   }
@@ -807,7 +811,7 @@ function plan(): void {
   v.trace = null; v.hint = "";
   if (f && q && v.throwing && !s.quiet) {
     const w = weaponOf(v.throwing), far = metres(field, f.at, i) > w.range * 4, caught = s.fighters.filter((x) => !x.down && (x.team === 0 || s.known[0][x.id]?.now) && inBlast(v.g, i, x.at, w)), of = (t: 0 | 1) => caught.filter((x) => x.team === t).map(badge).join(", ");
-    v.hint = !line(field, s, f.at, i) ? "No line of sight there." : far ? "Too far to throw." : `${odds([...throwDMs(v.g, f, w, i), ...spareDMs(v.g, f)])} to land it there.${of(1) ? ` In reach of it: ${of(1)}.` : ""}${of(0) ? ` Ours in reach of it: ${of(0)}!` : ""}`;
+    v.hint = !line(field, s, f.at, i) ? "No line of sight there." : far ? "Too far to throw." : `${odds([...throwDMs(v.g, f, w, i), ...spareDMs(v.g, f)], steadyOdds(v.g, f, w))} to land it there.${of(1) ? ` In reach of it: ${of(1)}.` : ""}${of(0) ? ` Ours in reach of it: ${of(0)}!` : ""}`;
     return;
   }
   if (!f || !q || s.quiet || f.grip || f.spinning || i === under(field, f.at) || (q.thing?.solid && !inAir(field, f.at)) || s.fighters.some((x) => !x.down && markedAt(x) === i)) return;

@@ -10,7 +10,7 @@
 import type { Roll } from "../combat/engine";
 import { totalDM } from "../skills";
 import { unasked } from "../rolling";
-import { able, act, blowDMs, blowWith, burdens, check, fighter, inOrder, letFall, look, opened, say, setDown, shotDMs, skillDMs, takeUp, timePasses, unaware, type Fight, type Fighter, type Ground, type Order } from "./fight";
+import { SCUFFLE, able, act, blowDMs, blowWith, burdens, check, fighter, inOrder, letFall, look, opened, say, setDown, shotDMs, skillDMs, takeUp, timePasses, unaware, type Fight, type Fighter, type Ground, type Order } from "./fight";
 import { above, inAir, under } from "./field";
 import { weaponOf, type Carried, type Dice } from "./kit";
 import { beside, line, metres, waysFrom, wayTo } from "./sight";
@@ -37,7 +37,7 @@ export interface Quiet {
 }
 
 /** Metres in six seconds: ours, somebody dragging a body, and a sentry. A shout carries so far, and a scuffle so far with no shut door between. */
-const WALK = 6, DRAG = 3, STROLL = 3, NEAR = 10, AGAIN = 10, SHOUT = 30, SCUFFLE = 9;
+const WALK = 6, DRAG = 3, STROLL = 3, NEAR = 10, AGAIN = 10, SHOUT = 30;
 
 /** Walk toward a square, `most` metres of it, opening a door in the way (which takes the rest of the time). Nobody ends on another's square. */
 function walk(g: Ground, f: Fighter, to: number, most: number, dark?: ReadonlySet<number>): boolean {

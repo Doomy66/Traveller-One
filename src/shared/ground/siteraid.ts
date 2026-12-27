@@ -26,7 +26,7 @@ import { look, opened, setDown, type Aim, type Fighter, type Ground } from "./fi
 import type { Kit } from "./kit";
 import { fighterOf } from "./people";
 import { PLACES, type Built } from "./places";
-import { enemyOf, FOES, theirKit } from "./practice";
+import { enemyOf, FOES, noBetter, theirKit } from "./practice";
 import { seenBy, spent, unseen, untouched } from "./quiet";
 import { hurtsBefore, leftBehind, outThere, posts, raiders, upIn, whatItCost, type Raid } from "./raid";
 import { scanFor, siteBand } from "./shipscan";
@@ -58,13 +58,6 @@ export function siteGround(s: Pick<SiteJob, "place" | "seed" | "name">, o: { gra
 /** Where people sleep, where they sit about, and where they walk their rounds, by the kind of room. */
 const BUNKS = ["staterooms", "chamber"], ABOUT = ["security", "mess", "commonAreas", "lobby", "armoury", "concourse", "warehouse", "cargo", "office", "temple", "lab", "hangar"];
 const ROUNDS = /corridor|concourse|lobby|plaza|dust|street|lawn|overgrown|docks|temple/;
-
-/** One of theirs, no better in a fight than the place's people are: below 0, never trained. */
-function noBetter(m: CrewMember, level: number): CrewMember {
-  const skills = { ...m.skills };
-  for (const k of ["Gun Combat", "Heavy Weapons", "Melee", "Tactics"]) { const had = skills[k]; if (!had) continue; if (level < 0) delete skills[k]; else skills[k] = { ...had, level: Math.min(had.level, level), specs: Object.fromEntries(Object.entries(had.specs).map(([s, l]) => [s, Math.min(l, level)])) }; }
-  return { ...m, skills };
-}
 
 /** Both sides set down: ours by the way in; theirs at their posts if they are ready for us, else two or three on their rounds and the rest about the place or, but for guards on their shift, asleep. */
 export async function siteFight(b: Built, s: SiteJob, o: { n: number; ready: boolean; airless: boolean; tl: number; seed: number; ours: readonly CrewMember[]; kits: readonly Kit[]; peoples?: Peoples | null }): Promise<Ground> {
@@ -187,7 +180,9 @@ export function siteOver(g0: GameState, crew0: readonly CrewMember[], u: Univers
   if (got && site.does === "rescue") g = brought(g, cost.crew, p) ?? g;
   // Whoever led them, alive, for the brig; the rest are left for those who sent us.
   if (ours && take && theirs.some((f) => f.id === s.morale[1]?.leader && f.down !== "dead" && f.down !== "gone")) g = captivesAboard(g, cost.crew, p, 1, false, "captive", () => g, "their leader");
-  if (site.crime && (seen || harm)) {
+  // Nobody got away to tell of it: those in our hands go to whoever sent us (house rule 30).
+  const silent = take && ours && !seen && !dead && !theirs.some((f) => f.down === "gone");
+  if (site.crime && (seen || (harm && !silent))) {
     // Their word against us: named if one of ours was left there, or somebody would know our faces again.
     const left = cost.lost > 0, faces = !left && seen && dice(p.id, g.date, g.hour.toFixed(3), "faces").roll(2) >= KNOWN_ON, cover = site.crime === "raid" ? coverOf(g, u, w, {}) : null;
     const r = reportAttack(g, { auth: authorityOf(w), at: w.at, where: w.name, port: starportOf(w.uwp, w.seed).cls, victim: site.name.replace(/^the /, ""), fight: raid.s.fighters.length * 1000 + s.round, survived: true, reporters: site.them, distress: false, witnesses: 0,

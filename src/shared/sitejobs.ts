@@ -56,7 +56,7 @@ export const ON_GUARD_DAYS = 14;
 const TOWN_POP = 5, LAB_TL = 8;
 
 /** How many hold it at each grade, and their skill. */
-const HELD: readonly ((d: Dice) => { n: number; skill: number })[] = [
+export const HELD: readonly ((d: Dice) => { n: number; skill: number })[] = [
   (d) => ({ n: 2 + Math.floor(d.d6() / 4), skill: -1 }), (d) => ({ n: 3 + Math.ceil(d.d6() / 2), skill: d.d6() >= 4 ? 1 : 0 }),
   (d) => ({ n: 7 + Math.min(5, d.d6()), skill: d.d6() >= 5 ? 2 : 1 }), (d) => ({ n: 9 + Math.min(5, d.d6()), skill: d.d6() >= 6 ? 3 : 2 }),
 ];
@@ -64,7 +64,7 @@ const HELD: readonly ((d: Dice) => { n: number; skill: number })[] = [
 const ARMED: readonly (FoeKind | null)[] = ["toughs", null, "soldiers", "elite"];
 const HIRED: readonly ({ called: string; them: string } | null)[] = [null, null, { called: "Gunman", them: "hired gunmen" }, { called: "Mercenary", them: "mercenaries" }];
 /** Mostly at our own level, now and then a grade easier or harder. */
-const gradeNear = (d: Dice, level: Grade): Grade => { const x = d.d6(); return Math.max(0, Math.min(3, level + (x === 1 ? -1 : x === 6 ? 1 : 0))) as Grade; };
+export const gradeNear = (d: Dice, level: Grade): Grade => { const x = d.d6(); return Math.max(0, Math.min(3, level + (x === 1 ? -1 : x === 6 ? 1 : 0))) as Grade; };
 /** How many there may be, to say: near enough. */
 export const howMany = (n: number): string => (n <= 3 ? "two or three" : `perhaps ${n - (n < 7 ? 1 : 2)} to ${n + (n < 7 ? 1 : 2)}`);
 

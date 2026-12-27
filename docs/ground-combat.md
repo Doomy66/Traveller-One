@@ -90,7 +90,7 @@ Core Rulebook 2022 unless said.
 11. **Stray stun shots** skip High Guard's missed shots table: they can't hole anything.
 12. **Leaders.** The Companion's trusted leader is one with Leadership 1, its inspiring one Leadership 3. Two of them to one of
     ours in sight counts as good odds.
-13. **Lost nerve.** Somebody shaken gets out of sight and stays there, or gives up if caught with nowhere to go. Somebody routed, or whose side
+13. **Lost nerve.** A side's nerve goes by the losses it knows of: those seen to fall, heard within 9 metres, or found. Somebody shaken gets out of sight and stays there, or gives up if caught with nowhere to go. Somebody routed, or whose side
     has lost three in ten, makes for the way out if there is one. They check again each round that nobody of ours is in sight.
 14. **What each Law Level bans.** The book's table (p256) names kinds, not weapons. Rockets and frag grenades are its
     explosives. Machine guns, launchers, gauss and advanced combat rifles and other grenades are its military weapons. The assault rifle and
@@ -116,15 +116,16 @@ Core Rulebook 2022 unless said.
 23. **Slipping past a guard.** The book opposes Recon and Stealth and doesn't say when. Whoever comes into a guard's sight is tested then, again within
     ten metres, and again each minute in sight. The least stealthy of ours in view rolls for all of them. Nobody is noticed through a wall.
 24. **Caught off guard.** Corsairs off watch have no armour on and nothing in hand. One who is up needs up to 6 rounds to arm, one asleep 2 to 12.
-25. **A base's people.** 2D+4: most with skill 1, a leader and one in five with skill 2, two fewer for each of their ships we have beaten.
+25. **A base's people** are as strong as we are, near enough, as on a job on foot (the user's, 27 December 2026): the same four grades, one easier once in six and one harder once in six. They are armed as toughs, pirates,
+    soldiers or elite troops, all with radios, and there are two fewer for each of their ships we have beaten. The grade is set when we first raid them, and stays whatever we hire or buy, until others move in.
     Those we kill in a raid that fails are made up after eight weeks.
-26. **A base taken** stands empty for 2D+6 weeks, then others move in. The corsairs think 4 less of us, won or lost.
+26. **A base taken** stands empty for 2D+6 weeks, then others move in. The corsairs think 4 less of us, won or lost, unless we were never seen, left nobody there and didn't take it.
 27. **Grav belts.** The book gives the speed and the skill, not the height. Whoever goes up is 15 metres up, and sees over everything but what is close behind our ship or the block. There
     is no cover up there, and rocks and crates are none against somebody above. Going up or coming down is a Minor Action. A belt sets down
     whoever passes out in it. Only out of doors, and only ours have them.
 28. **Who holds a place.** The book doesn't say, so it goes by the job's grade (below). Those we kill are not made up. Untrained people have the book's DM-3.
 29. **On their guard.** Once the alarm has been given at a place they are ready for us for 14 days.
-30. **What the law hears.** Nothing, if we are never seen and hurt nobody. If somebody was hurt but nobody living saw us, it is reported with nobody to name. Otherwise it is reported as an attack is (Companion pp69-77): circumstances -4 if nobody was hurt, -2 if somebody was, 0 or worse once anybody is dead. We are named if one of ours was left
+30. **What the law hears.** Nothing, if we are never seen and hurt nobody. If somebody was hurt but nobody living saw us, it is reported with nobody to name; but not if we take a place unseen with all of theirs alive and in our hands, as there is nobody to report it (the user's, 27 December 2026). Otherwise it is reported as an attack is (Companion pp69-77): circumstances -4 if nobody was hurt, -2 if somebody was, 0 or worse once anybody is dead. We are named if one of ours was left
     there, or on 2D 8+ because somebody knew our faces.
 31. **Somewhere to land.** The most level dry ground of forty points looked at, always the same for the same place. The Pilot check is the ordinary one for landing in the wilds.
 32. **Who knows.** There is no alarm for the whole place. Each of theirs knows only what they see, hear or are told; the rest have no turns and carry on with their rounds or their sleep. A gunshot or a grenade is heard by all.
@@ -160,6 +161,8 @@ Core Rulebook 2022 unless said.
     and DEX can still dodge and parry each other, but not dive, since that would cost them the turn they are having. Somebody hit in such a tie has the action they had begun and can't use it to get away or give up.
     A stun counts whole rounds: the rest of one they have already acted in is no part of it. Covering a door fires at the first enemy that person hadn't been able to see, whoever else of ours had.
 45. **Crew no use in a fight** (no weapon, no grenade, no Melee skill), left to themselves, stay close behind those who are, out of the enemy's sight. With nobody left who can fight, they make for the way out.
+46. **Size 0 worlds** have no gravity, so the book's zero gravity rules (p81) hold on them: a blow, a throw, or a gun without the Zero-G trait takes an Athletics (dexterity) check, or it misses and sets them spinning.
+47. **Boarders taken prisoner** that no job wants are handed over for the bounty, as those of a corsair base are, even if their ship gets away.
 
 An armoury holds a cutlass, a club, a snub pistol, a laser pistol (a stunner below its Tech Level), and cloth armour (a jack
 below that). Each marine aboard can have a gauss rifle too, or an accelerator rifle below TL12 (High Guard p58). A ton of it serves 25 of the
@@ -239,7 +242,7 @@ get to the place and has a **Choose who goes** button. From there it is fought a
 
   One in five of theirs, and their leader, is a level better. The offer is at our own grade four times in six, one easier once and one harder once. Our grade is our strength when the offer is made: the best eight who could go, with
   one left aboard, by the best of their skill and weapon and their armour. A job keeps its grade whatever we hire or buy afterwards. Another power's bases are only offered from strongly guarded up.
-  Tested with both sides played by the game and the guards alerted, those four crews win 100%, 95%, 75% and 73% at their own grade, and about none to one in six a grade above. Corsair bases don't go by this.
+  Tested with both sides played by the game and the guards alerted, those four crews win 100%, 95%, 75% and 73% at their own grade, and about none to one in six a grade above. Corsair bases go by it too (house rule 25).
 
 
 ## Boarding
@@ -269,7 +272,7 @@ From Piloting, once down on the landing field of a base we have found. If they h
   A Stop the Pirates job against it pays for the base again. If we are driven off, only the cash or the racks of arms, and only if one of ours saw that room.
 - **Their ships** come 1D hours after the alarm.
 
-It goes by who they are. With both sides played by the computer (27 December 2026), eight middling people in vacc suits took it 18 times in 20 and lost about one person each time. Eight of the best in TL14 armour won all 21 that were played to the end, and lost nobody. Slipping by the guards takes the two or three with the best Stealth. A
+With both sides played by the computer (27 December 2026), the crews in the table above won 39 raids of 40 at their own grade. Eight of the best in TL14 armour won all 33. A crew only just up to its grade finds it hard: eight in vacc suits with laser pistols, mostly unskilled, won 2 of 11 against a base ready for them and 6 of 13 striking first, and all 5 against one a grade easier. Slipping by the guards takes the two or three with the best Stealth. A
 whole party is nearly always seen on the field.
 
 ## How it is built

@@ -11,7 +11,7 @@ import type { Roll } from "../combat/engine";
 import { charDM, hurtPhys, physDown, type Phys } from "../injury";
 import { mulberry32 } from "../seeded";
 import { ourDice } from "../rolling";
-import { skillOf, untrainedDM, totalDM, type Skilled, type Stat } from "../skills";
+import { chance, skillOf, untrainedDM, totalDM, type Skilled, type Stat } from "../skills";
 import { ABOARD_DM, armourOf, bulkDM, canCarry, inArmour, MEDIKIT, suitDM, UNARMED, weaponOf, weightOf, type Dice, type Kit, type Weapon } from "./kit";
 import { loadName } from "./things";
 import { above, inAir, METRES, under, type Field } from "./field";
@@ -80,7 +80,7 @@ export interface Fighter extends Skilled {
   shock?: 1 | 2; bled?: true; maimed?: true;
 }
 /** A side's morale (Companion p6; the user's 7a: the enemy's only, since ours do as the player says): its MRL, who leads it, and how far its losses have been tested (1 casualties, 2 serious, 3 massive). */
-export interface Morale { mrl: number; leader?: string; tested: 0 | 1 | 2 | 3 }
+export interface Morale { mrl: number; leader?: string; tested: 0 | 1 | 2 | 3; /** Those of them down that the rest have seen, heard or been told of: only they tell on their nerve. */ lost?: string[] }
 /** What a side going for a room is about (brain.ts): gathering short of it, or going in; since when; and where. */
 export interface Plan { round: number; stage: "gather" | "go"; since: number; at: number; /** The round it was made. */ made?: number }
 
@@ -272,6 +272,20 @@ export function breathless(g: Ground, f: Fighter): number[] {
   const { field } = g, out = field.rooms.filter((r) => r.airless);
   return !out.length || armourOf(f.kit.armour)?.sealed || field.rooms[field.squares[f.at]!.room]!.airless ? [] : out.flatMap((r) => r.squares);
 }
+/** How far off somebody going down, or being taken down, is heard, by a way with no shut door in it, m. */
+export const SCUFFLE = 9;
+/** Those of a side the rest know they have lost: seen lying there, and shared as all they see is. */
+function tally(g: Ground, t: Team, eyes: readonly Fighter[]): void {
+  const m = g.s.morale[t];
+  if (m) for (const f of g.s.fighters) if (f.team === t && f.down && !m.lost?.includes(f.id) && eyes.some((e) => line(g.field, g.s, e.at, f.at))) (m.lost ??= []).push(f.id);
+}
+/** Somebody has just gone down: heard by any of their own near by. */
+function cryOut(g: Ground, f: Fighter): void {
+  const m = g.s.morale[f.team];
+  if (!m || m.lost?.includes(f.id)) return;
+  const near = waysFrom(g.field, g.s, under(g.field, f.at), { most: SCUFFLE }).cost;
+  if (g.s.fighters.some((e) => e.team === f.team && e !== f && able(e) && !unaware(g.s, e) && near.has(under(g.field, e.at)))) (m.lost ??= []).push(f.id);
+}
 /** Rounds a room stays looked over before somebody could be thought to have slipped back into it. */
 const SWEPT = 5;
 /** Bring both sides' records up to date (or only those of `sides`). Returns who has just come into sight, for each side. */
@@ -279,6 +293,7 @@ export function look(g: Ground, sides: readonly Team[] = [0, 1]): [string[], str
   const fresh: [string[], string[]] = [[], []];
   for (const t of sides) {
     const eyes = g.s.fighters.filter((f) => f.team === t && able(f) && !unaware(g.s, f));
+    tally(g, t, eyes);
     for (const f of eyes) {
       const r = g.field.squares[f.at]!.room;
       g.s.been[t][r] = g.s.round;
@@ -350,6 +365,7 @@ function hurtBy(g: Ground, f: Fighter, dmg: number, text: string, who: Fighter[]
     if (!was) { f.fell = g.s.round; f.tries = 0; }
     letGo(g, f); delete f.hidden; f.stance = "prone";
     if (inAir(g.field, f.at)) f.at = comeDown(g, f);
+    if (!was) cryOut(g, f);
   }
   // Their first wound, and one that has worn all their END away, try their nerve when the round is out.
   if (!now && g.s.morale[f.team]) { if (left.END <= 0 && !f.maimed) { f.maimed = f.bled = true; f.shock = 2; } else if (!f.bled) { f.bled = true; f.shock ??= 1; } }
@@ -443,10 +459,14 @@ function react(g: Ground, t: Fighter, by: Fighter, w: Weapon, how: "shot" | "blo
   return [{ label: parry > dodge ? "parried" : "dodged", dm: -most }];
 }
 
-/** In zero gravity a weapon with recoil, or a blow, needs a check or it misses and sets them spinning (Core p81). */
+/** In zero gravity a weapon with recoil, one thrown, or a blow, needs a check or it misses and sets them spinning (Core p81). */
+const sure = (g: Ground, w: Weapon): boolean => g.field.gravity > 0.05 || (w.range > 0 && !!w.traits.zeroG);
+const steadyDMs = (g: Ground, f: Fighter): DMs => [...skillDMs(f, "Athletics", "dexterity"), ...burdens(g, f, true)];
+/** The chance they keep steady using it. */
+export const steadyOdds = (g: Ground, f: Fighter, w: Weapon): number => (sure(g, w) ? 1 : chance(totalDM(steadyDMs(g, f)), 8));
 function steady(g: Ground, f: Fighter, w: Weapon): boolean {
-  if (g.field.gravity > 0.05 || (w.range > 0 && w.traits.zeroG)) return true;
-  const r = check(g.s, f.name, "keeping steady in zero gravity", [...skillDMs(f, "Athletics", "dexterity"), ...burdens(g, f, true)]);
+  if (sure(g, w)) return true;
+  const r = check(g.s, f.name, "keeping steady in zero gravity", steadyDMs(g, f));
   if (r.effect >= 0) return true;
   f.spinning = true;
   say(g, `${f.name} misses, and spins out of control.`, [f], r);
@@ -711,6 +731,7 @@ function carryOut(g: Ground, o: Order): string | null {
       if (metres(fl, f.at, o.to) > w.range * 4) return "Too far.";
       if (!f.big || f.small < 1) return "It takes a Minor Action to get out and a Significant one to throw.";
       f.big = false; f.small--; f.kit.grenades[o.id] = n - 1; delete f.hidden; f.blows = 0;
+      if (!steady(g, f, w)) { look(g); break; }
       const r = check(s, f.name, `throwing a ${w.name.toLowerCase()}`, [...throwDMs(g, f, w, o.to), ...spare(g, f)]);
       say(g, `${f.name} throws a ${w.name.toLowerCase()}${r.effect < 0 ? ", and it goes wide" : ""}.`, [f], r, { how: "thrown", by: f.id, from: f.at, to: o.to, hit: r.effect >= 0, ...(r.effect >= 0 && !w.cloud ? { blast: w.traits.blast! } : {}) });
       if (r.effect >= 0) { if (w.cloud) s.clouds.push({ kind: w.cloud, at: o.to, radius: w.traits.blast!, until: s.round + die(s) * 3 }); else blast(g, o.to, w, r.effect, f); }
@@ -1004,16 +1025,17 @@ export function takeUp(g: Ground): boolean {
   return true;
 }
 /**
- * A side's Morale checks at the end of a round (Companion pp6-7): one for all of them as their losses reach a tenth, three
- * tenths and six tenths, and one for each of them hurt for the first time or badly. A trusted leader still in it makes it
+ * A side's Morale checks at the end of a round (Companion pp6-7): one for all of them as the losses they know of reach a
+ * tenth, three tenths and six tenths, and one for each of them hurt for the first time or badly. A trusted leader still in it makes it
  * a level easier, an inspiring one two (house reading: Leadership 1 and 3), as do odds of two to one. Those shaken try
  * again each round they have nobody in sight.
  */
 function nerves(g: Ground, t: Team): void {
   const s = g.s, m = s.morale[t];
   if (!m) return;
-  const all = s.fighters.filter((f) => f.team === t), here = all.filter((f) => able(f) && !unaware(s, f)), lost = all.filter((f) => f.down).length / all.length, lead = here.find((f) => f.id === m.leader && !f.shaken), good = lead ? skillOf(lead, "Leadership") : -1;
-  const facing = Object.entries(s.known[t]).filter(([id, c]) => !fighter(g, id)!.down && s.round - c.round <= 3).length;
+  const all = s.fighters.filter((f) => f.team === t), here = all.filter((f) => able(f) && !unaware(s, f)), lead = here.find((f) => f.id === m.leader && !f.shaken), good = lead ? skillOf(lead, "Leadership") : -1;
+  tally(g, t, here);
+  const lost = (m.lost?.length ?? 0) / all.length, facing = Object.entries(s.known[t]).filter(([id, c]) => !fighter(g, id)!.down && s.round - c.round <= 3).length;
   const easier = (good >= 3 ? 4 : good >= 1 ? 2 : 0) + (facing && here.length >= facing * 2 ? 2 : 0), step = lost >= 0.6 ? 3 : lost >= 0.3 ? 2 : lost >= 0.1 ? 1 : 0;
   const test = (who: string, what: string, target: number) => check(s, who, what, [{ label: "MRL", dm: charDM(m.mrl) }], target - easier);
   const shake = (f: Fighter, effect: number) => { f.shaken = effect <= -6 ? "routed" : f.shaken ?? "shaken"; };

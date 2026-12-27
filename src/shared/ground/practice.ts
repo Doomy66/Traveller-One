@@ -146,6 +146,13 @@ export function theirKit(foe: FoeKind, i: number, tl: number): Kit {
   return { ...(armour ? { armour } : {}), arms: [loaded(arm), ...(w.range ? [loaded(foe === "marines" || foe === "pirates" || foe === "elite" ? "cutlass" : "dagger")] : [])], spare: w.magazine ? { [arm]: 3 } : {}, grenades: f.grenades && i % f.throwers! === f.throwers! - 1 ? { [f.grenades]: 1 } : {} };
 }
 
+/** One of theirs, no better in a fight than the place's people are: below 0, never trained. */
+export function noBetter(m: CrewMember, level: number): CrewMember {
+  const skills = { ...m.skills };
+  for (const k of ["Gun Combat", "Heavy Weapons", "Melee", "Tactics"]) { const had = skills[k]; if (!had) continue; if (level < 0) delete skills[k]; else skills[k] = { ...had, level: Math.min(had.level, level), specs: Object.fromEntries(Object.entries(had.specs).map(([s, l]) => [s, Math.min(l, level)])) }; }
+  return { ...m, skills };
+}
+
 /** Somebody Char-Gen rolled as one of the enemy: at least `level` with all they carry, able to wear what they have on, and, leading, as good at that. */
 export function enemyOf(m: CrewMember, e: { id: string; name: string; at: number; kit: Kit; level: number; leads: boolean }): Fighter {
   const skills = { ...m.skills }, suit = armourOf(e.kit.armour)?.needs;

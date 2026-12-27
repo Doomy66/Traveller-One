@@ -33,7 +33,7 @@ import { repairerFor, repairDM, repairDMs, sparesFree, mendChance, mendSpares } 
 import { moraleDM } from "./payroll";
 import { atStarport, servesIn, stationHere, type BaseKind, type Station } from "./bases";
 import { aboutAboard, wreckFind, beatenFind, damaged, salvageFind, salvageHours, withFind } from "./encounters";
-import { takePrize, type PrizeOffer } from "./marque";
+import { pirateBounty, takePrize, type PrizeOffer } from "./marque";
 import { BAND_KM, kmText, kmBetween } from "./distance";
 import { asDisabled, boardAndLoot, cargoLeft, lootPrize, lostOf, transferring } from "./combat/game";
 import { kindStats } from "./combat/targets";
@@ -823,14 +823,18 @@ export function missionAfterFight(g: GameState, c: CombatState, crew: readonly C
         ? { ...d, beaten: { ...d.beaten, prizeOffer: { ...d.beaten.prizeOffer, held: r.taken } } } : d)) } : {}) } };
       lines.push(...r.lines);
     }
-    // Their boarders aboard us who gave up as their ship went out of the fight (combat/engine.ts): our prisoners, and
-    // captives for the job too (the naval run, 18 December 2026: they vanished).
+  }
+  // Their boarders aboard us who gave up as their ship went out of the fight (combat/engine.ts), or were taken on foot:
+  // our prisoners, captives for a job first (the naval run, 18 December 2026: they vanished), and the rest handed over
+  // for the bounty, as those of a corsair base are (the user's, 27 December 2026).
+  if (o !== "destroyed" && !weGaveIn(c.outcome)) {
     const gaveUp = [...new Set([...(c.fallen ?? []).map((f) => f.boardFight), c.boardFight])].reduce((t, f) => t + prisonersOf(f), 0);
     if (gaveUp) {
-      const r = takeCaptives(g, crew, gaveUp, c.seed); g = r.g; lines.push(...r.lines);
-      // Paid for by the job, so not in the bounty on their ship's crew as well.
-      const at = r.taken ? (g.ship.derelicts ?? []).findIndex((d) => d.fight === c.seed && d.beaten?.prizeOffer?.pirates) : -1;
-      if (at >= 0) g = { ...g, ship: { ...g.ship, derelicts: g.ship.derelicts!.map((d, i) => (i === at ? { ...d, beaten: { ...d.beaten!, prizeOffer: { ...d.beaten!.prizeOffer!, held: (d.beaten!.prizeOffer!.held ?? 0) + r.taken } } } : d)) } };
+      const r = takeCaptives(g, crew, gaveUp, c.seed), rest = theirShips(c).some((x) => x.kind.foe === "pirates" || x.kind.foe === "vargr") ? gaveUp - r.taken : 0, bounty = rest * pirateBounty(`${c.seed}|boarders`); g = r.g; lines.push(...r.lines);
+      if (rest) { g = { ...g, ship: { ...g.ship, credits: g.ship.credits + bounty, books: booked(g.ship, "bounties", bounty) } }; lines.push(`${r.taken ? `The other ${rest === 1 ? "one" : rest}` : rest === 1 ? "The one" : `The ${rest}`} of their boarders in our hands handed over for the bounty, ${cr(bounty)}.`); }
+      // Paid for already, so not in the bounty on their ship's crew as well.
+      const at = (g.ship.derelicts ?? []).findIndex((d) => d.fight === c.seed && d.beaten?.prizeOffer?.pirates);
+      if (at >= 0) g = { ...g, ship: { ...g.ship, derelicts: g.ship.derelicts!.map((d, i) => (i === at ? { ...d, beaten: { ...d.beaten!, prizeOffer: { ...d.beaten!.prizeOffer!, held: (d.beaten!.prizeOffer!.held ?? 0) + r.taken + rest } } } : d)) } };
     }
   }
   if (!lines.length) return g;

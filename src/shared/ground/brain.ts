@@ -6,7 +6,7 @@
  * has lost their nerve gets out of sight, runs or gives up.
  */
 import { chance, skillOf, totalDM } from "../skills";
-import { able, act, barred, blowDMs, breathless, blowWith, byFetch, comeDown, fighter, inBlast, inHand, lockedWith, ownCaught, roundsFor, shotDMs, statDM, unaware, type Aim, type Fighter, type Ground, type Mode, type Order, type Plan, type Team } from "./fight";
+import { able, act, barred, blowDMs, breathless, blowWith, byFetch, comeDown, fighter, inBlast, inHand, lockedWith, ownCaught, roundsFor, shotDMs, statDM, steadyOdds, unaware, type Aim, type Fighter, type Ground, type Mode, type Order, type Plan, type Team } from "./fight";
 import { hushed, play, reached } from "./quiet";
 import { armourOf, MEDIKIT, weaponOf, type Weapon } from "./kit";
 import { above, inAir, under, type Room } from "./field";
@@ -19,8 +19,10 @@ const through = (w: Weapon, t: Fighter, plus = 0): number => { const a = armourO
 /** What a shot is worth: the chance of it by the points it would do. */
 function worth(g: Ground, f: Fighter, t: Fighter, w: Weapon, mode: Mode = "single"): number {
   const d = shotDMs(g, f, t, w, mode);
-  return typeof d === "string" || ownCaught(g, f, t.at, w) ? 0 : chance(totalDM(d.dms), 8) * through(w, t, mode === "burst" ? w.traits.auto ?? 0 : 0) * (mode === "auto" ? w.traits.auto! : 1);
+  return typeof d === "string" || ownCaught(g, f, t.at, w) ? 0 : chance(totalDM(d.dms), 8) * steadyOdds(g, f, w) * through(w, t, mode === "burst" ? w.traits.auto ?? 0 : 0) * (mode === "auto" ? w.traits.auto! : 1);
 }
+/** The chance of a blow with it. */
+const strikes = (g: Ground, f: Fighter, w: Weapon, t?: Fighter): number => chance(totalDM(blowDMs(g, f, w, t)), 8) * steadyOdds(g, f, w);
 const hasShots = (f: Fighter, i: number): boolean => { const c = f.kit.arms[i], w = weaponOf(c?.weapon); return !!c && w.range > 0 && !!w.damage && (!w.magazine || c.shots > 0); };
 
 const NONE: ReadonlySet<number> = new Set();
@@ -197,8 +199,8 @@ export function think(g: Ground): Order {
     if (!f.big) return { do: "done" };
     const t = locked.slice().sort((a, b) => through(w, b) - through(w, a))[0]!;
     // The best thing for it that they carry: a pistol fired, or a blow with a blade.
-    const each = f.kit.arms.map((c, i) => { const x = weaponOf(c.weapon); return { i, v: x.range ? (x.oneHanded && hasShots(f, i) ? worth(g, { ...f, hand: i }, t, x) : 0) : chance(totalDM(blowDMs(g, f, x)), 8) * through(x, t, statDM(f, "STR")) }; }).sort((a, b) => b.v - a.v)[0];
-    if (each && each.i !== f.hand && f.small > 0 && each.v > chance(totalDM(blowDMs(g, f, blowWith(f))), 8) * through(blowWith(f), t, statDM(f, "STR")) + 0.5) return { do: "ready", arm: each.i };
+    const each = f.kit.arms.map((c, i) => { const x = weaponOf(c.weapon); return { i, v: x.range ? (x.oneHanded && hasShots(f, i) ? worth(g, { ...f, hand: i }, t, x) : 0) : strikes(g, f, x) * through(x, t, statDM(f, "STR")) }; }).sort((a, b) => b.v - a.v)[0];
+    if (each && each.i !== f.hand && f.small > 0 && each.v > strikes(g, f, blowWith(f)) * through(blowWith(f), t, statDM(f, "STR")) + 0.5) return { do: "ready", arm: each.i };
     // Nothing they have gets through the armour: a hold does (Core p78).
     if (!each || each.v < 0.5) return { do: "grapple", at: t.id, then: "hurt" };
     return w.range && w.oneHanded && hasShots(f, f.hand) ? { do: "shoot", at: t.id } : { do: "strike", at: t.id };
@@ -212,7 +214,7 @@ export function think(g: Ground): Order {
     if (!w.traits.stun) foes = dazed;
   }
   // Something loaded in hand before anything else: the best gun for who is in sight, or the hardest hitting.
-  const guns = f.kit.arms.map((_, i) => i).filter((i) => hasShots(f, i)), value = (i: number) => { const x = weaponOf(f.kit.arms[i]!.weapon); return foes.length ? Math.max(...foes.map((t) => worth(g, { ...f, hand: i }, t, x))) * (hushing && !hushed(f.kit.arms[i]) ? 0.5 : 1) : mean(x) * chance(totalDM(blowDMs(g, f, x)), 8); };
+  const guns = f.kit.arms.map((_, i) => i).filter((i) => hasShots(f, i)), value = (i: number) => { const x = weaponOf(f.kit.arms[i]!.weapon); return foes.length ? Math.max(...foes.map((t) => worth(g, { ...f, hand: i }, t, x))) * (hushing && !hushed(f.kit.arms[i]) ? 0.5 : 1) : mean(x) * strikes(g, f, x); };
   if (f.small > 0 || f.big) {
     if (w.range && w.magazine && f.kit.arms[f.hand]!.shots === 0 && (f.kit.spare[w.id] ?? 0) > 0) return { do: "reload" };
     const top = guns.slice().sort((a, b) => value(b) - value(a))[0];

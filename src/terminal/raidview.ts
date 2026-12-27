@@ -15,7 +15,7 @@ import { beginRaid, cameToNothing, lootSeen, prospect, raidable, raiders, raidNo
 import { siteCameToNothing, beginSite, siteGround, siteOver, siteProspect, siteStop, siteUnderWay, type SitePatron, type SiteProspect } from "../shared/ground/siteraid";
 import { scanOffer, siteBand } from "../shared/ground/shipscan";
 import type { RangeBand } from "../shared/distance";
-import { howMany, isMany, sitesHere, type SiteJob } from "../shared/sitejobs";
+import { GRADES, howMany, isMany, sitesHere, type SiteJob } from "../shared/sitejobs";
 import { placeDMs, skillDMs, type Ground } from "../shared/ground/fight";
 import type { Built } from "../shared/ground/places";
 import type { Body } from "../shared/bodies";
@@ -95,7 +95,7 @@ export function showRaid(): boolean {
   const base = choosing && raidable(g);
   if (!base || base.seed !== choosing?.of) { choosing = null; return false; }
   const body = systemNow(g, S.universe!).bodies.find((b) => b.key === base.body);
-  choose(basePlan(prospect(g, base, body?.uwp ?? "")));
+  choose(basePlan(prospect(g, base, body?.uwp ?? "", S.crew)));
   return true;
 }
 
@@ -150,16 +150,18 @@ function siteDeck({ p, b, ground }: NonNullable<ReturnType<typeof siteUnderWay>>
 
 /** One raid or another, as the page to choose who goes shows it. */
 interface Going { title: string; /** How far off the ship is, for her sensors. */ band: RangeBand; outdoors: boolean; /** Fought in the corridors of a station or a ship. */ aboard: boolean; ready: boolean; airless: boolean; gravity: number; lead: string; aim: string; them: string; loss: string; go: (names: readonly string[]) => Promise<GameState | string>; still: () => boolean; slip: string }
+/** How good they are, by skill. */
+const TRAINED = ["untrained", "few of them trained", "mostly trained", "veterans", "the best there are"];
 const basePlan = (p: Prospect): Going => ({ ...p, band: "Adjacent", outdoors: true, aboard: false, title: `Raid the corsair base on ${p.base.name}`, aim: AIM, slip: "Slip off the ship",
   lead: p.ready ? "They know us for an enemy, and they are ready: there is no slipping off the ship." : "They take us for a customer. We can slip off the ship and be on them before they know it: most of them will be unarmed, or asleep.",
-  them: `Perhaps ${Math.max(3, p.n - 2)} to ${p.n + 2} corsairs, mostly trained, a few of them veterans, with ${FOES.pirates.text}. Their ships come 1D hours after the alarm.`,
-  loss: "Whoever doesn't get back is lost, unless we take the base. Won or lost, the corsairs won't forget it.",
+  them: `It looks ${GRADES[p.grade]!.text}. ${cap(howMany(p.n))} corsairs, ${TRAINED[p.skill + 1]}, with ${FOES[p.foe].text}. Their ships come 1D hours after the alarm.`,
+  loss: "Whoever doesn't get back is lost, unless we take the base. The corsairs won't forget it, unless none of them ever sees us.",
   go: (names) => beginRaid(S.game!, S.crew, p, names, peoplesAt(S.universe!, hereOf(S.universe!, S.game!))), still: () => !!S.game && !!raidable(S.game) });
 const sitePlan = (q: SiteProspect, bodies: readonly Body[]): Going => {
   const s = q.p.mission.site, id = q.p.id, ground = siteGround(s, q);
   return { ...q, band: siteBand(S.game!, s), outdoors: s.from !== "orbit", aboard: ground.field.aboard, title: cap(s.name), aim: siteAim(s, ground), slip: "Slip in",
     lead: q.ready ? "They have seen us here before, and they are ready for us: there is no slipping in." : `Nobody expects us. We can slip in and be ${s.does === "take" ? "on them" : "out again"} before they know it.`,
-    them: `${q.n === 1 ? `Only one of the ${s.them} left` : `${cap(howMany(q.n))} ${s.them}`}, ${["untrained", "few of them trained", "mostly trained", "veterans", "the best there are"][s.skill + 1]}, with ${FOES[s.foe].text}.`,
+    them: `${q.n === 1 ? `Only one of the ${s.them} left` : `${cap(howMany(q.n))} ${s.them}`}, ${TRAINED[s.skill + 1]}, with ${FOES[s.foe].text}.`,
     loss: `Whoever doesn't get back is lost, unless nobody is left to stop us.${s.crime ? ` It is a crime${s.enemy ? ` to ${powerName(s.enemy)}` : ""}: once the alarm is given it is reported, and worse for anyone hurt or killed.` : ""}`,
     go: (names) => beginSite(S.game!, S.crew, q, names, bodies, hereOf(S.universe!, S.game!), peoplesAt(S.universe!, hereOf(S.universe!, S.game!))), still: () => !!S.game && sitesHere(S.game).some((x) => x.id === id) && !S.game.ship.raid };
 };
@@ -184,7 +186,7 @@ function choose(p: Going): void {
       <p>${esc(p.lead)}</p>
       <p>${esc(p.aim)}</p>
       <fieldset><legend>Them</legend><p>${esc(p.them)}</p></fieldset>
-      <fieldset><legend>Out there</legend><p>${p.airless ? "Nothing to breathe out of doors: everyone who goes needs a sealed suit." : "Air to breathe."} Gravity ${p.gravity < 0.1 ? "next to nothing" : `${p.gravity} G`}.</p></fieldset>
+      <fieldset><legend>Out there</legend><p>${p.airless ? "Nothing to breathe out of doors: everyone who goes needs a sealed suit." : "Air to breathe."} ${p.gravity ? `Gravity ${p.gravity < 0.1 ? "next to nothing" : `${p.gravity} G`}.` : "No gravity to speak of: a blow, a throw, or a gun without the Zero-G trait takes an Athletics (dexterity) check, or it misses and sets them spinning."}</p></fieldset>
       <fieldset><legend>Us</legend>${goersHtml(people, going, carrying)}
       <p class="m">${esc(scanOffer(g, S.crew, going, p.band, p.outdoors))}</p>
       <p class="m">Kit as they are fitted out (Admin, Kit). ${esc(p.loss)}</p></fieldset>
