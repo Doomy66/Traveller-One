@@ -9,7 +9,7 @@ import { S } from "./session";
 import { kitOf, fieldOf, fieldPlace, seekField, scanField, beltScanOf, fieldLoc, siteHere, type Pace } from "../shared/prospect";
 import { SHIP } from "../shared/ship";
 import type { Body } from "../shared/bodies";
-import { landingTarget, searchSite, type LandingMark, townKm } from "../shared/landing";
+import { landingTarget, searchSite, searchStop, type LandingMark, townKm } from "../shared/landing";
 import { V } from "./view";
 import { ourState, systemAtStart } from "../shared/whereabouts";
 import { savedWorldOf, type Universe, type World } from "../shared/universe";
@@ -119,8 +119,7 @@ function viewsOf(d: Desk, g: GameState, system: StarSystem, bodies: Body[], show
     base: foundBase ? { date: foundBase.date, at: shown.seed ? baseOf(shown.seed) : null } : null,
     ruins: (g.ship.ruins ?? []).find((r) => r.site.at === here.at && r.site.body === shown.key) ?? null,
     // The search round the mark (landing.ts): made flying over the world, from orbit or lower, not from the ground.
-    search: (g.ship.busy?.tasks ?? []).some((t) => t.siteSearch) ? "Searching…" : g.ship.trip ? "Under way"
-      : loc.mode === "landed" ? "Landed: lift off to search from the air" : km > 2 * ORBIT_KM ? "Too far: it is searched from orbit or lower" : null,
+    search: searchStop(g, km),
     searchDM: (op ? handOf(op, { skill: "Electronics", spec: "sensors", stats: ["INT"] }).dm : UNTRAINED) + sensorsDM,
   };
   return { scan, landing };

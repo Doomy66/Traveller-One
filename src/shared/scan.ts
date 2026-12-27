@@ -79,7 +79,7 @@ export function scanBody(g: GameState, crew: readonly CrewMember[], here: World,
   const hb = hiddenBaseBody(here, bodies), known = (g.ship.corsairs ?? []).some((c) => c.at === here.at);
   const found = s.ok && s.effect >= BASE_EFFECT && hb?.key === b.key && !known;
   // And ruins (ruins.ts), found the same way.
-  const ruin = s.ok && s.effect >= BASE_EFFECT && !ruinKnown(g, here.at) && ruinBody(here, bodies)?.key === b.key ? ruinFound(here, b, g.date) : null;
+  const ruin = s.ok && s.effect >= BASE_EFFECT && !ruinKnown(g, here.at) && ruinBody(here, bodies)?.key === b.key ? ruinFound(g, here, b, g.date) : null;
   const noRuins = s.ok && s.effect >= BASE_EFFECT && !ruin && (g.ship.rumours ?? []).some((r) => r.kind === "ruins" && r.seed === seed) && !ruinKnown(g, here.at) ? " There are no ruins on it: the rumour was false." : "";
   // How many of the system's bodies are scanned and how many are left, after every scan; the last one said so,
   // with the bridge's ping (the user's, 6 December 2026). Every body the Sensors can scan, by the scans that

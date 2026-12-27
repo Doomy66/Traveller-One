@@ -13,7 +13,7 @@ export type Part = readonly [x: number, y: number, z: number, w: number, h: numb
 const STEEL = "#6d7780", DARK = "#2c3238", PALE = "#98a3ab", RED = "#9c3a2c", GLOW = "#8fdcff", AMBER = "#ffb84a", WOOD = "#a9713a", EDGE = "#6b431d", CLOTH = "#5c5470", BLACK = "#1b1e22";
 
 /** Every kind of thing drawn. Those a fight can see over are under 1.3 m, as the rules have it (field.ts Thing), and those it can't are over it. */
-export type Kind = "machine" | "crates" | "seat" | "console" | "vehicle" | "rock" | "crag" | "bunk" | "table" | "berth" | "medbed" | "reactor" | "drive" | "coil" | "bench" | "rack" | "desk" | "shelf" | "plant" | "tree" | "hedge" | "fountain" | "pillar" | "labbench" | "server" | "counter" | "container" | "fence" | "wall" | "rubble" | "statue";
+export type Kind = "machine" | "crates" | "seat" | "console" | "vehicle" | "rock" | "crag" | "bunk" | "table" | "berth" | "medbed" | "reactor" | "drive" | "coil" | "bench" | "rack" | "desk" | "shelf" | "plant" | "tree" | "hedge" | "fountain" | "pillar" | "labbench" | "server" | "counter" | "container" | "fence" | "wall" | "rubble" | "statue" | "coffin";
 /** The designer's pieces (by the words of their names), and what a room's bare furniture and machinery are. */
 const PIECES: readonly [RegExp, Kind][] = [[/low-berth/, "berth"], [/medical|autodoc|restraint/, "medbed"], [/armoury|weapons-locker/, "rack"], [/workshop|repair|laborator/, "bench"], [/bed|bunk|stateroom|quarters|suite/, "bunk"], [/table|mess|galley|booth|counter|briefing|classroom/, "table"], [/desk|office/, "desk"], [/couch|chair|seating|lounge/, "seat"], [/drive|nozzle/, "drive"]];
 const ROOMS: Readonly<Record<string, Kind>> = { staterooms: "bunk", lowBerths: "berth", medical: "medbed", powerPlant: "reactor", manoeuvre: "drive", jump: "coil", armoury: "rack", workshop: "bench" };
@@ -35,8 +35,8 @@ export function kindOf(t: Thing, room = "", u = 0): Kind | null {
 /** A floor's colour, in sight and out of it, by what room it is; `rough`, dust and stones and not plates. */
 export interface Floor { lit: string; dark: string; rough: boolean }
 const FLOORS: Readonly<Record<string, string>> = { bridge: "#274f7d", sensors: "#22606b", staterooms: "#6b5138", commonAreas: "#3d6355", cargo: "#5d5636", powerPlant: "#6b3f33", manoeuvre: "#6a4c2e", jump: "#533f75", lowBerths: "#3d6d80", medical: "#6f8286", armoury: "#4e5735", workshop: "#66543c", brig: "#4b5059", airlock: "#6b6530", landing: "#55595d", refinery: "#5f5143",
-  lab: "#6a7e88", shop: "#6b4f6d", office: "#51607a", lobby: "#6d6a5c", kitchen: "#7a7568", bath: "#5b7f86", vault: "#6b6233", hall: "#5b5563", street: "#3f4347", plaza: "#6b675d", lawn: "#3d5c31", garden: "#35542c", drive: "#5a564e", docks: "#4e5a63", customs: "#5b5a75", control: "#26566f", mess: "#6d5f45", security: "#4a5470", garage: "#50545a", hangar: "#4d5358", warehouse: "#5a5341", server: "#2e4a5e", concourse: "#69665f", temple: "#766c55", chamber: "#665d4b", tomb: "#5d5262", overgrown: "#4a5a34" };
-const PLAIN = "#42505c", DUST = "#6f6455", ROUGH = new Set(["lawn", "garden", "rocks", "overgrown", "dust", ""]);
+  lab: "#6a7e88", shop: "#6b4f6d", office: "#51607a", lobby: "#6d6a5c", kitchen: "#7a7568", bath: "#5b7f86", vault: "#6b6233", hall: "#5b5563", street: "#3f4347", plaza: "#6b675d", lawn: "#3d5c31", garden: "#35542c", drive: "#5a564e", docks: "#4e5a63", customs: "#5b5a75", control: "#26566f", mess: "#6d5f45", security: "#4a5470", garage: "#50545a", hangar: "#4d5358", warehouse: "#5a5341", server: "#2e4a5e", concourse: "#69665f", temple: "#766c55", chamber: "#665d4b", tomb: "#5d5262", overgrown: "#4a5a34", barren: "#6f6455", cave: "#544b40", crypt: "#575047" };
+const PLAIN = "#42505c", DUST = "#6f6455", ROUGH = new Set(["lawn", "garden", "rocks", "overgrown", "barren", "cave", "dust", ""]);
 const floors = new Map<string, Floor>();
 export function floorOf(kind: string, open: boolean): Floor {
   const key = `${kind}|${open}`;
@@ -67,6 +67,7 @@ const PARTS: Readonly<Record<Exclude<Kind, "rock" | "crag"> | "helmet", readonly
   wall: [[0, 1.1, 0, 1.5, 2.2, 0.5, "#8d8573"], [0, 2.24, 0, 1.5, 0.1, 0.62, "#a59d8a"], [0, 0.12, 0, 1.5, 0.24, 0.66, "#6f6857"]],
   vehicle: [[0, 0.48, 0, 1.45, 0.5, 1.0, "#5f6f7d"], [-0.08, 0.92, 0, 0.8, 0.42, 0.88, "#2b3946"], [-0.08, 1.15, 0, 0.7, 0.06, 0.86, "#6f8090"], [0.68, 0.5, 0, 0.12, 0.14, 0.8, "#f4e8b8"], [-0.72, 0.52, 0, 0.06, 0.12, 0.8, "#c0453a"], [0.45, 0.2, 0.46, 0.4, 0.4, 0.16, "#16191d"], [0.45, 0.2, -0.46, 0.4, 0.4, 0.16, "#16191d"], [-0.45, 0.2, 0.46, 0.4, 0.4, 0.16, "#16191d"], [-0.45, 0.2, -0.46, 0.4, 0.4, 0.16, "#16191d"]],
   rubble: [[-0.3, 0.25, 0.15, 0.7, 0.5, 0.6, "#8d8573"], [0.35, 0.2, -0.2, 0.6, 0.4, 0.75, "#7d7563"], [0.1, 0.6, 0.1, 0.5, 0.35, 0.45, "#a59d8a"], [-0.4, 0.15, -0.45, 0.45, 0.3, 0.4, "#6f6857"], [0.5, 0.15, 0.5, 0.35, 0.3, 0.3, "#8d8573"]],
+  coffin: [[0, 0.38, 0, 1.4, 0.76, 0.78, "#8d8573"], [0, 0.82, 0, 1.46, 0.14, 0.86, "#a59d8a"], [0, 0.93, 0, 1.1, 0.1, 0.4, "#b3ab98"]],
   statue: [[0, 0.35, 0, 1.1, 0.7, 1.1, "#8d8573"], [0, 1.25, 0, 0.6, 1.1, 0.45, "#a59d8a"], [0, 2.05, 0, 0.38, 0.45, 0.38, "#b3ab98", "ball"], [-0.38, 1.35, 0, 0.18, 0.8, 0.25, "#a59d8a"], [0.38, 1.35, 0, 0.18, 0.8, 0.25, "#a59d8a"]],
   fountain: [[0, 0.22, 0, 1.4, 0.44, 1.4, CONCRETE, "drum"], [0, 0.43, 0, 1.2, 0.06, 1.2, "#66b8d8", "drum"], [0, 0.6, 0, 0.2, 0.7, 0.2, CONCRETE, "drum"], [0, 0.95, 0, 0.6, 0.08, 0.6, "#9fdcf0", "drum"]],
   pillar: [[0, 1.3, 0, 1, 2.6, 1, CONCRETE], [0, 0.15, 0, 1.2, 0.3, 1.2, STEEL], [0, 2.5, 0, 1.2, 0.2, 1.2, STEEL]],

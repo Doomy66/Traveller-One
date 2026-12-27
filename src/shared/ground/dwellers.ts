@@ -3,7 +3,6 @@
  * on guard where there isn't, and now and then looters, or nobody at all. As strong as we are when we first go in, near
  * enough, and so from then on.
  */
-import { parseUwp } from "@planethex/planet";
 import type { CrewMember } from "../crew";
 import type { GameState } from "../game";
 import { dice, pickOf } from "../seeded";
@@ -16,7 +15,7 @@ import { jobLevel } from "./strength";
 export type Dwellers = "animals" | "robots" | "looters" | "nobody";
 export function dwellersOf(s: Pick<SiteJob, "seed">, uwp: string): Dwellers {
   const n = dice(String(s.seed), "dwellers").d6();
-  return n === 1 ? "nobody" : n === 2 ? "looters" : !outThere(uwp).airless && (parseUwp(uwp)?.hydrographics ?? 0) > 0 ? "animals" : "robots";
+  return n === 1 ? "nobody" : n === 2 ? "looters" : !outThere(uwp).barren ? "animals" : "robots";
 }
 type Pack = readonly [breed: string, least: number, extra: number];
 /** How many of which, at each grade: the least, and up to so many more (tuned on hundreds of fights: docs/ground-combat.md). */

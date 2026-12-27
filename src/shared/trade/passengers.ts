@@ -183,9 +183,9 @@ export function roomsFor(n: Record<Passage, number>, inHold = 0): number {
   return n.high + n.middle + Math.ceil(Math.max(0, n.basic - inHold) / 2);
 }
 
-/** The crew who sleep in a ship's staterooms: all but the marines, who live in the design's barracks (ship.ts: as many as it carries). */
-function roomers(ship: Ship, crew: readonly CrewMember[]): number {
-  const barracks = ship.crew.find((c) => c.role === "marine")?.count ?? 0;
+/** The crew who sleep in a ship's staterooms: all but the marines, who live in the design's barracks (ship.ts: as many as it carries), and the dead, whose beds are free at once. */
+function roomers(ship: Ship, everyone: readonly CrewMember[]): number {
+  const crew = everyone.filter((m) => !m.dead), barracks = ship.crew.find((c) => c.role === "marine")?.count ?? 0;
   return crew.length - Math.min(barracks, crew.filter((m) => m.post === "marine").length);
 }
 

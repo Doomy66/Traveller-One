@@ -20,11 +20,14 @@ import { corsairsShun } from "./corsairstanding";
 /** The task's label. */
 const ASKING = "Asking round for work and rumours";
 
+/** Whether there is anybody here to ask: not on a world where nobody lives, but for a base (playtest, 27 December 2026). */
+export const nobodyToAsk = (g: GameState, here: World): boolean => !here.profile.population && !stationHere(g);
 /**
  * Asking round here: rolled now, known when the 1D hours are up; a rumour heard goes up on the HUD. `picked`: the
  * destination chosen at Astrogation, for the jobs on our way.
  */
 export function askRound(g0: GameState, crew: readonly CrewMember[], u: Universe, here: World, picked: string | null): GameState {
+  if (nobodyToAsk(g0, here)) return g0;
   const hand = workHand(crew), tries = workTries(g0, here);
   // The tries this month in the seed: two asks queued at the same hour (the clock not yet moved on) gave the same
   // seed, and two patrons the same id, so taking one took the other's job (Rhea Strand's for Corin Dellacroix's).

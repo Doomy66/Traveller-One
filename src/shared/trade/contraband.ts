@@ -75,7 +75,7 @@ import { spanD, hoursText } from "../rules";
 import { handFor, type CrewMember } from "../crew";
 import { bestHand, better, canAct, chance, handDMs, handOf, type Hand, type Stat } from "../skills";
 import { readSettings } from "../settings";
-import { stored as storedLaw, attacksOf, chargeAt, type Charge, crimeScene, isOffence, wantedLookup, withoutAttacks, laidUpWithout, type Offence, onRecord, advisoryDM, authorityOf, honoursLetters, lawNow, piracySeverity, portLawOf, raisedAdvisory, unproven, warningOf, withLaw, attackViolence, type Authority, type Court, type Sentence } from "../law";
+import { CRIME_NAME, type FootCrime, stored as storedLaw, attacksOf, chargeAt, type Charge, crimeScene, isOffence, wantedLookup, withoutAttacks, laidUpWithout, type Offence, onRecord, advisoryDM, authorityOf, honoursLetters, lawNow, piracySeverity, portLawOf, raisedAdvisory, unproven, warningOf, withLaw, attackViolence, type Authority, type Court, type Sentence } from "../law";
 import { atCorsairBase, BASE_REACH } from "../corsair";
 import { corsairsHear } from "../corsairstanding";
 import type { Prize } from "../marque";
@@ -492,19 +492,19 @@ function courtCase(g: GameState, w: World, how: string, d: Dice, found?: readonl
  * not of where we were caught (the user's, 17 December 2026). Nothing is seized; the lenient setting stops at a fine or exile.
  */
 export function piracyCourt(g: GameState, law: { at: string; where: string; level: number; auth?: Authority; crime?: { where: string; level: number }; renown?: number }, what: string, violence: number,
-  how = "Arrested by the system patrol", proven = true, marque = false): Court {
+  how = "Arrested by the system patrol", proven = true, marque = false, foot?: FootCrime): Court {
   const d = dice(law.at, g.date, g.hour.toFixed(3), "piracy");
   const crew = readCrew(g.ship.crewSeed) ?? [];
   const adv = advocateIn(crew, d), effect = adv.effect;
   // Not proven (law.ts unproven): nobody to say it was us. DM-4, a house rule.
   // Raiders under a letter of marque, tried as combatants rather than pirates (marque.ts): DM-2 (not in the Imperium's courts).
   const raider = marque ? 2 : 0;
-  const sev = piracySeverity(violence), crime = { dm: sev.dm, name: `${sev.name}: ${sev.what}` };
+  const sev = piracySeverity(violence, foot), crime = { dm: sev.dm, name: `${sev.name}: ${sev.what}` };
   const renown = law.renown ?? 0;
   const roll = d.roll(2), doubt = proven ? 0 : 4, level = law.crime?.level ?? law.level, total = roll + level + crime.dm - effect - doubt - raider - renown;
   const lenient = readSettings().lenientSentences;
   return {
-    id: `${law.at}|${g.date}|${g.hour.toFixed(3)}|piracy`, at: law.at, where: law.where, what, tons: 0, how, ...(law.auth ? { auth: law.auth.id } : {}),
+    id: `${law.at}|${g.date}|${g.hour.toFixed(3)}|piracy`, at: law.at, where: law.where, what, tons: 0, how, ...(law.auth ? { auth: law.auth.id } : {}), ...(foot ? { crime: CRIME_NAME[foot] } : {}),
     roll: `2D ${roll} + ${level} (${law.crime && law.crime.where !== law.where ? `${possessive(law.crime.where)} Law Level, where it was done` : "Law Level"}) ${crime.dm < 0 ? `− ${-crime.dm}` : `+ ${crime.dm}`} (${crime.name})${doubt ? ` − ${doubt} (not proven)` : ""}${raider ? ` − ${raider} (a letter of marque)` : ""}${adv.text}${renownText(renown)} = ${total}${lenient ? "; the lenient setting caps it at a fine or exile" : ""}`,
     options: sentences(total, 1, d, lenient, (g.ship.exiled ?? []).includes(law.at)),
   };
@@ -522,9 +522,9 @@ export function warningCourt(g: GameState, charge: Omit<Charge, "warning"> & { w
   found: readonly Lot[] = g.ship.hold.filter((l) => stowedOf(l) === "hold")): Court {
   const { bench, warning: warned, asked } = charge, auth = bench.auth;
   const caught = attacksOf(storedLaw(g, auth.id) ?? { pri: 0 }).filter((o) => caughtWith(g, o, found) && (!asked || o.where === bench.where));
-  const tried = caught.find((o) => isOffence(o, warned.id ?? warned.why)) ?? caught.at(-1), o = tried ?? warned, key = o.id ?? o.why;
-  return { ...piracyCourt(g, { ...bench, crime: crimeScene(g, auth, key) }, `piracy: ${o.why}`, attackViolence(g, auth, key), tried ? `${how}, with what was taken from her` : how,
-    !!tried || !unproven(g, auth, key), !!o.marque && honoursLetters(auth.id)), tried: key };
+  const tried = caught.find((o) => isOffence(o, warned.id ?? warned.why)) ?? caught.at(-1), o = tried ?? warned, key = o.id ?? o.why, foot = onRecord(g, auth, key)?.crime;
+  return { ...piracyCourt(g, { ...bench, crime: crimeScene(g, auth, key) }, `${foot ? CRIME_NAME[foot] : "piracy"}: ${o.why}`, attackViolence(g, auth, key), tried ? `${how}, with what was taken from her` : how,
+    !!tried || !unproven(g, auth, key), !!o.marque && honoursLetters(auth.id), foot), tried: key };
 }
 
 /** Whether something taken in an attack was found with us: goods from it among those found, or the ship herself in company. */
@@ -874,7 +874,7 @@ export function serve(g: GameState, choice: number, u?: Universe): GameState {
   const lost = s.k !== "dismissed" && u && c.auth && murderous(g, c) ? loseTopContact(g, u, c.auth) : null;
   const closed = closeCase(lost?.g ?? g, c, u);
   const base = closed.g, ship = base.ship;
-  const crime = piracy ? "piracy" : "smuggling";
+  const crime = piracy ? c.crime ?? "piracy" : "smuggling";
   const after = `${closed.after}${lost ? ` ${lost.line}` : ""}`;
   const line = (text: string) => logged(g, `${text}${after}`);
   switch (s.k) {

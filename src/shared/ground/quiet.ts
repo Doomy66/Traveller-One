@@ -179,7 +179,7 @@ function hush(g: Ground): void {
   if (s.fetch) letFall(g);
   s.quiet = { ...q, tick: q.tick + 1 }; delete s.calm; delete s.ambush;
   s.now = null; s.queue = []; s.waiting = []; s.known[1] = {}; s.noise[1] = []; s.plans[1] = null;
-  for (const f of s.fighters) { delete f.ghost; delete f.watch; delete f.waited; delete f.grip; delete f.aim; delete f.forgo; delete f.spinning; f.big = false; f.small = 0; f.stride = 0; f.moved = 0; f.reacts = 0; f.tired = 0; if (f.team === 1 && f.down === "out") f.tied = true; }
+  for (const f of s.fighters) { delete f.ghost; delete f.watch; delete f.waited; delete f.grip; delete f.bears; delete f.aim; delete f.forgo; delete f.spinning; f.big = false; f.small = 0; f.stride = 0; f.moved = 0; f.reacts = 0; f.tired = 0; if (f.team === 1 && f.down === "out") f.tied = true; }
   look(g, [0]);
   say(g, "Nobody else has noticed.", s.fighters.filter((f) => f.team === 0));
 }

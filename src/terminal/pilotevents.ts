@@ -4,20 +4,21 @@
 import { ruinKnown, ruinsShown } from "../shared/ruins";
 import { isBerthed } from "../shared/travel";
 import { cameOf } from "../shared/shiplog";
-import { esc, possessive, cr, plural } from "../shared/text";
+import { cap, esc, possessive, cr, plural, signed } from "../shared/text";
 import type { GameState } from "../shared/game";
 import { areaRel } from "../shared/missions";
 import { scoutWorkHere, workBlock, startWork } from "../shared/scoutjobs";
-import { siteLanding, sitesHere } from "../shared/sitejobs";
+import { siteById, siteLanding, sitesHere, type SiteJob } from "../shared/sitejobs";
 import { siteStop } from "../shared/ground/siteraid";
-import { TARGET_NAME } from "../shared/landing";
+import { searchSite, searchStop, TARGET_NAME } from "../shared/landing";
+import { atSensors } from "../shared/scan";
 import { bodyByKey } from "../shared/bodies";
 import { findLanding, planSite } from "./raidview";
 import { running, areaCentre, inSearchArea, sweepBlock, uncovered, startSweep, takeBeaten, lootBeaten } from "../shared/missionplay";
 import { S } from "./session";
 import { V } from "./view";
 import { show, showMessage, switchTo, current, did, written } from "./shell";
-import { hereOf } from "../shared/whereabouts";
+import { hereOf, ourState } from "../shared/whereabouts";
 import { sosHud, strandedWhy, sosTerms, plantHoursLeft, sendSos } from "../shared/sos";
 import { restartTrip } from "../shared/course";
 import { sentenceText, serve, quash } from "../shared/trade/contraband";
@@ -91,7 +92,7 @@ export function eventsHtml(c: Chart, q: Courses): string {
   // Caught with contraband (contraband.ts): the court's sentence, a choice where it gives one.
   const ct = g.ship.court;
   const courtHtml = ct ? `<div class="event court"><p class="world"><b>Before ${possessive(esc(ct.where))} court</b></p>
-    <p>${ct.id.endsWith("|piracy") ? `${esc(ct.how)}, for ${esc(ct.what)}. Piracy: ${esc(ct.roll)}.` : `${esc(ct.how)} and found ${esc(ct.what)}, now seized. Smuggling: ${esc(ct.roll)}.`}</p>
+    <p>${ct.id.endsWith("|piracy") ? `${esc(ct.how)}, for ${esc(ct.what)}. ${esc(cap(ct.crime ?? "piracy"))}: ${esc(ct.roll)}.` : `${esc(ct.how)} and found ${esc(ct.what)}, now seized. Smuggling: ${esc(ct.roll)}.`}</p>
     <p>${ct.options.length > 1 ? "The court lets us choose:" : "The sentence:"}</p>
     ${ct.options.map((s, i) => `<button type="button" class="${s.k === "fine" || s.k === "dismissed" || s.k === "exile" || s.k === "prison" ? "act" : "small danger"}" data-icon="⚖️" data-serve="${i}" ${trip ? "disabled title=\"Heard once the ship has stopped\"" : ""}>${esc(sentenceText(s, ct.where))}</button>`).join(" ")}
     ${ct.options.some((s) => s.k === "fine" && s.cr > g.ship.credits) ? `<p class="note">A fine the account can't cover leaves it overdrawn.</p>` : ""}${quashHtml(g, u, !!trip)}</div>` : "";
@@ -120,12 +121,18 @@ export function eventsHtml(c: Chart, q: Courses): string {
   // Ruins that a scan from before there were any to find would have shown are found by it now.
   const shown = ruinsShown(g, here, bodies);
   if (shown) queueMicrotask(() => { const now = S.game; if (now && now.at === g.at && !ruinKnown(now, g.at)) writeGame({ ...now, ship: { ...now.ship, ruins: [...(now.ship.ruins ?? []), shown] } }); });
+  // A safe place to set down near it, looked for first (landing.ts searchSite).
+  const siteSearch = (id: string, s: SiteJob): string => {
+    if (s.searched?.safe) return `<p class="note">Safe site found ${esc(s.searched.safe)} off.</p>`;
+    const b = bodyByKey(bodies, s.body)!, c = ourState(g, system, bodies, b.key).p, why = searchStop(g, Math.max(0, Math.hypot(c[0], c[1]) - b.diameterKm / 2)), dm = atSensors(g, S.crew, ["INT"]).dms.reduce((t, x) => t + x.dm, 0) - 2 * (s.searched?.times ?? 0);
+    return `<p><button type="button" class="small" data-site-search="${esc(id)}" ${why ? `disabled title="${esc(why)}"` : ""}>Search for a safe site</button> <span class="m">${s.searched?.none ? `Last time, ${esc(s.searched.none)}. ` : ""}${why ? `${esc(why)}.` : `Difficult (10+) Electronics (sensors), DM${signed(dm)}, 2D × 10 minutes: found, the landing is Routine (6+). A bad landing in the wilds can hurt the crew.`}</span></p>`;
+  };
   const siteHtml = sitesHere(g).map((p) => {
     const s = p.site, b = bodyByKey(bodies, s.body), why = siteStop(g, S.crew, p, bodies), out = siteLanding(s), there = !why;
     if (!b) return "";
     if (s.from === "wild" && !out) void findLanding(p, b, system);
     const way = there || g.ship.raid || trip ? "" : s.from === "orbit" ? go({ mode: "orbit", body: b.key }, `Go into orbit round ${esc(b.name)}`)
-      : s.from === "wild" ? (out ? go(out, `Land out near ${esc(s.name)} (${TARGET_NAME[out.spot!.target]})`) : `<p class="note">Looking for somewhere near it to set down.</p>`)
+      : s.from === "wild" ? (out ? go(out, `Land ${s.searched?.safe ? "at the safe site the sensors found" : "out"} near ${esc(s.name)} (${TARGET_NAME[out.spot!.target]})`) + siteSearch(p.id, s) : `<p class="note">Looking for somewhere near it to set down.</p>`)
       : `${canLand(b) ? go({ mode: "landed", body: b.key }, `Land at ${esc(b.name)} starport`) : ""}${highport ? go({ mode: "docked", body: "highport" }, `Dock at ${esc(highport.name)}`) : ""}`;
     return `<h3 class="mission-head">${p.p ? `${esc(p.p.mission.text)}: ${esc(s.name)}` : `Ruins on ${esc(b.name)}`}</h3>
       <p class="m">${p.p ? `${possessive(esc(p.p.who))} job, on foot` : "Found by our own scan. Go in on foot for what is in there"}${s.from === "orbit" ? ", from alongside it in orbit" : s.from === "wild" ? `, out in the wilds of ${esc(b.name)}` : `, from ${possessive(esc(b.name))} starport`}.</p>
@@ -146,6 +153,10 @@ function quashHtml(g: GameState, u: Chart["u"], underWay: boolean): string {
 /** Their buttons, and the SOS's. */
 export function wireEvents(side: HTMLElement, c: Chart): void {
   const { u, here } = c;
+  for (const b of side.querySelectorAll<HTMLButtonElement>("button[data-site-search]")) b.addEventListener("click", () => {
+    const g = S.game!, s = siteById(g, b.dataset.siteSearch!)?.site, body = s && bodyByKey(c.bodies, s.body);
+    if (s && body && s.x !== undefined && s.y !== undefined) written(searchSite(g, S.crew, body, { x: s.x, y: s.y, searches: s.searched?.times }));
+  });
   for (const b of side.querySelectorAll<HTMLButtonElement>("button[data-site-plan]")) b.addEventListener("click", () => planSite(b.dataset.sitePlan!));
   for (const b of side.querySelectorAll<HTMLButtonElement>("button[data-scoutwork]")) b.addEventListener("click", () => {
     did(startWork(S.game!, S.crew, b.dataset.scoutwork!, c.system, c.bodies), (r) => {

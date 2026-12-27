@@ -62,6 +62,8 @@ export interface Location {
     on?: "water" | "ice";
     /** Down near a place a job is about, for going to on foot (sitejobs.ts): what it is. */
     near?: string;
+    /** At a safe site the sensors found there (landing.ts searchSite): an ordinary landing. */
+    safe?: true;
     /** Set down at a settlement the detailed scan found (planetview.ts Land near it): its people, and how far off it stands, km. */
     town?: { name: string; people: number; km: number } };
 }

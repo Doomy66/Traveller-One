@@ -24,6 +24,7 @@ import type { CrewMember } from "./crew";
 import type { Body } from "./bodies";
 import { addTask } from "./tasks";
 import { logDate } from "./shiplog";
+import { ORBIT_KM } from "./travel";
 
 /** The ground at a spot, as the surface worker reads it (ui/portground.ts spotTerrain). */
 export interface SpotTerrain { water: boolean; iced: boolean; aboveM: number; riseM: number }
@@ -148,11 +149,15 @@ export function digFree(g: GameState): GameState {
     log: `${logDate(g)} The crew ${onWater(g) ? "patched her seams and pumped her dry" : "dug and shored the ship free"} after ${hoursText(days * 24)} of work: she can lift off.` });
 }
 
+/** Why the ground round a mark can't be searched now, or null: it is done flying over the world, from orbit or lower. `km`: how high the ship is over it. */
+export const searchStop = (g: GameState, km: number): string | null => ((g.ship.busy?.tasks ?? []).some((t) => t.siteSearch) ? "Searching…" : g.ship.trip ? "Under way"
+  : g.ship.loc.mode === "landed" ? "Landed: lift off to search from the air" : km > 2 * ORBIT_KM ? "Too far: it is searched from orbit or lower" : null);
+
 /**
  * Search round the mark for a safe landing site (Companion p91): Difficult (10+) Electronics (sensors), INT, 2D x 10
  * minutes, DM-2 a try after the first; its Effect on the Starship Landing table, by the world's Size.
  */
-export function searchSite(g: GameState, crew: readonly CrewMember[], b: Body, mk: LandingMark): GameState {
+export function searchSite(g: GameState, crew: readonly CrewMember[], b: Body, mk: Pick<LandingMark, "x" | "y" | "searches">): GameState {
   const { who, dms } = atSensors(g, crew, ["INT"]);
   const c = check(`Searching for a landing site (${who})`, SITE_SEARCH, [...dms,
     { label: "searched before", dm: -2 * (mk.searches ?? 0) },

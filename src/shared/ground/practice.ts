@@ -171,14 +171,15 @@ export async function practice(o: Setup): Promise<Ground> {
   const at = o.place.built, bridge = at ? field.rooms[at.goals[0]!.room]! : room(["bridge"])!, goal = o.objective !== "engineering" ? bridge : at ? field.rooms[at.goals[1]!.room]! : room(["powerPlant", "manoeuvre", "jump"]) ?? bridge;
   const shut = { open: {}, locked: {} }, from = (i: number) => waysFrom(field, shut, i, { through: true }).cost, goalAt = goal.squares.find((i) => main.has(i))!, away = from(goalAt);
   // The way in: an outer door of hers, the farthest from what they are after; else the hold; else wherever is farthest.
-  const locks = field.doors.filter((d) => d.outer).map((d) => d.between[0]![0]).filter((i) => main.has(i)), hold = room(["cargo"])?.squares.filter((i) => main.has(i)) ?? [];
+  const locks = field.doors.filter((d) => d.outer).map((d) => d.between[0]![0]).filter((i) => main.has(i) && field.squares[i]!.room !== goal.id), hold = room(["cargo"])?.squares.filter((i) => main.has(i)) ?? [];
   // Of a built place's ways in, one that leads somewhere: rocks can wall in any but the first.
   const ways = at?.ways.filter((i) => main.has(i) && field.squares[i]!.room !== goal.id) ?? [], lock = at ? ways[Math.floor(random() * ways.length)] ?? at.ways[0]! : [...(locks.length ? locks : hold.length ? hold : main)].sort((a, b) => (away.get(b) ?? 0) - (away.get(a) ?? 0))[0]!;
   // A breaching tube goes through her hull anywhere (High Guard): house rule 20, as near as half the way from the lock.
   const hull = (i: number) => { const q = field.squares[i]!; return free(i) && q.room !== goal.id && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([x, y]) => field.at(q.level, q.x + x!, q.y + y!) < 0); };
   const entry = (o.tube ? [...main].filter((i) => hull(i) && (away.get(i) ?? 0) >= (away.get(lock) ?? 0) / 2).sort((a, b) => away.get(a)! - away.get(b)!)[0] : undefined) ?? lock;
   const taken = new Set<number>(), near = (i: number, n: number, within?: (j: number) => boolean): number[] => { const out: number[] = []; for (const [j] of [...from(i)].sort((a, b) => a[1] - b[1])) { if (out.length === n) break; if (free(j) && !taken.has(j) && (!within || within(j))) { out.push(j); taken.add(j); } } return out; };
-  const comeIn = near(entry, o.objective === "repel" ? o.count : o.ours.length), goalRoom = (j: number) => field.squares[j]!.room === goal.id;
+  // Never on the far side of a door in the very room they are after (playtest, 27 December 2026).
+  const comeIn = near(entry, o.objective === "repel" ? o.count : o.ours.length, (j) => field.squares[j]!.room !== goal.id), goalRoom = (j: number) => field.squares[j]!.room === goal.id;
   const others = o.objective === "repel" ? o.ours.length : o.count, inside: number[] = [];
   // Those aboard: half where it matters, the rest about the ship, well clear of the way in.
   if (o.objective !== "clear") inside.push(...near(goalAt, Math.ceil(others / 2), goalRoom));

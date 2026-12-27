@@ -60,10 +60,10 @@ export class Builder {
   fill(r: Room, t: Thing, share: number, random: () => number): void { for (const i of r.squares) if (!this.clear.has(i) && !this.squares[i]!.thing && random() < share) this.squares[i]!.thing = t; }
 
   /** The rooms made into ground: those `open` run into one another, being out of doors; `sky`, the level of the air over the first. */
-  field(name: string, levels: string[], o: { open: ReadonlySet<number>; gravity: number; aboard?: boolean; sky?: number; airless?: boolean }): Field {
+  field(name: string, levels: string[], o: { open: ReadonlySet<number>; gravity: number; aboard?: boolean; sky?: number; airless?: boolean; /** The levels under the ground. */ deep?: readonly number[] }): Field {
     const { squares, rooms, edge } = this, zoneOf = (i: number) => (o.open.has(squares[i]!.room) ? -1 : squares[i]!.room);
     for (const id of o.open) { rooms[id]!.open = true; if (o.airless) rooms[id]!.airless = true; }
-    return { name, levels, squares, rooms, doors: this.doors, links: this.links, aboard: !!o.aboard, gravity: o.gravity, air: true, ...(o.sky !== undefined ? { sky: { level: o.sky, over: 0 } } : {}),
+    return { name, levels, squares, rooms, doors: this.doors, links: this.links, aboard: !!o.aboard, gravity: o.gravity, air: true, ...(o.deep?.length ? { deep: o.deep } : {}), ...(o.sky !== undefined ? { sky: { level: o.sky, over: 0 } } : {}),
       at: (l, x, y) => this.at(l, x, y), between: (a, b) => edge.get(pair(a, b)) ?? (zoneOf(a) === zoneOf(b) ? OPEN : WALL) };
   }
 

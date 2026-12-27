@@ -131,6 +131,8 @@ export interface Whereabouts {
   corsairs?: FoundBase[];
   /** Ruins found the same way (ruins.ts), known for good; and what we have brought out of them and not sold. */
   ruins?: import("./ruins").Ruin[];
+  /** Ruins a patron sent us to, with nothing left in them: their seeds. */
+  emptied?: number[];
   relics?: import("./ruins").Relic[];
 }
 

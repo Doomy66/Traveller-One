@@ -202,6 +202,9 @@ const PATRONS: Record<number, string> = {
   61: "Alien", 62: "Playboy", 63: "Stowaway", 64: "Family Relative", 65: "Agent of a Foreign Power", 66: "Imperial Agent",
 };
 
+/** What a patron of the table is called here: an Imperial Agent is the local power's own agent outside the Imperium (playtest, 27 December 2026: one was "an official of the Sword Worlds"). */
+const titleOf = (roll: number, here: World): string => (roll === 66 && authorityOf(here).id !== "Im" ? "Government Agent" : PATRONS[roll]!);
+
 /** The Random Mission table's entries the ship can play out (CRB p93); the rest are rolled again. */
 const MISSIONS: Record<number, { kind: MissionKind; text: string }> = {
   31: { kind: "goods", text: "Transport goods" },
@@ -391,7 +394,7 @@ function rolledPatron(u: Universe, g: GameState, here: World, seed: string, scou
   regular: { roll: number; who: string; title: string } | undefined, level: Grade | undefined): Patron | null {
   const d = dice(seed, "patron");
   const roll = regular ? regular.roll : scoutBase ? 0 : d66(d);
-  const title = regular?.title ?? (scoutBase ? "Scout Service surveyor" : PATRONS[roll]!);
+  const title = regular?.title ?? (scoutBase ? "Scout Service surveyor" : titleOf(roll, here));
   const who = regular?.who ?? strangerAt(g, d, seed);
   // An official has no work for a ship their government holds a Warning on (the user's pick 21.3a, 15 December 2026:
   // a Naval Officer offered work at Zamine the day we were convicted of piracy there).

@@ -35,14 +35,14 @@ export function ruinBody(w: World, bodies: readonly Body[]): Body | null {
 const idOf = (w: World): string => `ruins|${w.at}`;
 export const ruinKnown = (g: GameState, at: string): boolean => (g.ship.ruins ?? []).some((r) => r.site.at === at);
 /** The ruins on a body, as found. */
-export function ruinFound(w: World, b: Body, date: string): Ruin {
+export function ruinFound(g: GameState, w: World, b: Body, date: string): Ruin {
   const seed = hashByChar(`${b.seed}|ruins`), d = dice(String(seed), "ruins");
-  return { id: idOf(w), date, site: { does: "explore", place: "ruins", seed, name: "the ruins", at: w.at, atName: w.name, body: b.key, bodyName: b.name, from: "wild", room: d.d6() <= 3 ? 0 : 1, what: pickOf(d, FINDS), foe: "toughs", called: "", them: "", n: 0, skill: 0 } };
+  return { id: idOf(w), date, site: { does: "explore", place: "ruins", seed, name: "the ruins", at: w.at, atName: w.name, body: b.key, bodyName: b.name, from: "wild", room: d.d6() <= 3 ? 0 : 1, what: pickOf(d, FINDS), foe: "toughs", called: "", them: "", n: 0, skill: 0, ...(g.ship.emptied?.includes(seed) ? { got: date } : {}) } };
 }
 /** Ruins that scans made closely enough have shown already, from before there were any to find: added to those we know of. */
 export function ruinsShown(g: GameState, w: World, bodies: readonly Body[]): Ruin | null {
   const b = ruinKnown(g, w.at) ? null : ruinBody(w, bodies), s = b && (g.ship.scans ?? []).find((x) => x.seed === b.seed);
-  return b && s?.ok && (s.deep ?? false) ? ruinFound(w, b, s.date) : null;
+  return b && s?.ok && (s.deep ?? false) ? ruinFound(g, w, b, s.date) : null;
 }
 
 // ---- What is brought out ----

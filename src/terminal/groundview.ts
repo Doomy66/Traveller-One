@@ -11,8 +11,8 @@ import { esc, plural, signed } from "../shared/text";
 import { setPaused } from "../shared/gameclock";
 import { writeGame } from "../shared/store";
 import { above, inAir, under, WALL, type Field, type Thing } from "../shared/ground/field";
-import { isAnimal, isRobot, paceOf } from "../shared/ground/breeds";
-import { able, barred, blowDMs, blowWith, byFetch, carryOn, fighter, frontOf, firstAidDMs, giveUp, hasActed, inBlast, inCloud, inHand, initiative, leadDMs, lockedWith, look, overOrUnder, physNow, roundsFor, shotDMs, spareDMs, steadyOdds, throwDMs, turnOrder, unaware, type Fighter, type Ground, type Hold, type Mode, type Nerve, type Order, gotIt, letCome } from "../shared/ground/fight";
+import { isAnimal, isRobot } from "../shared/ground/breeds";
+import { able, barred, bearing, blowDMs, blowWith, borne, byFetch, cantBear, strideOf, twoHanded, carryOn, fighter, frontOf, firstAidDMs, giveUp, hasActed, inBlast, inCloud, inHand, initiative, leadDMs, lockedWith, look, overOrUnder, physNow, roundsFor, shotDMs, spareDMs, steadyOdds, throwDMs, turnOrder, unaware, type Fighter, type Ground, type Hold, type Mode, type Nerve, type Order, gotIt, letCome } from "../shared/ground/fight";
 import { ORDERS, playOut, stroll, think, toward } from "../shared/ground/brain";
 import { unasked } from "../shared/rolling";
 import { allHome, creep, drag as dragOff, hushed, play, stealthDMs, strikeFirst, takeDown, takedowns, toDrag, witnesses, type Takedown } from "../shared/ground/quiet";
@@ -63,7 +63,7 @@ interface View {
   real: Real | null;
 }
 /** A fight that counts: `off`, the way out of it, as a button, what it asks first, and what it does; how it is kept as it goes on; and what comes after it. */
-export interface Real { /** Which fight it is: the same one read again from the save isn't another. */ id: string; /** The button that leaves it, over; and the one that calls it off while nobody knows we are there. */ home: string; slip?: string; off: { label: string; ask: string; back: boolean }; /** Whether they have picked something up, to be carried out. */ laden?: () => boolean; keep: () => void; done: () => void; after: (won: boolean) => string }
+export interface Real { /** Which fight it is: the same one read again from the save isn't another. */ id: string; /** The button that leaves it, over; and the one that calls it off while nobody knows we are there. */ home: string; slip?: string; off: { label: string; ask: string; back: boolean }; /** Whether they have picked something up, to be carried out. */ laden?: () => boolean; /** How what they are there for stands, for whoever is about to leave them to it. */ stands?: () => string; keep: () => void; done: () => void; after: (won: boolean) => string }
 let V: View | null = null, side: HTMLElement | null = null, status: HTMLElement | null = null, leave: () => void = () => {};
 const root = document.createElement("div");
 root.className = "ground";
@@ -163,7 +163,7 @@ export function groundSide(to: HTMLElement, strip: HTMLElement, left: () => void
 const levelAt = (i: number): number => { const f = V!.g.field; return inAir(f, i) ? f.sky!.over : f.squares[i]!.level; };
 const mine = (): Fighter | undefined => { const f = V && fighter(V.g, V.g.s.now); return f && f.team === 0 ? f : undefined; };
 /** The buttons that are orders; and whether whose turn it is came up only now, so that the second click of a double one was meant for whoever went before. */
-const ORDERS_OF: ReadonlySet<string> = new Set(["shoot", "aim", "strike", "grapple", "throw", "door", "stance", "aid", "bind", "away", "wait", "rise", "set", "reload", "hide", "spot", "steady", "lead", "drug", "done"]), SOON = 350;
+const ORDERS_OF: ReadonlySet<string> = new Set(["shoot", "aim", "strike", "grapple", "throw", "door", "stance", "aid", "bind", "lift", "drop", "away", "wait", "rise", "set", "reload", "hide", "spot", "steady", "lead", "drug", "done"]), SOON = 350;
 const tooSoon = (): boolean => !!V && !V.g.s.quiet && performance.now() - V.since < SOON;
 /** One of ours whose orders are awaited. */
 const ordered = (): Fighter | undefined => (V && !V.auto && V.g.s.over === undefined ? mine() : undefined);
@@ -335,7 +335,7 @@ function button(what: string): void {
   }
   if (verb === "skip") { clearTimeout(V.timer); unasked(() => playOut(V!.g, SKIP)); after(); return; }
   if (verb === "again") { const f = V.again; endGround(); void Promise.resolve(f()).then(() => leave()); return; }
-  if (verb === "auto") { V.auto = !V.auto; carryOn(V.g.s); V.turn = ""; if (!V.auto) clearTimeout(V.timer); after(); return; }
+  if (verb === "auto") { if (!V.auto && V.real && !confirm(handOver())) return; V.auto = !V.auto; carryOn(V.g.s); V.turn = ""; if (!V.auto) clearTimeout(V.timer); after(); return; }
   if (verb === "key") { keyOpen = !keyOpen; panels(); draw(); return; }
   if (verb === "view") { deep = !deep; try { localStorage.setItem(GROUND_VIEW_KEY, deep ? "3d" : "above"); } catch { /* no storage */ } V.fx = []; choose(); draw(); return; }
   if (verb === "close") { closeUps = !closeUps; try { localStorage.setItem(GROUND_CLOSE_KEY, closeUps ? "on" : "off"); } catch { /* no storage */ } panels(); return; }
@@ -344,7 +344,7 @@ function button(what: string): void {
   if (verb === "throw") { V.throwing = V.throwing === arg ? null : arg!; V.note = V.throwing ? "Click where to throw it, or Esc to keep it." : ""; panels(); draw(); return; }
   const o: Order | null = verb === "shoot" ? { do: "shoot", at: t, mode: arg as Mode, ...(arg === "auto" ? { also: V.g.s.fighters.filter((x) => x.team === 1 && x.id !== t && !x.down && !x.stunned).map((x) => x.id) } : {}) }
     : verb === "aim" ? { do: "aim", at: t } : verb === "strike" ? { do: "strike", at: t } : verb === "grapple" ? { do: "grapple", at: t, then: arg as Hold }
-    : verb === "door" ? { do: "door", door: Number(arg) } : verb === "stance" ? { do: "stance", stance: arg as Fighter["stance"] } : verb === "aid" ? { do: "aid", who: arg! } : verb === "bind" ? { do: "bind", who: arg! }
+    : verb === "door" ? { do: "door", door: Number(arg) } : verb === "stance" ? { do: "stance", stance: arg as Fighter["stance"] } : verb === "aid" ? { do: "aid", who: arg! } : verb === "lift" ? { do: "lift", who: arg! } : verb === "drop" ? { do: "drop" } : verb === "bind" ? { do: "bind", who: arg! }
     : verb === "away" ? { do: "leave" } : verb === "wait" ? { do: "wait", watch: arg === "watch" } : ["rise", "set", "reload", "hide", "spot", "steady", "lead", "drug", "done"].includes(verb) ? ({ do: verb } as Order) : null;
   if (o) { order(o); after(); }
 }
@@ -379,6 +379,19 @@ window.addEventListener("keydown", (e) => {
   const found = does.map((d) => side?.querySelector<HTMLButtonElement>(`button[data-gr="${d}"]`)).filter((b): b is HTMLButtonElement => !!b), b = found.find((x) => !x.disabled) ?? found[0];
   if (b && !b.disabled) button(b.dataset.gr!); else { V.note = b?.title ? `${b.title}.` : does[0] === "shoot|single" ? "Nobody to shoot at." : "Not now."; words(); }
 });
+/** How it stands, asked before ours are left to fight for themselves (the user's, 27 December 2026): both sides, what we came for, and what ours will do. */
+function handOver(): string {
+  const { g, real } = V!, s = g.s, ours = s.fighters.filter((f) => f.team === 0 && f.id !== s.ward), theirs = s.fighters.filter((f) => f.team === 1 && s.known[0][f.id]), n = (l: readonly Fighter[], k: string) => l.filter((f) => f.down === k).length;
+  const list = (...parts: [number, string][]) => parts.filter(([x]) => x).map(([x, w]) => `${x} ${w}`).join(", ") || "none", on = ours.filter((f) => !f.down), hurt = on.filter((f) => f.hurt.STR + f.hurt.DEX + f.hurt.END > 0).length;
+  const back = s.fallBack && ours.filter((f) => f.down && f.down !== "gone").length * 2 >= ours.length, left = n(ours, "out");
+  return [
+    `Leave them to it? Round ${s.round}.`,
+    `Ours: ${list([on.length, `on their feet${hurt ? ` (${hurt} of them hurt)` : ""}`], [left, "unconscious"], [n(ours, "yielded"), "taken"], [n(ours, "dead"), "dead"], [n(ours, "gone"), "away"])}.\nTheirs, that we have seen: ${list([theirs.filter((f) => !f.down).length, "on their feet"], [n(theirs, "out"), "unconscious"], [n(theirs, "yielded"), "taken"], [n(theirs, "dead"), "dead"], [n(theirs, "gone"), "got away"])}.`,
+    real?.stands?.() ?? "",
+    `They fight for themselves until you press Give the orders. ${back ? `Half of ours are down, so the rest will make for the way out${left ? `, carrying whoever they can of the ${left === 1 ? "one" : left} who can't walk` : ""}.`
+      : `${s.back ? "They have been called back, and carry on with what they came for." : "They go on with what they came for."}${s.fallBack ? " Once half of ours are down, the rest make for the way out, carrying those they can who can't walk." : ""}`}`,
+  ].filter(Boolean).join("\n\n");
+}
 /** Ours called back to the way they came in, or, on our own ship, giving her up. */
 function getOff(): void {
   const off = V?.real?.off;
@@ -483,12 +496,12 @@ const wild = (): boolean => V!.g.s.fighters.some((f) => f.team === 1 && isAnimal
 /** Whether ours know every square there is, but for the sky. */
 const allKnown = (): boolean => { const { field } = V!.g; return field.squares.every((q) => V!.known.has(q.i) || inAir(field, q.i)); };
 /** What the ship's sensors go on telling us, under what we are there for. */
-const scanNote = (): string => { const x = V!.g.s.scan; return x || !allKnown() ? `<p class="m">${esc([x ? scanText(x) : "", x?.cameras || x?.plan === "all" || allKnown() ? "" : "The rest of the plan fills in as our people see it: go up to a door, or just past it, to look beyond."].filter(Boolean).join(" "))}</p>` : ""; };
+const scanNote = (): string => { const x = V!.g.s.scan; return x || !allKnown() ? `<p class="m">${esc([x ? scanText(x, !!V!.g.field.deep) : "", x?.cameras || (x?.plan === "all" && !V!.g.field.deep) || allKnown() ? "" : "The rest of the plan fills in as our people see it: go up to a door, or just past it, to look beyond."].filter(Boolean).join(" "))}</p>` : ""; };
 
 /** One of somebody's own characteristics as it stands, and what battle dress adds: "8 +6". */
 const statText = (f: Fighter, k: "STR" | "DEX" | "END", of = ""): string => { const n = Math.max(0, physNow(f)[k]), b = k === "END" ? 0 : armourOf(f.kit.armour)?.boost?.[k]; return `${n}${of}${b ? `${of ? "," : ""} +${b}` : ""}`; };
 function condition(f: Fighter): string {
-  return f.down === "dead" ? (isRobot(f) ? "Wrecked" : "Dead") : f.down === "out" ? "Unconscious" : f.down === "gone" ? "Got away" : f.down === "yielded" ? "Taken" : [f.stunned ? `Stunned, ${plural(f.stunned, "round")}` : "", f.stance === "standing" ? "" : f.stance === "prone" ? "Prone" : "Crouched", f.hidden ? "Hidden" : "", f.grip ? "Grappling" : "", f.spinning ? "Spinning" : "", f.fatigued ? "Fatigued" : "", f.shaken === "routed" ? (isAnimal(f) ? "Driven off" : "Panicking") : f.shaken ? "Shaken" : "", f.team === 1 && V!.g.s.calm?.asleep.includes(f.id) ? "Asleep" : unaware(V!.g.s, f) ? "Hasn't noticed" : ""].filter(Boolean).join(", ");
+  return f.down === "dead" ? (isRobot(f) ? "Wrecked" : "Dead") : f.down === "out" ? "Unconscious" : f.down === "gone" ? "Got away" : f.down === "yielded" ? "Taken" : [f.stunned ? `Stunned, ${plural(f.stunned, "round")}` : "", f.stance === "standing" ? "" : f.stance === "prone" ? "Prone" : "Crouched", f.hidden ? "Hidden" : "", f.grip ? "Grappling" : "", f.bears ? `Carrying ${fighter(V!.g, f.bears)?.name}` : "", f.spinning ? "Spinning" : "", f.fatigued ? "Fatigued" : "", f.shaken === "routed" ? (isAnimal(f) ? "Driven off" : "Panicking") : f.shaken ? "Shaken" : "", f.team === 1 && V!.g.s.calm?.asleep.includes(f.id) ? "Asleep" : unaware(V!.g.s, f) ? "Hasn't noticed" : ""].filter(Boolean).join(", ");
 }
 /** Whether there is anything to show of a level: some of it known, or somebody there by the ship's sensors or by the noise. */
 function levelKnown(i: number): boolean {
@@ -533,7 +546,7 @@ function written(): void {
   const p = physNow(f), w = inHand(f), gun = f.kit.arms[f.hand], a = armourOf(f.kit.armour), locked = lockedWith(g, f), t = fighter(g, V.pick), contact = t && t.team === 1 ? s.known[0][t.id] : undefined;
   const doors = g.field.doors.filter((d) => !d.outer && !s.locked[d.id] && d.between.some((x) => x.includes(f.at)));
   const no = f.big ? null : "No Significant Action left", few = f.small || f.big ? null : "No actions left", cond = condition(f);
-  const acts: string[] = [], b = (label: string, data: string, why: string | null, tip = "") => { const title = why === null && f.big && !f.small && MINOR.has(data.split("|")[0]!) ? `${tip ? `${tip.replace(/\.$/, "")}. ` : ""}It takes their Significant Action` : tip; acts.push(actButton({ label: `${label}${KEY_OF[data] ? `<kbd>${KEY_OF[data]}</kbd>` : ""}`, data: `data-gr="${data}"`, why, ...(title ? { title } : {}) }, false, true)); };
+  const acts: string[] = [], b = (label: string, data: string, not: string | null, tip = "") => { const why = not ?? twoHanded(f, data.split("|")[0] as Order["do"]); const title = why === null && f.big && !f.small && MINOR.has(data.split("|")[0]!) ? `${tip ? `${tip.replace(/\.$/, "")}. ` : ""}It takes their Significant Action` : tip; acts.push(actButton({ label: `${label}${KEY_OF[data] ? `<kbd>${KEY_OF[data]}</kbd>` : ""}`, data: `data-gr="${data}"`, why, ...(title ? { title } : {}) }, false, true)); };
   let target = "";
   if (f.spinning) b("Steady themselves", "steady", few);
   else if (f.grip) for (const [h, label, tip] of HOLDS) b(label, `grapple|${h}`, no ?? (h === "disarm" && inHand(fighter(g, f.grip)!).id === "unarmed" ? "Nothing in their hand" : h === "weapon" && !(w.oneHanded && w.damage && w.id !== "unarmed") ? "Nothing in hand to use this close" : h === "weapon" && w.magazine && !gun?.shots ? "It's empty" : null), tip);
@@ -554,9 +567,12 @@ function written(): void {
     for (const [id, n] of Object.entries(f.kit.grenades)) if (n) b(`${V.throwing === id ? "Throw it: click where" : weaponOf(id).name} (${n})`, `throw|${id}`, locked.length ? "Locked in close combat" : f.big && f.small ? null : "It takes a Significant and a Minor Action", "Everyone within 9 metres in sight of it");
     for (const x of s.fighters) if (x.team === 1 && x.stunned && !x.down && s.known[0][x.id]?.now && beside(g.field, s, f.at, x.at)) b(`Take ${esc(x.name)} prisoner`, `bind|${x.id}`, no, "Stunned: disarmed and tied up, out of the fight");
     for (const x of doors) { const side1 = doors.length > 1 ? doorSide(g.field, x, f.at) : ""; b(`${s.open[x.id] ? "Shut" : "Open"} the door${side1 ? `, ${side1}` : ""}`, `door|${x.id}`, few, side1 ? "As the deck is drawn from above" : ""); }
+    const load = borne(g, f);
+    if (load) b(`Put ${esc(load.name)} down`, "drop", null, `${bearing(f, load).kg} kg with all they have on. It leaves one hand free: nothing that takes two${bearing(f, load).slow ? `, half as far at a time and DM${signed(bearing(f, load).dm)} to everything` : ""}`);
+    else for (const x of s.fighters) if (x.team === 0 && x.down === "out" && (x.at === f.at || beside(g.field, s, f.at, x.at))) { const w = bearing(f, x); b(`Carry ${esc(x.name)}`, `lift|${x.id}`, no ?? cantBear(g, f, x), `Over a shoulder, ${w.kg} kg with all they have on, one hand left free${w.slow ? `. More than three times what they can carry: half as far at a time, and DM${signed(w.dm)} to everything` : ""}`); }
     const aid = f.kit.medikit ? s.fighters.filter((x) => x.team === 0 && x.fresh && !x.aided && x.down !== "dead" && x.down !== "gone" && s.round - x.fresh.round <= 10 && (x === f || x.at === f.at || beside(g.field, s, f.at, x.at))) : [];
     for (const x of aid) b(`First aid for ${x === f ? "themselves" : esc(x.name)} ${odds(firstAidDMs(g, f))}`, `aid|${x.id}`, no, "Medic with EDU: the Effect in points, within a minute of the wound, once");
-    for (const [st, label] of [["standing", "Stand"], ["crouched", "Crouch"], ["prone", "Lie down"]] as const) if (st !== f.stance && !inAir(g.field, f.at)) b(label, `stance|${st}`, few);
+    for (const [st, label] of [["standing", "Stand"], ["crouched", "Crouch"], ["prone", "Lie down"]] as const) if (st !== f.stance && !inAir(g.field, f.at)) b(label, `stance|${st}`, few ?? (f.bears && st === "prone" ? "Not with somebody over a shoulder" : null));
     if (f.kit.drugs) b("Take combat drugs", "drug", few ?? (f.dosed !== undefined ? "They have already" : null), "In three rounds, for ten minutes: DM+4 to Initiative, a Reaction each round for nothing and 2 off all damage. Then they are fatigued");
     b("Hide", "hide", few ?? (locked.length ? "Locked in close combat" : f.hidden ? "They are" : !coverNear(g.field, f.at) ? "Nothing to hide behind" : null), "Out of sight behind cover, as long as they don't attack or move");
     b("Look for anyone hiding", "spot", few, "Recon against their Stealth");
@@ -728,7 +744,7 @@ function floor(ctx: CanvasRenderingContext2D, q: Shape, lit: ReadonlySet<number>
   for (const n of s.noise[0]) if (n.round >= s.round - 1) over(n.room, "noise");
   // How far they can walk: with one Minor Action, and with all they have left.
   if (f && levelAt(f.at) === level && !V!.throwing && !f.grip) {
-    const slow = f.stance === "prone" ? 4 : 1, one = (f.stride >= 1.5 ? f.stride : f.small || f.big ? paceOf(f) : 0) / slow, most = (f.stride + paceOf(f) * (f.small + (f.big ? 2 : 0))) / slow;
+    const slow = f.stance === "prone" ? 4 : 1, one = (f.stride >= 1.5 ? f.stride : f.small || f.big ? strideOf(g, f) : 0) / slow, most = (f.stride + strideOf(g, f) * (f.small + (f.big ? 2 : 0))) / slow;
     const foes = new Set([...barred(g, f), ...V!.dark]), friends = new Set(s.fighters.filter((e) => e.team === 0 && !e.down).map((e) => e.at));
     for (const [i, c] of waysFrom(field, s, f.at, { most, shut: foes, through: true }).cost) { const o = field.squares[under(field, i)]!; if (o.level !== level || friends.has(i) || !known.has(o.i)) continue; if (o.thing) continue; ctx.globalAlpha = deep ? 0.6 : 1; tile(ctx, c <= one + 1e-9 ? "step" : "far", X(o.x), Y(o.y), k); ctx.globalAlpha = 1; }
   }

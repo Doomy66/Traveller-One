@@ -79,7 +79,7 @@ export function baseGround(name: string, seed: string, o: { gravity: number; air
   if (seat !== undefined) squares[seat]!.thing = CONSOLE;
 
   const air = room(SKY, "sky", "the air over the field", 0, 0, W, H);
-  const field = built.field(name, ["On the surface", "Underground", "The lower level"], { open: new Set([...open, air.id]), gravity: o.gravity, sky: SKY, airless: o.airless });
+  const field = built.field(name, ["On the surface", "Underground", "The lower level"], { open: new Set([...open, air.id]), gravity: o.gravity, sky: SKY, airless: o.airless, deep: [UNDER, LOWER] });
   built.prune(field, ramp, open);
   // Built standing on end; drawn, and played, lying on its side, our ship at the left.
   for (const s of squares) [s.x, s.y] = [H - 1 - s.y, s.x];

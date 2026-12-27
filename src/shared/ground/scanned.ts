@@ -23,13 +23,15 @@ export interface Scan {
 /** Where a ship has cameras (Core p161: public areas such as the galley, the cargo bay and the lounge, never the staterooms). */
 const PUBLIC = new Set(["~corridor", "cargo", "commonAreas", "mess", "galley"]);
 export const watched = (f: Field, i: number): boolean => PUBLIC.has(f.rooms[f.squares[i]!.room]!.kind);
+/** Under the ground, where no ship's sensors reach (the user's, 27 December 2026). */
+const buried = (f: Field, i: number): boolean => !!f.deep?.includes(f.squares[i]!.level);
 const outdoors = (f: Field, i: number): boolean => !!f.rooms[f.squares[i]!.room]!.open || f.sky?.level === f.squares[i]!.level;
 
 /** Those of theirs the sensors show and none of ours can see, where they are now, and the rooms with somebody in them. */
 export function shown(g: Ground): { people: Fighter[]; rooms: Set<number> } {
   const { field, s } = g, scan = s.scan, people: Fighter[] = [], rooms = new Set<number>();
   if (scan) for (const f of s.fighters) {
-    if (f.team === 0 || f.down || s.known[0][f.id]?.now) continue;
+    if (f.team === 0 || f.down || s.known[0][f.id]?.now || buried(field, f.at)) continue;
     if (scan.minds === "each" || (scan.open && outdoors(field, f.at)) || (scan.cameras && watched(field, f.at))) people.push(f);
     else if (scan.minds === "rooms") rooms.add(field.squares[f.at]!.room);
   }
@@ -39,7 +41,7 @@ export function shown(g: Ground): { people: Fighter[]; rooms: Set<number> } {
 /** The squares ours know from the start: what the scan lays out for them, the open ground if it shows that, and our own ship. */
 export function charted(g: Ground): number[] {
   const { field, s } = g, x = s.scan, way = s.exits[0], level = way === null ? 0 : field.squares[way]!.level;
-  return field.squares.filter((q) => q.thing?.what === "the ship" || (x && ((x.open && outdoors(field, q.i)) || x.plan === "all" || (x.plan && q.level === level)))).map((q) => q.i);
+  return field.squares.filter((q) => q.thing?.what === "the ship" || (x && !buried(field, q.i) && ((x.open && outdoors(field, q.i)) || x.plan === "all" || (x.plan && q.level === level)))).map((q) => q.i);
 }
 /**
  * More of the place known: the squares of `seen` added to `known`, with the other end of any lift or ladder among them.
@@ -57,9 +59,9 @@ export function darkIn(f: Field, known: ReadonlySet<number>): Set<number> {
   return new Set(f.squares.filter((q) => { const i = under(f, q.i); return i >= 0 && !known.has(i) && !near(i); }).map((q) => q.i));
 }
 
-/** What it shows, in words. */
-export function scanText(x: Scan): string {
+/** What it shows, in words. `deep`: whether any of the place is under the ground. */
+export function scanText(x: Scan, deep = false): string {
   if (x.cameras) return "Our own cameras show anyone in the corridors, the hold and the common areas. There are none in the staterooms or the engine rooms.";
   const has = [x.plan === "all" ? "the whole floor plan" : x.plan ? "the floor plan of the level we go in by" : "", ...(x.minds === "each" ? ["everyone there, indoors and out"] : [x.open ? "the open ground and anyone on it" : "", x.minds ? "which rooms have somebody in them" : ""])].filter(Boolean);
-  return has.length ? `The ship's sensors show ${has.length > 1 ? `${has.slice(0, -1).join(", ")}, and ${has.at(-1)}` : has[0]}.` : "The ship's sensors make nothing of the place.";
+  return has.length ? `The ship's sensors show ${has.length > 1 ? `${has.slice(0, -1).join(", ")}, and ${has.at(-1)}` : has[0]}${deep ? ", but nothing under the ground" : ""}.` : "The ship's sensors make nothing of the place.";
 }

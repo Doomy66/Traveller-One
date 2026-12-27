@@ -138,7 +138,7 @@ export function courseTo(g0: GameState, crew: readonly CrewMember[], u: Universe
   // ordinary landing, as at a starport.
   if (to.mode === "landed") {
     const m = gNow.ship.mark;
-    const found = !!to.spot && !!m?.site && m.x === to.spot.x && m.y === to.spot.y;
+    const found = !!to.spot && (!!to.spot.safe || (!!m?.site && m.x === to.spot.x && m.y === to.spot.y));
     const wild = !!to.site && !to.spot?.base && !found;
     // A partially streamlined hull in thick air: DM-2 (Core p152, ship.ts hullAir).
     const air = hullAirDMs(atmOf(gNow, u, to.body));

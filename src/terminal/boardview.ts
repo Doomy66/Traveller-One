@@ -58,8 +58,8 @@ function deck(on: NonNullable<ReturnType<typeof footUnderWay>>): void {
   const id = `foot|${S.game!.ship.combat!.seed}|${a.key}`;
   if (!groundIs(id)) beginGround(ground, titleOf(a), `${aimOf(a)}${a.note ? ` ${a.note}` : ""}`, !a.ours, () => {}, {
     id,
-    home: "Back to the ships",
-    off: a.ours ? { label: "Call them back", back: true, ask: "Call them back? They make for the way they came in by. Anyone who can't walk is left behind, and lost." } : { label: "Give in", back: false, ask: "Give in? Everyone lays down their arms, and the ship is theirs." },
+    home: "Back to the ships", stands: () => (a.ours ? `The bridge of the ${a.ship.name} is still hers.` : "The bridge is still ours."),
+    off: a.ours ? { label: "Call them back", back: true, ask: "Call them back? They make for the way they came in by. Anyone who can't walk is carried if somebody near can manage the weight; whoever isn't got out is lost." } : { label: "Give in", back: false, ask: "Give in? Everyone lays down their arms, and the ship is theirs." },
     keep: () => { if (S.game?.ship.combat) writeGame(footNow(S.game, ground.s)); },
     done: () => { dropGround(); if (S.game?.ship.combat) writeGame(footOver(footNow(S.game, ground.s))); },
     after: (won) => (a.ours ? (won ? `The ${a.ship.name} is ours.` : "She is still theirs. Those who got off her are back aboard; the rest are lost.") : won ? "The boarders are beaten." : "The ship is theirs."),
@@ -82,7 +82,7 @@ function choose(c: CombatState, a: Aboard): void {
       <p>${esc(aimOf(a))}</p>${a.note ? `<p class="note">${esc(a.note)}</p>` : ""}
       <fieldset><legend>Them</legend><p>${a.n} of ${a.ours ? "hers who can fight" : "them came aboard"}: ${esc((a.called ? `${a.called}s` : f.name).toLowerCase())}, ${esc(STRENGTHS[a.strength]!.name.toLowerCase())}, with ${esc(f.text)}.</p></fieldset>
       <fieldset><legend>Us</legend>${goersHtml(people, going, (m) => (going.includes(m) ? carrying(m) : ""))}
-      ${a.ours ? `<p class="m">${esc(scanOffer(S.game!, fit, going, "Adjacent", false, [sensorsHit(c.ships.player)]))}</p>` : ""}
+      ${a.ours ? `<p class="m">${esc(scanOffer(S.game!, fit, going, "Adjacent", false, false, [sensorsHit(c.ships.player)]))}</p>` : ""}
       <p class="m">Kit as they are fitted out (Admin, Kit).${a.ours ? " If it is lost, whoever doesn't get back is lost with her." : ""}</p></fieldset>
       ${pick.note ? `<p class="note">${esc(pick.note)}</p>` : ""}
       <p>${actButton({ label: `Fight it out with ${going.length === 1 ? "one of ours" : `${going.length} of ours`}`, data: "data-foot-go", why: !a.place ? a.note : !a.n ? "Nobody aboard her will fight" : !going.length ? "Nobody is going" : null })} ${actButton({ label: "Leave it to the quick rule", data: "data-foot-back" }, true)}</p>`;

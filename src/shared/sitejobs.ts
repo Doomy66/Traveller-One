@@ -50,9 +50,11 @@ export interface SiteJob {
   /** Animals or robots, in place of people (ground/breeds.ts): which. Only in ruins we found ourselves (ruins.ts). */
   breed?: string;
   /** A crime where it is: a theft, a murder, sabotage, or a raid on another power's base (its id). */
-  crime?: "theft" | "raid" | "murder" | "sabotage"; enemy?: string;
+  crime?: import("./law").FootCrime; enemy?: string;
   /** Out near it, where the ship can set down (the Planet map's net units), and the Pilot check to; once the ground has been read. */
   x?: number; y?: number; target?: 8 | 10 | 12;
+  /** The sensors' search there for a safe place to set down (landing.ts searchSite): how many, and what the last found. */
+  searched?: { times: number; safe?: string; none?: string };
   /** Those of theirs dead in raids of ours before; when they were last roused; and when what we came for was got. */
   dead?: number; roused?: string; got?: string;
 }
@@ -81,7 +83,7 @@ export const howMany = (n: number): string => (n <= 3 ? "two or three" : `perhap
 
 type Spot = { w: World; jumps: number; b: Body; from: SiteJob["from"] };
 /** A world for it, from those that will do, and the body it is on. */
-function placed(u: Universe, g: GameState, d: Dice, worlds: [World, number][], from: SiteJob["from"]): Spot | null {
+function placed(u: Universe, g: GameState, d: Dice, worlds: [World, number][], from: SiteJob["from"], not: (w: World, b: Body) => boolean = () => false): Spot | null {
   const left = [...worlds];
   for (let i = 0; i < 6 && left.length; i++) {
     const [w, jumps] = left.splice(Math.floor(d.random() * left.length), 1)[0]!;
@@ -89,7 +91,7 @@ function placed(u: Universe, g: GameState, d: Dice, worlds: [World, number][], f
     try { const { system, names } = systemOfWorld(u, w, g.date, g.hour); bodies = bodiesFor(system, names, w); } catch { continue; }
     const fit = from === "port" ? bodies.filter((b) => b.main && b.kind !== "belt")
       : from === "orbit" ? bodies.filter((b) => b.kind === "world" || b.kind === "moon" || b.kind === "giant")
-      : bodies.filter((b) => hasGround(b) && hullAir(parseInt(b.uwp![2] ?? "0", 16) || 0).can && !lawBarsWild(b));
+      : bodies.filter((b) => hasGround(b) && hullAir(parseInt(b.uwp![2] ?? "0", 16) || 0).can && !lawBarsWild(b) && !not(w, b));
     if (fit.length) return { w, jumps, b: pickOf(d, fit), from };
   }
   return null;
@@ -98,8 +100,12 @@ function placed(u: Universe, g: GameState, d: Dice, worlds: [World, number][], f
 type Made = Pick<SiteJob, "place" | "room" | "foe" | "called" | "them"> & { name: (last: string) => string; what?: string; from: SiteJob["from"] };
 /** Those who stay what they are at any grade, and aren't hired by whoever owns the place. */
 const OUTLAWS: ReadonlySet<string> = new Set(["Corsair", "Bandit", "Rebel", "Smuggler", "Gunrunner", "Raider"]);
+/** The seed of a place's plan: the same kind of place on the same world is always the same. */
+const seedOf = (w: World, b: Body, place: string): number => hashByChar(`${b.seed ?? `${w.seed}|${b.key}`}|${place}`);
+/** Whether we have been sent to, or found, or emptied, the ruins on a body: nobody offers those again as untouched (playtest, 27 December 2026). */
+const ruinsKnown = (g: GameState, seed: number): boolean => !!g.ship.emptied?.includes(seed) || (g.ship.ruins ?? []).some((r) => r.site.seed === seed) || (g.ship.patrons ?? []).some((p) => p.mission.site?.does === "explore" && p.mission.site.seed === seed);
 const make = (does: SiteWork, s: Spot, m: Made, lasts: readonly string[], grade: Grade, d: Dice): SiteJob => {
-  const seed = hashByChar(`${s.b.seed ?? `${s.w.seed}|${s.b.key}`}|${m.place}`), { name, from: _f, ...rest } = m;
+  const seed = seedOf(s.w, s.b, m.place), { name, from: _f, ...rest } = m;
   const armed = ARMED[grade], who = does === "take" || OUTLAWS.has(m.called) ? null : HIRED[grade];
   return { does, ...rest, ...(armed && !(rest.foe === "marines" && grade < 3) ? { foe: armed } : {}), ...(who ?? {}), grade, ...HELD[grade]!(d), seed, name: name(pickOf(dice(String(seed), "whose"), lasts)), at: s.w.at, atName: s.w.name, body: s.b.key, bodyName: s.b.name, from: s.from };
 };
@@ -191,7 +197,8 @@ export function siteMission(u: Universe, g: GameState, here: World, d: Dice, doe
     s = { ...make(does, at, { ...m, place: port ? `${j.place}${starportOf(at.w.uwp, at.w.seed).cls}` : j.place, ...(thing ? { what: thing } : {}), name: (last) => name.replace("*", last) }, o.lasts, grade, d), ...(ward ? { ward } : {}), ...((does === "kill" || does === "sabotage") && !wanted ? { crime: does === "kill" ? "murder" : "sabotage" } : {}) };
     if (does === "defend") s = { ...s, n: Math.round(s.n * ATTACKERS[grade]!) };
   } else {
-    const at = placed(u, g, d, pool, "wild");
+    // Not ruins we know already, in any system there.
+    const at = placed(u, g, d, pool, "wild", (w, b) => ruinsKnown(g, seedOf(w, b, "ruins")));
     if (!at) return null;
     s = make(does, at, { place: "ruins", room: d.d6() <= 3 ? 0 : 1, what: pickOf(d, FINDS), foe: "rebels", called: "Looter", them: "looters", from: "wild", name: (last) => `the ${last} ruins` }, o.lasts, grade, d);
   }
@@ -212,7 +219,7 @@ export function siteMission(u: Universe, g: GameState, here: World, d: Dice, doe
     : does === "kill" ? `${What} is to die. ${s.crime ? `The law has nothing against them: it would be murder.` : `They are wanted dead, and the law will not mind who does it.`} They are at ${s.name} ${where}, with ${s.them}, ${howMany(s.n)} of them. ${go}. Once the alarm is given they will make for another way out, and if they get away the job has failed.`
     : does === "sabotage" ? `${What} at ${s.name} ${where} ${are} to be blown up. ${cap(s.them)} are there, ${howMany(s.n)} of them. ${go}, set the charge we give you, and get clear.${s.crime ? "" : " They are outlaws, so it is no crime."}`
     : does === "defend" ? `${cap(s.them)} mean to ${s.ward ? `kill ${s.what}, who is at ${s.name} ${where}` : s.what === "the family" ? `carry off the family at ${s.name} ${where}` : /port$|station$/.test(s.what!) ? `take ${s.name} ${where}` : `have ${s.what} from ${s.name} ${where}`}: ${howMany(s.n)} of them, ${s.grade! >= 2 ? "in two waves, " : ""}within six days of your getting there. ${s.from === "port" ? `Berth at ${possessive(s.bodyName)} starport` : s.from === "orbit" ? "Go into orbit there" : "Land out near it"}, put your people where you want them, and beat them off.`
-    : `There are ruins ${where} that nobody has looked into properly, and word is that ${s.them} are already there, ${howMany(s.n)} of them. Land out near them, go in on foot, and bring back what is in ${s.room ? "the vault" : "the tomb"}.`;
+    : `There are ruins ${where} that nobody has looked into properly, and word is that ${s.them} are already there, ${howMany(s.n)} of them. Land out near them, go in on foot, and bring back what is said to be in them: ${s.what}.`;
   const text = does === "take" ? `Raid ${{ secret: "a base", compound: "a compound", labs: "a laboratory", station: "a station" }[s.place]!}` : does === "steal" ? "Steal something" : does === "recover" ? "Recover stolen goods" : does === "kill" ? "Assassinate somebody" : does === "sabotage" ? "Sabotage" : does === "defend" ? (s.ward ? "Protect somebody" : "Defend a place") : does === "rescue" ? "Free a captive" : "Explore a ruin", held = `${text} (${does === "defend" ? ATTACKS[grade]! : GRADES[grade]!.text})`;
   return { kind: "site", text: held, to: s.at, toName: s.atName, days: jobDays(28, jumps, 4, true), pay: 0, goals, brief, site: s };
 }
@@ -230,7 +237,14 @@ export const withSite = (g: GameState, id: string, f: (s: SiteJob) => SiteJob): 
 
 /** The landing out near one, once the ground there has been read. */
 export function siteLanding(s: SiteJob): Location | null {
-  return s.from === "wild" && s.x !== undefined && s.y !== undefined ? { mode: "landed", body: s.body, site: "spot", spot: { x: s.x, y: s.y, target: s.target ?? 8, near: s.name } } : null;
+  return s.from === "wild" && s.x !== undefined && s.y !== undefined ? { mode: "landed", body: s.body, site: "spot", spot: { x: s.x, y: s.y, target: s.searched?.safe ? 6 : s.target ?? 8, near: s.name, ...(s.searched?.safe ? { safe: true as const } : {}) } } : null;
+}
+/** Searches for a safe landing just done, kept on the job or the ruins they were made for. */
+export function landingsSearched<T extends Pick<GameState["ship"], "patrons" | "ruins">>(ship: T, done: readonly { siteSearch?: { x: number; y: number; far?: string; none?: string } }[]): Pick<T, "patrons" | "ruins"> {
+  const found = done.flatMap((k) => (k.siteSearch ? [k.siteSearch] : []));
+  if (!found.length) return {} as Pick<T, "patrons" | "ruins">;
+  const on = (s: SiteJob): SiteJob => found.filter((f) => f.x === s.x && f.y === s.y).reduce((x, f): SiteJob => ({ ...x, searched: { times: (x.searched?.times ?? 0) + 1, ...(f.far ? { safe: f.far } : { none: f.none ?? "no safe site" }) } }), s);
+  return { ...(ship.patrons ? { patrons: ship.patrons.map((p) => (p.mission.site ? { ...p, mission: { ...p.mission, site: on(p.mission.site) } } : p)) } : {}), ...(ship.ruins ? { ruins: ship.ruins.map((r) => ({ ...r, site: on(r.site) })) } : {}) } as Pick<T, "patrons" | "ruins">;
 }
 
 /** Why it can't be begun from where the ship is, or null. */

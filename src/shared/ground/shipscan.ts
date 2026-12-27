@@ -44,7 +44,7 @@ export function scanFor(ground: Ground, g: GameState, crew: readonly CrewMember[
   const own = { dice: seed ^ 0x5ca9, fighters: [{ team: 0, name: op.who }] };
   const roll = check(own, op.who, "Electronics (sensors): scan the place", op.dms, SCAN_TARGET), steps = roll.effect >= 6 ? 1 : roll.effect >= 0 ? 0 : roll.effect > -6 ? -1 : -2;
   s.scan = { who: op.who, ...reach(band, steps, ground.field.rooms.some((r) => r.open)) };
-  tell(ground, us.at, `${op.who} scans the place from the ship. ${scanText(s.scan)}`, roll);
+  tell(ground, us.at, `${op.who} scans the place from the ship. ${scanText(s.scan, !!ground.field.deep)}`, roll);
 }
 /** Boarded: what her own cameras see. */
 export function camerasFor(ground: Ground): void {
@@ -61,8 +61,8 @@ function tell(ground: Ground, at: number, text: string, roll?: ReturnType<typeof
 }
 
 /** What it would be, for the page where we choose who goes: who would work the sensors, and what a success shows. */
-export function scanOffer(g: GameState, crew: readonly CrewMember[], going: readonly CrewMember[], band: RangeBand, outdoors: boolean, more: readonly DM[] = []): string {
+export function scanOffer(g: GameState, crew: readonly CrewMember[], going: readonly CrewMember[], band: RangeBand, outdoors: boolean, deep: boolean, more: readonly DM[] = []): string {
   const op = operator(g, crew, going, more);
-  return op ? `${op.who} stays aboard and scans the place as they go in: Electronics (sensors) 6+, DM${signed(totalDM(op.dms))}, once for the whole of it. On a success: ${scanText({ who: op.who, ...reach(band, 0, outdoors) }).replace("The ship's", "our")} A failure shows less, and an Effect of 6 more.`
+  return op ? `${op.who} stays aboard and scans the place as they go in: Electronics (sensors) 6+, DM${signed(totalDM(op.dms))}, once for the whole of it. On a success: ${scanText({ who: op.who, ...reach(band, 0, outdoors) }, deep).replace("The ship's", "our")} A failure shows less, and an Effect of 6 more.`
     : "Nobody is left aboard to work the ship's sensors, so there will be no scan.";
 }

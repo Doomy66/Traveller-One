@@ -16,7 +16,7 @@ import { routeStopsOf } from "../shared/route";
 import { V } from "./view";
 import { workHand, workTries, workDM, WORK_TARGET, serviceStanding, patronsNow, cannotTake, CONTACT_DAYS, takeJob, declineJob, navalPatronAt, servicePatronAt, corsairPatronAt, patronAt, rumourAt } from "../shared/patrons";
 import { berthsOf } from "../shared/trade/passengers";
-import { askRound } from "../shared/askround";
+import { askRound, nobodyToAsk } from "../shared/askround";
 import { jobLevel } from "../shared/ground/strength";
 import { chance as chance2D } from "../shared/skills";
 import { moraleDM } from "../shared/payroll";
@@ -81,7 +81,7 @@ function askHtml(d: Dealings): string {
       <span class="m">${esc(r.title)}: ${plural(r.done, "mission")} done for them since ${r.since}. No check: work on 1D 4+${r.done > 1 ? ` (DM+${regularDM(r)} for the missions done)` : ""}${hero ? ` (DM+${hero}, a hero here)` : ""}${r.done >= 3 ? `, at ${regularPay(r.done)} times the pay` : ""}, else news on 1D 4+. Once a month, or again at once after a job done for them.${honourText(r)}</span></p>`; }).join("")}` : "";
   return `${last ? `<p class="m">Last time: ${esc(last.replace(/^\S+ /, ""))}</p>` : ""}
     ${station === "naval" ? standingText("naval", "Naval Intelligence gives bigger jobs to ships it trusts", "an officer") + (scoutsAtNaval(u, here) ? standingText("scout", "The scouts here work out of the naval base, and a contact may be one of theirs instead", "a surveyor") : "") : station === "scout" ? standingText("scout", "The news comes in through a scout base, and the Scout Service gives bigger jobs to ships it trusts", "a surveyor") : ""}
-    <p><button type="button" class="act" id="ask-round" ${asking ? `disabled title="Already asking round"` : ""}>Ask round for work and rumours · 1D hours</button>
+    <p><button type="button" class="act" id="ask-round" ${nobodyToAsk(g, here) ? `disabled title="Nobody lives on ${esc(here.name)}: there is nobody to ask"` : asking ? `disabled title="Already asking round"` : ""}>Ask round for work and rumours · 1D hours</button>
       <span class="m">${esc(hand.name)}, ${esc(hand.skill)} ${signed(hand.dm)}${tries ? `, −${tries} for the tries here this month` : ""}${bdm.dm ? `, +${bdm.dm} ${esc(bdm.why)}` : ""}${unpaid ? `, −${-unpaid} for the crew unpaid` : ""}: ${Math.round(chanceNow * 100)}% to hear something worth knowing; ${atBase && corsairsShun(g) ? "rumours only, no work: the corsairs dislike us" : "a good result (Effect 2+) turns up a patron with a job too"}.</span></p>
     ${regsHtml}`;
 }

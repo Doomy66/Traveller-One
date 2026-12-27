@@ -410,7 +410,8 @@ The book's 63, Protect a target (Core p93); it gives no fee.
 - **Official patrons**, who can offer a pardon and safe conduct: Naval Intelligence at a naval base, the Scout
   Service at a scout base, and in port 36 Police Officer, 53 Naval Officer and 66 Imperial Agent (the world's own
   authority for a police officer; the power's for the others; outside the Imperium, an Imperial Agent is the
-  local power's agent). Their safe conduct holds at the base, or the starport, where they were met.
+  local power's agent, and called a Government Agent). Their safe conduct holds at the base, or the starport,
+  where they were met.
 - **Naval Intelligence**: its own 2D table (see Naval Intelligence's table).
 - **The Scout Service** at a scout base (now: survey only) offers search and rescue as well (the user's,
   4 December 2026): a lost scout ship, the crew rescued. 1D: 1-3 a survey, 4-6 search and rescue (agreed).

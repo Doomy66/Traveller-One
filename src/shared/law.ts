@@ -209,7 +209,12 @@ export interface Law {
 export interface ExtraditionRequest { at: string; where: string; level: number; parsecs: number; bounty?: number; agents?: number; taskForce?: boolean; until: string }
 
 /** An attack on the record with one authority. */
+/** A crime done on foot (sitejobs.ts), and what a court calls each: not piracy, which is done to ships. */
+export type FootCrime = "theft" | "raid" | "murder" | "sabotage";
+export const CRIME_NAME: Record<FootCrime, string> = { theft: "robbery", raid: "an armed raid", murder: "murder", sabotage: "sabotage" };
 export interface Offence {
+  /** Done on foot: which crime. None for an attack on a ship, or on a record from before it was kept. */
+  crime?: FootCrime;
   /** Which attack it is (attackId): what a court tries and settles, so the words can change. Old records have none. */
   id?: string;
   why: string;
@@ -542,6 +547,7 @@ export interface Attack {
   lawless?: boolean;
   /** Done on foot, not with the ship (ground/siteraid.ts): our transponder had nothing to do with it. */
   foot?: true;
+  crime?: FootCrime;
 }
 
 /** An attack reported (or not) to the authority whose space it was in: the watch lists, the response roll, and what comes of it. Lines for the log. */
@@ -559,7 +565,7 @@ export function reportAttack(g: GameState, a: Attack): { g: GameState; lines: st
   const how = [a.survived ? `the ${a.reporters || a.victim} reported it` : "", a.distress ? "her distress call got out" : "", a.witnesses ? `${plural(a.witnesses, "other ship")} saw it` : "", a.tower ? "the highport's traffic control saw it" : ""].filter(Boolean).join(", ");
   // On the record until its notice lapses, with the mission it was part of (a pardon covers only those).
   const offence: Offence = { id: attackId(today, a.victim, a.where, a.fight), why: `the attack on the ${a.victim} at ${a.where}`, until: today,
-    ...(a.mission ? { mission: a.mission } : {}), ...(a.jobFor ? { jobFor: a.jobFor } : {}), ...(a.named ? { named: true } : {}), circumstance: a.circumstance, where: a.where, ...(a.lawLevel !== undefined ? { level: a.lawLevel } : {}), fight: a.fight,
+    ...(a.mission ? { mission: a.mission } : {}), ...(a.jobFor ? { jobFor: a.jobFor } : {}), ...(a.crime ? { crime: a.crime } : {}), ...(a.named ? { named: true } : {}), circumstance: a.circumstance, where: a.where, ...(a.lawLevel !== undefined ? { level: a.lawLevel } : {}), fight: a.fight,
     // Named, somebody who knew us told of it, and that proves it whatever became of her crew (the user's, 17 December 2026).
     ...(a.survived || a.named ? {} : { noTestimony: true }), ...(a.named || a.look === undefined ? {} : { look: a.look }),
     ...(a.marque ? { marque: true, ...(a.marqueBy ? { marqueBy: a.marqueBy } : {}) } : {}) };
@@ -720,7 +726,9 @@ export function crimeScene(g: GameState, auth: Authority | string, key?: string)
  * done to the ship and her people Very Serious (+0, two steps: the extreme case). A crewed ship destroyed is mass
  * murder, Appalling (+2). `violence` as violenceOf. The DM is added to the Law Level.
  */
-export function piracySeverity(violence: number): { name: string; dm: number; what: string } {
+export function piracySeverity(violence: number, crime?: FootCrime): { name: string; dm: number; what: string } {
+  // The same steps, in the crime's own words.
+  if (crime) { const s = piracySeverity(violence); return crime === "theft" && violence < 4 ? s : { ...s, what: violence >= 4 ? "mass murder" : `${CRIME_NAME[crime]}${violence >= 3 && crime !== "murder" ? ", with harm done" : ""}` }; }
   if (violence >= 4) return { name: "Appalling", dm: 2, what: "mass murder, a crewed ship destroyed" };
   if (violence >= 3) return { name: "Very Serious", dm: 0, what: "armed robbery with harm done, two steps worse than plain robbery" };
   if (violence >= 1) return { name: "Serious", dm: -1, what: "armed robbery with shots fired, a step worse than plain robbery" };
@@ -915,6 +923,8 @@ export interface Court {
   options: Sentence[];
   /** A piracy case: whose law (an authority's key, law.ts) has the Warning it settles, cleared once it is heard. */
   auth?: string;
+  /** What it is called, where it isn't piracy: a crime done on foot. */
+  crime?: string;
   /** The attack it tries (an offence's id, law.ts attackId; its words in old saves): only that one is settled once it is heard. */
   tried?: string;
 }

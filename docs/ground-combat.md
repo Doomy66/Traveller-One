@@ -127,7 +127,7 @@ Core Rulebook 2022 unless said.
 29. **On their guard.** Once the alarm has been given at a place they are ready for us for 14 days.
 30. **What the law hears.** Nothing, if we are never seen and hurt nobody. If somebody was hurt but nobody living saw us, it is reported with nobody to name; but not if we take a place unseen with all of theirs alive and in our hands, as there is nobody to report it (the user's, 27 December 2026). Otherwise it is reported as an attack is (Companion pp69-77): circumstances -4 if nobody was hurt, -2 if somebody was, 0 or worse once anybody is dead. We are named if one of ours was left
     there, or on 2D 8+ because somebody knew our faces.
-31. **Somewhere to land.** The most level dry ground of forty points looked at, always the same for the same place. The Pilot check is the ordinary one for landing in the wilds.
+31. **Somewhere to land.** The most level dry ground of forty points looked at, always the same for the same place. The Pilot check is the ordinary one for landing in the wilds. From orbit, the sensors can look for a safe site there first (Companion p91), as they can round a mark on the Planet map: found, the landing is Routine (6+).
 32. **Who knows.** There is no alarm for the whole place. Each of theirs knows only what they see, hear or are told; the rest have no turns and carry on with their rounds or their sleep. A gunshot or a grenade is heard by all.
     A blow, a grapple, a stunner or a gun with a suppressor is heard within 9 metres by a way with no shut door in it, and seen by anybody with a line to either of them.
 33. **Calling for help** takes a whole turn, and nobody held in a grapple can do it. Guards, soldiers, marines, elite troops and the corsairs at their base have radios, and one call tells everybody. The others can shout, to 30 metres.
@@ -139,7 +139,7 @@ Core Rulebook 2022 unless said.
     What it reaches is Core p160's table for our suite and the ship's distance: within a kilometre at a corsair base, a boarding or a station, within 10 km at a job in town or out from a wild landing, and Short range from a highport.
     An Effect of 6 or more shows a level more than the table, a failure a level less, -6 or worse two less. What it shows lasts the whole fight, and people show where they are now. Nobody can be shot at by it alone: that still takes somebody of ours who can see them.
 38. **What the scan shows.** Every suite: anyone out of doors. Improved and Advanced (a densitometer): the floor plan, or at Limited detail only the level we go in by. Advanced (a neural activity scanner):
-    everyone indoors at Full detail, asleep or awake, and at Limited detail which rooms have somebody in them. The book gives no limit for depth underground, so there is none.
+    everyone indoors at Full detail, asleep or awake, and at Limited detail which rooms have somebody in them. Nothing shows of anywhere under the ground, people or plan (the user's, 27 December 2026: it makes ruins more interesting). That goes for corsair bases, cellars and basements too. The book gives no limit for depth.
 39. **Boarded.** A ship can't make out life signs in her own hull, but has cameras in her public areas and none in the staterooms (Core p161). Ours show any boarder in a corridor, the hold, the galley or a common area. There is no roll.
 
 40. **The plan of a place** (the user's, 25 December 2026) isn't known until it is seen or scanned. The map shows what our people have seen, and what the scan laid out: the open ground, and the inside with a densitometer. Our own ship is known from the start.
@@ -172,6 +172,13 @@ Core Rulebook 2022 unless said.
 51. **Holding a place** (the user's picks 4a and 5a; siteraid.ts `defendFight`). The attack comes within 1D days of our taking post, and the clock goes on to it. We know the whole plan, and put our people where we like before anybody comes. The attackers come in by a way picked by chance, and ours can leave by another. From "strong attack" up,
     two in five of them come in later, by a third way if there is one: two rounds after the first lot are done with, or ten rounds after they came. It is lost if a round ends with theirs in the room and none of ours able to stop them. They then go with what they came for, and if any of ours is on their feet they bring the rest away. If none is, those there are lost.
 52. **A witness** is no fighter and has no part in who holds what. They start indoors, as far from the ways in as may be near by, and can be moved like anybody else. Left to themselves they keep out of sight. Half the attackers go looking for them from the first. If they die it is lost.
+53. **Lying in wait** (the user's, 27 December 2026). Once two of their own are down where they can see them, those holding a place stop coming out one by one. Whoever knows of us waits under cover with the doors in sight: about half in the room we came for, the rest where they are.
+    They come after us again if we have what we came for. Animals never do this, nor do attackers in a defence.
+54. **Help after a stand-off** (the user's, 27 December 2026, and only then). If nobody on either side has attacked for 20 rounds, two minutes, and somebody of theirs knows of us, half as many again come in by another way, and all of them come for us. Any shot or blow starts the count again. It happens once. The places are those
+    in a town, the secret base and the compound, from "guarded" up. Ruins, stations, defences and lightly guarded places have nobody near enough.
+55. **Carrying a comrade** (the user's, 27 December 2026). Somebody unconscious can be picked up for a Significant Action from beside them, and put down for nothing. It leaves one hand free: no long guns, reloading, first aid, tying up, grappling or grav belts. What it does goes by weight: 75 kg (ours, the books don't say)
+    and all they have on, their armour at its whole weight. Over what somebody can carry is the usual DM-2 to bodily things (Core p98). Over three times it, DM-1 to everything for each STR in kg past that (Field Catalogue p5), and half speed (ours). Worse than DM-12 and they can't be lifted. So nearly everybody
+    goes at half speed, and only the strong, or somebody in battle dress, can still shoot straight. The Encumbrance setting counts here too. Left to themselves, ours carry whoever they can on the way out, if no enemy is in sight, and put them down to fight.
 
 An armoury holds a cutlass, a club, a snub pistol, a laser pistol (a stunner below its Tech Level), and cloth armour (a jack
 below that). Each marine aboard can have a gauss rifle too, or an accelerator rifle below TL12 (High Guard p58). A ton of it serves 25 of the
@@ -213,7 +220,7 @@ taking. They are laid out in src/shared/ground/places.ts, with the builder the c
 | Secret base: a weather station among rocks | 3 | The control room, the power plant |
 | Rich estate | 3 | The study, the vault in the cellar |
 | Compound: huts in a walled yard | 1 | The command post, the armoury |
-| Ruins, above and below ground | 2 | The tomb, the treasury |
+| Ruins, above and below ground: no two alike (below) | 2 to 4 | Two rooms deep down, named as they come |
 | Space station | 3 | The control room, the power plant |
 | Highport, class A to D | 3 | Traffic control, the power plant |
 | Downport, class A to D | 2 | The control tower, the power plant |
@@ -277,7 +284,9 @@ The user's picks 1a to 7a, 27 December 2026 (src/shared/ruins.ts, ground/dweller
 | Like a fortress | 11-14 carthuses or 6-8 pseudosaurs | 14-18 security robots |
 
 - **What is there** is a relic. The books don't price them, so it is worth 3D x Cr10,000, times what a job of that grade pays over an ordinary one. The Scouts buy them at a scout base, and collectors at the starport of a world of Tech Level 12 or more. It takes up no room.
-- **Afterwards** they are empty, and stay on the maps. Nobody hears of it, since there is no law out there.
+- **What they are like** (the user's, 27 December 2026: "Ruins should vary"; ground/dungeons.ts). Each has its own plan, always the same for the same body: one of seven kinds of ground on top, then one to three levels below, each rooms, galleries, caves, a ring, a buried town or chapels. Without air or water there is nothing growing.
+  Those a patron sends us to are made the same way.
+- **Afterwards** they are empty, and stay on the maps. No patron offers ruins we know of, have been sent to or have emptied. Nobody hears of it, since there is no law out there.
 - **In 3D** they are simple shapes (the user asked for a worm: Alversen's nightmare, Companion p95).
 
 ## Boarding
@@ -286,7 +295,7 @@ Offered at Sensors when a boarding begins, ours or theirs. Going on without it l
 
 - **Who goes.** Anyone fit. Ours aboard her start as the party that went across, and on our own ship as everybody fit.
 - **Who they are.** As many as the ship fight has of them, of the same kind and skill, with what that kind carries.
-- **Leaving it.** Aboard her, "Call them back" sends ours to the way they came in. On our own ship, "Give in" gives her up. "Skip to the end"
+- **Leaving it.** Aboard her, "Call them back" sends ours to the way they came in, carrying whoever they can (house rule 55). On our own ship, "Give in" gives her up. "Skip to the end"
   works out the rest at once, both sides fighting for themselves.
 - **Saving.** It is kept at each of our turns, and goes on from there after loading.
 - **Afterwards.** Wounds, deaths and prisoners go back into the ship fight, with any damage stray shots did to her systems.

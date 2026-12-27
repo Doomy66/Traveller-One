@@ -43,7 +43,7 @@ import { waysFrom } from "./sight";
 import { added, counted, listed } from "./things";
 
 /** A raid under way: on which base, what its ground is made from, the fight, what each of ours had lost when it began, and whether they were ready for us. `job`: a job's (siteraid.ts), by its patron, and not on a base of theirs. */
-export interface Raid { job?: string; at: string; body: string; name: string; seed: string; tons: number; gravity: number; airless: boolean; s: Fight; before: Record<string, Record<Phys, number>>; ready: boolean; /** Hours we waited for them, holding a place. */ waited?: number }
+export interface Raid { job?: string; at: string; body: string; name: string; seed: string; tons: number; gravity: number; airless: boolean; /** Nothing grows there (siteraid.ts): not on a raid from before ruins had plans of their own. */ barren?: boolean; s: Fight; before: Record<string, Record<Phys, number>>; ready: boolean; /** Hours we waited for them, holding a place. */ waited?: number }
 
 /** Surface gravity by Size (Core p249), and the Atmospheres nobody can breathe without a sealed suit (Core p250). */
 const GRAVITY = [0, 0.06, 0.15, 0.25, 0.35, 0.45, 0.7, 0.9, 1, 1.25, 1.4], AIRLESS = new Set([0, 1, 10, 11, 12, 15]);
@@ -59,9 +59,14 @@ export function raidable(g: GameState): FoundBase | null {
 }
 
 /** How a raid on it would be: how many there may be, whether they know us for an enemy, and the ground. `uwp`, its world's or moon's. */
-export interface Prospect { base: FoundBase; grade: Grade; foe: FoeKind; skill: number; n: number; ready: boolean; gravity: number; airless: boolean }
+export interface Prospect { base: FoundBase; grade: Grade; foe: FoeKind; skill: number; n: number; ready: boolean; air: string; gravity: number; airless: boolean }
 /** The gravity and the air of a world, by its profile. */
-export function outThere(uwp: string): { gravity: number; airless: boolean } { const p = parseUwp(uwp); return { gravity: GRAVITY[Math.min(10, p?.size ?? 5)]!, airless: AIRLESS.has(p?.atmosphere ?? 6) }; }
+export const BREATHABLE = "Air to breathe.";
+/** The air by its Atmosphere code, and what it takes to breathe it (Core p250). The masks are cheap, and taken as aboard. */
+const airOf = (code: number): string => (AIRLESS.has(code) ? "Nothing to breathe out of doors: everyone who goes needs a sealed suit."
+  : code === 2 ? "Very thin, tainted air: they wear respirators and filters out of doors." : code === 3 ? "Very thin air: they wear respirators out of doors."
+  : code === 4 || code === 7 || code === 9 ? "Tainted air: they wear filter masks out of doors." : BREATHABLE);
+export function outThere(uwp: string): { air: string; gravity: number; airless: boolean; /** Nothing grows: no air, or no water. */ barren: boolean } { const p = parseUwp(uwp), airless = AIRLESS.has(p?.atmosphere ?? 6); return { air: airOf(p?.atmosphere ?? 6), gravity: GRAVITY[Math.min(10, p?.size ?? 5)]!, airless, barren: airless || !(p?.hydrographics ?? 0) }; }
 /** What they are armed as, by how strong a base it is: corsairs all of them. */
 const ARMED: readonly FoeKind[] = ["toughs", "pirates", "soldiers", "elite"];
 export function prospect(g: GameState, base: FoundBase, uwp: string, crew: readonly CrewMember[]): Prospect {

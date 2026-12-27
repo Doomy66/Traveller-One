@@ -34,6 +34,8 @@ export interface Field {
   gravity: number; air: boolean;
   /** The air over it, if there is any to fly in: a level of its own, square above square, over the one it is seen from. */
   sky?: { level: number; over: number };
+  /** The levels under the ground, where no ship's sensors reach. */
+  deep?: readonly number[];
   /** The square at a place, or -1. */
   at(level: number, x: number, y: number): number;
   /** What is between two squares side by side: OPEN, WALL, or a door's id. */

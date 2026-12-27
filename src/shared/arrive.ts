@@ -25,6 +25,7 @@ import { shuffled, diceFrom } from "./seeded";
 import type { LandingMark } from "./landing";
 import { writeGame } from "./store";
 import { baseSearched } from "./scan";
+import { landingsSearched } from "./sitejobs";
 import { booked } from "./books";
 import { escortArrives, rejoinHer, withoutFault } from "./escort";
 
@@ -265,6 +266,7 @@ function settle(g: GameState): GameState | null {
     // The crew's own work (a repair, a skim) done: its outcome on the HUD, in place of the last action's.
     // Prospecting done (prospect.ts): a belt's sites, a survey, the ore mined and what went wrong.
     const pa = prospectAfter({ ...g.ship, ...results } as ShipState, done, when, g.at, SHIP.hullPoints);
+    Object.assign(results, landingsSearched({ ...g.ship, ...results } as ShipState, done));
     if (pa) Object.assign(results, pa.ship, { log: logWith(results.log, ...pa.log) });
     const hudDone: HudLine[] = [...hudOf(done), ...done.flatMap((k) => (k.heard?.hud ? [k.heard.hud] : [])), ...found, ...(pa?.hud ?? [])];
     const shown = (s: GameState) => (hudDone.length ? withHud(s, hudDone, true) : s);
