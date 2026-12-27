@@ -128,6 +128,7 @@ export function missionViews(c: MissionContext) {
     if (!k) return "";
     const what = k === "smuggling" ? "A crime: smuggling. The goods would not pass a search: found, they are seized and the captain goes before the court."
       : k === "theft" ? "A crime: theft. Unseen, nobody is the wiser. Once the alarm is given it is reported, and we may be known again."
+      : m.site && (k === "murder" || k === "sabotage") ? `A crime: ${k}. It is reported once it is found, but if nobody saw us nobody can name us.`
       : k === "raid" ? `A crime to ${powerName(m.site!.enemy!)}, not to those who ask it. Once the alarm is given it is reported there.`
       : `A crime: ${k}. An attack on a lawful ship is reported if she gets word out, survives to tell it or other ships see it.`;
     const covered = k === "piracy" ? coveredStops(p) : [];

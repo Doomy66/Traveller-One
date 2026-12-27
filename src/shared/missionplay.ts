@@ -640,6 +640,14 @@ export function escortLost(g: GameState, id: string, how: NonNullable<Escort["lo
   return withHud({ ...d.g, ship: { ...d.g.ship, log: loggedInOrder(d.g, ...lines) } }, [{ alert: missionLine(lines[0]!) }]);
 }
 
+/** A job done on foot (ground/siteraid.ts) that can't be tried again: failed. */
+export function siteFailed(g: GameState, id: string): GameState {
+  const p = patronOf(g, id);
+  if (!p || p.done) return g;
+  const d = letDown(withPatron(g, id, (x) => ({ ...x, done: "failed", until: addDays(g.date, 28) })), p), lines = [`${possessive(p.who)} job has failed.`, ...(d.line ? [d.line] : [])];
+  return withHud({ ...d.g, ship: { ...d.g.ship, log: loggedInOrder(d.g, ...lines) } }, [{ alert: missionLine(lines[0]!) }]);
+}
+
 /** The ship in our charge after a fight she was in: lost, or with us still and what she needs mending. */
 function escortFought(g: GameState, c: CombatState): GameState {
   const p = escortJob(g), e = p?.mission.escort;

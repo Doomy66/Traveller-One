@@ -3,7 +3,6 @@
  * (groundview.ts) at Sensors until it is settled. Begun from Piloting, down on the base's field (courses.ts) or where the
  * job has the ship go (pilotevents.ts).
  */
-import { setPaused } from "../shared/gameclock";
 import { cap, esc, plural, signed } from "../shared/text";
 import type { GameState } from "../shared/game";
 import { writeGame } from "../shared/store";
@@ -11,8 +10,8 @@ import type { CrewMember } from "../shared/crew";
 import { armourOf, type Kit } from "../shared/ground/kit";
 import { fighterOf, fightingWorth } from "../shared/ground/people";
 import { FOES } from "../shared/ground/practice";
-import { beginRaid, cameToNothing, lootSeen, prospect, raidable, raiders, raidNow, raidOver, raidUnderWay, type Prospect } from "../shared/ground/raid";
-import { siteCameToNothing, beginSite, siteGround, siteOver, siteProspect, siteStop, siteUnderWay, type SiteProspect } from "../shared/ground/siteraid";
+import { beginRaid, begun, cameToNothing, lootSeen, prospect, raidable, raiders, raidNow, raidOver, raidUnderWay, type Prospect } from "../shared/ground/raid";
+import { siteCameToNothing, beginSite, leftUp, siteGround, wardAway, siteOver, siteProspect, siteStop, siteUnderWay, type SiteProspect } from "../shared/ground/siteraid";
 import { scanOffer, siteBand } from "../shared/ground/shipscan";
 import type { RangeBand } from "../shared/distance";
 import { GRADES, howMany, isMany, sitesHere, withSite, type Site, type SiteJob } from "../shared/sitejobs";
@@ -136,17 +135,24 @@ function onGround(ground: Ground, title: string, aim: string, o: Pick<Real, "hom
 /** What is to be done there, and what a place is called at the head of a page. */
 const siteAim = (s: SiteJob, b: Built, job: boolean): string => {
   const where = b.goals[s.room]!.name, back = "and get back to the way in with";
-  return s.does === "take" ? `Take ${where}: end a round with someone in there and nobody of theirs able to stop them, and the rest give up. Or beat them all.`
+  const They = `${s.what} is in ${where}`, out = b.ways.length > 1 ? " by another way than ours" : "";
+  return s.does === "kill" ? `${They}, or was when we were told. Kill them, and get back to the way in. Whoever of ours gets to them once they are down makes sure of it. Once they know of us they make for the way out${out}, and two of theirs stay with them: if they get away, the job has failed.`
+    : s.does === "sabotage" ? `Get somebody into ${where} with nobody of theirs there to stop them, and the charge is set. Then everybody back to the way in.`
+    : s.does === "defend" ? (s.ward ? `${s.grade! >= 2 ? "They come in two waves. " : ""}Keep ${s.what} alive until the ${s.them} have had enough. They are no fighter: keep them out of sight, and ours between them and the doors. If they die, or are taken away from here, the job has failed.` : `${s.grade! >= 2 ? "They come in two waves. " : ""}Hold ${where} until the ${s.them} have had enough. If a round ends with some of them in it and none of ours able to stop them, it is lost.`)
+    : s.does === "take" ? `Take ${where}: end a round with someone in there and nobody of theirs able to stop them, and the rest give up. Or beat them all.`
     : s.does === "rescue" ? `${s.what} is in ${where}. Reach them, ${back} them. If whoever has them falls, another of us must go to them.`
     : `${cap(s.what!)} ${isMany(s.what!) ? "are" : "is"} in ${where}. Get there, ${back} ${isMany(s.what!) ? "them" : "it"}. If whoever has ${isMany(s.what!) ? "them" : "it"} falls, another of us must take ${isMany(s.what!) ? "them" : "it"} up.${job && s.does === "explore" ? ` Have a look into ${b.goals[1 - s.room]!.name} as well: a record of it is worth something.` : ""}`;
 };
 function siteDeck({ q, b, ground }: NonNullable<ReturnType<typeof siteUnderWay>>): void {
   const s = q.site, ship = s.from !== "port";
   onGround(ground, cap(s.name), siteAim(s, b, !!q.p), {
-    home: ship ? "Back aboard our ship" : "Back to the starport", slip: s.from === "port" ? "Slip away" : "Slip back aboard",
+    home: ship ? "Back aboard our ship" : "Back to the starport", slip: s.does === "defend" ? "Leave them to it" : s.from === "port" ? "Slip away" : "Slip back aboard",
     laden: () => !!q.p && s.does === "explore" && ground.s.been[0][b.goals[1 - s.room]!.room] !== undefined,
     off: { label: "Call them back", back: true, ask: "Call them back? They make for the way in. Anyone who can't walk is left behind, and lost." },
-    after: () => (s.does === "take" ? (ground.s.over === 0 ? "It is ours, and the rest give up." : "It is still theirs. Those who got back are with us; the rest are lost.")
+    after: () => (s.does === "defend" ? (ground.s.over === 0 ? "They have had enough. It is safe." : `${s.ward && !wardAway(ground.s) ? `${s.what} is dead` : "It is lost"}. ${leftUp(ground.s) ? `The ${s.them} have what they came for, and are gone. We bring our people away.` : "Those who got off are with us; the rest are lost."}`)
+      : s.does === "kill" ? (ground.s.mark!.done || (ground.s.over === 0 && !ground.s.mark!.lost) ? "It is done." : ground.s.mark!.lost ? `${s.what} has got away from us.` : `${s.what} is still alive. Those who got back are with us; the rest are lost.`)
+      : s.does === "sabotage" ? (ground.s.fetch!.out ? "The charge is set, and goes off behind us." : ground.s.over === 0 ? "There is nobody left to stop us: the charge is set at leisure." : "No charge was set. Those who got back are with us; the rest are lost.")
+      : s.does === "take" ? (ground.s.over === 0 ? "It is ours, and the rest give up." : "It is still theirs. Those who got back are with us; the rest are lost.")
       : ground.s.fetch?.out ? "We have what we came for, and are away." : ground.s.over === 0 ? "There is nobody left to stop us: we have what we came for." : "It is still in there. Those who got back are with us; the rest are lost."),
   });
 }
@@ -169,10 +175,10 @@ function ruinsThem(q: SiteProspect): string {
 }
 const sitePlan = (q: SiteProspect, bodies: readonly Body[]): Going => {
   const s = q.q.site, id = q.q.id, ruins = !q.q.p, ground = siteGround(s, q);
-  return { ...q, band: siteBand(S.game!, s), outdoors: s.from !== "orbit", aboard: ground.field.aboard, title: cap(s.name), aim: siteAim(s, ground, !ruins), slip: "Slip in",
-    lead: ruins ? (q.ready ? "They have seen us here before, and they are ready for us: there is no slipping in." : "Nobody has ever looked into these. We go in quietly, and with luck we are out again before anything in there knows of us.") : q.ready ? "They have seen us here before, and they are ready for us: there is no slipping in." : `Nobody expects us. We can slip in and be ${s.does === "take" ? "on them" : "out again"} before they know it.`,
+  return { ...q, band: siteBand(S.game!, s), outdoors: s.from !== "orbit", aboard: ground.field.aboard, title: cap(s.name), aim: siteAim(s, ground, !ruins), slip: s.does === "defend" ? "Take post" : "Slip in",
+    lead: s.does === "defend" ? "They will come within six days, and the game goes on to when they do. We are there first: put everybody where you want them, then let them come. We can't tell which way that will be." : ruins ? (q.ready ? "They have seen us here before, and they are ready for us: there is no slipping in." : "Nobody has ever looked into these. We go in quietly, and with luck we are out again before anything in there knows of us.") : q.ready ? "They have seen us here before, and they are ready for us: there is no slipping in." : `Nobody expects us. We can slip in and be ${s.does === "take" ? "on them" : "out again"} before they know it.`,
     them: ruins ? ruinsThem(q) : `${q.n === 1 ? `Only one of the ${s.them} left` : `${cap(howMany(q.n))} ${s.them}`}, ${TRAINED[s.skill + 1]}, with ${FOES[s.foe].text}.`,
-    loss: `Whoever doesn't get back is lost, unless nobody is left to stop us.${ruins ? " What we bring out is ours to sell." : ""}${s.crime ? ` It is a crime${s.enemy ? ` to ${powerName(s.enemy)}` : ""}: once the alarm is given it is reported, and worse for anyone hurt or killed.` : ""}`,
+    loss: s.does === "defend" ? `If they get what they came for, they go, and those of ours still on their feet bring the rest away. If nobody is on their feet, whoever hasn't got off is lost. There is no second try.` : `Whoever doesn't get back is lost, unless nobody is left to stop us.${ruins ? " What we bring out is ours to sell." : ""}${s.crime ? ` It is a crime${s.enemy ? ` to ${powerName(s.enemy)}` : ""}: once the alarm is given it is reported, and worse for anyone hurt or killed.` : ""}`,
     go: (names) => beginSite(S.game!, S.crew, q, names, bodies, hereOf(S.universe!, S.game!), peoplesAt(S.universe!, hereOf(S.universe!, S.game!))), still: () => !!S.game && sitesHere(S.game).some((x) => x.id === id) && !S.game.ship.raid };
 };
 
@@ -216,7 +222,7 @@ function choose(p: Going): void {
     if (b.dataset.raidGo === undefined) return;
     b.disabled = true;
     const failed = (why: string) => { if (choosing) { choosing.note = why; draw(); } };
-    p.go([...choosing.going!]).then((r) => { if (typeof r === "string") failed(r); else if (p.still()) writeGame(setPaused({ ...S.game!, ship: { ...S.game!.ship, raid: r.ship.raid } }, true)); else show(current); }, (x: unknown) => failed(`It could not be set up: ${x instanceof Error ? x.message : String(x)}`));
+    p.go([...choosing.going!]).then((r) => { if (typeof r === "string") failed(r); else if (p.still()) writeGame(begun(S.game!, r)); else show(current); }, (x: unknown) => failed(`It could not be set up: ${x instanceof Error ? x.message : String(x)}`));
   });
   draw();
 }

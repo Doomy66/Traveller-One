@@ -166,6 +166,12 @@ Core Rulebook 2022 unless said.
 48. **Animals and robots** (the user's, 27 December 2026; breeds.ts). Animals are as Core pp84-90 and the Companion have them: Hits, Speed, traits, and Fight or Flight as their turn starts. The books list their skills together with their DMs, so there is no DM for characteristics.
     An animal at half its Hits has had enough and makes off; out of everybody's sight it is gone. One with no way to go turns and fights. Animals can't open doors, so the inside doors of a ruin stand open where they live. They don't tell each other about us, and don't dive or parry.
     There is nothing in a robot to stun, and it is wrecked at 0 Hits. Robots signal each other as guards with radios do. How Strange animals unnerve people is left out.
+49. **Somebody to be killed** (the user's picks 2a and 3a, 27 December 2026; siteraid.ts, fight.ts `markNow`). They are in the room we were told of until they know of us, then make for a way out that isn't ours, with the two of theirs nearest them staying by them. An outlaw is armed and leads the rest; a private person isn't.
+    One of ours beside them once they are down makes sure of it, with no roll. If they get away the job has failed, with no second try.
+50. **Sabotage** (the user's pick 8a). The patron gives us the charge ready made, so setting it takes no Explosives check: somebody in the room as a round ends, with nobody there able to stop them, has set it. It counts from then, whoever gets out.
+51. **Holding a place** (the user's picks 4a and 5a; siteraid.ts `defendFight`). The attack comes within 1D days of our taking post, and the clock goes on to it. We know the whole plan, and put our people where we like before anybody comes. The attackers come in by a way picked by chance, and ours can leave by another. From "strong attack" up,
+    two in five of them come in later, by a third way if there is one: two rounds after the first lot are done with, or ten rounds after they came. It is lost if a round ends with theirs in the room and none of ours able to stop them. They then go with what they came for, and if any of ours is on their feet they bring the rest away. If none is, those there are lost.
+52. **A witness** is no fighter and has no part in who holds what. They start indoors, as far from the ways in as may be near by, and can be moved like anybody else. Left to themselves they keep out of sight. Half the attackers go looking for them from the first. If they die it is lost.
 
 An armoury holds a cutlass, a club, a snub pistol, a laser pistol (a stunner below its Tech Level), and cloth armour (a jack
 below that). Each marine aboard can have a gauss rifle too, or an accelerator rifle below TL12 (High Guard p58). A ton of it serves 25 of the
@@ -229,10 +235,16 @@ get to the place and has a **Choose who goes** button. From there it is fought a
 | Steal something | A patron who rolls 15, or half the time 14 or 21 | Estate, offices, mall, labs | The starport | Yes. An official's job brings a pardon |
 | Free a captive | A patron who rolls 24 or 64, a third of the time | Houses, estate, compound | The starport; the compound, a landing out near it | No |
 | Explore a ruin | A patron who rolls 54; the Scouts at 12, half the time | Ruins | A landing out near them | No |
+| Recover stolen goods | A patron who rolls 21, a quarter of the time, or 23, a third | Estate, offices, labs, houses; compound, secret base, ruins; station | The starport; a landing; orbit | No |
+| Assassinate somebody | A patron who rolls 11, half the time | Outlaws at a compound, secret base, station or houses; private people at an estate, offices, labs or houses | As the place | Outlaws, no; private people, murder. An official only ever wants outlaws |
+| Sabotage | A patron who rolls 26 | Outlaws' power plant or armoury; a laboratory or computer room | As the place | Outlaws, no; the others, yes |
+| Defend a place, or somebody | A patron who rolls 16 or 65, or 63 a third of the time | Estate, offices, mall, labs, houses (a witness); compound, ruins; station; highport or downport, class C to E | As the place | No |
 
 - **A raid** is won as a corsair base is: end a round in the room named with nobody of theirs able to stop us, or beat them all. Their leader, if alive, goes in the brig and pays extra.
 - **The others** are for something, or somebody, to be brought away. Whoever of ours gets to the room first, with nobody there to stop them, has it. It must then get back to the way in. If they fall it stays where
   they fell until another of us reaches it. Get clear unseen and nobody ever knows; guards taken down on the way are found later, and put the place on its guard.
+- **Mercenary work** (the user's picks 1a to 8a, 27 December 2026: "Recover, steal, assassinate, or defend for many of these floor maps"). Recovering is as stealing is, from thieves or outlaws. Pay at "guarded": recover as steal, 3D x Cr15,000; defend and
+  sabotage 4D x Cr15,000; assassinate 4D x Cr25,000. The rest is in house rules 49 to 52.
 - **The same place** on the same world always has the same layout.
 - **How hard it is** (the user's picks 1a to 5a, 25 December 2026; sitejobs.ts `HELD` and `ARMED`, ground/strength.ts). Each job has a grade, said in the offer:
 
@@ -246,6 +258,7 @@ get to the place and has a **Choose who goes** button. From there it is fought a
   One in five of theirs, and their leader, is a level better. The offer is at our own grade four times in six, one easier once and one harder once. Our grade is our strength when the offer is made: the best eight who could go, with
   one left aboard, by the best of their skill and weapon and their armour. A job keeps its grade whatever we hire or buy afterwards. Another power's bases are only offered from strongly guarded up.
   Tested with both sides played by the game and the guards alerted, those four crews win 100%, 95%, 75% and 73% at their own grade, and about none to one in six a grade above. Corsair bases go by it too (house rule 25).
+  The four kinds of mercenary work, tested the same way with those crews going in unseen or taking post first, are won about nine times in ten at each grade. The attackers in a defence are 1.5, 1.2, 1.4 and 1.3 times what would hold the place (sitejobs.ts `ATTACKERS`).
 
 
 ## Ruins we find ourselves

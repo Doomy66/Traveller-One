@@ -384,23 +384,26 @@ The book's 63, Protect a target (Core p93); it gives no fee.
 
   | d66 | The book's mission | Played as |
   | --- | --- | --- |
-  | 11 | Assassinate a target | Assassination |
+  | 11 | Assassinate a target | Half the time a killing on foot (docs/ground-combat.md, Jobs on foot); else as targeted piracy, a ship |
   | 13 | Destroy a target | Assassination; anti-piracy from an anti-piracy patron (below) with a corsair base within 4 parsecs |
   | 14 | Steal from a target | Targeted piracy, a cargo; half the time a theft on foot (docs/ground-combat.md, Jobs on foot) |
   | 15 | Aid in a burglary | A theft on foot |
-  | 21 | Retrieve data or an object from a secure facility | Targeted piracy, a data packet (espionage); half the time a theft on foot |
-  | 23 | Find a lost cargo | Search and rescue, the cargo |
+  | 16 | Stop a burglary | A place defended on foot |
+  | 21 | Retrieve data or an object from a secure facility | Targeted piracy, a data packet (espionage); half the time on foot, a theft or something stolen got back |
+  | 23 | Find a lost cargo | Search and rescue, the cargo; a third of the time something stolen is got back on foot |
   | 24 | Find a lost person | Search and rescue, the crew; a third of the time somebody held is freed on foot |
+  | 26 | Sabotage a target | On foot |
   | 31-36 | The six transport jobs | As now |
   | 52 | Survey a planet | As now |
   | 54 | Explore a ruin | On foot |
   | 55 | Salvage a ship | Search and rescue, the vessel |
   | 61 | Hijack a ship | Targeted piracy, the ship |
-  | 63 | Protect a target | Anti-piracy, from an anti-piracy patron (below) with a corsair base within 4 parsecs; else an escort (rolled again after a 66) |
+  | 63 | Protect a target | A third of the time a place or a person defended on foot; else anti-piracy, from an anti-piracy patron (below) with a corsair base within 4 parsecs; else an escort (rolled again after a 66) |
   | 64 | Save a target | An escort; with none to be had, as 24 |
+  | 65 | Aid a target | A place or a person defended on foot |
   | 66 | It is a trap | As now: the job is rolled again, and a trap waits |
 
-  Still rolled again: the other ground missions (frame, stop a burglary, investigate, capture a creature,
+  Still rolled again: the other ground missions (frame, investigate, capture a creature,
   entertain a noble and the like).
 - **Espionage** is not a roll of its own: a mission rolled for 33 Spy, 45 Corporate Agent, 65 Agent of a Foreign
   Power or 66 Imperial Agent is briefed as espionage, its cargo a data packet or a person where it fits.

@@ -96,8 +96,10 @@ export interface Cloud { kind: "smoke" | "aerosol"; at: number; radius: number; 
 /** Something of the ship's hit by a stray shot (High Guard p133). */
 export interface Damage { critical: boolean; room: number; grade: "light" | "heavy" | "wrecked" }
 
-/** What somebody not under orders is after: to take or hold a room, to find the enemy, or to get off by the way they came (brain.ts). */
-export interface Aim { kind: "take" | "hold" | "hunt" | "leave"; room?: number }
+/** What somebody not under orders is after: to take or hold a room, to find the enemy, to stay by somebody (`who`), or to get off by the way they came (brain.ts). */
+export interface Aim { kind: "take" | "hold" | "hunt" | "guard" | "leave"; room?: number; who?: string }
+/** Those still to come, and the square they come in by. */
+export interface Wave { fighters: Fighter[]; aims: Record<string, Aim>; way: number }
 
 export interface Fight extends Doors {
   /** Where the dice have got to. */
@@ -133,7 +135,13 @@ export interface Fight extends Doors {
   /** Ours called back to the way out (groundview.ts getOff). */
   back?: true;
   /** What our side came for, if it is something, or somebody, to bring away: who of ours has it, the square it was dropped on, and whether it is out. Until somebody has it, `goal` is where it is. */
-  fetch?: { what: string; person?: true; by?: string; at?: number; out?: true };
+  fetch?: { what: string; person?: true; /** Nothing to bring away: a charge to be left there. */ charge?: true; by?: string; at?: number; out?: true };
+  /** Whoever of theirs we came to kill: dead, or got away. */
+  mark?: { id: string; done?: true; lost?: true };
+  /** Somebody of ours to be kept alive, who is no fighter: it is lost if they die. */
+  ward?: string;
+  /** More of theirs to come, the round the next of them do, and whether ours are still taking their places before any have. */
+  waves?: Wave[]; due?: number; placing?: true;
   /** Nobody has noticed us yet: no rounds and no turns (quiet.ts). */
   quiet?: import("./quiet").Quiet;
   /** There are rounds, but some of theirs still know nothing of it: they have no turns, and see no enemy (quiet.ts). */
@@ -1012,8 +1020,9 @@ function endRound(g: Ground): void {
   }
   s.clouds = s.clouds.filter((c) => c.until > s.round);
   for (const t of [0, 1] as const) nerves(g, t);
+  markNow(g);
   if (s.fetch) { letFall(g); takeUp(g); } else if (s.goal) {
-    const there = s.fighters.filter((f) => able(f) && !f.shaken && g.field.squares[f.at]!.room === s.goal!.room);
+    const there = s.fighters.filter((f) => able(f) && !f.shaken && f.id !== s.ward && g.field.squares[f.at]!.room === s.goal!.room);
     if (there.length && there.every((f) => f.team === s.goal!.team)) { s.over = s.goal.team; s.now = null; }
   }
 }
@@ -1026,11 +1035,31 @@ function waking(g: Ground, f: Fighter): void {
     if (r.effect >= 0) { delete f.down; delete f.fell; say(g, `${f.name} comes round.`, [f], r); } else f.tries = (f.tries ?? 0) + 1;
   }
 }
+/** What ours were there for, for those with no orders. */
+const ourAim = (s: Fight): Aim => (s.goal ? { kind: s.goal.team === 0 ? "take" : "hold", room: s.goal.room } : s.ward || (s.mark && !s.mark.done && !s.mark.lost) ? { kind: "hunt" } : { kind: "leave" });
+/** Whether ours have done what they came for, and have only to get away. */
+export const gotIt = (s: Fight): boolean => !!s.fetch?.by || !!s.mark?.done;
 /** Those called back told to carry on after all: what they were there for is what they make for again. */
 export function carryOn(s: Fight): void {
   if (!s.back) return;
   delete s.back;
-  for (const f of s.fighters) if (f.team === 0) s.aims[f.id] = s.goal ? { kind: "take", room: s.goal.room } : { kind: "leave" };
+  for (const f of s.fighters) if (f.team === 0) s.aims[f.id] = ourAim(s);
+}
+/**
+ * Whoever we came to kill, looked at: dead, once one of ours gets to them if they are only down (house rule), or away. Said once, and
+ * ours turned to what is next. Once they know of us they are no longer where we were sent.
+ */
+export function markNow(g: Ground): void {
+  const s = g.s, m = s.mark, t = fighter(g, m?.id);
+  if (!m || !t || m.done || m.lost) return;
+  const all = (aim: Aim) => { if (!s.back) for (const f of s.fighters) if (f.team === 0) s.aims[f.id] = { ...aim }; };
+  if (t.down === "gone") { m.lost = true; all({ kind: "leave" }); say(g, `${t.name} has got away.`, s.fighters.filter((f) => f.team === 0)); return; }
+  if (t.down && t.down !== "dead") {
+    const by = s.fighters.find((f) => f.team === 0 && able(f) && (f.at === t.at || beside(g.field, s, f.at, t.at)));
+    if (by) { t.down = "dead"; say(g, `${by.name} makes sure of ${t.name}.`, [by, t]); }
+  }
+  if (t.down === "dead") { m.done = true; all({ kind: "leave" }); say(g, `${t.name} is dead. Now back the way we came in.`, s.fighters.filter((f) => f.team === 0)); }
+  else if (!s.quiet && !unaware(s, t)) all(t.down ? { kind: "guard", who: t.id } : { kind: "hunt" });
 }
 /** Whoever of ours has what we came for is down: it lies where they fell. */
 export function letFall(g: Ground): void {
@@ -1050,10 +1079,11 @@ export function takeUp(g: Ground): boolean {
   const { field, s } = g, x = s.fetch;
   if (!x || x.by || !s.goal) return false;
   const there = s.fighters.filter((f) => able(f) && !f.shaken && field.squares[f.at]!.room === s.goal!.room && byFetch(g, f.at));
-  if (!there.length || there.some((f) => f.team !== 0)) return false;
+  if (!there.some((f) => f.id !== s.ward) || there.some((f) => f.team !== 0)) return false;
   const by = x.at === undefined ? there[0]! : there.reduce((a, b) => (metres(field, b.at, x.at!) < metres(field, a.at, x.at!) ? b : a));
   x.by = by.id; delete x.at; delete s.goal;
   for (const f of s.fighters) if (f.team === 0) s.aims[f.id] = { kind: "leave" }; else if (!s.quiet && !unaware(s, f)) s.aims[f.id] = { kind: "hunt" };
+  if (x.charge) { x.out = true; say(g, `${by.name} has set the charge. Now back the way we came in, before it goes.`, [by]); return true; }
   say(g, `${by.name} has ${x.what}${x.person ? " with them" : ""}. Now back the way we came in.`, [by]);
   return true;
 }
@@ -1093,8 +1123,31 @@ function newRound(g: Ground): void {
   const s = g.s;
   s.round++;
   doses(g);
+  arrive(g);
   s.queue = s.fighters.filter((f) => !f.down && !unaware(s, f)).sort((a, b) => inOrder(s, a, b)).map((f) => f.id);
   look(g);
+}
+/** Rounds between the last of one lot being out of it and the next coming in; and the most the next wait. */
+const WAVE_AFTER = 2, WAVE_BY = 10;
+/** The next lot of theirs, if it is time: by their way in, as near it as there is room. */
+function arrive(g: Ground): void {
+  const s = g.s, w = s.waves?.[0];
+  if (!w) return;
+  if (!s.fighters.some((f) => f.team === 1 && able(f) && !f.shaken)) s.due = Math.min(s.due ?? Infinity, s.round + (s.round > 1 ? WAVE_AFTER : 0));
+  if (s.round < (s.due ?? 0)) return;
+  s.waves!.shift(); s.due = s.round + WAVE_BY;
+  const spots = [...waysFrom(g.field, s, w.way, { through: true }).cost].sort((a, b) => a[1] - b[1]).map(([i]) => i).filter((i) => !g.field.squares[i]!.thing && !s.fighters.some((f) => !f.down && f.at === i));
+  w.fighters.forEach((f, i) => { f.at = spots[i] ?? w.way; f.init = readiness(g, f); s.fighters.push(f); });
+  Object.assign(s.aims, w.aims);
+  look(g, [0, 1]);
+}
+/** Ours are where they want to be: let them come. */
+export function letCome(g: Ground): void {
+  const s = g.s;
+  if (!s.placing) return;
+  delete s.placing; delete s.quiet;
+  for (const f of s.fighters) { delete f.drags; if (f.team === 0) s.aims[f.id] = s.ward ? { kind: "hold", room: g.field.squares[f.at]!.room } : ourAim(s); }
+  opened(g);
 }
 /** Six seconds gone by with no turns, after there have been some (quiet.ts creep): what goes by the round goes on. */
 export function timePasses(g: Ground): void {
@@ -1118,8 +1171,9 @@ export function giveUp(g: Ground, t: Team): void {
 }
 /** Whether it is over: a side with nobody left in it. */
 export function over(g: Ground): boolean {
-  const s = g.s, left = ([0, 1] as const).map((t) => s.fighters.some((f) => f.team === t && up(f)));
-  if (s.over === undefined && !(left[0] && left[1])) { s.over = left[0] || s.fetch?.out ? 0 : left[1] ? 1 : "nobody"; s.now = null; }
+  const s = g.s, left = ([0, 1] as const).map((t) => s.fighters.some((f) => f.team === t && up(f) && f.id !== s.ward) || (t === 1 && !!s.waves?.length));
+  if (s.over === undefined && s.ward && fighter(g, s.ward)?.down === "dead") { s.over = 1; s.now = null; }
+  if (s.over === undefined && !(left[0] && left[1])) { s.over = left[0] || s.fetch?.out || s.mark?.done ? 0 : left[1] ? 1 : "nobody"; s.now = null; }
   return s.over !== undefined;
 }
 
@@ -1147,11 +1201,13 @@ export function startFight(field: Field, fighters: Fighter[], seed: number, o: {
   opened(g);
   return g;
 }
+/** Somebody's Initiative rolled. */
+const readiness = (g: Ground, f: Fighter): number => check(g.s, f.name, "Initiative", [...(() => { const k = best(f, "DEX", "INT"); return [{ label: k, dm: statDM(f, k) }]; })(), { label: "metabolism", dm: breedOf(f)?.quick ?? 0 }, ...burdens(g, f, false)]).effect + (drugged(g.s, f) ? DRUG_INIT : 0);
 /** The first round, everyone's Initiative rolled: both sides ready, or one of them caught unawares. `lead`: whoever strikes first acts first. */
 export function opened(g: Ground, lead?: string): void {
   const s = g.s, fighters = s.fighters;
   if (s.round) s.struck = s.round + 1;
-  for (const f of fighters) f.init = check(s, f.name, "Initiative", [...(() => { const k = best(f, "DEX", "INT"); return [{ label: k, dm: statDM(f, k) }]; })(), { label: "metabolism", dm: breedOf(f)?.quick ?? 0 }, ...burdens(g, f, false)]).effect + (drugged(s, f) ? DRUG_INIT : 0);
+  for (const f of fighters) f.init = readiness(g, f);
   for (const t of [0, 1] as const) {
     if (s.ambush === other(t)) continue;
     const mine = fighters.filter((f) => f.team === t && !f.down && !unaware(s, f)), dms = (f: Fighter) => [...skillDMs(f, "Tactics", "military"), ...burdens(g, f, false)], lead = mine.sort((a, b) => totalDM(dms(b)) - totalDM(dms(a)))[0];

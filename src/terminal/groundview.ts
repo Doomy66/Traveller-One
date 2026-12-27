@@ -12,7 +12,7 @@ import { setPaused } from "../shared/gameclock";
 import { writeGame } from "../shared/store";
 import { above, inAir, under, WALL, type Field, type Thing } from "../shared/ground/field";
 import { isAnimal, isRobot, paceOf } from "../shared/ground/breeds";
-import { able, barred, blowDMs, blowWith, byFetch, carryOn, fighter, frontOf, firstAidDMs, giveUp, hasActed, inBlast, inCloud, inHand, initiative, leadDMs, lockedWith, look, overOrUnder, physNow, roundsFor, shotDMs, spareDMs, steadyOdds, throwDMs, turnOrder, unaware, type Fighter, type Ground, type Hold, type Mode, type Nerve, type Order } from "../shared/ground/fight";
+import { able, barred, blowDMs, blowWith, byFetch, carryOn, fighter, frontOf, firstAidDMs, giveUp, hasActed, inBlast, inCloud, inHand, initiative, leadDMs, lockedWith, look, overOrUnder, physNow, roundsFor, shotDMs, spareDMs, steadyOdds, throwDMs, turnOrder, unaware, type Fighter, type Ground, type Hold, type Mode, type Nerve, type Order, gotIt, letCome } from "../shared/ground/fight";
 import { ORDERS, playOut, stroll, think, toward } from "../shared/ground/brain";
 import { unasked } from "../shared/rolling";
 import { allHome, creep, drag as dragOff, hushed, play, stealthDMs, strikeFirst, takeDown, takedowns, toDrag, witnesses, type Takedown } from "../shared/ground/quiet";
@@ -291,7 +291,7 @@ function onward(): void {
   if (who[0]) { V.level = levelAt(who[0].at); V.eye = who[0].id; }
   if (now === null) { panels(); draw(); soon(onward, Math.max(280, three()?.busy() ?? 0)); return; }
   V.heading = null;
-  V.note = now === "seen" ? s.log.slice(lines).find((l) => l.known[0] && / has seen | finds /.test(l.text))?.text ?? "Somebody of theirs knows we are here." : now === "sighted" ? "Somebody comes into sight. They haven't seen us." : now === "won" ? "Nobody is there to stop us." : now === "got" ? `We have ${s.fetch!.what}, and nobody knows it. Back to the way in.` : "";
+  V.note = now === "seen" ? s.log.slice(lines).find((l) => l.known[0] && / has seen | finds /.test(l.text))?.text ?? "Somebody of theirs knows we are here." : now === "sighted" ? "Somebody comes into sight. They haven't seen us." : now === "won" ? "Nobody is there to stop us." : now === "got" ? (s.fetch!.charge ? "The charge is set, and nobody knows it. Back to the way in." : `We have ${s.fetch!.what}, and nobody knows it. Back to the way in.`) : "";
   if (now === "seen" || now === "won") { after(); return; }
   V.real?.keep(); panels(); draw();
 }
@@ -327,7 +327,8 @@ function button(what: string): void {
     else if (verb === "strike") { clearTimeout(V.timer); V.heading = null; strikeFirst(V.g); after(); return; }
     else if (verb === "take") { const t = downs()[Number(arg)]; if (t) quietly(t); return; }
     else if (verb === "drag") { const f = fighter(V.g, arg ?? null); if (f) { dragOff(V.g, f); V.who = f.drags ? f.id : null; V.level = levelAt(f.at); V.eye = f.id; V.note = f.drags ? `Click where to drag ${fighter(V.g, f.drags)!.name}, at half speed.` : ""; } }
-    else if (verb === "back") { clearTimeout(V.timer); V.real?.done(); return; }
+    else if (verb === "back") { if (s.placing && !confirm("Leave them to it? They come without us, and the job has failed.")) return; clearTimeout(V.timer); V.real?.done(); return; }
+    else if (verb === "come") { clearTimeout(V.timer); V.heading = null; V.who = null; letCome(V.g); after(); return; }
     else if (verb === "stop") { clearTimeout(V.timer); V.heading = null; }
     else if (verb === "belts") { for (const f of s.fighters) if (f.team === 0 && able(f) && f.kit.belt && (!V.who || f.id === V.who)) { const to = overOrUnder(V.g, f, arg === "up"); if (typeof to === "number") { f.at = to; delete f.drags; } else V.note = `${f.name}: ${to}`; } look(V.g, [0]); }
     if (["who", "stop", "belts", "drag"].includes(verb)) { panels(); draw(); return; }
@@ -451,20 +452,32 @@ function dragButtons(us: readonly Fighter[]): string {
 /** The panel while nobody has noticed us. */
 function quietPanel(): void {
   const { g, who, heading } = V!, s = g.s, us = s.fighters.filter((f) => f.team === 0 && !f.down), foes = s.fighters.filter((f) => f.team === 1 && !f.down && s.known[0][f.id]?.now), belts = us.filter((f) => f.kit.belt && (!who || f.id === who)), up = belts.some((f) => inAir(g.field, f.at));
-  const dm = (f: Fighter) => signed(Math.max(-9, totalDM(stealthDMs(g, f))));
+  const dm = (f: Fighter) => signed(Math.max(-9, totalDM(stealthDMs(g, f)))), team = (more: (f: Fighter) => string) => `<ul class="ground-team"><li class="${who ? "" : "on"}"><button type="button" class="small${who ? "" : " due"}" data-gr="who|">Everyone</button></li>${us.map((f) => `<li class="${who === f.id ? "on" : ""}"><button type="button" class="small${who === f.id ? " due" : ""}" data-gr="who|${f.id}">${badge(f)}</button> ${esc(f.name)} ${kitIcons(f.kit)} <span class="m">${[more(f), inAir(g.field, f.at) ? "in the air" : ""].filter(Boolean).join(" · ")}</span></li>`).join("")}</ul>`;
+  const stop = heading !== null ? actButton({ label: "Stop", data: `data-gr="stop"` }, false, true) : "", lift = belts.length ? actButton({ label: up ? "Belts: come down" : "Belts: go up", data: `data-gr="belts|${up ? "down" : "up"}"` }, false, true) : "";
+  // Holding a place: nobody has come for it yet.
+  if (s.placing) {
+    writeLive(side!, `<h2>Sensors</h2><h3>${esc(V!.title)}</h3><p class="note">They aren't here yet. Pick somebody, and click where they should be. There are no turns until you let them come.</p>
+      <p class="note">${esc(V!.aim)}</p>
+      <p class="m">Cover with a view of the doors is best, and somebody on each way in. Shut doors hold them up and hide you.</p>
+      <h3>Who goes</h3>${team((f) => (f.id === s.ward ? "to be kept safe" : roomOf(g, f.at)))}
+      <div class="act-grid">${actButton({ label: "Let them come", data: `data-gr="come"`, title: "Everybody is where they should be" }, false, true)}${stop}${lift}${actButton({ label: V!.real?.slip ?? "Leave them to it", data: `data-gr="back"`, title: "They come without us, and the job has failed" }, false, true)}</div>`);
+    return;
+  }
   writeLive(side!, `<h2>Sensors</h2><h3>${esc(V!.title)}</h3><p class="note">Nobody has noticed us. Click where to go: there are no turns until somebody does, or we strike.</p>
     <p class="note">${esc(V!.aim)}</p>
     ${scanNote()}
     <p class="m">Whoever comes into a guard's sight risks being seen: their Recon against our Stealth, the clumsiest of ours in view rolling for all, and again within ten metres. Keep behind things, and leave the clumsy behind. ${wild() ? "Animals don't tell each other." : `Whoever has seen us tells the others ${s.quiet!.radio ? "by radio, all at once" : "by shouting, to thirty metres"}, given a turn to do it.`}</p>
-    <h3>Who goes</h3><ul class="ground-team"><li class="${who ? "" : "on"}"><button type="button" class="small${who ? "" : " due"}" data-gr="who|">Everyone</button></li>${us.map((f) => `<li class="${who === f.id ? "on" : ""}"><button type="button" class="small${who === f.id ? " due" : ""}" data-gr="who|${f.id}">${badge(f)}</button> ${esc(f.name)} ${kitIcons(f.kit)} <span class="m">Stealth DM${dm(f)}${inAir(g.field, f.at) ? " · in the air" : ""}</span></li>`).join("")}</ul>
+    <h3>Who goes</h3>${team((f) => `Stealth DM${dm(f)}`)}
     ${downButtons()}
     <div class="act-grid">${dragButtons(us)}${actButton({ label: "Strike first", data: `data-gr="strike"`, why: foes.length ? null : "Nobody in sight to strike at", title: "Everyone at once, and never mind the noise. An ambush: DM+6 to our Initiative in the first round and DM-6 to theirs" }, false, true)}
-    ${heading !== null ? actButton({ label: "Stop", data: `data-gr="stop"` }, false, true) : ""}
-    ${belts.length ? actButton({ label: up ? "Belts: come down" : "Belts: go up", data: `data-gr="belts|${up ? "down" : "up"}"` }, false, true) : ""}
-    ${actButton({ label: V!.real?.slip ?? "Slip back aboard", data: `data-gr="back"`, title: s.fetch?.by ? "Away with what we came for: nobody the wiser" : "Call it off: nobody the wiser", why: (s.fetch?.by || V!.real?.laden?.()) && !allHome(g) ? "Everyone back to the way in first" : null }, false, true)}</div>
+    ${stop}
+    ${lift}
+    ${actButton({ label: V!.real?.slip ?? "Slip back aboard", data: `data-gr="back"`, title: gotIt(s) ? "Away with it done: nobody the wiser" : "Call it off: nobody the wiser", why: (gotIt(s) || V!.real?.laden?.()) && !allHome(g) ? "Everyone back to the way in first" : null }, false, true)}</div>
     ${foes.length ? `<p class="m">In sight: ${foes.map((f) => `${esc(badge(f))} ${esc(f.name)}${s.quiet!.asleep.includes(f.id) ? ", asleep" : ""}`).join("; ")}.</p>` : ""}`);
 }
 
+/** The room somebody is in, by name. */
+const roomOf = (g: Ground, i: number): string => g.field.rooms[g.field.squares[under(g.field, i)]!.room]!.name;
 /** Whether it is animals we are up against. */
 const wild = (): boolean => V!.g.s.fighters.some((f) => f.team === 1 && isAnimal(f));
 /** Whether ours know every square there is, but for the sky. */
@@ -707,7 +720,7 @@ function floor(ctx: CanvasRenderingContext2D, q: Shape, lit: ReadonlySet<number>
   const now = performance.now();
   for (const x of V!.scars) if (x.level === level && x.at <= now && !(deep && x.wall)) drawScar(ctx, x, X, Y, k, field);
   // What they are after.
-  if (s.fetch?.by && s.exits[0] !== null) { const o = field.squares[s.exits[0]]!; if (o.level === level) for (const c of here) if (Math.hypot(c.x - o.x, c.y - o.y) < 2) tile(ctx, "goal", X(c.x), Y(c.y), k); }
+  if (gotIt(s) && s.exits[0] !== null) { const o = field.squares[s.exits[0]]!; if (o.level === level) for (const c of here) if (Math.hypot(c.x - o.x, c.y - o.y) < 2) tile(ctx, "goal", X(c.x), Y(c.y), k); }
   if (s.goal) for (const c of here) if (c.room === s.goal.room && byFetch(g, c.i)) tile(ctx, "goal", X(c.x), Y(c.y), k);
   // The rooms the ship's sensors have somebody in.
   if (s.over === undefined) for (const r of shown(g).rooms) over(r, "busy", (c) => !c.thing && (c.x + 2 * c.y) % 4 === 0);

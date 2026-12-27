@@ -13,17 +13,17 @@ import type { GameState } from "../game";
 import { passTime, setPaused } from "../gameclock";
 import { authorityOf, lawless, reportAttack } from "../law";
 import { coverOf } from "../marque";
-import { captivesAboard, tick } from "../missionplay";
+import { captivesAboard, siteFailed, tick } from "../missionplay";
 import type { Peoples } from "../peoples";
 import { dice, hashByChar, rng } from "../seeded";
-import { ON_GUARD_DAYS, siteBlock, siteById, siteWhere, withSite, type Site, type SiteJob } from "../sitejobs";
+import { isMany, ON_GUARD_DAYS, siteBlock, siteById, siteWhere, withSite, type Site, type SiteJob } from "../sitejobs";
 import type { Body } from "../bodies";
 import { logDate, loggedInOrder } from "../shiplog";
 import { starportOf } from "../starport";
 import { cap, cr } from "../text";
 import type { Universe, World } from "../universe";
 import type { Field } from "./field";
-import { look, opened, setDown, type Aim, type Fighter, type Ground } from "./fight";
+import { look, opened, setDown, type Aim, type Fight, type Fighter, type Ground, type Wave } from "./fight";
 import type { Kit } from "./kit";
 import { beastOf, fighterOf } from "./people";
 import { PLACES, type Built } from "./places";
@@ -57,6 +57,44 @@ export function siteGround(s: Pick<SiteJob, "place" | "seed" | "name">, o: { gra
 /** Where people sleep, where they sit about, and where they walk their rounds, by the kind of room. */
 const BUNKS = ["staterooms", "chamber"], ABOUT = ["security", "mess", "commonAreas", "lobby", "armoury", "concourse", "warehouse", "cargo", "office", "temple", "lab", "hangar"];
 const ROUNDS = /corridor|concourse|lobby|plaza|dust|street|lawn|overgrown|docks|temple/;
+
+/** The square of the way they would rather leave by than the one we came in at: the longest way round to it; null if there is none. */
+function wayOff(b: Built, from: ReadonlyMap<number, number>): number | null { return b.ways.slice(1).filter((w) => from.has(w)).sort((x, y) => from.get(y)! - from.get(x)!)[0] ?? null; }
+
+/**
+ * A place to be held (the user's pick 4a, 27 December 2026): ours in and about the room that matters, with nobody there yet and no turns,
+ * to be put where the player wants them (quiet.ts creep, fight.ts letCome); and those who come for it, in one lot or, from
+ * "strongly guarded" up, in two, each by a way of its own where there are enough of them. Ours can get off by one they don't use.
+ */
+export async function defendFight(b: Built, s: SiteJob, o: { n: number; airless: boolean; tl: number; seed: number; ours: readonly CrewMember[]; kits: readonly Kit[]; peoples?: Peoples | null }): Promise<Ground> {
+  const { field } = b, random = rng("defend", o.seed), rolled = await rollApplicants("marine", o.seed, o.peoples ?? null, o.n + 1), { near } = posts(field, random), room = field.rooms[b.goals[s.room]!.room]!, shut = { open: {}, locked: {} };
+  const main = waysFrom(field, shut, b.ways[0]!, { through: true }).cost, ways = b.ways.filter((w) => main.has(w)), centre = room.squares.find((i) => main.has(i) && !field.squares[i]!.thing)!;
+  // Whichever way is left over is ours; with only two, theirs all come by the one.
+  const first = Math.floor(random() * ways.length), off = ways.length > 1 ? ways[(first + 1) % ways.length]! : null, second = ways.length > 2 ? ways[(first + 2) % ways.length]! : ways[first]!;
+  const starts = near(centre, o.ours.length + (s.ward ? 1 : 0), (j) => field.squares[j]!.level !== field.sky?.level), aims: Record<string, Aim> = {}, hold: Aim = { kind: "hold", room: room.id };
+  const fighters = o.ours.map((m, i) => fighterOf(m, 0, starts[i + (s.ward ? 1 : 0)]!, o.kits[i]!, `us${i}`));
+  // Whoever we are looking after, indoors near by, as far as may be from every way in: upstairs, where there is one.
+  const inside = (): number | undefined => {
+    const round = waysFrom(field, shut, centre, { through: true, most: HIDE_NEAR }).cost, by = ways.map((w) => waysFrom(field, shut, w, { through: true }).cost), far = (i: number) => Math.min(...by.map((c) => c.get(i) ?? Infinity));
+    return [...round.keys()].filter((i) => !field.rooms[field.squares[i]!.room]!.open && !field.squares[i]!.thing && !starts.includes(i)).sort((x, y) => far(y) - far(x))[0];
+  };
+  if (s.ward) fighters.push(fighterOf(noBetter({ ...rolled[o.n]!, name: s.what! }, -1), 0, inside() ?? starts[0]!, { arms: [], spare: {}, grenades: {} }, WARD));
+  for (const f of fighters) aims[f.id] = { ...hold };
+  const late = (s.grade ?? 1) >= 2 && o.n > 3 ? Math.round(o.n * 0.4) : 0, waves: Wave[] = [{ fighters: [], aims: {}, way: ways[first]! }, ...(late ? [{ fighters: [], aims: {}, way: second }] : [])];
+  rolled.slice(0, o.n).forEach((m, i) => {
+    const w = waves[i < o.n - late ? 0 : 1]!, id = `them${i}`, leads = i === 0, level = Math.min(4, s.skill + (leads || i % 5 === 4 ? 1 : 0)), kit = theirKit(s.foe, i, o.tl);
+    w.fighters.push(enemyOf(noBetter(m, level), { id, name: leads ? "Their leader" : `${s.called} ${i + 1}`, at: w.way, kit: o.airless ? { ...kit, armour: "vacc-suit-tl12" } : kit, level, leads }));
+    // After somebody, half of them look for whoever it is from the first.
+    w.aims[id] = s.ward && i % 2 ? { kind: "hunt" } : { kind: "take", room: room.id };
+  });
+  const g = setDown(field, fighters, o.seed, { aims, morale: [null, { mrl: FOES[s.foe].mrl, leader: "them0", tested: 0 }], exits: [off, ways[first]!], ...(s.ward ? {} : { goal: { team: 1, room: room.id } }) });
+  Object.assign(g.s, { waves, placing: true, quiet: { tick: 0, watch: {}, asleep: [], tried: {} }, mapped: field.squares.map((q) => q.i), ...(s.ward ? { ward: WARD } : {}) });
+  look(g, [0]);
+  return g;
+}
+const WARD = "ward", MARK = "mark";
+/** Metres from the room we hold within which whoever we are looking after is put. */
+const HIDE_NEAR = 24;
 
 /** Both sides set down: ours by the way in; theirs at their posts if they are ready for us, else two or three on their rounds and the rest about the place or, but for guards on their shift, asleep. */
 export async function siteFight(b: Built, s: SiteJob, o: { n: number; ready: boolean; airless: boolean; tl: number; seed: number; ours: readonly CrewMember[]; kits: readonly Kit[]; peoples?: Peoples | null }): Promise<Ground> {
@@ -99,9 +137,19 @@ export async function siteFight(b: Built, s: SiteJob, o: { n: number; ready: boo
     if (beat.length > 1) watch[id] = { beat, to: 1 };
     fighters.push(f); aims[id] = aim;
   });
-  const g = setDown(field, fighters, o.seed, { aims, morale: [null, s.breed ? null : { mrl: FOES[s.foe].mrl, leader: `them${o.n - 1}`, tested: 0 }], exits: [way, null], goal: { team: 0, room: goal },
+  // Whoever we came for: where we were told, or as near it as may be; armed, if they are the kind; and two to stay by them.
+  const kill = s.does === "kill", boss = !s.crime, flee = kill ? wayOff(b, from) : null;
+  if (kill) {
+    const [m] = await rollApplicants("marine", o.seed ^ 0x3a7, o.peoples ?? null, 1), level = boss ? Math.min(4, s.skill + 1) : -1, { armour, ...arms } = boss ? theirKit(s.foe, 0, o.tl) : theirKit("toughs", 0, o.tl), at = somewhere(goal) ?? near(field.rooms[goal]!.squares[0]!, 1)[0]!;
+    const f = enemyOf(noBetter({ ...m!, name: s.what! }, level), { id: MARK, name: s.what!, at, kit: { ...arms, ...(o.airless ? { armour: "vacc-suit-tl12" } : armour && o.ready ? { armour } : {}) }, level, leads: boss });
+    if (!o.ready) { f.hand = -1; f.busy = upIn(random, false); }
+    fighters.push(f); aims[MARK] = flee === null ? { kind: "hold", room: goal } : { kind: "leave" };
+    for (const x of fighters.filter((y) => y.team === 1 && y !== f).sort((x, y) => (fromGoal.get(x.at) ?? 99) - (fromGoal.get(y.at) ?? 99)).slice(0, 2)) aims[x.id] = { kind: "guard", who: MARK };
+  }
+  const g = setDown(field, fighters, o.seed, { aims, morale: [null, s.breed ? null : { mrl: FOES[s.foe].mrl, leader: kill && boss ? MARK : `them${o.n - 1}`, tested: 0 }], exits: [way, flee], ...(kill ? {} : { goal: { team: 0, room: goal } }),
     // No animal can open a door: theirs have stood open for years.
-    ...(isAnimal(s) ? { open: field.doors.flatMap((d, i) => (d.outer ? [] : [i])) } : {}), ...(s.does === "take" ? {} : { fetch: { what: s.what!, ...(s.does === "rescue" ? { person: true as const } : {}) } }) });
+    ...(isAnimal(s) ? { open: field.doors.flatMap((d, i) => (d.outer ? [] : [i])) } : {}), ...(s.does === "take" || kill ? {} : { fetch: { what: s.what!, ...(s.does === "rescue" ? { person: true as const } : s.does === "sabotage" ? { charge: true as const } : {}) } }) });
+  if (kill) g.s.mark = { id: MARK };
   g.s.fallBack = true;
   if (o.ready) opened(g); else { g.s.quiet = { tick: 0, watch, asleep, tried: {}, ...((s.breed ? isRobot(s) : RADIOS.has(s.foe)) ? { radio: true as const } : {}) }; look(g, [0]); }
   return g;
@@ -122,13 +170,15 @@ function brought(g: GameState, crew: readonly CrewMember[], q: Site): GameState 
   return (after.ship.passengers ?? []).length > (g.ship.passengers ?? []).length ? after : null;
 }
 
+/** Hours from our taking post to the attack: within 1D days (the user's pick 5a, 27 December 2026), the same for the same job; the clock goes on to it (raid.ts begun). */
+const attackIn = (q: Site): number => { const d = dice(q.id, "attack"); return Math.max(3, Math.round(d.d6() * 24 * d.random())); };
 /** Begin it, with these of ours. The game's clock stops for it. */
 export async function beginSite(g: GameState, crew: readonly CrewMember[], q: SiteProspect, names: readonly string[], bodies: readonly Body[], w: World, peoples: Peoples | null): Promise<GameState | string> {
   const s = q.q.site, stop = siteStop(g, crew, q.q, bodies), { going, kits, why } = raiders(g, crew, names, q.airless, siteGround(s, q).field.aboard);
   if (stop ?? why) return `${stop ?? why}.`;
-  const ground = await siteFight(siteGround(s, q), s, { n: q.n, ready: q.ready, airless: q.airless, tl: s.foe === "elite" ? 13 : s.foe === "marines" ? 12 : Math.max(8, Math.min(12, w.profile.tech)), seed: hashByChar(`${q.q.id}|site|${g.date}|${g.hour.toFixed(3)}`), ours: going, kits: going.map((m) => kits.get(m)!), peoples });
+  const ground = await (s.does === "defend" ? defendFight : siteFight)(siteGround(s, q), s, { n: q.n, ready: q.ready, airless: q.airless, tl: s.foe === "elite" ? 13 : s.foe === "marines" ? 12 : Math.max(8, Math.min(12, w.profile.tech)), seed: hashByChar(`${q.q.id}|site|${g.date}|${g.hour.toFixed(3)}`), ours: going, kits: going.map((m) => kits.get(m)!), peoples });
   scanFor(ground, g, crew, going, siteBand(g, s), ground.s.dice);
-  const raid: Raid = { job: q.q.id, at: g.at, body: s.body, name: s.bodyName, seed: String(s.seed), tons: 0, gravity: q.gravity, airless: q.airless, ready: q.ready, s: ground.s, before: hurtsBefore(ground.s) };
+  const raid: Raid = { job: q.q.id, at: g.at, body: s.body, name: s.bodyName, seed: String(s.seed), tons: 0, gravity: q.gravity, airless: q.airless, ready: q.ready, s: ground.s, before: hurtsBefore(ground.s), ...(s.does === "defend" ? { waited: attackIn(q.q) } : {}) };
   // Whoever is in it stays as strong as we found them, for ruins of our own finding.
   const kept = q.q.p ? g : withSite(g, q.q.id, () => s);
   return setPaused({ ...kept, ship: { ...kept.ship, raid } }, true);
@@ -155,6 +205,11 @@ export function siteCameToNothing(g: GameState): boolean {
   return untouched(s) && !(on.q.p && site.does === "explore" && s.been[0][on.b.goals[1 - site.room]!.room] !== undefined);
 }
 
+/** Whether whoever we were looking after got off with those of ours who gave the place up: alive, but not where they were to be kept safe. */
+export const wardAway = (s: Fight): boolean => s.fighters.some((f) => f.id === s.ward && f.down === "gone");
+/** Whether any of ours is still on their feet there, but for somebody we were looking after. */
+export const leftUp = (s: Fight): boolean => s.fighters.some((f) => f.team === 0 && !f.down && f.id !== s.ward);
+
 /** It is over, or we have slipped away: what it cost us, what we got, and what the law hears of it. */
 export function siteOver(g0: GameState, crew0: readonly CrewMember[], u: Universe, w: World): { g: GameState; crew: CrewMember[] } {
   const on = siteUnderWay(g0), { raid, ...ship } = g0.ship, clear = setPaused({ ...g0, ship }, false);
@@ -162,13 +217,19 @@ export function siteOver(g0: GameState, crew0: readonly CrewMember[], u: Univers
   if (!raid || !on || !s || siteCameToNothing(g0)) return { g: clear, crew: [...crew0] };
   const slipped = unseen(s), { q, b } = on, { p, site } = q, theirs = s.fighters.filter((f) => f.team === 1), beaten = theirs.every((f) => !!f.down), take = site.does === "take";
   // Ours to look round at leisure: the place taken, or nobody of theirs left in it.
-  const ours = s.over === 0 && (take || beaten), got = (slipped && !!s.fetch?.by) || ours || !!s.fetch?.out, seen = seenBy(s), harm = theirs.some((f) => f.down);
+  const hold = site.does === "defend", mark = s.mark && s.fighters.find((f) => f.id === s.mark!.id), ours = (s.over === 0 && (take || beaten || hold)) || (hold && s.over === "nobody");
+  const got = mark ? !!s.mark!.done || (ours && mark.down !== "gone") : (slipped && !hold && !!s.fetch?.by) || ours || !!s.fetch?.out, seen = seenBy(s), harm = theirs.some((f) => f.down);
+  if (mark && got) mark.down = "dead";
   const dead = theirs.filter((f) => f.down === "dead").length, hurt = theirs.filter((f) => f.down !== "dead" && (f.down === "out" || f.hurt.STR + f.hurt.DEX + f.hurt.END > 0)).length;
   let g = passTime(clear, spent(s) / 600);
-  const cost = whatItCost(g, crew0, raid, ours || slipped || s.over === "nobody", site.name), where = siteWhere(site), said: string[] = [];
+  // Those who came for a place we were holding go once they have what they wanted: whoever of ours is up brings the rest away.
+  const cost = whatItCost(g, crew0, raid, ours || slipped || s.over === "nobody" || (hold && leftUp(s)), site.name, hold ? "in the defence of" : undefined), where = siteWhere(site), said: string[] = [];
   g = cost.g;
   const relic = got && !p ? relicOf(q) : null;
   said.push(relic ? `We have ${relic.what} out of ${site.name} ${where}${theirs.length && !harm ? ", and nothing in there knew it" : ""}: worth ${cr(relic.worth)} to the Scouts, or on a high-tech world.` : take ? (ours ? `${cap(site.name)} ${where} is taken: ${dead === theirs.length ? `all ${dead} of the ${site.them} dead` : dead ? `${dead} of the ${site.them} dead, the other ${theirs.length - dead} in our hands` : `all ${theirs.length} of the ${site.them} in our hands`}.` : `The raid on ${site.name} ${where} has failed.`)
+    : hold ? (ours ? `${cap(site.name)} ${where} is held, and ${site.what} ${isMany(site.what!) ? "are" : "is"} safe: ${dead} of the ${site.them} dead, ${theirs.filter((f) => f.down !== "dead" && f.down !== "gone").length} in our hands and ${theirs.filter((f) => f.down === "gone").length} run off.` : s.placing ? `We left ${site.name} ${where} before the ${site.them} came.` : site.ward && !wardAway(s) ? `${site.what} is dead: the ${site.them} got to them at ${site.name} ${where}.` : `${cap(site.name)} ${where} is lost to the ${site.them}${site.ward ? `, and ${site.what} got away with us for now` : ""}.`)
+    : mark ? (got ? `${mark.name} is dead, at ${site.name} ${where}${seen ? "" : ", and nobody can say who did it"}.` : s.mark!.lost ? `${mark.name} got away from us at ${site.name} ${where}.` : `We came away from ${site.name} ${where}, and ${mark.name} is still alive.`)
+    : site.does === "sabotage" ? (got ? `${cap(site.what!)} at ${site.name} ${where} ${isMany(site.what!) ? "are" : "is"} blown up${seen ? "" : ", and nobody can say who did it"}.` : `We came away from ${site.name} ${where} without setting the charge.`)
     : got ? `We have ${site.what} out of ${site.name} ${where}${seen ? "" : harm ? ", and nobody can say who did it" : ", and nobody saw us"}.` : `We came away from ${site.name} ${where} without ${site.what}.`);
   // Only once it is ours are their arms for the taking.
   const arms = ours ? counted(leftBehind(s)) : {};
@@ -180,7 +241,7 @@ export function siteOver(g0: GameState, crew0: readonly CrewMember[], u: Univers
   // What was seen in there is only told by somebody who got back.
   const home = slipped || s.fighters.some((f) => f.team === 0 && f.down === "gone");
   change((x) => ({ ...x, ...(dead ? { dead: (x.dead ?? 0) + dead } : {}), ...(seen || harm ? { roused: g.date } : {}), ...(got ? { got: g.date } : {}) }),
-    ...(got && take ? ["site"] : []), ...(site.does === "explore" && (ours || (home && s.been[0][other] !== undefined)) ? ["seen"] : []));
+    ...(got && (take || mark || hold || site.does === "sabotage") ? ["site"] : []), ...(site.does === "explore" && (ours || (home && s.been[0][other] !== undefined)) ? ["seen"] : []));
   if (got && site.does === "rescue") g = brought(g, cost.crew, q) ?? g;
   // Whoever led them, alive, for the brig; the rest are left for those who sent us.
   if (p && ours && take && theirs.some((f) => f.id === s.morale[1]?.leader && f.down !== "dead" && f.down !== "gone")) g = captivesAboard(g, cost.crew, p, 1, false, "captive", () => g, "their leader");
@@ -194,5 +255,7 @@ export function siteOver(g0: GameState, crew0: readonly CrewMember[], u: Univers
       ...(p.mission.official ? { jobFor: p.mission.official } : {}), ...(cover ? { marque: true, marqueBy: cover.issuer } : {}), ...(lawless(w) ? { lawless: true } : {}) });
     g = { ...r.g, ship: { ...r.g.ship, log: loggedInOrder({ ...r.g, date: logDate(g) }, ...r.lines) } };
   }
+  // There is no second try at somebody who got away, or a place that is lost.
+  if (p && !got && (hold || s.mark?.lost)) g = siteFailed(g, p.id);
   return { g, crew: cost.crew };
 }

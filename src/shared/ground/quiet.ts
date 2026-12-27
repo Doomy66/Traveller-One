@@ -10,7 +10,7 @@
 import type { Roll } from "../combat/engine";
 import { totalDM } from "../skills";
 import { unasked } from "../rolling";
-import { SCUFFLE, able, act, blowDMs, blowWith, burdens, check, fighter, inOrder, letFall, look, opened, say, setDown, shotDMs, skillDMs, takeUp, timePasses, unaware, type Fight, type Fighter, type Ground, type Order } from "./fight";
+import { SCUFFLE, able, act, blowDMs, blowWith, burdens, check, fighter, gotIt, inOrder, letFall, look, markNow, opened, say, setDown, shotDMs, skillDMs, takeUp, timePasses, unaware, type Fight, type Fighter, type Ground, type Order } from "./fight";
 import { isAnimal } from "./breeds";
 import { above, inAir, under } from "./field";
 import { weaponOf, type Carried, type Dice } from "./kit";
@@ -135,7 +135,7 @@ export function allHome(g: Ground): boolean {
 }
 /** We could slip away now with nobody after us; and with nothing done that anybody would find. */
 export const unseen = (s: Fight): boolean => !!s.quiet && s.over === undefined;
-export const untouched = (s: Fight): boolean => unseen(s) && !s.round && !s.fetch?.by;
+export const untouched = (s: Fight): boolean => unseen(s) && !s.placing && !s.round && !gotIt(s);
 
 /** More of theirs know. Those who learn of it in the turn of `by`, and would act after them, act this round. */
 function learn(g: Ground, ids: readonly string[], by: Fighter | null): void {
@@ -188,8 +188,13 @@ function hush(g: Ground): void {
 const GUNS: ReadonlySet<string> = new Set(["laser", "plasma", "slug", "pellets", "rocket"]);
 /** An order carried out (fight.ts act), and who of those who knew nothing sees or hears it, or is told. */
 export function play(g: Ground, o: Order): string | null {
-  const { s } = g, f = fighter(g, s.now);
-  if (!s.calm || !f) return act(g, o);
+  const { s } = g, f = fighter(g, s.now), no = !s.calm || !f ? act(g, o) : playCalm(g, o, f);
+  if (!no) markNow(g);
+  return no;
+}
+function playCalm(g: Ground, o: Order, f: Fighter): string | null {
+  const { s } = g;
+  if (!s.calm) return null;
   const round = s.round, gun = f.kit.arms[f.hand], held = f.grip, attack = o.do === "shoot" || o.do === "strike" || o.do === "grapple" || o.do === "grenade", told = o.do === "call" ? reached(g, f) : [];
   const loud = (o.do === "shoot" && !hushed(gun)) || (o.do === "grenade" && !weaponOf(o.id).cloud), lines = s.log.length, no = act(g, o);
   // Somebody waiting for it may have fired (fight.ts challenge), on either side.
@@ -295,7 +300,8 @@ export function creep(g: Ground, to: number, who: readonly string[], dark?: Read
   }
   patrol(g);
   const fresh = look(g, [0])[0];
-  if (s.fetch) { if (takeUp(g)) return "got"; } else if (s.goal && !s.fighters.some((f) => f.team === 1 && able(f) && field.squares[f.at]!.room === s.goal!.room) && s.fighters.some((f) => f.team === 0 && able(f) && field.squares[f.at]!.room === s.goal!.room)) { s.over = 0; return "won"; }
+  markNow(g);
+  if (s.fetch) { if (takeUp(g)) return "got"; } else if (s.goal?.team === 0 && !s.fighters.some((f) => f.team === 1 && able(f) && field.squares[f.at]!.room === s.goal!.room) && s.fighters.some((f) => f.team === 0 && able(f) && field.squares[f.at]!.room === s.goal!.room)) { s.over = 0; return "won"; }
   const knows = [...new Set([...noticed(g), ...found(g)])];
   if (knows.length) { begin(g, knows); return "seen"; }
   return fresh.length ? "sighted" : moved ? null : "there";

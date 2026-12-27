@@ -43,7 +43,7 @@ import { waysFrom } from "./sight";
 import { added, counted, listed } from "./things";
 
 /** A raid under way: on which base, what its ground is made from, the fight, what each of ours had lost when it began, and whether they were ready for us. `job`: a job's (siteraid.ts), by its patron, and not on a base of theirs. */
-export interface Raid { job?: string; at: string; body: string; name: string; seed: string; tons: number; gravity: number; airless: boolean; s: Fight; before: Record<string, Record<Phys, number>>; ready: boolean }
+export interface Raid { job?: string; at: string; body: string; name: string; seed: string; tons: number; gravity: number; airless: boolean; s: Fight; before: Record<string, Record<Phys, number>>; ready: boolean; /** Hours we waited for them, holding a place. */ waited?: number }
 
 /** Surface gravity by Size (Core p249), and the Atmospheres nobody can breathe without a sealed suit (Core p250). */
 const GRAVITY = [0, 0.06, 0.15, 0.25, 0.35, 0.45, 0.7, 0.9, 1, 1.25, 1.4], AIRLESS = new Set([0, 1, 10, 11, 12, 15]);
@@ -148,6 +148,15 @@ export async function beginRaid(g: GameState, crew: readonly CrewMember[], p: Pr
   return setPaused({ ...g, ship: { ...g.ship, corsairs, raid } }, true);
 }
 
+/**
+ * A raid made ready (beginRaid, siteraid.ts beginSite) put into the game as it is now, which may have moved on while it was made: the
+ * raid itself; how strong the place was found to be, which is kept; and the time spent waiting for whoever is coming.
+ */
+export function begun(now: GameState, ready: GameState): GameState {
+  const raid = ready.ship.raid!, g = passTime(now, raid.waited ?? 0), { ruins, corsairs } = ready.ship;
+  return setPaused({ ...g, ship: { ...g.ship, ...(ruins ? { ruins } : {}), ...(corsairs ? { corsairs } : {}), raid } }, true);
+}
+
 /** The raid under way, on its ground; null if there is none. A raid whose ground has changed since it was saved is not one. */
 export function raidUnderWay(g: GameState): { raid: Raid; b: BaseGround; ground: Ground } | null {
   const raid = g.ship.raid;
@@ -173,12 +182,12 @@ export function plunderOf(base: FoundBase): { cargo: { d66: number; name: string
 const RANSOM = 5_000;
 
 /** What each of ours had lost before it. */
-export const hurtsBefore = (s: Fight): Raid["before"] => Object.fromEntries(s.fighters.filter((f) => f.team === 0).map((f) => [f.id, { ...f.hurt }]));
+export const hurtsBefore = (s: Fight): Raid["before"] => Object.fromEntries(s.fighters.filter((f) => f.team === 0 && f.id !== s.ward).map((f) => [f.id, { ...f.hurt }]));
 /** What it cost us: wounds; and, unless the place is ours, or nobody of theirs is left standing in it either, those who didn't get back are lost. `where`: "the corsair base". */
-export function whatItCost(g: GameState, crew: readonly CrewMember[], raid: Raid, ours: boolean, where: string): { g: GameState; crew: CrewMember[]; lost: number } {
-  const mine = raid.s.fighters.filter((f) => f.team === 0), lost = new Set(ours ? [] : mine.filter((f) => f.down !== "gone").map((f) => f.name));
+export function whatItCost(g: GameState, crew: readonly CrewMember[], raid: Raid, ours: boolean, where: string, what = "in the raid on"): { g: GameState; crew: CrewMember[]; lost: number } {
+  const mine = raid.s.fighters.filter((f) => f.team === 0 && f.id !== raid.s.ward), lost = new Set(ours ? [] : mine.filter((f) => f.down !== "gone").map((f) => f.name));
   const hits = mine.filter((f) => !lost.has(f.name)).flatMap((f): Hit[] => { const h = costOf(f, raid.before[f.id]!); return h ? [h] : []; });
-  return { ...casualties(g, [...crew], { lost, hits, lostHow: `in the raid on ${where}`, how: "in the raid" }), lost: lost.size };
+  return { ...casualties(g, [...crew], { lost, hits, lostHow: `${what} ${where}`, how: what.replace(/ (on|of)$/, "") }), lost: lost.size };
 }
 /** The weapons and armour of theirs, left to whoever holds the place. */
 export const leftBehind = (s: Fight): string[] => [...s.fighters.filter((f) => f.down !== "gone" || f.team === 0).flatMap((f) => [...f.kit.arms.filter((c) => (c.of ?? f.team) === 1 && !f.breed).map((c) => c.weapon), ...(f.team === 1 && !f.breed && f.kit.armour ? [f.kit.armour] : [])]), ...(s.dropped ?? [])].filter((id) => weaponOf(id).id === id || armourOf(id));

@@ -196,6 +196,11 @@ export function think(g: Ground): Order {
   if (crawling && (aim.kind === "leave" || (foes.length > 0 && fights(f) && !hasShots(f, f.hand) && !f.kit.arms.some((_, i) => hasShots(f, i))))) return { do: "stance", stance: "standing" };
   // Called back: to the way out while there is one and they aren't held up in close combat, else they fight on.
   if (aim.kind === "leave" && !locked.length && !f.grip) { const o = wayOut(g, f); if (o) return o; }
+  // Whoever ours are looking after keeps out of sight, and lies low with nowhere to go.
+  if (f.id === s.ward && !locked.length && !f.grip) {
+    const to = foes.length ? hideaway(g, f, 30) : null, o = to !== null && to !== f.at ? toward(g, f, to) : null;
+    return o ?? (foes.length && f.stance !== "prone" && f.small ? { do: "stance", stance: "prone" } : { do: "done" });
+  }
   if (f.grip) return f.big ? { do: "grapple", at: f.grip, then: s.calm && f.team === 1 ? "escape" : s.calm && s.calm.unaware?.length ? "hurt" : w.oneHanded && w.damage && through(w, fighter(g, f.grip)!) > 4 ? "weapon" : "hurt" } : { do: "done" };
   if (locked.length) {
     if (!f.big) return { do: "done" };
@@ -236,7 +241,7 @@ export function think(g: Ground): Order {
   if (foes.length && f.big && f.small > 0 && !hushing) { const o = throwAt(g, f, foes); if (o) return o; }
   if (foes.length && armed) {
     // Those already hurt first, of those as easily hit: one out of it is worth two wounded.
-    const t = foes.map((x) => ({ x, v: worth(g, f, x, w) * (isAnimal(x) && x.shaken ? 0.3 : x.hurt.END ? 1.25 : 1) })).sort((a, b) => b.v - a.v)[0]!;
+    const t = foes.map((x) => ({ x, v: worth(g, f, x, w) * (isAnimal(x) && x.shaken ? 0.3 : x.hurt.END ? 1.25 : 1) * (x.id === s.mark?.id || x.id === s.ward ? 2 : 1) })).sort((a, b) => b.v - a.v)[0]!;
     // Too long a shot to try: closer, or a longer aim.
     if (t.v <= 0 && !ownCaught(g, f, t.x.at, w)) {
       // No hope of it however long the aim: closer, or out of their sight, rather than aim for ever.
@@ -285,6 +290,12 @@ export function think(g: Ground): Order {
     // No getting at them: not left standing in the open for it.
     const far = spot ? null : hideaway(g, f, 12);
     return (spot && toward(g, f, spot[0])) || (far !== null && far !== f.at && toward(g, f, far)) || { do: "done" };
+  }
+  // Whoever they are there to look after, kept close by.
+  const by = aim.kind === "guard" ? fighter(g, aim.who) : undefined;
+  if (by && by !== f && (!by.down || by.team !== f.team)) {
+    if ((by.team === f.team ? metres(field, f.at, by.at) > 4.5 : f.at !== by.at && !beside(field, s, f.at, by.at)) || field.squares[f.at]!.level !== field.squares[by.at]!.level) { const o = toward(g, f, by.at); if (o) return o; }
+    return { do: "done" };
   }
   const room = aim.room !== undefined ? field.rooms[aim.room] : undefined, inRoom = room && field.squares[f.at]!.room === room.id, free = (i: number) => !field.squares[i]!.thing?.solid && !s.fighters.some((x) => x !== f && !x.down && x.at === i && (x.team === f.team || known[x.id]?.now));
   if (aim.kind === "hold" && inRoom && f.stride < 1.5) { const to = f.small || f.big ? post(g, f, room) : null, m = to !== null ? toward(g, f, to) : null; if (m) return m; }

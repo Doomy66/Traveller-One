@@ -5,7 +5,7 @@
  *
  * The book's Random Mission table decides (CRB p93), rolled again only where the ship still can't play it out:
  * 11 assassinate, 13 destroy a target (anti-piracy from an anti-piracy patron with a corsair base within 4 parsecs),
- * 14 steal from a target, 15 aid in a burglary (sitejobs.ts, as 14 and 21 are half the time, and 24 and 64 a third), 21 retrieve data (a data packet off a ship), 23 find a lost cargo, 24 find a lost person, 54 explore a ruin (sitejobs.ts),
+ * 14 steal from a target, 15 aid in a burglary (sitejobs.ts, as 11, 14 and 21 are half the time, and 23, 24, 63 and 64 a third), 16 stop a burglary, 26 sabotage and 65 aid a target (sitejobs.ts), 21 retrieve data (a data packet off a ship), 23 find a lost cargo, 24 find a lost person, 54 explore a ruin (sitejobs.ts),
  * 55 salvage a ship, 61 hijack a ship, 63 protect a target (anti-piracy, as 13, or in port an escort: escort.ts), 64 save a target (in port an escort too, or a ship to find). Everything about
  * how they run is house rules, the user's, each marked in docs/missions.md.
  */
@@ -310,28 +310,30 @@ export function newMission(u: Universe, g: GameState, here: World, d: Dice, roll
   const spy = SPY.has(who.roll) ? "espionage" as const : COUNTER.has(who.roll) || who.station === "naval" ? "counter" as const : undefined;
   // A base we've found counts: what we know is ours, and the navy may still be looking for it (the user's, 6 December 2026).
   const baseNear = u.worlds.some((w) => parsecs(here, w) <= 4 && hasHiddenBase(w));
-  // On foot instead (sitejobs.ts): always for a burglary or a ruin, half the time for a theft, a third for somebody lost. None of the Navy's or the Scouts' (they have their own rows), nor a trap.
+  // On foot instead (sitejobs.ts): always for a burglary, one stopped, sabotage, somebody aided or a ruin; half the time for a theft or a killing (the user's pick 6a, 27 December 2026); a third for something or somebody lost, or protected. None of the Navy's or the Scouts' (they have their own rows), nor a trap.
   const foot = (does: SiteWork, on: number) => (who.trap || d.d6() < on ? null : onFoot(u, g, here, d, does, who));
   let m: NewMission | null = null;
   switch (roll) {
     case 15: m = foot("steal", 1); break;
     case 54: m = foot("explore", 1); break;
-    case 11: m = anti ? targetMission(u, g, here, d, "pirate", who) : spy && d.d6() <= 3 ? targetMission(u, g, here, d, "person", who) : targetMission(u, g, here, d, "destroy", who); break;
+    case 16: case 65: m = foot("defend", 1); break;
+    case 26: m = foot("sabotage", 1); break;
+    case 11: m = foot("kill", 4) ?? (anti ? targetMission(u, g, here, d, "pirate", who) : spy && d.d6() <= 3 ? targetMission(u, g, here, d, "person", who) : targetMission(u, g, here, d, "destroy", who)); break;
     case 13: m = anti && baseNear ? antiMission(u, g, here, d, who) : targetMission(u, g, here, d, spy ? "person" : "destroy", who); break;
     case 14: m = foot("steal", 4) ?? targetMission(u, g, here, d, spy ? "data" : d.d6() <= 2 ? "cargo+destroy" : "cargo", who); break;
-    case 21: m = foot("steal", 4) ?? targetMission(u, g, here, d, "data", who); break;
-    case 23: m = rescueMission(u, g, here, d, "cargo", who); break;
+    case 21: m = foot(d.d6() <= 3 ? "steal" : "recover", 4) ?? targetMission(u, g, here, d, "data", who); break;
+    case 23: m = foot("recover", 5) ?? rescueMission(u, g, here, d, "cargo", who); break;
     case 24: case 64: m = foot("rescue", 5) ?? rescueMission(u, g, here, d, WANTS[who.roll] === "vessel" || WANTS[who.roll] === "cargo" ? WANTS[who.roll]! : "crew", who); break;
     case 55: m = rescueMission(u, g, here, d, WANTS[who.roll] ?? (["vessel", "crew", "cargo"] as const)[Math.floor((d.d6() - 1) / 2)]!, who); break;
     case 61: m = targetMission(u, g, here, d, "ship", who); break;
-    case 63: m = anti && baseNear ? antiMission(u, g, here, d, who) : null; break;
+    case 63: m = foot("defend", 5) ?? (anti && baseNear ? antiMission(u, g, here, d, who) : null); break;
   }
   return finished(m, who);
 }
 
 /** A job done on foot at a place that isn't a ship (sitejobs.ts), for this patron; null if there is nowhere for it round here. */
 const onFoot = (u: Universe, g: GameState, here: World, d: Dice, does: SiteWork, who: Offerer): NewMission | null =>
-  siteMission(u, g, here, d, does, { back: backText(here, who), lasts: LAST, person: `${pickOf(d, FIRST)} ${pickOf(d, LAST)}`, level: who.level ?? 1 });
+  siteMission(u, g, here, d, does, { back: backText(here, who), lasts: LAST, person: `${pickOf(d, FIRST)} ${pickOf(d, LAST)}`, level: who.level ?? 1, ...(who.official || ANTI.has(who.roll) ? { lawful: true } : {}) });
 
 /** Naval Intelligence's own table's fuller jobs (patrons.ts navalPatronAt): each by name, not by the book's d66. */
 export type NavalJob = "data" | "agent" | "destroy" | "ship" | "pirate" | "crew" | "cargo" | "vessel" | "anti" | "whole" | "raid" | "ruin";
@@ -353,7 +355,7 @@ function finished(m: NewMission | null, who: Offerer): NewMission | null {
   if (mult !== 1) m = { ...m, goals: m.goals.map((x) => ({ ...x, pay: round100(x.pay * mult) })) };
   m.pay = goalsPay(m);
   // A pardon only where the job means an attack (N2's and S2's playtests: offered on Scout surveys and rescues).
-  if (who.official) { m.official = who.official; if (m.target || m.anti || m.site?.crime === "theft") m.pardon = true; }
+  if (who.official) { m.official = who.official; if (m.target || m.anti || (m.site?.crime && m.site.crime !== "raid")) m.pardon = true; }
   if (who.trap) m.trap = true;
   return m;
 }

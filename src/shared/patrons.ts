@@ -778,7 +778,7 @@ export function serviceLetDown(g0: GameState, p: Patron): { g: GameState; line: 
  * cargo, a data packet or a person taken off her, the ship hijacked or destroyed). Hunting a pirate is no crime (her
  * ship isn't lawful). A pardon offered doesn't change what it is: the attack is reported all the same until it's given.
  */
-export function crimeOf(m: Mission): "smuggling" | "murder" | "piracy" | "theft" | "raid" | null {
+export function crimeOf(m: Mission): "smuggling" | "murder" | "piracy" | "theft" | "raid" | "sabotage" | null {
   if (m.site) return m.site.crime ?? null;
   if (m.kind === "secret") return "smuggling";
   if (m.kind !== "target" || !m.target || m.target.goal === "pirate") return null;
