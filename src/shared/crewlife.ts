@@ -317,6 +317,7 @@ export function backAboard(g: GameState, m: CrewMember, post: string): { m: Crew
 
 /** One of the crew let go at a port, to look for a berth there, or one of the dead given into its care. A string: why not. */
 export function letCrewGo(g: GameState, crew: CrewMember[], m: CrewMember, port: string): Both | string {
+  if (g.ship.raid) return "Not with a fight on foot under way (Sensors).";
   if (!m.dead && !canLeave(g, m)) return cantGo(g, m);
   // Never an empty ship: she went on trading, flying and fighting with nobody aboard (playtest, 16 December 2026).
   if (!m.dead && !crew.some((x) => x !== m && !x.dead && !x.away)) return `${m.name} is the last of the crew aboard: hire somebody else first.`;

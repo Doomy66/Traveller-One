@@ -13,7 +13,7 @@ import { buildBlasts } from "../ui/blasts";
 import { glowMat, pbrMat, ringMesh, softDot } from "../ui/make";
 import { hullOf, ShipModels, type ShipBody } from "../ui/shipmodels";
 import { inAir, METRES, under, WALL, type Field } from "../shared/ground/field";
-import { unaware, type Fight, type Fighter } from "../shared/ground/fight";
+import { inCloud, unaware, type Fight, type Fighter } from "../shared/ground/fight";
 import { waysFrom, wayTo } from "../shared/ground/sight";
 import { mixedUnit } from "../shared/seeded";
 import { readSettings } from "../shared/settings";
@@ -25,7 +25,7 @@ import { doneBy, drawBlip, drawTrace, edgesOn, missedBy, type Mark, type Scar, t
 /** What there is to show, as our side knows it. */
 export interface Stage {
   /** The fight it is of: another begins afresh. */
-  key: object; field: Field; s: Fight; level: number; lit: ReadonlySet<number>; people: Mark[];
+  key: object; field: Field; s: Fight; /** The doors open as ours last saw them. */ open: Readonly<Record<number, true>>; level: number; lit: ReadonlySet<number>; people: Mark[];
   /** The squares we know, all there is to draw; the way to the square pointed at; and what shots have left in the walls. */
   known: ReadonlySet<number>; trace: Trace | null; pits: readonly Scar[];
   /** Whom to keep in view. */
@@ -43,6 +43,8 @@ const ALOFT = 5;
 const CLOSE_IN = 520, CLOSE_OUT = 450;
 /** The four sides of a square, and the quarter turn that puts a thing's back to each. */
 const BACKS = [[0, -1, 0], [1, 0, 1], [0, 1, 2], [-1, 0, 3]] as const;
+/** A shot that has got where it was going: a bolt or a rocket has a material of its own to go with it. */
+function spent(m: B.Mesh): void { const mat = m.material; m.dispose(); if (mat?.name === "shot") mat.dispose(); }
 const DIM = 0.26, NONE = new B.Color4(0.008, 0.016, 0.03, 1);
 const lin = (hex: string) => B.Color3.FromHexString(hex).toLinearSpace();
 const CAP = lin("#a9c9dc"), SIDE = lin("#5d6b78"), DOOR = { door: lin("#ffc96b"), iris: lin("#7dffb0"), locked: lin("#ff6b6b") };
@@ -72,7 +74,7 @@ export class Ground3d {
   readonly canvas = document.createElement("canvas");
   private engine: B.Engine; private scene: B.Scene; private cam: B.ArcRotateCamera;
   private models: Models; private figures: Figures; private ships: ShipModels;
-  private walls: Many; private caps: Many; private leaves: Many; private things = new Map<Kind, Many>(); private reached: Many; private rings: Many; private shadows: Many;
+  private walls: Many; private caps: Many; private leaves: Many; private things = new Map<Kind, Many>(); private reached: Many; private aim: Many; private rings: Many; private shadows: Many;
   private floor: B.Mesh; private floorMat: B.PBRMaterial; private picture: HTMLCanvasElement; private texture: B.DynamicTexture | null = null;
   private hover: B.Mesh; private flash: B.PointLight; private flashed = 0;
   private shade: B.ShadowGenerator | null = null; private blasts: ReturnType<typeof buildBlasts>; private puff: B.StandardMaterial; private smoke: B.Mesh[] = []; private smoked = "";
@@ -118,6 +120,7 @@ export class Ground3d {
     const dark = glowMat(scene, "groundShadow", [0, 0, 0]); dark.opacityTexture = soft; this.shadows = new Many(flat("shadows", dark));
     const round = ringMesh(scene, "ring", 1, 0.09, 32, 6); round.material = glowMat(scene, "groundRing", [1, 1, 1]); this.rings = new Many(round);
     const fire = glowMat(scene, "groundReached", [1, 0.5, 0.16]); fire.alphaMode = B.Constants.ALPHA_ADD; fire.alpha = 0; this.reached = new Many(flat("reached", fire));
+    const here = glowMat(scene, "groundAimed", [1, 0.55, 0.24]); here.alpha = 0.34; this.aim = new Many(flat("aimed", here));
     const lit = glowMat(scene, "groundHover", [0.6, 0.9, 1]); lit.alpha = 0.22; this.hover = flat("hover", lit); this.hover.scaling.set(M * 0.94, 1, M * 0.94); this.hover.setEnabled(false);
     this.puff = glowMat(scene, "groundPuff", [0.62, 0.66, 0.7]); this.puff.opacityTexture = soft; this.puff.alpha = 0.8;
     this.blasts = buildBlasts(scene, () => {}, true);
@@ -161,6 +164,13 @@ export class Ground3d {
     for (const l of this.litter) l.mesh.setEnabled(l.level === st.level);
     this.wake(80);
   }
+  /** The squares a grenade would reach, thrown where the pointer is. */
+  aimed(at: readonly number[]): void {
+    if (!this.stage) return;
+    this.aim.clear();
+    for (const i of at) this.aim.add(this.x(i), 0.05, this.z(i), M, 1, M, B.Color3.White());
+    this.aim.done(); this.wake(0);
+  }
   /** The way to the square pointed at, or none. */
   trace(t: Trace | null): void { if (this.stage) { this.stage.trace = t; this.wake(0); } }
   /**
@@ -196,7 +206,7 @@ export class Ground3d {
     for (const l of this.litter.splice(0)) l.mesh.dispose();
     this.leaveClose();
     this.actors.clear(); this.todo = []; this.stage = null; this.eye = null; this.smoked = "";
-    for (const f of this.flying.splice(0)) f.mesh.dispose();
+    for (const f of this.flying.splice(0)) spent(f.mesh);
     for (const m of this.smoke.splice(0)) m.dispose();
     for (const m of this.ship?.meshes ?? []) this.shade?.removeShadowCaster(m, false);
     this.ship?.dispose(); this.ship = null; this.shipKey = "";
@@ -267,7 +277,7 @@ export class Ground3d {
     this.leaves.clear();
     for (const e of edges) {
       if (e.what < 0 || !(known.has(e.a) || known.has(e.b))) continue;
-      const d = field.doors[e.what]!, ajar = this.doors.get(d.id) ?? (s.open[d.id] ? 1 : 0), along = e.x0 !== e.x1, l = lit.has(e.a) || (e.b >= 0 && lit.has(e.b)) ? 1 : DIM + 0.14, c = s.locked[d.id] ? DOOR.locked : d.iris ? DOOR.iris : DOOR.door;
+      const d = field.doors[e.what]!, ajar = this.doors.get(d.id) ?? (this.stage!.open[d.id] ? 1 : 0), along = e.x0 !== e.x1, l = lit.has(e.a) || (e.b >= 0 && lit.has(e.b)) ? 1 : DIM + 0.14, c = s.locked[d.id] ? DOOR.locked : d.iris ? DOOR.iris : DOOR.door;
       this.doors.set(d.id, ajar);
       const x = ((e.x0 + e.x1) / 2) * M, z = -((e.y0 + e.y1) / 2) * M, wide = M / 2 * (1 - 0.84 * ajar), out = (M - wide) / 2;
       for (const side of [-1, 1]) {
@@ -300,13 +310,13 @@ export class Ground3d {
   }
 
   private clouds(): void {
-    const { s, field, level } = this.stage!, here = s.clouds.filter((c) => field.squares[c.at]!.level === level), key = `${level}|${here.map((c) => `${c.at}${c.kind}`).join()}`;
+    const { s, field, level } = this.stage!, here = s.clouds.filter((c) => field.squares[c.at]!.level === level), key = `${level}|${here.map((c) => `${c.at}${c.kind}`).join()}|${here.length ? Object.keys(s.open).join() : ""}`;
     if (key === this.smoked) return;
     this.smoked = key;
     for (const m of this.smoke.splice(0)) m.dispose();
-    for (const c of here) for (let n = 0; n < 14; n++) {
-      const u = (t: string) => mixedUnit(`${c.at}|${n}|${t}`), a = u("a") * 6.28, r = Math.sqrt(u("r")) * c.radius * 0.8, m = B.MeshBuilder.CreatePlane("puff", { size: c.radius * (0.7 + u("s") * 0.6) }, this.scene);
-      m.material = this.puff; m.isPickable = false; m.billboardMode = B.Mesh.BILLBOARDMODE_ALL; m.position.set(this.x(c.at) + Math.cos(a) * r, 0.6 + u("y") * 1.4, this.z(c.at) + Math.sin(a) * r);
+    for (const c of here) for (let n = 0, within = field.squares.filter((q) => inCloud({ field, s }, c, q.i)); n < 14; n++) {
+      const u = (t: string) => mixedUnit(`${c.at}|${n}|${t}`), q = within[Math.floor(u("a") * within.length)]!.i, m = B.MeshBuilder.CreatePlane("puff", { size: Math.min(c.radius, 1.5 + Math.sqrt(within.length) * 0.6) * (0.7 + u("s") * 0.6) }, this.scene);
+      m.material = this.puff; m.isPickable = false; m.billboardMode = B.Mesh.BILLBOARDMODE_ALL; m.position.set(this.x(q) + u("x") - 0.5, 0.6 + u("y") * 1.4, this.z(q) + u("r") - 0.5);
       this.smoke.push(m);
     }
   }
@@ -316,14 +326,16 @@ export class Ground3d {
   private people(st: Stage, was: Stage | null, moved: boolean): void {
     const { field, s } = st, seen = new Map(st.people.filter((p) => !p.hollow).map((p) => [p.f.id, p]));
     for (const [id, a] of this.actors) if (!seen.has(id) && a.shown) a.show(false);
+    const fresh = new Set<string>();
     for (const p of seen.values()) {
       let a = this.actors.get(p.f.id);
       const on = (inAir(field, p.at) ? field.sky!.over : field.squares[p.at]!.level) === st.level, from = moved ? undefined : was?.people.find((x) => x.f.id === p.f.id && !x.hollow)?.at;
+      if (!a?.shown || from === undefined) fresh.add(p.f.id);
       if (!a) {
         a = this.enter(p.f, p.at, p.band);
       } else if (!a.shown || from === undefined) a.put(this.place(p.at));
       else if (from !== p.at) {
-        const steps = inAir(field, p.at) || inAir(field, from) ? [] : wayTo(waysFrom(field, s, from, { through: true }), p.at).map((x) => x.to);
+        const steps = inAir(field, p.at) || inAir(field, from) ? [] : wayTo(waysFrom(field, s, from, { through: true, most: 60 }), p.at).map((x) => x.to);
         a.walk(steps.length && steps.every((i) => field.squares[i]!.level === st.level) ? steps.map((i) => this.place(i)) : [this.place(p.at)]);
       }
       a.show(on);
@@ -333,11 +345,12 @@ export class Ground3d {
     // Weapons up, and facing whoever is nearest, while there is an enemy to be seen.
     for (const p of seen.values()) {
       const a = this.actors.get(p.f.id)!, foes = [...seen.values()].filter((q) => q.f.team !== p.f.team && !q.f.down), d = (q: Mark) => B.Vector3.Distance(this.place(q.at), this.place(p.at)), near = foes.sort((x, y) => d(x) - d(y))[0];
-      const fallen = a.set(p.f, !!near && !s.quiet && !unaware(s, p.f), this.place(p.at));
+      const fallen = a.set(p.f, !!near && !s.quiet && !unaware(s, p.f), this.place(p.at), !!(s.quiet ?? s.calm)?.asleep.includes(p.f.id));
+      if (fresh.has(p.f.id)) a.settle();
       // Somebody brought round has theirs back.
       if (fallen) this.litter.push({ mesh: fallen, level: inAir(field, p.at) ? field.sky!.over : field.squares[p.at]!.level, whose: p.f.id });
       else if (!p.f.down && p.f.hand >= 0) this.litter = this.litter.filter((l) => { if (l.whose === p.f.id) l.mesh.dispose(); return l.whose !== p.f.id; });
-      if (near && !p.f.down && !a.busy()) a.face(this.place(near.at));
+      if (near && !p.f.down) a.face(this.place(near.at));
     }
   }
 
@@ -377,7 +390,7 @@ export class Ground3d {
       this.wake(3200);
       return;
     }
-    if (by?.shown && !x.unseen) by.face(b);
+    if (by?.shown && !x.unseen) by.face(b, true);
     const start = by?.shown && !x.unseen ? by.muzzle() : B.Vector3.Lerp(this.place(x.from).add(new B.Vector3(0, 1.25, 0)), b, 0.75), way = b.subtract(start), far = Math.max(0.1, way.length()), dir = way.scale(1 / far), across = new B.Vector3(dir.z, 0, -dir.x);
     // A miss goes by to one side, and on past.
     const end = x.hit ? b : b.add(across.scale(missedBy(x) * 0.6)).add(dir.scale(3.5)), spark = (r: number) => { if (x.hit) { this.blasts.blast(b, r); to?.struck(); } };
@@ -418,16 +431,16 @@ export class Ground3d {
     this.last = now;
     if (!st || !this.canvas.isConnected || !this.canvas.clientWidth) {
       // Off the page: what was still to be fired is over with, not kept for when it comes back.
-      if (!this.canvas.isConnected) { this.todo = []; for (const f of this.flying.splice(0)) f.mesh.dispose(); }
+      if (!this.canvas.isConnected) { this.todo = []; for (const f of this.flying.splice(0)) spent(f.mesh); }
       this.engine.stopRenderLoop(); this.running = false; return;
     }
     let on = now < this.until || this.todo.length > 0 || this.flying.length > 0;
     const due = this.todo.filter((t) => t.at <= now);
     if (due.length) { this.todo = this.todo.filter((t) => t.at > now); for (const t of due) t.run(); }
     for (const a of this.actors.values()) if (a.tick(dt)) on = true;
-    this.flying = this.flying.filter((f) => { const t = (now - f.start) / f.ms; if (t >= 1) { const mat = f.mesh.material; f.mesh.dispose(); if (mat?.name === "shot") mat.dispose(); return false; } B.Vector3.LerpToRef(f.from, f.to, t, f.mesh.position); f.mesh.position.y += Math.sin(Math.PI * t) * f.arc; return true; });
+    this.flying = this.flying.filter((f) => { const t = (now - f.start) / f.ms; if (t >= 1) { spent(f.mesh); return false; } B.Vector3.LerpToRef(f.from, f.to, t, f.mesh.position); f.mesh.position.y += Math.sin(Math.PI * t) * f.arc; return true; });
     let swung = false;
-    for (const [id, at] of this.doors) { const to = st.s.open[id] ? 1 : 0; if (at !== to) { this.doors.set(id, Math.abs(to - at) < dt * 5 ? to : at + Math.sign(to - at) * dt * 5); swung = true; } }
+    for (const [id, at] of this.doors) { const to = st.open[id] ? 1 : 0; if (at !== to) { this.doors.set(id, Math.abs(to - at) < dt * 5 ? to : at + Math.sign(to - at) * dt * 5); swung = true; } }
     if (swung) { this.hang(); on = true; }
     this.flashed = this.flashed < 1 ? 0 : this.flashed * Math.exp(-dt * 7); this.flash.intensity = this.flashed;
     const fire = this.reached.mesh.material as B.StandardMaterial; fire.alpha = Math.max(0, fire.alpha - dt * 1.6); if (fire.alpha <= 0) this.reached.mesh.setEnabled(false);

@@ -203,6 +203,7 @@ export function paymentFor(g: GameState, price: number): { payment: number; shar
  * hold moves to the new ship, if it fits (holdWontFit).
  */
 export function noTradeIn(g: GameState): string | null {
+  if (g.ship.raid) return "Not with a fight on foot under way (Sensors).";
   if (overhauling(g)) return "The ship is in the middle of its annual overhaul: no trading it in until the yard is done.";
   const tasks = g.ship.busy?.tasks ?? [];
   if (tasks.length) return `The ship is still busy (${tasks.map((t) => t.label.toLowerCase()).join(", ")}): wait until it is done.`;

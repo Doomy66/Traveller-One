@@ -5,6 +5,7 @@
  */
 import { withPatron } from "../byid";
 import { dayOf } from "../calendar";
+import { forTheDead } from "../combat/game";
 import { rollApplicants, type CrewMember } from "../crew";
 import type { GameState } from "../game";
 import { passTime, setPaused } from "../gameclock";
@@ -39,7 +40,7 @@ export interface SiteProspect { p: SitePatron; n: number; ready: boolean; gravit
 export function siteProspect(g: GameState, p: SitePatron, b: Body): SiteProspect {
   const s = p.mission.site, out = outThere(b.uwp ?? "");
   // Aboard a station there is gravity and air; in a town there is air, under a dome if need be.
-  return { p, n: Math.max(2, s.n - (s.dead ?? 0)), ready: !!s.roused && dayOf(g.date) - dayOf(s.roused) < ON_GUARD_DAYS, gravity: s.from === "orbit" ? 1 : out.gravity, airless: s.from === "wild" && out.airless };
+  return { p, n: Math.max(1, s.n - (s.dead ?? 0)), ready: !!s.roused && dayOf(g.date) - dayOf(s.roused) < ON_GUARD_DAYS, gravity: s.from === "orbit" ? 1 : out.gravity, airless: s.from === "wild" && out.airless };
 }
 
 let made: { key: string; b: Built } | null = null;
@@ -149,7 +150,7 @@ export function siteUnderWay(g: GameState): { raid: Raid; p: SitePatron; b: Buil
 /** 2D for one of those we got away from to know us again (house rule). */
 const KNOWN_ON = 8;
 /** How bad it was, as the law weighs an attack (Companion p70): -4 nobody hurt, up to +2. */
-const circumstance = (dead: number, hurt: number): number => (dead ? Math.min(2, Math.floor((dead - 1) / 2)) : hurt ? -2 : -4);
+const circumstance = (dead: number, hurt: number): number => (dead ? forTheDead(dead) : hurt ? -2 : -4);
 
 /** Whether nothing came of a job on foot: nobody the wiser, and nothing seen that its patron wants to hear of. */
 export function siteCameToNothing(g: GameState): boolean {
@@ -167,11 +168,11 @@ export function siteOver(g0: GameState, crew0: readonly CrewMember[], u: Univers
   const slipped = unseen(s), { p, b } = on, site = p.mission.site, theirs = s.fighters.filter((f) => f.team === 1), beaten = theirs.every((f) => !!f.down), take = site.does === "take";
   // Ours to look round at leisure: the place taken, or nobody of theirs left in it.
   const ours = s.over === 0 && (take || beaten), got = (slipped && !!s.fetch?.by) || ours || !!s.fetch?.out, seen = seenBy(s), harm = theirs.some((f) => f.down);
-  const dead = theirs.filter((f) => f.down === "dead").length, hurt = theirs.filter((f) => f.down === "out").length;
+  const dead = theirs.filter((f) => f.down === "dead").length, hurt = theirs.filter((f) => f.down !== "dead" && (f.down === "out" || f.hurt.STR + f.hurt.DEX + f.hurt.END > 0)).length;
   let g = passTime(clear, spent(s) / 600);
   const cost = whatItCost(g, crew0, raid, ours || slipped || s.over === "nobody", site.name), where = siteWhere(site), said: string[] = [];
   g = cost.g;
-  said.push(take ? (ours ? `${cap(site.name)} ${where} is taken: ${dead ? `${dead} of the ${site.them} dead, the other ${theirs.length - dead} in our hands` : `all ${theirs.length} of the ${site.them} in our hands`}.` : `The raid on ${site.name} ${where} has failed.`)
+  said.push(take ? (ours ? `${cap(site.name)} ${where} is taken: ${dead === theirs.length ? `all ${dead} of the ${site.them} dead` : dead ? `${dead} of the ${site.them} dead, the other ${theirs.length - dead} in our hands` : `all ${theirs.length} of the ${site.them} in our hands`}.` : `The raid on ${site.name} ${where} has failed.`)
     : got ? `We have ${site.what} out of ${site.name} ${where}${seen ? "" : harm ? ", and nobody can say who did it" : ", and nobody saw us"}.` : `We came away from ${site.name} ${where} without ${site.what}.`);
   // Only once it is ours are their arms for the taking.
   const arms = ours ? counted(leftBehind(s)) : {};

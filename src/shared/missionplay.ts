@@ -46,7 +46,7 @@ import { scoutIntelIn } from "./honours";
 import { scoutIntel } from "./corsair";
 import { corsairsHearJob, corsairsShun } from "./corsairstanding";
 import type { CrewMember } from "./crew";
-import { sheIsBeaten, sheIsDown, theirShips, weGaveIn, type CombatState } from "./combat/engine";
+import { prisonersOf, sheIsBeaten, sheIsDown, theirShips, weGaveIn, type CombatState } from "./combat/engine";
 import { tenths, type Passenger, tonsOf } from "./trade/cargo";
 import { missionLine, withHud } from "./hudlines";
 import { servicesHere } from "./services";
@@ -797,9 +797,11 @@ export function missionAfterFight(g: GameState, c: CombatState, crew: readonly C
   // Pirates beaten in an anti-piracy area (the lead and any of her group): counted; captives from a crippled one.
   // Two missions over the same space (the user's, 15 December 2026): each ship counts once, to the first still wanting
   // ships, and the captives go to the first still wanting captives. All went to the first, its goal long met.
-  const antis = antiAreasOf(g, g.at);
+  const antis = antiAreasOf(g, g.at), downed = [...(c.fallen ?? []).map((f) => f.outcome), c.outcome].filter(sheIsDown).length;
+  // The base's own ships, come out for us and beaten: there are that many fewer to hold it (ground/raid.ts prospect).
+  if (downed && c.foe === "pirates" && g.ship.baseRoused?.met) g = { ...g, ship: { ...g.ship, baseRoused: { ...g.ship.baseRoused, beaten: (g.ship.baseRoused.beaten ?? 0) + downed } } };
   if (antis.length && (c.foe === "pirates" || (beaten && antis.some((a) => a === job)))) {
-    let down = [...(c.fallen ?? []).map((f) => f.outcome), c.outcome].filter(sheIsDown).length;
+    let down = downed;
     for (const a of antis) {
       const goal = (a.mission.goals ?? []).find((x) => x.id === "ships");
       const n = Math.min(down, goal ? Math.max(0, (goal.need ?? 0) - (goal.have ?? 0)) : 0);
@@ -809,8 +811,8 @@ export function missionAfterFight(g: GameState, c: CombatState, crew: readonly C
       down -= n;
     }
     // The flagship beaten (missions.ts AntiPiracy): the base has no other like her.
-    const sunk = [...(c.fallen ?? []), { ship: c.ships.pirate, outcome: c.outcome }].some((f) => isHeavyPirate(f.ship.type) && sheIsDown(f.outcome));
-    for (const a of antis) if (sunk && a.mission.anti!.flagship && a.mission.anti!.base === g.at) {
+    const crippled = [...(c.fallen ?? []), { ship: c.ships.pirate, outcome: c.outcome }].some((f) => isHeavyPirate(f.ship.type) && sheIsDown(f.outcome));
+    for (const a of antis) if (crippled && a.mission.anti!.flagship && a.mission.anti!.base === g.at) {
       g = withPatron(g, a.id, (p) => ({ ...p, mission: { ...p.mission, anti: { ...p.mission.anti!, flagship: false } } }));
       lines.push("The pirates' flagship is beaten.");
     }
@@ -823,8 +825,13 @@ export function missionAfterFight(g: GameState, c: CombatState, crew: readonly C
     }
     // Their boarders aboard us who gave up as their ship went out of the fight (combat/engine.ts): our prisoners, and
     // captives for the job too (the naval run, 18 December 2026: they vanished).
-    const gaveUp = [...new Set([...(c.fallen ?? []).map((f) => f.boardFight), c.boardFight])].reduce((t, f) => t + (f?.gaveUp ?? 0), 0);
-    if (gaveUp) { const r = takeCaptives(g, crew, gaveUp, c.seed); g = r.g; lines.push(...r.lines); }
+    const gaveUp = [...new Set([...(c.fallen ?? []).map((f) => f.boardFight), c.boardFight])].reduce((t, f) => t + prisonersOf(f), 0);
+    if (gaveUp) {
+      const r = takeCaptives(g, crew, gaveUp, c.seed); g = r.g; lines.push(...r.lines);
+      // Paid for by the job, so not in the bounty on their ship's crew as well.
+      const at = r.taken ? (g.ship.derelicts ?? []).findIndex((d) => d.fight === c.seed && d.beaten?.prizeOffer?.pirates) : -1;
+      if (at >= 0) g = { ...g, ship: { ...g.ship, derelicts: g.ship.derelicts!.map((d, i) => (i === at ? { ...d, beaten: { ...d.beaten!, prizeOffer: { ...d.beaten!.prizeOffer!, held: (d.beaten!.prizeOffer!.held ?? 0) + r.taken } } } : d)) } };
+    }
   }
   if (!lines.length) return g;
   return withHud({ ...g, ship: { ...g.ship, log: loggedInOrder(g, ...lines) } }, lines.map(missionLine));
@@ -890,7 +897,7 @@ export const rescuedOf = (g: GameState, id: string) => (g.ship.passengers ?? [])
  */
 export function reportHere(g: GameState, p: Patron, worldOf?: (at: string) => World | undefined): boolean {
   const place = stationHere(g) ?? (g.ship.loc.mode === "docked" || (g.ship.loc.mode === "landed" && !g.ship.loc.site) ? "port" : null);
-  if (g.ship.trip || g.ship.jump || !place || inspectionBlock(g)) return false;
+  if (g.ship.trip || g.ship.jump || g.ship.raid || !place || inspectionBlock(g)) return false;
   if (g.at === p.at) return place === (p.station ?? "port");
   const here = worldOf?.(g.at);
   return !!here && reportsAt(p, here, place, worldOf);

@@ -22,8 +22,8 @@ What the user asked for:
 
 | Part | Have | Missing |
 |---|---|---|
-| Floor plans | 27 of the designer's 44 catalogue ships have one, and so do the Free Trader, Scout, Patrol Corvette and Destroyer Escort. They hold rooms by name, walls, doors, iris valves, lifts and hatches, on the book's 1.5 m squares (Core p73) | 17 ships have none, but the designer can lay one out and fit its doors by itself |
-| Getting about on them | Every one of the 27 was tested, joining decks as the designer does. In 23 all the main rooms can be reached, give or take a cabin | Doors or lifts are missing on the Far Trader, Maul and Rockhound, and to the cockpit of the Wasp. The user will mend plans later |
+| Floor plans | 31 of the designer's 49 catalogue ships have one, among them the Free Trader, Scout, Patrol Corvette and Destroyer Escort. They hold rooms by name, walls, doors, iris valves, lifts and hatches, on the book's 1.5 m squares (Core p73) | 18 ships have none, but the designer can lay one out and fit its doors by itself |
+| Getting about on them | The first 27 were tested, joining decks as the designer does. In 23 all the main rooms can be reached, give or take a cabin | Doors or lifts are missing on the Far Trader, Maul and Rockhound, and to the cockpit of the Wasp. The user will mend plans later |
 | The test ship | Farstrider Scout: two decks, every square reachable, 25 doors, 17 iris valves, 67 pieces of furniture | |
 | Cover | Five plans are well furnished: Farstrider, Lodestar, Roam Pod, Wasp and FOO3 | The rest are bare rooms, or nearly |
 | Characters | Characteristics, skills, wounds, healing, first aid by the book | (Done, stage 2.) What they carry was a line of text. Nothing was worn, held, loaded or weighed |
@@ -84,7 +84,7 @@ Core Rulebook 2022 unless said.
 
 8. **Close quarters.** Within 2 metres takes in the squares that touch at a corner.
 9. **Lifts and ladders.** Going up or down one is a Minor Action. An enemy standing at the far end doesn't bar the way:
-   whoever comes through steps off beside them.
+   whoever comes through steps off beside them, or changes places with them if there is no room to.
 10. **Prisoners.** A Significant Action beside a stunned enemy disarms them and ties them up, out of the fight. The book has
     stunners but doesn't say how to finish the job, and without this two sides with stunners never finish.
 11. **Stray stun shots** skip High Guard's missed shots table: they can't hole anything.
@@ -94,7 +94,8 @@ Core Rulebook 2022 unless said.
     has lost three in ten, makes for the way out if there is one. They check again each round that nobody of ours is in sight.
 14. **What each Law Level bans.** The book's table (p256) names kinds, not weapons. Rockets and frag grenades are its
     explosives. Machine guns, launchers, gauss and advanced combat rifles and other grenades are its military weapons. The assault rifle and
-    autorifle are its light assault weapons, and pistols its concealable ones. A vacc suit is never banned.
+    autorifle are its light assault weapons, and pistols its concealable ones. Arc-field weapons go at Law Level 2, as the Catalogue
+    says, and the other advanced blades with the ordinary ones at 8. A vacc suit is never banned.
 15. **Banned arms** can be bought once we have a black market contact, at double. The book prices contraband by the ton only.
     A corsair base has no law and sells at the book's price, up to its world's Tech Level.
 16. **Spare magazines.** Two come with a gun of their own or the armoury's. One from the ship's locker comes with the magazine in it,
@@ -155,6 +156,10 @@ Core Rulebook 2022 unless said.
     Guns are chosen by where the fight is: aboard a ship or a station by High Guard's DMs for its corridors, in the open by reach, with the gun in hand. Heavy weapons are never shared out, and melee weapons only to those with the skill. Somebody with no gun skill is given a stunner, or no gun at all.
     Everybody going with Medic 1 or better has a medikit while they last, the best medics first; if nobody going is that good, the best medic there is has one.
     Battle dress is worn aboard ships too, by whoever is trained for it (the share-out gives it to nobody else, though the player can): its DEX makes up for the DM-1 it costs over combat armour there, and it protects better.
+44. **What the book leaves open about a round.** Somebody who has dived for cover doesn't dodge as well until the round is out: every shot at them has the dive's DM instead. Left flat, they dodge in later rounds and don't dive again, or they would never have a turn. Diving in the middle of their own turn costs the rest of it, and not the next. Two who tie on Initiative
+    and DEX can still dodge and parry each other, but not dive, since that would cost them the turn they are having. Somebody hit in such a tie has the action they had begun and can't use it to get away or give up.
+    A stun counts whole rounds: the rest of one they have already acted in is no part of it. Covering a door fires at the first enemy that person hadn't been able to see, whoever else of ours had.
+45. **Crew no use in a fight** (no weapon, no grenade, no Melee skill), left to themselves, stay close behind those who are, out of the enemy's sight. With nobody left who can fight, they make for the way out.
 
 An armoury holds a cutlass, a club, a snub pistol, a laser pistol (a stunner below its Tech Level), and cloth armour (a jack
 below that). Each marine aboard can have a gauss rifle too, or an accelerator rifle below TL12 (High Guard p58). A ton of it serves 25 of the
@@ -169,14 +174,14 @@ Not in yet: dragging somebody held in a grapple, a weapon in each hand and getti
 
 ## The practice fight
 
-Sensors, Combat training, On foot. It is played from above, one of ours at a time, or left to the computer. The game's clock
+Sensors, Combat training, On foot. It is played from above or in 3D, one of ours at a time, or left to the computer. The game's clock
 stops for it and nothing in it is kept.
 
 - **Where.** Our ship, any design with a floor plan, or one of the places below. A ship's plan is refused, saying why, if the bridge can't be
   reached or less than 60% of it can.
 - **Objectives.** Take the bridge, take engineering, clear the ship, repel boarders. A room is taken when a round ends with one side
   in it and nobody on the other able to fight there.
-- **Enemies.** A merchant's crew, ship's security, rebels, pirates or marines, from skill 0 to 3, 1 to 12 of them. The character
+- **Enemies.** A merchant's crew, ship's security, rebels, pirates, marines, toughs, soldiers or elite troops, from skill 0 to 3, 1 to 12 of them. The character
   generator makes them, and they carry what suits them at the ship's Tech Level.
 - **Us.** Whoever is fit, as they are fitted out on Admin's Kit page, or as if the ship had an armoury.
 - **The deck.** A key says what each symbol is. The deck is drawn, and its rooms named, as ours see it or by the ship's scan. Our own
@@ -264,7 +269,7 @@ From Piloting, once down on the landing field of a base we have found. If they h
   A Stop the Pirates job against it pays for the base again. If we are driven off, only the cash or the racks of arms, and only if one of ours saw that room.
 - **Their ships** come 1D hours after the alarm.
 
-Eight of ours, both sides played by the computer, take a base about three times in five, and lose one or two people. Slipping by the guards takes the two or three with the best Stealth. A
+It goes by who they are. With both sides played by the computer (27 December 2026), eight middling people in vacc suits took it 18 times in 20 and lost about one person each time. Eight of the best in TL14 armour won all 21 that were played to the end, and lost nobody. Slipping by the guards takes the two or three with the best Stealth. A
 whole party is nearly always seen on the field.
 
 ## How it is built

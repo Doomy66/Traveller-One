@@ -22,7 +22,7 @@ export interface Scan {
 
 /** Where a ship has cameras (Core p161: public areas such as the galley, the cargo bay and the lounge, never the staterooms). */
 const PUBLIC = new Set(["~corridor", "cargo", "commonAreas", "mess", "galley"]);
-const watched = (f: Field, i: number): boolean => PUBLIC.has(f.rooms[f.squares[i]!.room]!.kind);
+export const watched = (f: Field, i: number): boolean => PUBLIC.has(f.rooms[f.squares[i]!.room]!.kind);
 const outdoors = (f: Field, i: number): boolean => !!f.rooms[f.squares[i]!.room]!.open || f.sky?.level === f.squares[i]!.level;
 
 /** Those of theirs the sensors show and none of ours can see, where they are now, and the rooms with somebody in them. */

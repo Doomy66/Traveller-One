@@ -147,6 +147,8 @@ export interface Crew {
   /** Everyone aboard, and those who can fight off boarders (marines, or anyone with a gun skill). */
   aboard: number;
   fighters: number;
+  /** Those of them our people have killed, in fights fought out on foot. */
+  slain?: number;
   /** Marines on duty (Core p175: a defender with none is at DM-2 in a boarding action). */
   marines?: number;
   /** The best at a boarding fight: Gun Combat or Melee and the characteristic. */

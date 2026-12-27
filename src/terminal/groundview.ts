@@ -11,7 +11,7 @@ import { esc, plural, signed } from "../shared/text";
 import { setPaused } from "../shared/gameclock";
 import { writeGame } from "../shared/store";
 import { above, inAir, under, WALL, type Field, type Thing } from "../shared/ground/field";
-import { able, barred, blowDMs, blowWith, carryOn, fighter, giveUp, hasActed, inHand, initiative, lockedWith, look, overOrUnder, physNow, roundsFor, shotDMs, turnOrder, unaware, type Fighter, type Ground, type Hold, type Mode, type Nerve, type Order } from "../shared/ground/fight";
+import { able, barred, blowDMs, blowWith, byFetch, carryOn, fighter, frontOf, firstAidDMs, giveUp, hasActed, inBlast, inCloud, inHand, initiative, leadDMs, lockedWith, look, overOrUnder, physNow, roundsFor, shotDMs, spareDMs, throwDMs, turnOrder, unaware, type Fighter, type Ground, type Hold, type Mode, type Nerve, type Order } from "../shared/ground/fight";
 import { ORDERS, playOut, stroll, think, toward } from "../shared/ground/brain";
 import { unasked } from "../shared/rolling";
 import { allHome, creep, drag as dragOff, hushed, play, stealthDMs, strikeFirst, takeDown, takedowns, toDrag, witnesses, type Takedown } from "../shared/ground/quiet";
@@ -22,7 +22,7 @@ import { doorSound, fallSound, feet, shotSound } from "./groundsound";
 import { ground3d, ground3dMade, WALL_HIGH, WALL_LEAST, WALL_MOST, type Ground3d } from "./ground3d";
 import { GROUND_CLOSE_KEY, GROUND_VIEW_KEY, GROUND_WALLS_KEY } from "../shared/keys";
 import { armourOf, diceText, weaponOf } from "../shared/ground/kit";
-import { charted, darkIn, learnt, scanText, shown } from "../shared/ground/scanned";
+import { charted, darkIn, learnt, scanText, shown, watched } from "../shared/ground/scanned";
 import { beside, coverAt, coverNear, line, metres, seenFrom, waysFrom } from "../shared/ground/sight";
 import { mixedUnit } from "../shared/seeded";
 import { S } from "./session";
@@ -54,11 +54,15 @@ interface View {
   scars: Scar[]; hover: number; trace: Trace | null; hint: string;
   /** The squares our side knows: seen, laid out by the ship's sensors, or the ship is ours; the rooms they are in; and the squares there is no setting out for yet. */
   known: Set<number>; rooms: Set<number>; dark: ReadonlySet<number>;
-  again: () => void;
+  /** The doors standing open, as our side last saw them. */
+  ajar: Record<number, true>;
+  /** When this one of ours' turn came up, by performance.now(). */
+  since: number;
+  again: () => void | Promise<void>;
   real: Real | null;
 }
 /** A fight that counts: `off`, the way out of it, as a button, what it asks first, and what it does; how it is kept as it goes on; and what comes after it. */
-export interface Real { /** Which fight it is: the same one read again from the save isn't another. */ id: string; /** The button that leaves it, over; and the one that calls it off while nobody knows we are there. */ home: string; slip?: string; off: { label: string; ask: string; back: boolean }; keep: () => void; done: () => void; after: (won: boolean) => string }
+export interface Real { /** Which fight it is: the same one read again from the save isn't another. */ id: string; /** The button that leaves it, over; and the one that calls it off while nobody knows we are there. */ home: string; slip?: string; off: { label: string; ask: string; back: boolean }; /** Whether they have picked something up, to be carried out. */ laden?: () => boolean; keep: () => void; done: () => void; after: (won: boolean) => string }
 let V: View | null = null, side: HTMLElement | null = null, status: HTMLElement | null = null, leave: () => void = () => {};
 const root = document.createElement("div");
 root.className = "ground";
@@ -74,10 +78,10 @@ export const groundIs = (id: string): boolean => V?.real?.id === id;
 /** A fight that counts, off the screen: over, or its game gone. */
 export function dropGround(): void { if (V?.real) { clearTimeout(V.timer); V = null; root.remove(); ground3dMade()?.empty(); } }
 
-export function beginGround(g: Ground, title: string, aim: string, home: boolean, again: () => void, real: Real | null = null): void {
+export function beginGround(g: Ground, title: string, aim: string, home: boolean, again: () => void | Promise<void>, real: Real | null = null): void {
   const held = V?.held ?? false;
   if (V) clearTimeout(V.timer);
-  V = { g, title, aim, pick: null, throwing: null, who: null, heading: null, auto: false, eye: null, level: 0, zoom: 1, dx: 0, dy: 0, held, note: "", timer: 0, due: 0, turn: "", orders: 0, fx: [], scars: [], hover: -1, trace: null, hint: "", known: new Set(), rooms: new Set(), dark: new Set(), again, real };
+  V = { g, title, aim, pick: null, throwing: null, who: null, heading: null, auto: !!g.s.back && !g.s.quiet && g.s.over === undefined, eye: null, ajar: { ...(g.s.ajar ?? g.s.open) }, since: 0, level: 0, zoom: 1, dx: 0, dy: 0, held, note: "", timer: 0, due: 0, turn: "", orders: 0, fx: [], scars: [], hover: -1, trace: null, hint: "", known: new Set(), rooms: new Set(), dark: new Set(), again, real };
   chart(home ? g.field.squares.map((q) => q.i) : [...(g.s.mapped ?? []), ...charted(g)]);
   chart();
   // Picked up again unnoticed (a reload): on the level ours are on.
@@ -85,6 +89,12 @@ export function beginGround(g: Ground, title: string, aim: string, home: boolean
   if (first) { V.level = levelAt(first.at); V.eye = first.id; }
   // A fight between ships holds the clock already, and so does a raid.
   if (!real && S.game && S.game.ship.pausedAt === undefined) { V.held = true; writeGame(setPaused(S.game, true)); }
+}
+/** The doors as ours see them now: one swung where nobody of ours could see stays as it was. */
+function doorsSeen(lit: ReadonlySet<number>): void {
+  const v = V!, { field, s } = v.g, sees = (i: number) => lit.has(i) || (!!s.scan?.cameras && watched(field, i));
+  for (const d of field.doors) if (!!s.open[d.id] !== !!v.ajar[d.id] && (s.over !== undefined || d.between.some((p) => p.some(sees)))) { if (s.open[d.id]) v.ajar[d.id] = true; else delete v.ajar[d.id]; }
+  if (s.over === undefined) s.ajar = v.ajar;
 }
 /** What ours see now, or `more`, added to what they know of the place. */
 function chart(more: Iterable<number> = inSight()): void {
@@ -110,7 +120,7 @@ function endGround(): void {
 let deep = ((): boolean => { try { return localStorage.getItem(GROUND_VIEW_KEY) === "3d"; } catch { return false; } })();
 const three = (): Ground3d | null => (deep ? ground3d(over, { click: clicked, tip, over: hovering }) : null);
 /** Whether the 3D view goes in behind whoever fires a big shot. */
-let closeUps = ((): boolean => { try { return localStorage.getItem(GROUND_CLOSE_KEY) !== "off"; } catch { return true; } })();
+let closeUps = ((): boolean => { try { return (localStorage.getItem(GROUND_CLOSE_KEY) ?? (matchMedia("(prefers-reduced-motion: reduce)").matches ? "off" : "on")) !== "off"; } catch { return true; } })();
 /** How high its walls stand, m, kept as last left. */
 const walls = root.querySelector<HTMLInputElement>(".ground-walls input")!;
 walls.value = ((): string => { try { return localStorage.getItem(GROUND_WALLS_KEY) ?? String(WALL_HIGH); } catch { return String(WALL_HIGH); } })();
@@ -141,7 +151,7 @@ function soon(what: () => void, ms: number): void { const v = V!; clearTimeout(v
 export function groundSide(to: HTMLElement, strip: HTMLElement, left: () => void): void {
   if (side !== to) {
     side = to;
-    onButton(to, (_, d) => { if (d.gr) button(d.gr); });
+    onButton(to, (_, d) => { if (d.gr && !(ORDERS_OF.has(d.gr.split("|")[0]!) && tooSoon())) button(d.gr); });
     to.addEventListener("change", (e) => { const el = e.target as HTMLSelectElement; if (el.dataset.grPick) picked(el.dataset.grPick, el.value); });
   }
   status = strip; leave = left;
@@ -151,6 +161,9 @@ export function groundSide(to: HTMLElement, strip: HTMLElement, left: () => void
 /** The level somebody at a square is drawn on: those in the air over the ground beneath them. */
 const levelAt = (i: number): number => { const f = V!.g.field; return inAir(f, i) ? f.sky!.over : f.squares[i]!.level; };
 const mine = (): Fighter | undefined => { const f = V && fighter(V.g, V.g.s.now); return f && f.team === 0 ? f : undefined; };
+/** The buttons that are orders; and whether whose turn it is came up only now, so that the second click of a double one was meant for whoever went before. */
+const ORDERS_OF: ReadonlySet<string> = new Set(["shoot", "aim", "strike", "grapple", "throw", "door", "stance", "aid", "bind", "away", "wait", "rise", "set", "reload", "hide", "spot", "steady", "lead", "drug", "done"]), SOON = 350;
+const tooSoon = (): boolean => !!V && !V.g.s.quiet && performance.now() - V.since < SOON;
 /** One of ours whose orders are awaited. */
 const ordered = (): Fighter | undefined => (V && !V.auto && V.g.s.over === undefined ? mine() : undefined);
 
@@ -228,11 +241,17 @@ function effects(now: number): void {
 /** Whose turn it is brought into view, on their level. */
 function follow(): void {
   const f = ordered();
-  if (V && f && V.turn !== `${V.g.s.round}|${f.id}|ours`) {
+  if (!V || !f) return;
+  const fresh = V.turn !== `${V.g.s.round}|${f.id}|ours`, was = fighter(V.g, V.pick);
+  if (fresh) {
     V.real?.keep();
-    V.turn = `${V.g.s.round}|${f.id}|ours`; V.level = levelAt(f.at); V.eye = f.id; V.throwing = null;
-    // The target kept if they can still be got at, else the easiest shot in sight.
-    const foes = V.g.s.fighters.filter((t) => t.team === 1 && !t.down && V!.g.s.known[0][t.id]?.now), w = inHand(f), odds = (t: Fighter) => { const d = w.range ? shotDMs(V!.g, f, t, w) : "blade"; return typeof d === "string" ? -99 - metres(V!.g.field, f.at, t.at) : totalDM(d.dms); };
+    V.turn = `${V.g.s.round}|${f.id}|ours`; V.since = performance.now(); V.level = levelAt(f.at); V.eye = f.id; V.throwing = null;
+    // Looking closer at some other part of the deck: over to them.
+    if (!deep && canvas.clientWidth) { const q = shape(V.g.field, V.level), c = V.g.field.squares[f.at]!, x = q.x + (c.x + 0.5) * q.k, y = q.y + (c.y + 0.5) * q.k, w = canvas.clientWidth - keyWide(), h = canvas.clientHeight; if (x < q.k || y < q.k || x > w - q.k || y > h - q.k) { V.dx += w / 2 - x; V.dy += h / 2 - y; } }
+  }
+  // As a turn begins the target is kept if they are still in sight; with none, or one who is down, it is the easiest shot in sight.
+  if (fresh || !was || was.down) {
+    const foes = V.g.s.fighters.filter((t) => t.team === 1 && !t.down && V!.g.s.known[0][t.id]?.now), odds = (t: Fighter) => { const d = hitDMs(f, t); return d ? totalDM(d) : -99 - metres(V!.g.field, f.at, t.at); };
     if (!foes.some((t) => t.id === V!.pick)) V.pick = foes.sort((a, b) => odds(b) - odds(a))[0]?.id ?? null;
   }
 }
@@ -247,7 +266,7 @@ function order(o: Order): boolean {
   seen(V.g.s.log.slice(lines).filter((l) => l.known[0])); heard();
   return !no;
 }
-const after = (): void => { panels(); draw(); if (V && !ordered()) soon(step, Math.max(350, three()?.busy() ?? 0)); else step(); };
+const after = (): void => { if (V && !ordered()) { panels(); draw(); soon(step, Math.max(350, three()?.busy() ?? 0)); } else step(); };
 
 /** Nobody has seen us: those picked go on toward a square, six seconds at a time, until they are there or something happens. */
 function sneak(to: number): void {
@@ -289,7 +308,7 @@ function goTo(to: number): void {
     const o = toward(g, f, to, V.dark);
     if (!o) { if (!i) V.note = f.small || f.big ? "No way there." : "No actions left to walk with."; break; }
     if (!order(o)) break;
-    if (sighted().some((id) => !before.has(id))) { V.note = "An enemy comes into sight."; break; }
+    if (sighted().some((id) => !before.has(id))) { V.note = "An enemy comes into sight."; if (!sighted().includes(V.pick ?? "")) V.pick = sighted().find((id) => !before.has(id))!; break; }
   }
   after();
 }
@@ -309,19 +328,19 @@ function button(what: string): void {
     else if (verb === "drag") { const f = fighter(V.g, arg ?? null); if (f) { dragOff(V.g, f); V.who = f.drags ? f.id : null; V.level = levelAt(f.at); V.eye = f.id; V.note = f.drags ? `Click where to drag ${fighter(V.g, f.drags)!.name}, at half speed.` : ""; } }
     else if (verb === "back") { clearTimeout(V.timer); V.real?.done(); return; }
     else if (verb === "stop") { clearTimeout(V.timer); V.heading = null; }
-    else if (verb === "belts") { for (const f of s.fighters) if (f.team === 0 && able(f) && f.kit.belt && (!V.who || f.id === V.who)) { const to = overOrUnder(V.g, f, arg === "up"); if (typeof to === "number") f.at = to; else V.note = `${f.name}: ${to}`; } look(V.g, [0]); }
+    else if (verb === "belts") { for (const f of s.fighters) if (f.team === 0 && able(f) && f.kit.belt && (!V.who || f.id === V.who)) { const to = overOrUnder(V.g, f, arg === "up"); if (typeof to === "number") { f.at = to; delete f.drags; } else V.note = `${f.name}: ${to}`; } look(V.g, [0]); }
     if (["who", "stop", "belts", "drag"].includes(verb)) { panels(); draw(); return; }
   }
   if (verb === "skip") { clearTimeout(V.timer); unasked(() => playOut(V!.g, SKIP)); after(); return; }
-  if (verb === "again") { const f = V.again; endGround(); f(); return; }
+  if (verb === "again") { const f = V.again; endGround(); void Promise.resolve(f()).then(() => leave()); return; }
   if (verb === "auto") { V.auto = !V.auto; carryOn(V.g.s); V.turn = ""; if (!V.auto) clearTimeout(V.timer); after(); return; }
   if (verb === "key") { keyOpen = !keyOpen; panels(); draw(); return; }
   if (verb === "view") { deep = !deep; try { localStorage.setItem(GROUND_VIEW_KEY, deep ? "3d" : "above"); } catch { /* no storage */ } V.fx = []; choose(); draw(); return; }
   if (verb === "close") { closeUps = !closeUps; try { localStorage.setItem(GROUND_CLOSE_KEY, closeUps ? "on" : "off"); } catch { /* no storage */ } panels(); return; }
   if (verb === "next") { nextTarget(); return; }
   if (verb === "level") { V.level = Number(arg); draw(); return; }
-  if (verb === "throw") { V.throwing = V.throwing === arg ? null : arg!; V.note = V.throwing ? "Click where to throw it." : ""; panels(); draw(); return; }
-  const o: Order | null = verb === "shoot" ? { do: "shoot", at: t, mode: arg as Mode, ...(arg === "auto" ? { also: V.g.s.fighters.filter((x) => x.team === 1 && x.id !== t && !x.down).map((x) => x.id) } : {}) }
+  if (verb === "throw") { V.throwing = V.throwing === arg ? null : arg!; V.note = V.throwing ? "Click where to throw it, or Esc to keep it." : ""; panels(); draw(); return; }
+  const o: Order | null = verb === "shoot" ? { do: "shoot", at: t, mode: arg as Mode, ...(arg === "auto" ? { also: V.g.s.fighters.filter((x) => x.team === 1 && x.id !== t && !x.down && !x.stunned).map((x) => x.id) } : {}) }
     : verb === "aim" ? { do: "aim", at: t } : verb === "strike" ? { do: "strike", at: t } : verb === "grapple" ? { do: "grapple", at: t, then: arg as Hold }
     : verb === "door" ? { do: "door", door: Number(arg) } : verb === "stance" ? { do: "stance", stance: arg as Fighter["stance"] } : verb === "aid" ? { do: "aid", who: arg! } : verb === "bind" ? { do: "bind", who: arg! }
     : verb === "away" ? { do: "leave" } : verb === "wait" ? { do: "wait", watch: arg === "watch" } : ["rise", "set", "reload", "hide", "spot", "steady", "lead", "drug", "done"].includes(verb) ? ({ do: verb } as Order) : null;
@@ -340,17 +359,18 @@ function nextTarget(): void {
 /** The DMs of whoever's turn it is to hit somebody with what is in their hand, or null if they can't be got at now. */
 function hitDMs(f: Fighter, t: Fighter): readonly { label: string; dm: number }[] | null {
   const { g } = V!, w = inHand(f), locked = lockedWith(g, f);
-  if (w.range && w.damage && (!locked.length || (w.oneHanded && locked.includes(t)))) { const d = shotDMs(g, f, t, w); return typeof d === "string" ? null : d.dms; }
-  return beside(g.field, g.s, f.at, t.at) ? blowDMs(g, f, blowWith(f), t) : null;
+  if (w.range && w.damage && (!locked.length || (w.oneHanded && locked.includes(t)))) { const d = shotDMs(g, f, t, w); return typeof d === "string" ? null : [...d.dms, ...spareDMs(g, f)]; }
+  return beside(g.field, g.s, f.at, t.at) ? [...blowDMs(g, f, blowWith(f), t), ...spareDMs(g, f)] : null;
 }
 /** What each key does on the player's own turn, as the button it stands for; two, where the first may not be there. */
 const KEYS: Readonly<Record<string, string[]>> = { n: ["next"], s: ["shoot|single", "strike"], b: ["shoot|burst"], a: ["aim"], t: ["strike"], r: ["reload"], c: ["stance|crouched", "stance|standing"], x: ["stance|prone"], e: ["done"], v: ["view"] };
 const KEY_OF: Readonly<Record<string, string>> = { "shoot|single": "S", "shoot|burst": "B", aim: "A", strike: "T", reload: "R", "stance|crouched": "C", "stance|standing": "C", "stance|prone": "X", done: "E" };
 window.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && V?.throwing && root.isConnected) { V.throwing = null; V.note = ""; panels(); draw(); return; }
   const does = KEYS[e.key.toLowerCase()];
   if (!V || !does || !root.isConnected || e.ctrlKey || e.altKey || e.metaKey || e.repeat || typing(e)) return;
   if (does[0] === "view" || does[0] === "next") { button(does[0]); panels(); return; }
-  if (!ordered()) return;
+  if (!ordered() || tooSoon()) return;
   // The button's own word for whether it can be done, and why not.
   const found = does.map((d) => side?.querySelector<HTMLButtonElement>(`button[data-gr="${d}"]`)).filter((b): b is HTMLButtonElement => !!b), b = found.find((x) => !x.disabled) ?? found[0];
   if (b && !b.disabled) button(b.dataset.gr!); else { V.note = b?.title ? `${b.title}.` : does[0] === "shoot|single" ? "Nobody to shoot at." : "Not now."; words(); }
@@ -380,6 +400,8 @@ function picked(what: string, value: string): void {
 
 const NERVES: [Nerve, string][] = [["never", "Never dodge"], ["open", "Dodge when in the open"], ["always", "Always dodge"], ["dive", "Dive behind cover"]];
 const HOLDS: [Hold, string, string][] = [["hurt", "Hurt them", "2 and the Effect in damage, armour no help"], ["prone", "Put them down", "Prone on the floor"], ["disarm", "Disarm", "Their weapon knocked away, or taken with an Effect of 6"], ["throw", "Throw", "1D damage and it ends the hold"], ["weapon", "Use what's in hand", "A pistol's or blade's damage"], ["escape", "Break free", "It ends the hold"]];
+/** What takes a Minor Action. */
+const MINOR: ReadonlySet<string> = new Set(["aim", "reload", "door", "stance", "drug", "hide", "spot", "rise", "set"]);
 /** The odds of an attack before they do anything about it, and its DMs on hover. */
 const odds = (dms: readonly { label: string; dm: number }[]): string => `${Math.round(chance(totalDM(dms), 8) * 100)}%`;
 const working = (dms: readonly { label: string; dm: number }[]): string => `8+ on 2D: ${dms.filter((d) => d.dm).map((d) => `${signed(d.dm)} ${d.label}`).join(", ") || "no DMs"}. They may dodge.`;
@@ -388,6 +410,8 @@ const working = (dms: readonly { label: string; dm: number }[]): string => `8+ o
 let downsFor = "", downsNow: Takedown[] = [];
 function downs(): Takedown[] {
   const { g, who } = V!, s = g.s, key = `${s.quiet?.tick}|${s.round}|${who}|${s.fighters.map((f) => `${f.at}${f.down ?? ""}`).join()}`;
+  // Not while they are walking: it takes as long as a step does, with several about.
+  if (V!.heading !== null) return [];
   if (key !== downsFor) { downsFor = key; downsNow = takedowns(g, who); }
   return downsNow;
 }
@@ -406,8 +430,8 @@ function downButtons(): string {
   if (!list.length) return "";
   return `<h3>Take down</h3><div class="act-grid">${list.slice(0, 6).map((t, i) => {
     const by = of(t.by), at = of(t.at), arm = by.kit.arms[t.arm], what = t.how === "hold" ? "Grab" : t.how === "shoot" ? "Shoot" : "Strike", w = witnesses(g, t);
-    return actButton({ label: `${what} ${esc(badge(at))} ${Math.round(t.odds * 100)}%`, data: `data-gr="take|${i}"`, title: `${by.name}, ${t.how === "hold" ? `getting hold of ${at.name}: they can't call anyone while held` : `with ${(t.how === "shoot" ? weaponOf(arm!.weapon) : blowWith({ ...by, hand: t.arm })).name.toLowerCase()}, to put ${at.name} out of it at once`}${w.length ? `. In sight of ${w.map((x) => x.name).join(" and ")}` : ""}` }, false, true);
-  }).join("")}</div><p class="m">The odds are of putting them down at once, or getting a hold. If it doesn't, they fight, and call the others as soon as they have a turn.${list.some((t) => witnesses(g, t).length) ? ` <span class="bad">Somebody would see it.</span>` : ""}</p>`;
+    return actButton({ label: `${what} ${esc(badge(at))} ${Math.round(t.odds * 100)}%`, data: `data-gr="take|${i}"`, title: `${by.name}, ${t.how === "hold" ? `getting hold of ${at.name}: they can't call anyone while held` : `with ${(t.how === "shoot" ? weaponOf(arm!.weapon) : blowWith({ ...by, hand: t.arm })).name.toLowerCase()}, to put ${at.name} out of it at once`}${w.length ? `. In sight or hearing of ${w.map((x) => x.name).join(" and ")}` : ""}` }, false, true);
+  }).join("")}</div><p class="m">The odds are of putting them down at once, or getting a hold. If it doesn't, they fight, and call the others as soon as they have a turn.${list.some((t) => witnesses(g, t).length) ? ` <span class="bad">Somebody would see or hear it.</span>` : ""}</p>`;
 }
 /** A body to drag, or let go of: one button for each, for whoever is nearest to it. */
 function dragButtons(us: readonly Fighter[]): string {
@@ -427,17 +451,19 @@ function quietPanel(): void {
     <p class="note">${esc(V!.aim)}</p>
     ${scanNote()}
     <p class="m">Whoever comes into a guard's sight risks being seen: their Recon against our Stealth, the clumsiest of ours in view rolling for all, and again within ten metres. Keep behind things, and leave the clumsy behind. Whoever has seen us tells the others ${s.quiet!.radio ? "by radio, all at once" : "by shouting, to thirty metres"}, given a turn to do it.</p>
-    <h3>Who goes</h3><ul class="ground-team"><li class="${who ? "" : "on"}"><button type="button" class="small${who ? "" : " due"}" data-gr="who|">Everyone</button></li>${us.map((f) => `<li class="${who === f.id ? "on" : ""}"><button type="button" class="small${who === f.id ? " due" : ""}" data-gr="who|${f.id}">${badge(f)}</button> ${esc(f.name)} <span class="m">Stealth DM${dm(f)}${inAir(g.field, f.at) ? " · in the air" : ""}</span></li>`).join("")}</ul>
+    <h3>Who goes</h3><ul class="ground-team"><li class="${who ? "" : "on"}"><button type="button" class="small${who ? "" : " due"}" data-gr="who|">Everyone</button></li>${us.map((f) => `<li class="${who === f.id ? "on" : ""}"><button type="button" class="small${who === f.id ? " due" : ""}" data-gr="who|${f.id}">${badge(f)}</button> ${esc(f.name)} ${kitIcons(f.kit)} <span class="m">Stealth DM${dm(f)}${inAir(g.field, f.at) ? " · in the air" : ""}</span></li>`).join("")}</ul>
     ${downButtons()}
     <div class="act-grid">${dragButtons(us)}${actButton({ label: "Strike first", data: `data-gr="strike"`, why: foes.length ? null : "Nobody in sight to strike at", title: "Everyone at once, and never mind the noise. An ambush: DM+6 to our Initiative in the first round and DM-6 to theirs" }, false, true)}
     ${heading !== null ? actButton({ label: "Stop", data: `data-gr="stop"` }, false, true) : ""}
     ${belts.length ? actButton({ label: up ? "Belts: come down" : "Belts: go up", data: `data-gr="belts|${up ? "down" : "up"}"` }, false, true) : ""}
-    ${actButton({ label: V!.real?.slip ?? "Slip back aboard", data: `data-gr="back"`, title: s.fetch?.by ? "Away with what we came for: nobody the wiser" : "Call it off: nobody the wiser", why: s.fetch?.by && !allHome(g) ? "Everyone back to the way in first" : null }, false, true)}</div>
+    ${actButton({ label: V!.real?.slip ?? "Slip back aboard", data: `data-gr="back"`, title: s.fetch?.by ? "Away with what we came for: nobody the wiser" : "Call it off: nobody the wiser", why: (s.fetch?.by || V!.real?.laden?.()) && !allHome(g) ? "Everyone back to the way in first" : null }, false, true)}</div>
     ${foes.length ? `<p class="m">In sight: ${foes.map((f) => `${esc(badge(f))} ${esc(f.name)}${s.quiet!.asleep.includes(f.id) ? ", asleep" : ""}`).join("; ")}.</p>` : ""}`);
 }
 
+/** Whether ours know every square there is, but for the sky. */
+const allKnown = (): boolean => { const { field } = V!.g; return field.squares.every((q) => V!.known.has(q.i) || inAir(field, q.i)); };
 /** What the ship's sensors go on telling us, under what we are there for. */
-const scanNote = (): string => { const x = V!.g.s.scan; return x || V!.known.size < V!.g.field.squares.length ? `<p class="m">${esc([x ? scanText(x) : "", x?.cameras || x?.plan === "all" ? "" : "The rest of the plan fills in as our people see it: go up to a door, or just past it, to look beyond."].filter(Boolean).join(" "))}</p>` : ""; };
+const scanNote = (): string => { const x = V!.g.s.scan; return x || !allKnown() ? `<p class="m">${esc([x ? scanText(x) : "", x?.cameras || x?.plan === "all" || allKnown() ? "" : "The rest of the plan fills in as our people see it: go up to a door, or just past it, to look beyond."].filter(Boolean).join(" "))}</p>` : ""; };
 
 /** One of somebody's own characteristics as it stands, and what battle dress adds: "8 +6". */
 const statText = (f: Fighter, k: "STR" | "DEX" | "END", of = ""): string => { const n = Math.max(0, physNow(f)[k]), b = k === "END" ? 0 : armourOf(f.kit.armour)?.boost?.[k]; return `${n}${of}${b ? `${of ? "," : ""} +${b}` : ""}`; };
@@ -450,8 +476,15 @@ function levelKnown(i: number): boolean {
   return i === V!.level || [...known].some((q) => field.squares[q]!.level === i) || told.people.some((f) => levelAt(f.at) === i) || rooms.some((r) => field.rooms[r]!.level === i);
 }
 /** The line at the foot of the deck: where going to the square pointed at would leave them, else what just happened. */
-function words(): void { if (V) overText.textContent = [V.note, V.hint].filter(Boolean).join(" ") || (deep ? "Drag to move, right-drag to turn, the wheel to zoom" : ""); }
+function words(): void { if (V) overText.textContent = [V.note, V.hint].filter(Boolean).join(" ") || (deep ? "Drag to move, right-drag to turn, the wheel to zoom" : "Drag to move, the wheel to zoom"); }
 function panels(): void {
+  if (!V || !side || !status) return;
+  // The panel is written afresh at each order: a button the keyboard was on is still the one it is on.
+  const el = document.activeElement, at = el instanceof HTMLElement ? [side, bar].find((x) => x.contains(el)) : undefined, { gr, grPick } = at ? (el as HTMLElement).dataset : ({} as DOMStringMap);
+  written();
+  if (at && (gr || grPick)) at.querySelector<HTMLElement>(gr ? `button[data-gr="${CSS.escape(gr)}"]` : `[data-gr-pick="${CSS.escape(grPick!)}"]`)?.focus({ preventScroll: true });
+}
+function written(): void {
   if (!V || !side || !status) return;
   unpicked();
   const { g } = V, s = g.s, f = ordered(), levels = g.field.levels;
@@ -480,46 +513,47 @@ function panels(): void {
   const p = physNow(f), w = inHand(f), gun = f.kit.arms[f.hand], a = armourOf(f.kit.armour), locked = lockedWith(g, f), t = fighter(g, V.pick), contact = t && t.team === 1 ? s.known[0][t.id] : undefined;
   const doors = g.field.doors.filter((d) => !d.outer && !s.locked[d.id] && d.between.some((x) => x.includes(f.at)));
   const no = f.big ? null : "No Significant Action left", few = f.small || f.big ? null : "No actions left", cond = condition(f);
-  const acts: string[] = [], b = (label: string, data: string, why: string | null, title = "") => acts.push(actButton({ label: `${label}${KEY_OF[data] ? `<kbd>${KEY_OF[data]}</kbd>` : ""}`, data: `data-gr="${data}"`, why, ...(title ? { title } : {}) }, false, true));
+  const acts: string[] = [], b = (label: string, data: string, why: string | null, tip = "") => { const title = why === null && f.big && !f.small && MINOR.has(data.split("|")[0]!) ? `${tip ? `${tip.replace(/\.$/, "")}. ` : ""}It takes their Significant Action` : tip; acts.push(actButton({ label: `${label}${KEY_OF[data] ? `<kbd>${KEY_OF[data]}</kbd>` : ""}`, data: `data-gr="${data}"`, why, ...(title ? { title } : {}) }, false, true)); };
   let target = "";
   if (f.spinning) b("Steady themselves", "steady", few);
-  else if (f.grip) for (const [h, label, tip] of HOLDS) b(label, `grapple|${h}`, no, tip);
+  else if (f.grip) for (const [h, label, tip] of HOLDS) b(label, `grapple|${h}`, no ?? (h === "disarm" && inHand(fighter(g, f.grip)!).id === "unarmed" ? "Nothing in their hand" : h === "weapon" && !(w.oneHanded && w.damage && w.id !== "unarmed") ? "Nothing in hand to use this close" : h === "weapon" && w.magazine && !gun?.shots ? "It's empty" : null), tip);
   else {
     if (t && t.team === 1 && contact && !t.down) {
-      const d = metres(g.field, f.at, contact.at), close = beside(g.field, s, f.at, t.at) && contact.now, view = line(g.field, s, f.at, contact.at), cover = view && contact.now ? coverAt(g.field, s, f.at, t.at) : null;
-      target = `<h3>Target: ${esc(t.name)}<button type="button" class="small" data-gr="next" title="The next enemy in sight">Next<kbd>N</kbd></button></h3><p class="m">${contact.now ? `${g.field.squares[f.at]!.level === g.field.squares[t.at]!.level ? `${d.toFixed(0)} m off${view ? "" : ", out of this one's sight"}` : "On another deck"}${cover ? `, behind ${cover.what}` : ""}. ${inHand(t).id === "unarmed" ? "Nothing in hand" : `${esc(inHand(t).name)}`}${t.kit.armour ? `, ${esc(armourOf(t.kit.armour)!.name)}` : ""}${condition(t) ? `. ${condition(t)}` : ""}.` : `Last seen in round ${contact.round}, ${d.toFixed(0)} m off.`}</p>`;
+      const d = metres(g.field, f.at, contact.at), close = beside(g.field, s, f.at, t.at) && contact.now, view = line(g.field, s, f.at, contact.at), cover = view && contact.now ? coverAt(g.field, s, f.at, t.at) : null, front = view && contact.now && w.range && !w.traits.blast ? frontOf(g, f, t) : undefined;
+      target = `<h3>Target: ${esc(t.name)}<button type="button" class="small" data-gr="next" title="The next enemy in sight">Next<kbd>N</kbd></button></h3><p class="m">${contact.now ? `${g.field.squares[f.at]!.level === g.field.squares[t.at]!.level ? `${d.toFixed(0)} m off${view ? "" : ", out of this one's sight"}` : "On another deck"}${cover ? `, behind ${cover.what}` : ""}. ${front ? `${esc(front.name)} is in front, and takes any shot unless 10+ on 2D. ` : ""}${inHand(t).id === "unarmed" ? "Nothing in hand" : `${esc(inHand(t).name)}`}${t.kit.armour ? `, ${esc(armourOf(t.kit.armour)!.name)}` : ""}${condition(t) ? `. ${condition(t)}` : ""}.` : `Last seen in round ${contact.round}, ${d.toFixed(0)} m off.`}</p>`;
       if (w.range && w.damage) {
         const short = locked.length && !w.oneHanded ? "Too long for close combat" : locked.length && !locked.includes(t) ? "Locked in close combat" : !view ? "No line of sight" : null;
         const lots = ["single", ...(w.traits.auto ? ["burst", "auto"] : [])] as Mode[];
-        for (const m of lots) { const r = contact.now ? shotDMs(g, f, t, w, m) : null, empty = w.magazine && gun!.shots < roundsFor(w, m) ? "Not enough rounds" : null, say = m === "single" ? "Shoot" : m === "burst" ? "Burst" : "Full auto";
-          b(`${say}${r && typeof r !== "string" && !short ? ` ${odds(r.dms)}` : ""}`, `shoot|${m}`, no ?? short ?? empty ?? (typeof r === "string" ? r : null), r && typeof r !== "string" ? `${working(r.dms)} ${diceText(w.damage)}${m === "burst" ? ` +${w.traits.auto}` : ""} damage and the Effect.` : "Where they were last seen"); }
-        if (!short) b(`Aim${f.aim?.at === t.id ? ` (+${f.aim.n})` : ""}`, "aim", few ?? (contact.now ? null : "They can't be seen"), "DM+1 to the next shot at them, up to +6, as long as nothing else is done");
+        for (const m of lots) { const shot = contact.now ? shotDMs(g, f, t, w, m) : null, r = shot && typeof shot !== "string" ? { dms: [...shot.dms, ...spareDMs(g, f)] } : shot, empty = w.magazine && gun!.shots < roundsFor(w, m) ? "Not enough rounds" : null, say = m === "single" ? "Shoot" : m === "burst" ? "Burst" : "Full auto";
+          b(`${say}${r && typeof r !== "string" && !short ? ` ${odds(r.dms)}` : ""}`, `shoot|${m}`, no ?? short ?? empty ?? (typeof r === "string" ? r : null), r && typeof r !== "string" ? `${working(r.dms)} ${m === "auto" ? `${w.traits.auto} attacks, ${roundsFor(w, m)} rounds, shared among the enemies in sight within 6 metres of one another, but not those stunned; each ` : ""}${diceText(w.damage)}${m === "burst" ? ` +${w.traits.auto}` : ""} damage and the Effect.${m !== "single" && f.aim?.at === t.id ? " Aiming doesn't count for it." : ""}${w.traits.blast ? ` Everyone within ${w.traits.blast} metres of them is caught, ours too.` : ""}` : "Where they were last seen"); }
+        if (!short) b(`Aim${f.aim?.at === t.id ? ` (+${f.aim.n})` : ""}`, "aim", few ?? (!contact.now ? "They can't be seen" : f.aim?.at === t.id && f.aim.n >= 6 ? "As steady as it gets" : null), "DM+1 to the next shot at them, up to +6, as long as nothing else is done");
       }
-      if (close) { const x = blowWith(f), dm = blowDMs(g, f, x, t); b(`Strike ${odds(dm)}`, "strike", no, `${x.name}. ${working(dm)}`); b("Grapple", "grapple|hold", no, "Opposed Melee (unarmed): hold them, then choose what to do with it"); }
+      if (close) { const x = blowWith(f), dm = [...blowDMs(g, f, x, t), ...spareDMs(g, f)]; b(`Strike ${odds(dm)}`, "strike", no, `${x.name}. ${working(dm)}`); b("Grapple", "grapple|hold", no, "Opposed Melee (unarmed): hold them, then choose what to do with it"); }
     }
     if (gun && w.magazine) b(`Reload (${f.kit.spare[w.id] ?? 0} spare)`, "reload", few ?? (gun.shots >= w.magazine ? "It's full" : (f.kit.spare[w.id] ?? 0) ? null : `No more ${loadName(w.id)}s`));
-    for (const [id, n] of Object.entries(f.kit.grenades)) if (n) b(`${V.throwing === id ? "Throw it: click where" : weaponOf(id).name} (${n})`, `throw|${id}`, f.big && f.small ? null : "It takes a Significant and a Minor Action", "Everyone within 9 metres in sight of it");
-    for (const x of s.fighters) if (x.team === 1 && x.stunned && !x.down && s.known[0][x.id]?.now && beside(g.field, s, f.at, x.at)) b(`Take ${x.name} prisoner`, `bind|${x.id}`, no, "Stunned: disarmed and tied up, out of the fight");
-    for (const x of doors) b(s.open[x.id] ? "Shut the door" : "Open the door", `door|${x.id}`, few);
-    const aid = f.kit.medikit ? s.fighters.filter((x) => x.team === 0 && x.fresh && !x.aided && x.down !== "dead" && s.round - x.fresh.round <= 10 && (x === f || x.at === f.at || beside(g.field, s, f.at, x.at))) : [];
-    for (const x of aid) b(`First aid for ${x === f ? "themselves" : x.name}`, `aid|${x.id}`, no, "Medic with EDU: the Effect in points, within a minute of the wound, once");
-    for (const [st, label] of [["standing", "Stand"], ["crouched", "Crouch"], ["prone", "Lie down"]] as const) if (st !== f.stance) b(label, `stance|${st}`, few);
+    for (const [id, n] of Object.entries(f.kit.grenades)) if (n) b(`${V.throwing === id ? "Throw it: click where" : weaponOf(id).name} (${n})`, `throw|${id}`, locked.length ? "Locked in close combat" : f.big && f.small ? null : "It takes a Significant and a Minor Action", "Everyone within 9 metres in sight of it");
+    for (const x of s.fighters) if (x.team === 1 && x.stunned && !x.down && s.known[0][x.id]?.now && beside(g.field, s, f.at, x.at)) b(`Take ${esc(x.name)} prisoner`, `bind|${x.id}`, no, "Stunned: disarmed and tied up, out of the fight");
+    for (const x of doors) { const side1 = doors.length > 1 ? doorSide(g.field, x, f.at) : ""; b(`${s.open[x.id] ? "Shut" : "Open"} the door${side1 ? `, ${side1}` : ""}`, `door|${x.id}`, few, side1 ? "As the deck is drawn from above" : ""); }
+    const aid = f.kit.medikit ? s.fighters.filter((x) => x.team === 0 && x.fresh && !x.aided && x.down !== "dead" && x.down !== "gone" && s.round - x.fresh.round <= 10 && (x === f || x.at === f.at || beside(g.field, s, f.at, x.at))) : [];
+    for (const x of aid) b(`First aid for ${x === f ? "themselves" : esc(x.name)} ${odds(firstAidDMs(g, f))}`, `aid|${x.id}`, no, "Medic with EDU: the Effect in points, within a minute of the wound, once");
+    for (const [st, label] of [["standing", "Stand"], ["crouched", "Crouch"], ["prone", "Lie down"]] as const) if (st !== f.stance && !inAir(g.field, f.at)) b(label, `stance|${st}`, few);
     if (f.kit.drugs) b("Take combat drugs", "drug", few ?? (f.dosed !== undefined ? "They have already" : null), "In three rounds, for ten minutes: DM+4 to Initiative, a Reaction each round for nothing and 2 off all damage. Then they are fatigued");
-    b("Hide", "hide", few ?? (f.hidden ? "They are" : !coverNear(g.field, f.at) ? "Nothing to hide behind" : null), "Out of sight behind cover, as long as they don't attack or move");
+    b("Hide", "hide", few ?? (locked.length ? "Locked in close combat" : f.hidden ? "They are" : !coverNear(g.field, f.at) ? "Nothing to hide behind" : null), "Out of sight behind cover, as long as they don't attack or move");
     b("Look for anyone hiding", "spot", few, "Recon against their Stealth");
-    b("Give orders", "lead", no, "Leadership: its Effect in DM+1s for the others' attacks, or DM-1s against us if it goes badly");
+    b(`Give orders${s.orders[0] ? ` (${s.orders[0]} left)` : ""}`, "lead", no, `${Math.round(chance(totalDM(leadDMs(g, f)), 9) * 100)}% to do some good. Leadership: its Effect in DM+1s for the others' attacks, or DM-1s against us if it goes badly`);
     const begun = !f.big || f.small < 1 || f.stride > 0 ? "They've begun their turn" : f.waited ? "The round is ending" : null;
-    b("Wait", "wait|", begun, "Act later in the round, after everyone else"); b("Cover", "wait|watch", begun ?? (w.range ? null : "No gun in hand"), "Fire at the first enemy to come into sight this round");
+    b("Wait", "wait|", begun, "Act later in the round, after everyone else"); b("Cover", "wait|watch", begun ?? (!w.range ? "No gun in hand" : w.magazine && !gun?.shots ? "It's empty" : null), "Fire at the first enemy to come into sight this round");
   }
-  if (s.exits[0] !== null && (f.at === s.exits[0] || beside(g.field, s, f.at, s.exits[0]))) b(g.field.squares.some((q) => isShip(g.field, q.i)) ? "Back aboard our ship" : g.field.rooms.some((r) => r.kind === "bridge") ? "Leave the ship" : "Leave by the way in", "away", few, "Out by the way we came in, and out of the fight");
-    if (f.kit.belt) { const up = !inAir(g.field, f.at), to = overOrUnder(g, f, up); if (g.field.sky) b(up ? "Up on the grav belt" : "Come down", up ? "rise" : "set", few ?? (typeof to === "string" ? to : null), up ? "Fifteen metres up: 55 metres to a Minor Action, over anything; nothing on the ground is cover from there, and there is none there. The faster either flies, the harder both are to hit" : "Down on the ground under them"); }
+  const free = !f.grip && !f.spinning;
+  if (free && s.exits[0] !== null && (f.at === s.exits[0] || beside(g.field, s, f.at, s.exits[0]))) b(g.field.squares.some((q) => isShip(g.field, q.i)) ? "Back aboard our ship" : g.field.rooms.some((r) => r.kind === "bridge") ? "Leave the ship" : "Leave by the way in", "away", few, "Out by the way we came in, and out of the fight");
+  if (free && f.kit.belt) { const up = !inAir(g.field, f.at), to = overOrUnder(g, f, up); if (g.field.sky) b(up ? "Up on the grav belt" : "Come down", up ? "rise" : "set", few ?? (typeof to === "string" ? to : null), up ? "Fifteen metres up: 55 metres to a Minor Action, over anything; nothing on the ground is cover from there, and there is none there. The faster either flies, the harder both are to hit" : "Down on the ground under them"); }
   b("End turn", "done", null);
   writeLive(side, `${head}<p class="world"><b>${badge(f)} ${esc(f.name)}</b> <span class="m">Round ${s.round}</span></p>
     ${s.calm ? `<p class="note">The others haven't noticed. ${s.calm.radio ? "Whoever has can tell them all by radio" : "Whoever has can shout to those within thirty metres"}, given a turn; held in a grapple they can't. ${w.range && !hushed(gun) ? "A shot from this gun would tell everyone." : "Keep it quiet: only those close by would hear."}</p>` : ""}
     <p class="ground-left">${f.big ? `<b>1 Significant Action</b> and ${plural(f.small, "Minor Action")}` : `<b>${plural(f.small, "Minor Action")}</b>`}${f.stride >= 1.5 ? `, ${f.stride.toFixed(1)} m left to walk` : ""}</p>
     <dl><dt>STR, DEX, END</dt><dd>${(["STR", "DEX", "END"] as const).map((k) => statText(f, k, p[k] < f.chars[k] ? ` of ${f.chars[k]}` : "")).join(", ")}</dd><dt>Armour</dt><dd>${a ? `${esc(a.name)} (+${a.protection})` : "None"}</dd>
       ${cond ? `<dt>Now</dt><dd>${cond}</dd>` : ""}${f.tired ? `<dt>Reactions</dt><dd>DM${signed(-f.tired)} this turn</dd>` : ""}</dl>
-    <label class="row">In hand <select data-gr-pick="arm">${f.kit.arms.map((c, i) => { const x = weaponOf(c.weapon); return `<option value="${i}"${i === f.hand ? " selected" : ""}>${esc(x.name)}${x.magazine ? `, ${c.shots} of ${x.magazine}` : ""}</option>`; }).join("")}<option value="-1"${f.hand < 0 ? " selected" : ""}>Bare hands</option></select></label>
+    <label class="row" title="Something else in hand takes a Minor Action, or the Significant one if that is all they have left. Bare hands take none.">In hand <select data-gr-pick="arm">${f.kit.arms.map((c, i) => { const x = weaponOf(c.weapon); return `<option value="${i}"${i === f.hand ? " selected" : ""}>${esc(x.name)}${x.magazine ? `, ${c.shots} of ${x.magazine}` : ""}</option>`; }).join("")}<option value="-1"${f.hand < 0 ? " selected" : ""}>Bare hands</option></select></label>
     <label class="row">Shot at <select data-gr-pick="nerve">${NERVES.map(([v, l]) => `<option value="${v}"${v === f.nerve ? " selected" : ""}>${l}</option>`).join("")}</select></label>
     ${target}<div class="act-grid">${acts.join("")}</div>${ours}${foot}`);
 }
@@ -564,20 +598,27 @@ function icon(what: Tile, floor: string): string {
 }
 /** The key's width on the screen, px: the deck is fitted beside it. */
 const KEY_WIDTH = 226;
+/** What it takes off the deck: nothing in a window too narrow to spare it. */
+const keyWide = (): number => (keyOpen && canvas.clientWidth >= 520 ? KEY_WIDTH : 0);
 /** What everything on the deck means, in its own colours. */
 function keyHtml(): string {
   const disc = (fill: string, text: string, more = "") => `<i class="disc" style="background:${fill};${more}">${text}</i>`, sq = (fill: string) => `<i class="sq" style="background:${fill}"></i>`, door = (fill: string) => `<i class="door" style="background:${fill}"></i>`;
   const scan = V!.g.s.scan, stands = new Set(V!.g.field.squares.flatMap((q) => (q.thing ? [tileOf(q.thing)] : [])));
   const rows: [string, string][] = [[disc(C.ours, "1"), "Ours, by number"], [disc(C.ours, "1", `box-shadow:0 0 0 2px #02060c, 0 0 0 4px ${C.turn}`), "Whose turn it is"], [disc(C.theirs, "P2"), "An enemy in sight"], [disc(C.theirs, "P2", `box-shadow:0 0 0 2px #02060c, 0 0 0 4px ${C.target}`), "The target"],
     ...(scan && (scan.cameras || scan.open || scan.minds === "each") ? [[icon("blip", C.dark), scan.cameras ? "Somebody on our cameras" : "Somebody the ship's sensors show"]] as [string, string][] : []), ...(scan?.minds === "rooms" ? [[icon("busy", C.dark), "Somebody in there, by the ship's sensors"]] as [string, string][] : []),
-    [disc("transparent", "?", `border:1px dashed ${C.theirs};color:${C.theirs}`), "Where one was last seen"], [disc(C.ours, "×", "opacity:0.4"), "Out of the fight"],
+    [disc("transparent", "?", `border:1px dashed ${C.theirs};color:${C.theirs}`), "Where one was last seen"], [disc("#a5807a", "P2"), "Stunned: can be taken prisoner"], [disc(C.ours, "×", "opacity:0.4"), "Out of the fight"],
     ...(deep ? [] : [[sq(C.lit), "In our sight now"], [sq(C.dark), "Known, out of our sight"]] as [string, string][]), [icon("step", C.lit), "One action's walk"], [icon("far", C.lit), "All their actions' walk"], [icon("goal", C.dark), "The objective"], [icon("noise", C.dark), "Shooting heard there"],
     // What can be seen for itself in 3D needs no key there.
     ...(deep ? [] : [[icon("tall", C.dark), "Tall things: block way and view"], [icon("low", C.dark), "Low things: cover, block the way"], [icon("furniture", C.dark), "Furniture: cover, slow going"], [icon("smoke", C.lit), "Smoke"], [icon("gas", C.lit), "Gas"]] as [string, string][]),
     ...(!deep && stands.has("rock") ? [[icon("rock", C.lit), "Rock: cover, blocks the way"], [icon("crag", C.lit), "Crag: blocks way and view"]] as [string, string][] : []), ...(!deep && stands.has("hull") ? [[icon("hull", C.lit), "Our ship"]] as [string, string][] : []),
     ...(!deep && V!.g.field.sky ? [[disc(C.ours, "1", "box-shadow:0 5px 0 -1px rgba(0, 0, 0, 0.6), 0 0 0 1px #fff"), "In the air"]] as [string, string][] : []),
-    [door(C.door), "Door"], [door(C.iris), "Iris valve"], [door(C.locked), "Locked"], ...(deep ? [] : [[`<i class="door open" style="border-color:${C.door}"></i>`, "Open"]] as [string, string][]), [`<i class="lift" style="color:${C.iris}">▲▼</i>`, "Lift or ladder"], [`<i><kbd>N</kbd></i>`, "Next target. The other keys are on their buttons"]];
+    [door(C.door), "Door"], [door(C.iris), "Iris valve"], [`<i style="color:${C.locked}">╫</i>`, "Locked"], ...(deep ? [] : [[`<i class="door open" style="border-color:${C.door}"></i>`, "Open"]] as [string, string][]), [`<i class="lift" style="color:${C.iris}">▲▼</i>`, "Lift or ladder"], [`<i><kbd>N</kbd></i>`, "Next target. The other keys are on their buttons"]];
   return rows.map(([a, b]) => `<li>${a}<span>${b}</span></li>`).join("");
+}
+/** Which side of somebody a door is, on the plan. */
+function doorSide(f: Field, d: Field["doors"][number], at: number): string {
+  const p = d.between.find((x) => x.includes(at))!, a = f.squares[at]!, b = f.squares[p[0] === at ? p[1]! : p[0]!];
+  return !b ? "" : b.x < a.x ? "left" : b.x > a.x ? "right" : b.y < a.y ? "top" : "bottom";
 }
 /** Our ship, standing on their field. */
 const isShip = (f: Field, i: number): boolean => f.squares[i]!.thing?.what === "the ship";
@@ -598,17 +639,19 @@ function nameRoom(ctx: CanvasRenderingContext2D, f: Field, called: string, squar
 }
 const roomName = (n: string): string => { const x = n.replace(/^(the|an?) /, ""); return x[0]!.toUpperCase() + x.slice(1); };
 
+/** The most a square is drawn across before zooming in, px: a deck of a few squares isn't blown up to fill the page. */
+const BIGGEST = 60;
 interface Shape { x: number; y: number; k: number }
 /** Where the level sits on the canvas: its corner and a square's size. */
 function shape(f: Field, level: number): Shape {
-  const W = canvas.clientWidth - (keyOpen ? KEY_WIDTH : 0), H = canvas.clientHeight, m = f.squares.filter((s) => s.level === level);
+  const W = canvas.clientWidth - keyWide(), H = canvas.clientHeight, m = f.squares.filter((s) => s.level === level);
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
   for (const s of m) { x0 = Math.min(x0, s.x); x1 = Math.max(x1, s.x + 1); y0 = Math.min(y0, s.y); y1 = Math.max(y1, s.y + 1); }
-  const k = Math.min((W - 40) / (x1 - x0), (H - 62) / (y1 - y0)) * V!.zoom;
+  const k = Math.max(3, Math.min((W - 40) / (x1 - x0), (H - 62) / (y1 - y0), BIGGEST)) * V!.zoom;
   return { k, x: W / 2 - ((x0 + x1) / 2) * k + V!.dx, y: H / 2 + 13 - ((y0 + y1) / 2) * k + V!.dy };
 }
 /** What a disc says: our people by their number in the list, the enemy by initial and number ("P2"). */
-const badge = (f: Fighter): string => (f.team === 0 ? String(V!.g.s.fighters.indexOf(f) + 1) : f.name.split(/\s+/).map((x) => x[0] ?? "").join("").slice(0, 3).toUpperCase());
+const badge = (f: Fighter): string => (f.team === 0 ? String(V!.g.s.fighters.indexOf(f) + 1) : `${f.name.split(/\s+/).filter((x) => !/^\d+$/.test(x)).map((x) => x[0] ?? "").join("").slice(0, 2).toUpperCase()}${/\d+$/.exec(f.name)?.[0] ?? ""}`);
 
 /** The colour one of ours wears over their armour in the 3D view. */
 const bandOf = (f: Fighter): string | undefined => (f.team === 0 && f.kit.armour ? BANDS[V!.g.s.fighters.indexOf(f) % BANDS.length] : undefined);
@@ -627,12 +670,12 @@ const dozing = (t: Fighter): string | undefined => { const { s } = V!.g, q = s.q
 /** Everybody to draw, the fallen first so the rest are over them. */
 function marks(lit: ReadonlySet<number>): Mark[] {
   const { s } = V!.g, over = s.over !== undefined, out: Mark[] = [], turn = ordered(), told = new Set(shown(V!.g).people);
-  for (const t of s.fighters) if (t.down && t.down !== "gone" && (t.team === 0 || s.known[0][t.id] || over)) out.push({ f: t, at: t.at, fill: t.team === 0 ? C.ours : C.theirs, text: "\u00d7", gone: true });
+  for (const t of s.fighters) if (t.down && t.down !== "gone" && (t.team === 0 || s.known[0][t.id] || over)) out.push({ f: t, at: t.team === 0 || over ? t.at : s.known[0][t.id]!.at, fill: t.team === 0 ? C.ours : C.theirs, text: "\u00d7", gone: true });
   for (const t of s.fighters) {
     if (t.down) continue;
     const c = s.known[0][t.id], ring = t.id === s.now && t.team === 0 ? C.turn : t.id === V!.pick ? C.target : undefined, how = { f: t, text: badge(t), small: t.stance !== "standing", ...(ring ? { ring } : {}) };
     if (t.team === 0) out.push({ ...how, at: t.at, fill: t.stunned ? "#7a93a5" : C.ours, name: t.name.split(/\s+/)[0]!, ...(bandOf(t) ? { band: bandOf(t)! } : {}) });
-    else if (c?.now || over) { const d = c?.now && turn ? hitDMs(turn, t) : null; out.push({ ...how, at: t.at, fill: t.stunned ? "#a5807a" : C.theirs, ...(d ? { odds: odds(d) } : {}), ...(!over && dozing(t) ? { name: dozing(t)! } : {}) }); }
+    else if (c?.now || over) { const d = c?.now && turn ? hitDMs(turn, t) : null; out.push({ ...how, at: t.at, fill: t.stunned ? "#a5807a" : C.theirs, ...(d ? { odds: odds(d) } : {}), ...(!over && (t.stunned || dozing(t)) ? { name: t.stunned ? "Stunned" : dozing(t)! } : {}) }); }
     else if (told.has(t)) out.push({ ...how, at: t.at, fill: C.theirs, text: "", hollow: true, blip: true, ...(s.scan!.minds === "each" && dozing(t) === "Asleep" ? { name: "Asleep" } : {}) });
     else if (c && !lit.has(c.at)) out.push({ ...how, at: c.at, fill: C.theirs, text: "?", hollow: true });
   }
@@ -658,7 +701,7 @@ function floor(ctx: CanvasRenderingContext2D, q: Shape, lit: ReadonlySet<number>
   for (const x of V!.scars) if (x.level === level && x.at <= now && !(deep && x.wall)) drawScar(ctx, x, X, Y, k, field);
   // What they are after.
   if (s.fetch?.by && s.exits[0] !== null) { const o = field.squares[s.exits[0]]!; if (o.level === level) for (const c of here) if (Math.hypot(c.x - o.x, c.y - o.y) < 2) tile(ctx, "goal", X(c.x), Y(c.y), k); }
-  if (s.goal) for (const c of here) if (c.room === s.goal.room) tile(ctx, "goal", X(c.x), Y(c.y), k);
+  if (s.goal) for (const c of here) if (c.room === s.goal.room && byFetch(g, c.i)) tile(ctx, "goal", X(c.x), Y(c.y), k);
   // The rooms the ship's sensors have somebody in.
   if (s.over === undefined) for (const r of shown(g).rooms) over(r, "busy", (c) => !c.thing && (c.x + 2 * c.y) % 4 === 0);
   // Shots heard: the room they came from.
@@ -682,9 +725,9 @@ function names(ctx: CanvasRenderingContext2D, q: Shape): void {
 function draw(): void {
   if (!V || !root.isConnected) return;
   const { g, known } = V, { field, s } = g, level = V.level, lit = inSight(), t = three();
-  chart(lit);
+  chart(lit); doorsSeen(lit);
   plan();
-  if (t) { const now = performance.now(); t.show({ key: g, field, s, level, lit, known: V.known, people: marks(lit), eye: V.eye ?? (s.quiet ? s.fighters.find((f) => f.team === 0)?.id ?? null : null), trace: V.trace, pits: V.scars.filter((x) => x.wall && x.level === level && x.at <= now), paint: (c, q) => { floor(c, q, lit); names(c, q); } }); return; }
+  if (t) { const now = performance.now(); t.show({ key: g, field, s, open: V.ajar, level, lit, known: V.known, people: marks(lit), eye: V.eye ?? (s.quiet ? s.fighters.find((f) => f.team === 0)?.id ?? null : null), trace: V.trace, pits: V.scars.filter((x) => x.wall && x.level === level && x.at <= now), paint: (c, q) => { floor(c, q, lit); names(c, q); } }); t.aimed(grenadeOver()); return; }
   if (!canvas.clientWidth) return;
   const dpr = devicePixelRatio, w = Math.round(canvas.clientWidth * dpr), h = Math.round(canvas.clientHeight * dpr);
   if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
@@ -698,16 +741,21 @@ function draw(): void {
     tile(ctx, tileOf(c.thing), X(c.x), Y(c.y), k);
     ctx.globalAlpha = 1;
   }
-  for (const c of s.clouds) { const o = field.squares[c.at]!, r = c.radius / 1.5; for (const x of here) if (x.level === o.level && Math.hypot(x.x - o.x, x.y - o.y) <= r) tile(ctx, c.kind === "smoke" ? "smoke" : "gas", X(x.x), Y(x.y), k); }
+  for (const c of s.clouds) for (const x of here) if (inCloud(g, c, x.i)) tile(ctx, c.kind === "smoke" ? "smoke" : "gas", X(x.x), Y(x.y), k);
+  // Where a grenade in hand would reach, thrown at the square pointed at.
+  ctx.fillStyle = "rgba(255, 140, 60, 0.32)";
+  for (const i of grenadeOver()) { const x = field.squares[i]!; ctx.fillRect(X(x.x), Y(x.y), k, k); }
   // Walls, and doors, drawn over the walls they meet.
   const stroke = (x0: number, y0: number, x1: number, y1: number) => { ctx.beginPath(); ctx.moveTo(X(x0), Y(y0)); ctx.lineTo(X(x1), Y(y1)); ctx.stroke(); };
   ctx.lineCap = "round";
   for (const { x0, y0, x1, y1, what: e, a, b } of edgesOn(field, level)) {
     if (!known.has(a) && !known.has(b)) continue;
     if (e === WALL) { ctx.strokeStyle = "#8fb4cc"; ctx.lineWidth = Math.max(1.5, k * 0.09); stroke(x0, y0, x1, y1); continue; }
-    const d = field.doors[e]!, open = !!s.open[e];
+    const d = field.doors[e]!, open = !!V.ajar[e];
     ctx.strokeStyle = s.locked[e] ? C.locked : d.iris ? C.iris : C.door; ctx.lineWidth = Math.max(2.5, k * 0.17);
     if (open) { stroke(x0, y0, x0 + (x1 - x0) * 0.14, y0 + (y1 - y0) * 0.14); stroke(x1 - (x1 - x0) * 0.14, y1 - (y1 - y0) * 0.14, x1, y1); } else stroke(x0 + (x1 - x0) * 0.08, y0 + (y1 - y0) * 0.08, x1 - (x1 - x0) * 0.08, y1 - (y1 - y0) * 0.08);
+    // Barred across, for whoever can't tell its colour.
+    if (s.locked[e]) { const mx = (x0 + x1) / 2, my = (y0 + y1) / 2, ax = (y1 - y0) * 0.22, ay = (x1 - x0) * 0.22; for (const o of [-0.13, 0.13]) stroke(mx - ax + (x1 - x0) * o, my - ay + (y1 - y0) * o, mx + ax + (x1 - x0) * o, my + ay + (y1 - y0) * o); }
   }
   names(ctx, q);
   for (const o of marks(lit)) {
@@ -719,21 +767,34 @@ function draw(): void {
     ctx.beginPath(); ctx.arc(x, y, r, 0, 7);
     if (o.blip) { /* drawn */ } else if (o.hollow) { ctx.setLineDash([3, 3]); ctx.strokeStyle = o.fill; ctx.lineWidth = 1.5; ctx.stroke(); ctx.setLineDash([]); } else { ctx.globalAlpha = o.gone ? 0.35 : 1; ctx.fillStyle = o.fill; ctx.fill(); ctx.globalAlpha = 1; }
     if (o.ring) { ctx.strokeStyle = o.ring; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, r + 3, 0, 7); ctx.stroke(); }
-    ctx.fillStyle = o.hollow ? o.fill : "#02060c"; ctx.font = `700 ${Math.max(7, r * 0.95)}px Segoe UI, sans-serif`; ctx.fillText(o.text, x, y + 0.5);
-    if (o.name && o.f.team === 1) { ctx.font = "600 11px Segoe UI, sans-serif"; ctx.lineWidth = 3; ctx.strokeStyle = "rgba(2, 6, 12, 0.9)"; ctx.fillStyle = "#cfe6f5"; ctx.strokeText(o.name, x, y + r + 8); ctx.fillText(o.name, x, y + r + 8); }
+    ctx.fillStyle = o.hollow ? o.fill : "#02060c"; ctx.font = `700 ${Math.max(7, r * (o.text.length > 2 ? 0.75 : 0.95))}px Segoe UI, sans-serif`; ctx.fillText(o.text, x, y + 0.5);
+    const said = o.f.team === 1 ? o.name : o.f.stunned && !o.gone ? "Stunned" : undefined;
+    if (said) { ctx.font = "600 11px Segoe UI, sans-serif"; ctx.lineWidth = 3; ctx.strokeStyle = "rgba(2, 6, 12, 0.9)"; ctx.fillStyle = "#cfe6f5"; ctx.strokeText(said, x, y + r + 8); ctx.fillText(said, x, y + r + 8); }
     if (o.odds) { ctx.font = "700 11px Segoe UI, sans-serif"; ctx.lineWidth = 3; ctx.strokeStyle = "rgba(2, 6, 12, 0.9)"; ctx.fillStyle = "#ffe2a8"; ctx.strokeText(o.odds, x, y - r - 8); ctx.fillText(o.odds, x, y - r - 8); }
   }
   if (V.trace) drawTrace(ctx, V.trace, k, (i) => { const c = field.squares[i]!; return levelAt(i) === level ? [X(c.x + 0.5), Y(c.y + 0.5 - lifted(field, i))] : null; });
 }
 
+/** The squares we know that a grenade in hand would reach, thrown at the square pointed at. */
+function grenadeOver(): number[] {
+  if (!V?.throwing || V.hover < 0 || !ordered()) return [];
+  const { g, hover, known } = V, w = weaponOf(V.throwing);
+  return g.field.squares.filter((x) => known.has(x.i) && inBlast(g, hover, x.i, w)).map((x) => x.i);
+}
 /** The pointer over another square. */
 function hovering(i: number): void {
   if (!V || i === V.hover) return;
   V.hover = i;
-  const t = three();
-  if (t) { plan(); t.trace(V.trace); } else draw();
-  words();
+  // Once a frame, however many squares it has crossed: a big place takes a while to look over.
+  asked ||= requestAnimationFrame(() => {
+    asked = 0;
+    if (!V) return;
+    const t = three();
+    if (t) { plan(); t.trace(V.trace); t.aimed(grenadeOver()); } else draw();
+    words();
+  });
 }
+let asked = 0;
 /** The square of the ground somebody is marked on, by what ours have seen; none where the ship's sensors show them somewhere else now. */
 function markedAt(x: Fighter): number | undefined {
   const { g } = V!, c = g.s.known[0][x.id], at = x.team === 0 ? x.at : c && (c.now || !shown(g).people.includes(x)) ? c.at : undefined;
@@ -744,7 +805,12 @@ function markedAt(x: Fighter): number | undefined {
 function plan(): void {
   const v = V!, f = ordered(), { field, s } = v.g, i = v.hover, q = i >= 0 ? field.squares[i] : undefined;
   v.trace = null; v.hint = "";
-  if (!f || !q || s.quiet || v.throwing || f.grip || f.spinning || i === under(field, f.at) || (q.thing?.solid && !inAir(field, f.at)) || s.fighters.some((x) => !x.down && markedAt(x) === i)) return;
+  if (f && q && v.throwing && !s.quiet) {
+    const w = weaponOf(v.throwing), far = metres(field, f.at, i) > w.range * 4, caught = s.fighters.filter((x) => !x.down && (x.team === 0 || s.known[0][x.id]?.now) && inBlast(v.g, i, x.at, w)), of = (t: 0 | 1) => caught.filter((x) => x.team === t).map(badge).join(", ");
+    v.hint = !line(field, s, f.at, i) ? "No line of sight there." : far ? "Too far to throw." : `${odds([...throwDMs(v.g, f, w, i), ...spareDMs(v.g, f)])} to land it there.${of(1) ? ` In reach of it: ${of(1)}.` : ""}${of(0) ? ` Ours in reach of it: ${of(0)}!` : ""}`;
+    return;
+  }
+  if (!f || !q || s.quiet || f.grip || f.spinning || i === under(field, f.at) || (q.thing?.solid && !inAir(field, f.at)) || s.fighters.some((x) => !x.down && markedAt(x) === i)) return;
   if (v.dark.has(i)) { v.hint = UNSEEN; return; }
   const p = stroll(v.g, f, inAir(field, f.at) ? above(field, i) : i, v.dark);
   if (p.way.length < 2 || (inAir(field, f.at) && above(field, i) < 0)) { v.hint = "No way there."; return; }
@@ -770,6 +836,7 @@ function clicked(i: number): void {
   if (!V || i < 0) return;
   const f = ordered(), { s } = V.g;
   if (s.quiet && s.over === undefined) { sneak(i); return; }
+  if (f && tooSoon()) return;
   if (V.throwing && f) { const id = V.throwing; V.throwing = null; order({ do: "grenade", id, to: i }); after(); return; }
   const foe = s.fighters.find((x) => x.team === 1 && !x.down && markedAt(x) === i);
   if (foe) { V.pick = foe.id; V.note = ""; panels(); draw(); return; }

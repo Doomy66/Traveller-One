@@ -9,7 +9,6 @@ import type { CombatState } from "../shared/combat/engine";
 import type { CrewMember } from "../shared/crew";
 import { aboardNow, fightOnFoot, fitNow, footLost, footNow, footOver, footUnderWay, type Aboard } from "../shared/ground/boarding";
 import { armouryTons, issue } from "../shared/ground/locker";
-import { armourOf, weaponOf } from "../shared/ground/kit";
 import { FOES, STRENGTHS } from "../shared/ground/practice";
 import { scanOffer } from "../shared/ground/shipscan";
 import { sensorsHit } from "../shared/combat/ships";
@@ -17,7 +16,7 @@ import { fightingWorth } from "../shared/ground/people";
 import { S } from "./session";
 import { content, current, show } from "./shell";
 import { beginGround, dropGround, groundIs, groundSide, mountGround } from "./groundview";
-import { goersHtml, groundHelp } from "./groundsetup";
+import { goersHtml, groundHelp, kitText } from "./groundsetup";
 import { actButton, sidePanel } from "./html";
 
 /** The boarding we are choosing people for (the fight's seed and the ship), who goes, by name, and anything that went wrong. */
@@ -77,7 +76,7 @@ function choose(c: CombatState, a: Aboard): void {
   strip.innerHTML = `<p class="m">The fight between the ships waits. Whatever happens to them here is real: wounds, and deaths.</p>`;
   const draw = () => {
     const pick = choosing!, going = people.filter((m) => pick.going.has(m.name)), had = issue(S.game!.ship.locker, all, SHIP.tl, armouryTons(), going, false, true).of;
-    const carrying = (m: CrewMember) => { const k = had.get(m)?.kit; return k ? [...k.arms.map((x) => weaponOf(x.weapon).name), armourOf(k.armour)?.name ?? "no armour"].join(", ") : ""; };
+    const carrying = (m: CrewMember) => kitText(had.get(m)?.kit);
     const f = FOES[a.kind];
     sheet.innerHTML = `<h3 class="top">${esc(titleOf(a))}</h3>
       <p>${esc(aimOf(a))}</p>${a.note ? `<p class="note">${esc(a.note)}</p>` : ""}

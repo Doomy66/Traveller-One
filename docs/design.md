@@ -804,7 +804,7 @@ At an asteroid belt, Sensors has a Belt tab (prospectview.ts, prospect.ts), ther
 
 More immediate issues.
 
-- Nothing at present.
+- Ruins found outside missions, with animals or robots living in them (2026-12-27, the user's). The ruins themselves, a landing near them and the fight on foot are built (Explore a ruin, ground/siteraid.ts), with looters only. Animals are in Core from p84. How they are found is open: see also Opportunities 3 below.
 
 ## Roadmap
 

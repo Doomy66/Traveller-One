@@ -554,7 +554,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         law).</li>
         <li><b>Ship's log:</b> every entry, newest first, every check with its dice, and the salaries and upkeep paid; the newest 500 are kept with the game and older ones archived, to page back through or search.</li>
         <li><b>Kit:</b> what each of the crew goes out with on foot, and the ship's locker. Every ship starts with
-        what her licence calls for (a softsuit each, rescue bubbles, tools, survival kits, medikits) and other kit worth a thousandth of her price: blades, pistols, shotguns, stunners for those with no gun skill (from TL8), cloth armour and vacc suits.
+        what her licence calls for (a softsuit each, rescue bubbles, tools, survival kits, medikits) and other kit worth a thousandth of her price: blades, pistols, shotguns, in a new game stunners for those with no gun skill (from TL8), cloth armour and vacc suits.
         Kit is bought by the ship, for the locker, or by one of the crew with their own cash: theirs is theirs to keep, goes with them if they leave, and goes into the locker if they die.
         <b>Buying for</b> sets which, and <b>Buy for the ship again</b> goes back to the locker. The shop shows the skill each thing is used with, and the buyer's level in it, or that of whoever you have picked when the ship is buying, with their stat DM (what battle dress adds counted in). The crew's own Skill figures are the same, for the weapon in their hand; point at one for the two together.
         <b>Assigned</b> is how many of those aboard the crew are to go out with: point at the number for who has them.
@@ -569,7 +569,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         a black market contact sells what is banned at double. A suppressor (TL8, Cr250) fits any slug thrower that isn't automatic. A corsair base has no such law. What the ship sells fetches half its price. A suit
         needs the Vacc Suit skill, and carrying more than STR and END in kilograms, and any Athletics (strength or endurance), is DM−2 to everything bodily (Settings can double that or ignore it, for both sides); worn armour counts a quarter. Battle dress weighs its wearer nothing, adds 4 to their STR and DEX (6 to STR at TL14) for everything but taking wounds, and gives whatever they fire a scope. It is only shared out to those with the Vacc Suit skill it needs. You can give it to anybody, at a DM to everything they do, shown by the red weight.
         A grav belt (TL12) flies out of doors, with the Flyer (grav) skill: 55 metres to a Minor Action, over anything. Rocks and crates are no cover from somebody up there,
-        and there is none up there either. The faster either flies, the harder both are to hit. It is
+        and there is none up there either. The faster either flies, the harder both are to hit. The kit on this page is
         what they fight with in a boarding fought out on foot, and in practice (Sensors, Combat training, On foot).</li>
       </ul>`,
   },
@@ -701,10 +701,10 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         fight. Nothing that happens in it counts. <b>On foot</b> fights it out on a ship's deck, or in one of nineteen other places
         (laboratories, a mall, homes, offices, a secret base, an estate, a compound, ruins, a space station, and highports and downports of each class), seen from above: pick the
         place, what you are after, who the enemy are and who of ours goes. Click a square to walk there or an enemy to
-        aim at them, and use the buttons for the rest. You see only what your people can see, and the plan fills in as they see it: click a door, or the first square past it, to look beyond. Your own ship is all known from the start. <b>Key</b> says what the symbols are.
+        make them the target, and use the buttons for the rest. You see only what your people can see, and the plan fills in as they see it: click a door, or the first square past it, to look beyond. Your own ship is all known from the start. <b>Key</b> says what the symbols are.
         <b>3D view</b> shows the same fight in 3D, with everybody as themselves: drag to move over the deck, right-drag (or Shift and drag) to turn, and the wheel zooms. <b>Wall height</b> lowers the walls to see over them, or raises them. <b>From above</b> goes back, and it opens next time as you left it.
-        Point at a square to see the way there, how many actions it takes and what cover it gives; each enemy in sight has the chance of hitting them beside their name. <b>Close-ups</b> brings the camera in on shots that tell.
-        Everybody acts in Initiative order, ours and theirs alike: <b>Turn order</b> lists ours and any enemy in sight that way, those who have been this round dimmed. A stunned enemy can be taken
+        Point at a square to see the way there, how many actions it takes and what cover it gives; each enemy in sight has the chance of hitting them by their mark. With a grenade picked to throw, the squares it would reach are shown, and Esc puts it away. <b>Close-ups</b> brings the camera in on shots that tell.
+        Everybody acts in Initiative order, ours and theirs alike: <b>Turn order</b> lists ours and any enemy in sight that way, those who have been this round dimmed, and marks who of ours has a heavy weapon (a gun), a medikit (a cross) or a grav belt (an arrow). A stunned enemy can be taken
         prisoner by whoever is beside them. They have a leader and a breaking point: as their losses mount
         they fall back, run or give up. The game waits until the practice is ended.</li>
       </ul>`,

@@ -231,8 +231,8 @@ export interface LawRecord {
   lawSeen?: string;
   /** The system where the inspection on coming in has been rolled (trade/inspection.ts): once a visit, cleared with lawSeen. */
   inspected?: string;
-  /** The corsair base in this system has its ships out after us (basedefence.ts): the game hour they reach us, and whether they have. Until we jump out. */
-  baseRoused?: { due: number; met?: true };
+  /** The corsair base in this system has its ships out after us (basedefence.ts): the game hour they reach us, and whether they have, and how many of them we have beaten. Until we jump out. */
+  baseRoused?: { due: number; met?: true; beaten?: number };
   /** A raid on a corsair base being fought out on foot (ground/raid.ts). */
   raid?: import("./ground/raid").Raid;
   /** Arrived at a starport (true) or a naval base's station (its name), the law there not yet rolled (contraband.ts lawArrives). */

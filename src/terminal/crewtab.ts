@@ -37,11 +37,11 @@ function rosterView(g: GameState) {
   // Crew avatars (Settings): pictures in the crew list and record, or none.
   const avatars = readSettings().showAvatars;
   // Hiring needs a port: docked at the highport or down at a starport, or at a corsair base (the user's, 24 December 2026).
-  const atPort = atStarport(g.ship.loc) || atCorsairBase(g);
+  const atPort = !g.ship.raid && (atStarport(g.ship.loc) || atCorsairBase(g));
   /** Letting a member go (or replacing them in their only role): a port, and their stake in the ship paid out (funds.ts). */
   const goOnly = (m: CrewMember, leaves: boolean) => (leaves && !canLeave(g, m) ? `disabled title="${esc(cantGo(g, m))}"` : portOnly);
   // The tooltip only: written under every Hire, Replace and Let go it cluttered the list (showWhyNot skips data-quiet).
-  const portOnly = atPort ? "" : "disabled data-quiet title=\"Only at a starport, docked at the highport or landed, or at a corsair base\"";
+  const portOnly = atPort ? "" : g.ship.raid ? "disabled data-quiet title=\"Not with a fight on foot under way (Sensors)\"" : "disabled data-quiet title=\"Only at a starport, docked at the highport or landed, or at a corsair base\"";
   const extraRoles = g.ship.extraRoles ?? [];
   const roster = rosterOf(S.crew, extraRoles);
   const spareSet = new Set(roster.spare);

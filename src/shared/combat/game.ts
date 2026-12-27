@@ -892,6 +892,8 @@ export function firedOn(c: CombatState): boolean {
   return !!c.fired || c.log.some((l) => l.side === "player" && (l.fx === "shot" || l.fx === "hit" || (l.fx === "miss" && !!l.roll)));
 }
 
+/** How bad so many killed makes it (Companion p70): up to +2. */
+export const forTheDead = (n: number): number => Math.min(2, Math.floor((n - 1) / 2));
 /**
  * The Circumstance DM (Drinaxian Companion p70) for what this fight did, by the worst-treated of the ships we fought,
  * the lead and any of her group that left it before the end (the user's, 15 December 2026, review 4.1a): destroyed or
@@ -901,9 +903,10 @@ export function firedOn(c: CombatState): boolean {
  */
 export function fightCircumstance(c: CombatState): number {
   const fired = firedOn(c);
-  const of = (ship: CombatShip, outcome: string | null, scuttled: boolean) =>
+  // And those killed aboard her on foot, as a job on foot counts them (ground/siteraid.ts).
+  const of = (ship: CombatShip, outcome: string | null, scuttled: boolean) => Math.max(ship.crew.slain ? forTheDead(ship.crew.slain) : -4,
     outcome === "pirates destroyed" || scuttled ? 4 : outcome === "taken" ? 2 : outcome === "pirates disabled" || ship.hull < ship.hullMax / 2 ? 1
-      : ship.hull < ship.hullMax ? 0 : fired ? -2 : -4;
+      : ship.hull < ship.hullMax ? 0 : fired ? -2 : -4);
   return Math.max(of(c.ships.pirate, c.outcome, !!c.scuttled), ...(c.fallen ?? []).map((f) => of(f.ship, f.outcome, false)));
 }
 

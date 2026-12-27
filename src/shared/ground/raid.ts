@@ -30,7 +30,7 @@ import { parseUwp } from "@planethex/planet";
 import type { World } from "../universe";
 import { baseGround, type BaseGround } from "./baseground";
 import type { Field } from "./field";
-import { roused, spent, unseen, untouched } from "./quiet";
+import { roused, seenBy, spent, unseen, untouched } from "./quiet";
 import { look, setDown, opened, type Aim, type Fight, type Fighter, type Ground } from "./fight";
 import { armouryTons, issue } from "./locker";
 import { armourOf, weaponOf, type Kit } from "./kit";
@@ -63,7 +63,7 @@ export function outThere(uwp: string): { gravity: number; airless: boolean } { c
 export function prospect(g: GameState, base: FoundBase, uwp: string): Prospect {
   const d = dice(base.seed, "garrison", base.back ?? ""), job = running(g).find((x) => x.mission.anti?.base === base.at);
   // Fewer for each of their ships we have beaten, on a job against them or when they came out for us; and for those lost to us already.
-  const beaten = (job?.mission.goals?.find((x) => x.id === "ships")?.have ?? 0) + (g.ship.baseRoused?.met ? 1 : 0), thin = base.thin && dayOf(g.date) - dayOf(base.thin.date) < MADE_UP_DAYS ? base.thin.n : 0;
+  const beaten = Math.max(job?.mission.goals?.find((x) => x.id === "ships")?.have ?? 0, g.ship.baseRoused?.beaten ?? 0), thin = base.thin && dayOf(g.date) - dayOf(base.thin.date) < MADE_UP_DAYS ? base.thin.n : 0;
   return { base, n: Math.max(3, d.roll(2) + 4 - 2 * beaten - thin), ready: baseHostile(g, g.at), ...outThere(uwp) };
 }
 
@@ -174,13 +174,17 @@ export function whatItCost(g: GameState, crew: readonly CrewMember[], raid: Raid
   return { ...casualties(g, [...crew], { lost, hits, lostHow: `in the raid on ${where}`, how: "in the raid" }), lost: lost.size };
 }
 /** The weapons and armour of theirs, left to whoever holds the place. */
-export const leftBehind = (s: Fight): string[] => s.fighters.filter((f) => f.team === 1 && f.down !== "gone").flatMap((f) => [...f.kit.arms.map((c) => c.weapon), ...(f.kit.armour ? [f.kit.armour] : [])]).filter((id) => weaponOf(id).id === id || armourOf(id));
+export const leftBehind = (s: Fight): string[] => [...s.fighters.filter((f) => f.down !== "gone" || f.team === 0).flatMap((f) => [...f.kit.arms.filter((c) => (c.of ?? f.team) === 1).map((c) => c.weapon), ...(f.team === 1 && f.kit.armour ? [f.kit.armour] : [])]), ...(s.dropped ?? [])].filter((id) => weaponOf(id).id === id || armourOf(id));
 
 /** Whether nothing came of a raid on a base (a job's: siteraid.ts siteCameToNothing): nobody the wiser, and nobody of ours got as far as anything worth taking, that we haven't had already. */
 export function cameToNothing(g: GameState, raid: Raid): boolean {
   if (!untouched(raid.s)) return false;
+  return !lootSeen(g, raid);
+}
+/** Whether one of ours has got to the leader's cash or the racks of arms, still there to take. */
+export function lootSeen(g: GameState, raid: Raid): boolean {
   const b = raidGround(raid), had = (g.ship.corsairs ?? []).find((c) => c.at === raid.at)?.taken, been = (room: number) => raid.s.been[0][room] !== undefined;
-  return !(been(b.quarters[0]!) && !had?.cash) && !(been(b.armoury) && !had?.racks);
+  return (been(b.quarters[0]!) && !had?.cash) || (been(b.armoury) && !had?.racks);
 }
 
 /** It is over, or we have slipped back aboard: wounds and losses, what we carried off, and the base left empty if it is ours. */
@@ -190,8 +194,8 @@ export function raidOver(g0: GameState, crew0: readonly CrewMember[], w: World):
   const { b } = on, s = raid.s, won = s.over === 0, away = unseen(s), theirs = s.fighters.filter((f) => f.team === 1), base = (bare.ship.corsairs ?? []).find((c) => c.at === raid.at)!, lines: string[] = [];
   let g = setPaused(bare, false);
   g = passTime(g, spent(s) / 600);
-  // Unseen, but with some of theirs down: they are missed soon enough.
-  if (roused(s) || theirs.some((f) => f.down)) g = rouseBase(g, w);
+  // Unseen, but with some of theirs down: they are missed soon enough. And whoever saw us tells the rest once we are gone.
+  if (roused(s) || seenBy(s) || theirs.some((f) => f.down)) g = rouseBase(g, w);
   // Theirs: the dead, and those in our hands; when the base is taken the rest give up.
   const dead = theirs.filter((f) => f.down === "dead").length, held = won ? theirs.length - dead : 0;
   lines.push(won ? `The corsair base on ${raid.name} is taken: ${plural(dead, "corsair")} dead, ${held} taken.` : `The raid on the corsair base on ${raid.name} is over, and the base is still theirs.`);

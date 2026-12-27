@@ -47,7 +47,7 @@ export function startingLocker(crew: number, passengers: number, tl: number, bud
   put(tl >= 10 ? "medikit-tl10" : "medikit-tl8", Math.ceil(all / 8));
   let left = budget;
   const buy = (id: string, n: number) => { const each = lockerItem(id)!.cost, k = Math.min(n, Math.floor(left / each)); if (k > 0) { put(id, k); left -= k * each; } };
-  const stunners = tl >= 8 ? Math.min(unskilled, crew) : 0, armed = crew - stunners, shotguns = Math.min(Math.floor(crew / 3), armed), lasers = tl >= 9 ? Math.min(energy, armed - shotguns) : 0, pistols = armed - shotguns - lasers, stunner = tl >= 12 ? "stunner-tl12" : tl >= 10 ? "stunner-tl10" : "stunner-tl8", laser = tl >= 11 ? "laser-pistol-tl11" : "laser-pistol-tl9";
+  const stunners = tl >= 8 ? Math.min(unskilled, crew) : 0, armed = crew - stunners, shotguns = Math.floor(armed / 3), lasers = tl >= 9 ? Math.min(energy, armed - shotguns) : 0, pistols = armed - shotguns - lasers, stunner = tl >= 12 ? "stunner-tl12" : tl >= 10 ? "stunner-tl10" : "stunner-tl8", laser = tl >= 11 ? "laser-pistol-tl11" : "laser-pistol-tl9";
   buy("cutlass", crew);
   buy("autopistol", pistols); buy(magOf("autopistol"), 2 * pistols); buy("shotgun", shotguns); buy(magOf("shotgun"), 2 * shotguns); buy(laser, lasers); buy(stunner, stunners);
   buy(tl >= 10 ? "cloth-tl10" : tl >= 7 ? "cloth-tl7" : "jack", crew);
@@ -164,7 +164,8 @@ export function issue(locker: Readonly<Record<string, number>> | undefined, crew
     of.set(m, { kit, from, auto });
   };
   for (const m of living) if (m.outfit) give(m, m.outfit, false);
-  const loose = { ...free }, value = new Map(living.map((m) => [m, pickWorth(m) + (party.includes(m) ? 1000 : 0)]));
+  // Somebody away with a prize takes what the rest have left.
+  const loose = { ...free }, value = new Map(living.map((m) => [m, pickWorth(m) + (party.includes(m) ? 1000 : 0) - (m.away ? 5000 : 0)]));
   // A medikit put by for everybody with Medic 1 or better, the best medics first (the user's, 27 December 2026); with nobody that good, for the best there is. First of all, so that they are armed to carry it.
   const medics = party.filter((m) => !m.dead && !m.outfit).sort((a, b) => skillOf(b, "Medic") - skillOf(a, "Medic")), some = party.some((m) => of.get(m)?.kit.medikit), packs = new Map<CrewMember, string>();
   for (const [i, medic] of medics.entries()) {

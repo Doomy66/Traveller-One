@@ -39,7 +39,7 @@ import { hashByChar, mulberry32 } from "./seeded";
 import { HEAVY_TEMPER, KILL_TEMPER, type Temper } from "./combat/foes";
 import { callForHelp } from "./combat/distress";
 import { identified, recognised, sightDM, type Witness } from "./sensing";
-import { outcomeText, enemiesOf, sheIsBeaten, theirShips, canFire, inRange, type CombatState } from "./combat/engine";
+import { outcomeText, prisonersOf, enemiesOf, sheIsBeaten, theirShips, canFire, inRange, type CombatState } from "./combat/engine";
 import { estateOfTheDead } from "./funds";
 import { mortgageState } from "./mortgage";
 import { applyWounds, firstAid, withDeaths, deathOf, deathLine, type Hit } from "./injury";
@@ -244,7 +244,7 @@ function piratesBeaten(g: GameState, c: CombatState, u: Universe, was: GameState
   const down = theirShips(c).filter((x) => (x.kind.foe === "pirates" || x.kind.foe === "vargr") && sheIsBeaten(x.outcome));
   if (!down.length || c.outcome === "destroyed") return g;
   const heard = theirs ? g : corsairsHear(g, "beaten"), here = hereOf(u, g);
-  const held = down.some((x) => x.outcome !== "pirates destroyed" && !(c.scuttled && x.ship === c.ships.pirate)) || !![...(c.fallen ?? []).map((f) => f.boardFight), c.boardFight].some((f) => f?.gaveUp);
+  const held = down.some((x) => x.outcome !== "pirates destroyed" && !(c.scuttled && x.ship === c.ships.pirate)) || !![...(c.fallen ?? []).map((f) => f.boardFight), c.boardFight].some((f) => prisonersOf(f) > 0);
   if (!held || heard.ship.rumours !== was) return heard;
   const known = new Set([...(g.ship.corsairs ?? []).map((x) => x.at), ...(was ?? []).filter((r) => r.kind === "base").map((r) => r.about)]);
   const base = hiddenBasesNear(u, here).filter((w) => !known.has(w.at)).sort((a, b) => parsecs(here, a) - parsecs(here, b))[0];

@@ -337,6 +337,7 @@ export interface CombatState {
    */
   boardFight?: { by: Side; lead: string; ours: number; theirs: number; /** Her crew in all, those who can't fight too. */ aboard?: number;
     /** Her boarders aboard us who gave themselves up when their ship went out of the fight (dropFocused): our prisoners. */ gaveUp?: number;
+    /** Those taken in earlier boardings between the two of us: our prisoners still. */ held?: number;
     /** Fought out on foot, and in how many of its six-second rounds. */ foot?: number };
   /** Repairs under way: a side's location, and its cumulative DM (Core p172). */
   repairs: Record<string, number>;
@@ -2824,11 +2825,12 @@ const d3 = (s: CombatState) => Math.ceil(d6(s) / 2);
 
 /** The boarding fight as it stands now (boardFight), noted on the fight: who leads ours, and how many on each side. */
 function noteBoardFight(s: CombatState): NonNullable<CombatState["boardFight"]> {
-  const { by, party, held } = boardingDMs(s);
+  const { by, party, held } = boardingDMs(s), before = prisonersOf(s.boardFight);
   const f = by === "player" ? { by, lead: party.hand.name, ours: party.n, theirs: held.n, aboard: s.ships.pirate.crew.aboard } : { by, lead: held.hand.name, ours: held.n, theirs: party.n };
-  s.boardFight = f;
-  return f;
+  return s.boardFight = { ...f, ...(before ? { held: before } : {}) };
 }
+/** Those of hers in our hands from the fights aboard. */
+export const prisonersOf = (f: CombatState["boardFight"]): number => (f?.gaveUp ?? 0) + (f?.held ?? 0);
 
 /** Those who fought of all her crew, where some couldn't (playtest: "3 of ours against 7 of hers", then a bounty on "her 11 crew"). */
 const hersOf = (f: NonNullable<CombatState["boardFight"]>) => (f.aboard && f.aboard > f.theirs ? `, the fighters among her ${f.aboard} crew` : "");
@@ -2842,6 +2844,8 @@ const ALL_HANDS = "every hand fit to fight, the gunners too";
 /** The boarding fight in a few words for the ship's log (boardFight), or "" if there was none. */
 export function boardFightText(f: CombatState["boardFight"]): string {
   if (!f) return "";
+  const { held = 0, ...last } = f;
+  if (held) return `${boardFightText(last)} ${held} of them, taken before that, ${held === 1 ? "is" : "are"} our ${held === 1 ? "prisoner" : "prisoners"} too.`;
   if (f.foot) return `${f.by === "player" ? `Led by ${f.lead}, ${f.ours} of ours fought it out aboard her against ${f.theirs} of hers` : `Their boarders, ${f.theirs} of them, fought it out aboard us against ${f.ours} of ours, ${f.lead} leading`}, in ${plural(f.foot, "round")} of six seconds.${f.gaveUp ? ` ${f.gaveUp} of them ${f.gaveUp === 1 ? "is our prisoner" : "are our prisoners"}.` : ""}`;
   return f.by === "player" ? `Led by ${f.lead}, ${f.ours} of ours against ${f.theirs} of hers${hersOf(f)}.`
     : `Their boarders ${f.theirs} against our ${f.ours} (${ALL_HANDS}), ${f.lead} leading our defence.${f.gaveUp ? ` With their ship out of it, ${f.gaveUp === 1 ? "the one aboard us" : `the ${f.gaveUp} aboard us`} gave up.` : ""}`;
@@ -2879,7 +2883,7 @@ function loseOurs(s: CombatState, names: readonly string[], n: number, how: stri
   const fresh = gone.filter((who) => !down.includes(who));
   lost.push(...gone); down.push(...fresh);
   for (const who of fresh) { const t = handOver(sh, who); if (t) handed.push(t); }
-  if (gone.length) say(s, "player", `${andList(gone)} ${gone.length === 1 ? "is" : "are"} ${how}.${handed.length ? ` ${handed.join("; ")}.` : ""}`, undefined, "crit");
+  if (gone.length) say(s, "player", `${andList(gone)} ${gone.length === 1 ? "is" : "are"} ${how}.${handed.length ? ` ${handed.map((t) => t[0]!.toUpperCase() + t.slice(1)).join(". ")}.` : ""}`, undefined, "crit");
 }
 
 /** Our boarders still aboard one of theirs as the two part for good (she runs, breaks up, or we jump): all lost. */
@@ -3123,13 +3127,15 @@ export function settleOnFoot(s: CombatState, key: string, r: FootOutcome): void 
   const beaten = r.theirs.dead + r.theirs.held;
   // Settled: none of them left aboard to give themselves up with their ship (boardersGiveUp).
   delete b.foot; b.rounds = 0;
-  s.boardFight = { by: b.by ?? "pirate", lead: r.lead, ours: n, theirs: r.theirs.n, foot: r.rounds, ...(ours ? { aboard: them.crew.aboard } : r.theirs.held ? { gaveUp: r.theirs.held } : {}) };
+  const before = prisonersOf(s.boardFight);
+  s.boardFight = { ...(before ? { held: before } : {}), by: b.by ?? "pirate", lead: r.lead, ours: n, theirs: r.theirs.n, foot: r.rounds, ...(ours ? { aboard: them.crew.aboard } : r.theirs.held ? { gaveUp: r.theirs.held } : {}) };
   // The ships wait while it lasts: only what runs past the round in hand is more time (house rule 7).
   s.minutes = Math.round((s.minutes + Math.max(0, r.rounds / 10 - 6)) * 10) / 10;
   say(s, "both", `Fought out on foot aboard ${ours ? `the ${them.name}` : "us"}, ${n} of ours against ${r.theirs.n} of ${ours ? "hers" : "theirs"}, in ${plural(r.rounds, "round")} of six seconds. Of theirs, ${r.theirs.dead} dead and ${r.theirs.held} down or taken.`, undefined, "dock");
   them.crew.fighters = Math.max(0, them.crew.fighters - beaten);
   if (them.crew.marines) them.crew.marines = Math.max(0, them.crew.marines - beaten);
-  them.crew.aboard = Math.max(0, them.crew.aboard - (ours ? r.theirs.dead : beaten));
+  them.crew.aboard = Math.max(0, them.crew.aboard - r.theirs.dead);
+  if (r.theirs.dead) them.crew.slain = (them.crew.slain ?? 0) + r.theirs.dead;
   if (!ours && beaten) them.repelled = true;
   // The wounds of those who are ours still; then those who are not.
   const left = ours && !r.won ? of("dead", "out", "taken") : [], hurt = (names: readonly string[]) => { for (const x of r.ours) if (x.hit && names.includes(x.name)) (us.injuries ??= []).push(x.hit); };
@@ -3140,7 +3146,7 @@ export function settleOnFoot(s: CombatState, key: string, r: FootOutcome): void 
     if (dead.length) loseOurs(s, dead, dead.length, `killed aboard the ${them.name}`);
     if (held.length) loseOurs(s, held, held.length, `captured aboard the ${them.name}`);
     // The last of us alive is never lost (loseOurs): back aboard, as hurt as they were.
-    hurt(left.filter((x) => !us.lost?.includes(x)));
+    hurt(left.filter((x) => !us.lost?.includes(x))); knockOut(s, "player");
   }
   if (ours) boardersBack(s);
   // The fight aboard is over: a stray shot that finishes her doesn't start it again in the dark.

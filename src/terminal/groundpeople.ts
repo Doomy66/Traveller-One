@@ -19,7 +19,7 @@ const GRIP = { thumb: 0.8, index: 0.9, middle: 1, ring: 1, pinky: 1 };
 
 /** What each kind of armour looks like: its colour, and how much it adds to their build. */
 const WORN: readonly [RegExp, string, number][] = [[/^jack/, "#5c4129", 1.03], [/^mesh/, "#4d555d", 1.03], [/^cloth/, "#3a434d", 1.05], [/^flak/, "#4a5036", 1.1], [/^reflec/, "#8d979f", 1.02], [/^ablat/, "#757c83", 1.08],
-  [/softsuit/, "#9a7a35", 1.06], [/^vacc-suit/, "#8c9196", 1.1], [/^combat-armour/, "#48503f", 1.2], [/^battle-dress/, "#343a42", 1.3]];
+  [/softsuit/, "#9a7a35", 1.06], [/vacc-suit/, "#8c9196", 1.1], [/^combat-armour/, "#48503f", 1.2], [/^battle-dress/, "#343a42", 1.3]];
 /** How somebody looks in this fight: themselves, in what they have on (gloves, in a sealed suit). The enemy's own clothes are drab. */
 function dressed(f: Fighter): Look {
   const who = f.who ?? { name: `${f.id}|${f.name}`, upp: "777777", age: 30, gender: "", species: "Human", post: "" };
@@ -53,6 +53,8 @@ export class Actor {
   private want = { low: 0, lie: 0, fall: 0, aim: 0 };
   private walked = 0; private hurt = 0; private blow = 0;
   private stale = true; private trunk = "";
+  /** Where to look once they have got where they are going. */
+  private then: B.Vector3 | null = null;
   /** Taken off for good: nothing more is to be made for them. */
   gone = false;
   shown = true;
@@ -111,11 +113,13 @@ export class Actor {
   }
 
   /** What they are doing now: how they stand, and whether an enemy has them ready to fire. `at`: the place they are at, or on their way to. Gives back a weapon they have let fall, to be left there. */
-  set(f: Fighter, alert: boolean, at: B.Vector3): B.AbstractMesh | null {
+  set(f: Fighter, alert: boolean, at: B.Vector3, asleep = false): B.AbstractMesh | null {
     let fallen: B.AbstractMesh | null = null;
     this.f = f;
     const down = f.down !== undefined && f.down !== "yielded";
-    this.want = { low: f.down === "yielded" || f.stance === "crouched" ? 1 : 0, lie: !down && f.stance === "prone" ? 1 : 0, fall: down ? 1 : 0, aim: alert && !f.down ? 1 : 0 };
+    // Felled flat on their front, they stay on it.
+    const front = down && this.lie > 0.5;
+    this.want = { low: f.down === "yielded" || f.stance === "crouched" || f.stunned ? 1 : 0, lie: front || (!down && f.stance === "prone") ? 1 : 0, fall: (down && !front) || (asleep && !f.down) ? 1 : 0, aim: alert && !f.down && !f.stunned ? 1 : 0 };
     const w = weaponOf(f.hand >= 0 ? f.kit.arms[f.hand]?.weapon : undefined), id = f.down ? "unarmed" : w.id;
     if (id !== this.gunId) {
       const lost = this.gun && (f.down || !f.kit.arms.some((a) => a.weapon === this.gunId));
@@ -132,7 +136,9 @@ export class Actor {
     return fallen;
   }
   /** Set down somewhere at once. */
-  put(at: B.Vector3): void { this.holder.position.copyFrom(at); this.way = []; this.stale = true; }
+  put(at: B.Vector3): void { this.holder.position.copyFrom(at); this.way = []; this.then = null; this.stale = true; }
+  /** As they are now at once: somebody only now seen has been so all along. */
+  settle(): void { ({ low: this.low, lie: this.lie, fall: this.fall, aim: this.aim } = this.want); this.stale = true; this.trunk = ""; }
   /** Along these places, quickly enough not to hold the fight up. */
   walk(way: B.Vector3[]): void {
     if (!way.length) return;
@@ -142,7 +148,12 @@ export class Actor {
   private left(): number { let d = 0, at = this.holder.position; for (const w of this.way) { d += B.Vector3.Distance(at, w); at = w; } return d; }
   /** How long until they are where they are going, ms. */
   busy(): number { return this.way.length ? (this.left() / this.speed) * 1000 : 0; }
-  face(at: B.Vector3): void { const d = at.subtract(this.holder.position); if (Math.hypot(d.x, d.z) > 0.1) this.toYaw = Math.atan2(d.x, d.z); }
+  /** Turn to a place: once they are there, if they are on their way, or `now`, to fire at it. */
+  face(at: B.Vector3, now = false): void {
+    if (this.way.length && !now) { this.then = at.clone(); return; }
+    const d = at.subtract(this.holder.position); if (Math.hypot(d.x, d.z) > 0.1) this.toYaw = Math.atan2(d.x, d.z);
+    if (now) this.holder.rotation.y = this.yaw = this.toYaw;
+  }
   struck(): void { this.hurt = 1; }
   strike(): void { this.blow = 1; }
   /** The end of their weapon, or their hands. */
@@ -169,6 +180,7 @@ export class Actor {
         if (d > 0.02) this.toYaw = Math.atan2(to.x - this.holder.position.x, to.z - this.holder.position.z);
         if (d <= step) { this.holder.position.copyFrom(to); this.way.shift(); step -= d; } else { this.holder.position.addInPlace(to.subtract(this.holder.position).scale(step / d)); step = 0; }
       }
+      if (!this.way.length && this.then) { this.face(this.then); this.then = null; }
       this.stale = true;
     }
     const turn = Math.atan2(Math.sin(this.toYaw - this.yaw), Math.cos(this.toYaw - this.yaw));
@@ -194,7 +206,7 @@ export class Actor {
     // Lying forward on their front, or fallen on their back.
     const over = () => { this.tilt.rotation.x = (lies - fell) * Math.PI / 2; this.tilt.position.set(0, 0.13 * Math.max(lies, fell), (fell - lies) * 0.85); };
     if (!this.rig) { this.stand.scaling.y = mix(1, 0.7, this.low); this.stand.position.y = 0.88 * this.stand.scaling.y; over(); return; }
-    const { fig, bones, rest, open, grip, right, ankle, hip } = this.rig, back = this.unplaced(), flat = Math.max(lies, fell), walking = this.way.length > 0;
+    const { fig, bones, rest, open, grip, right, ankle, hip } = this.rig, flying = this.holder.position.y > 0.5, back = this.unplaced(), flat = Math.max(lies, fell), walking = this.way.length > 0 && !flying;
     const bone = (n: string) => bones.get(n)!, place = (n: string) => bone(n).getAbsolutePosition().clone();
     const low = this.low * (1 - flat), lean = (0.1 + 0.42 * low + (walking ? 0.12 : 0)) * (1 - flat) - 0.3 * this.hurt * (1 - flat), swung = this.blow ? 1 - this.blow : -1;
     const drop = low * hip * 0.46 + (walking ? 0.03 : 0.012);
@@ -208,7 +220,7 @@ export class Actor {
       const up = v3(0, 1, 0), leant = v3(0, Math.cos(lean), Math.sin(lean));
       swing(bone("spine_01"), up, leant);
       fresh(fig.root);
-      swing(bone("neck_01"), leant, lies > 0.5 ? v3(0, 0.55, -0.83) : up);
+      swing(bone("neck_01"), leant, lies > 0.5 && !this.f.down ? v3(0, 0.55, -0.83) : up);
       fresh(fig.root);
       this.arms(right, lies, fell, swung, open, grip);
     } else fresh(this.holder);
@@ -229,7 +241,7 @@ export class Actor {
 
   /** The arms, and what is in the hands. */
   private arms(right: number, lies: number, fell: number, swung: number, open: Pose, grip: Pose): void {
-    const { bones } = this.rig!, w = weaponOf(this.gunId), hold = holdOf(w), aim = this.aim;
+    const { bones } = this.rig!, w = weaponOf(this.gunId), hold = swung >= 0 ? "blade" : holdOf(w), aim = this.aim;
     const c = bones.get("upperarm_l")!.getAbsolutePosition().add(bones.get("upperarm_r")!.getAbsolutePosition()).scale(0.5);
     /** A place from the middle of the shoulders: across toward the right hand, up, ahead. */
     const at = (x: number, y: number, z: number) => c.add(v3(x * right, y, z)), way = (x: number, y: number, z: number) => v3(x * right, y, z);

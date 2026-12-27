@@ -494,6 +494,8 @@ export class Figures {
     const inst = src.instantiateModelsToScene((n) => n, true);
     const root = inst.rootNodes[0] as B.TransformNode;
     root.name = name;
+    // Not seen, stood at the middle of the world, until it is all there and somebody has placed it.
+    root.setEnabled(false);
     const bones = new Map(root.getDescendants(false).map((n) => [n.name, n as B.TransformNode]));
     const skeleton = inst.skeletons[0]!;
     // The bones go to the GPU as plain values, not as a texture rewritten every frame, and from the start: a mesh
@@ -552,6 +554,7 @@ export class Figures {
       }
       hroot.dispose(true);
     }
+    root.setEnabled(true);
     // How each bone is turned before any pose: the hands' are open.
     const rest = new Map<string, B.Quaternion>();
     const restAt = new Map([...bones].map(([n, b]) => [n, b.position.clone()]));

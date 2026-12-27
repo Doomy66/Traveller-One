@@ -9,7 +9,8 @@
  */
 import type { Roll } from "../combat/engine";
 import { totalDM } from "../skills";
-import { able, act, blowDMs, blowWith, burdens, check, fighter, inOrder, letFall, look, opened, say, setDown, shotDMs, skillDMs, takeUp, unaware, type Fight, type Fighter, type Ground, type Order } from "./fight";
+import { unasked } from "../rolling";
+import { able, act, blowDMs, blowWith, burdens, check, fighter, inOrder, letFall, look, opened, say, setDown, shotDMs, skillDMs, takeUp, timePasses, unaware, type Fight, type Fighter, type Ground, type Order } from "./fight";
 import { above, inAir, under } from "./field";
 import { weaponOf, type Carried, type Dice } from "./kit";
 import { beside, line, metres, waysFrom, wayTo } from "./sight";
@@ -42,9 +43,9 @@ const WALK = 6, DRAG = 3, STROLL = 3, NEAR = 10, AGAIN = 10, SHOUT = 30, SCUFFLE
 function walk(g: Ground, f: Fighter, to: number, most: number, dark?: ReadonlySet<number>): boolean {
   const { field, s } = g, held = new Set(s.fighters.filter((x) => x !== f && !x.down).map((x) => x.at)), foes = new Set(s.fighters.filter((x) => x.team !== f.team && !x.down).map((x) => x.at));
   const from = f.at;
-  let left = most, behind = f.at;
+  let left = most, behind = f.at, door = false;
   for (const st of wayTo(waysFrom(field, s, f.at, { through: true, ...(dark ? { shut: dark } : {}) }), to)) {
-    if (st.door !== undefined && !s.open[st.door]) { s.open[st.door] = true; return true; }
+    if (st.door !== undefined && !s.open[st.door]) { s.open[st.door] = true; door = true; break; }
     left -= st.cost;
     // One square at least, however slow the going.
     if ((left < -1e-9 && f.at !== from) || foes.has(st.to)) break;
@@ -52,7 +53,7 @@ function walk(g: Ground, f: Fighter, to: number, most: number, dark?: ReadonlySe
   }
   const body = f.at !== from ? fighter(g, f.drags) : undefined;
   if (body) body.at = behind;
-  return f.at !== from;
+  return door || f.at !== from;
 }
 
 /** What somebody's keeping out of sight is worth. */
@@ -104,6 +105,8 @@ function patrol(g: Ground): void {
   }
 }
 
+/** Nobody of theirs is left who doesn't know: who had seen us, and the time it took, kept for afterwards. */
+function allKnow(s: Fight): void { s.knew = { saw: s.calm!.saw ?? [], tick: Math.max(0, s.calm!.tick - s.round) }; delete s.calm; }
 /** Turns begin: `knows`, those of theirs who have noticed; none, and it is we who strike first, `lead` before the rest, an ambush (Core p73). */
 function begin(g: Ground, knows: readonly string[], lead?: string): void {
   const { s } = g, q = s.quiet;
@@ -112,16 +115,16 @@ function begin(g: Ground, knows: readonly string[], lead?: string): void {
   for (const f of s.fighters) delete f.drags;
   s.calm = { ...q, unaware: s.fighters.filter((f) => f.team === 1 && !f.down && !knows.includes(f.id)).map((f) => f.id), saw: [...new Set([...(q.saw ?? []), ...knows])] };
   if (!knows.length) s.ambush = 0;
-  if (!s.calm.unaware!.length) delete s.calm;
+  if (!s.calm.unaware!.length) allKnow(s);
   opened(g, lead);
 }
 /** We strike first at whoever is in sight, in turns. */
 export function strikeFirst(g: Ground): void { say(g, "We strike first.", g.s.fighters.filter((f) => f.team === 0)); begin(g, []); if (g.s.calm) g.s.calm.bold = true; }
 /** Whether anybody of theirs still living knows it was us; and whether the place as a whole does. */
 export const roused = (s: Fight): boolean => !s.quiet && !s.calm && s.round > 0;
-export const seenBy = (s: Fight): boolean => (roused(s) && s.fighters.some((f) => f.team === 1 && f.down !== "dead")) || !!(s.quiet ?? s.calm)?.saw?.some((id) => s.fighters.some((f) => f.id === id && f.down !== "dead"));
+export const seenBy = (s: Fight): boolean => (roused(s) && s.fighters.some((f) => f.team === 1 && f.down !== "dead" && (!f.down || !s.knew || s.knew.saw.includes(f.id)))) || !!(s.quiet ?? s.calm)?.saw?.some((id) => s.fighters.some((f) => f.id === id && f.down !== "dead"));
 /** Six-second steps so far, in turns or not. */
-export const spent = (s: Fight): number => Math.max(s.round, (s.quiet ?? s.calm)?.tick ?? 0, 1);
+export const spent = (s: Fight): number => Math.max(s.round + (s.knew?.tick ?? 0), (s.quiet ?? s.calm)?.tick ?? 0, 1);
 /** How near the way in, by foot, counts as back at it, m. */
 const HOME = 12;
 /** Whether all of ours still about are back by the way in. */
@@ -175,7 +178,7 @@ function hush(g: Ground): void {
   if (s.fetch) letFall(g);
   s.quiet = { ...q, tick: q.tick + 1 }; delete s.calm; delete s.ambush;
   s.now = null; s.queue = []; s.waiting = []; s.known[1] = {}; s.noise[1] = []; s.plans[1] = null;
-  for (const f of s.fighters) { delete f.ghost; delete f.watch; delete f.waited; delete f.grip; delete f.aim; delete f.forgo; f.big = false; f.small = 0; f.stride = 0; f.moved = 0; if (f.team === 1 && f.down === "out") f.tied = true; }
+  for (const f of s.fighters) { delete f.ghost; delete f.watch; delete f.waited; delete f.grip; delete f.aim; delete f.forgo; delete f.spinning; f.big = false; f.small = 0; f.stride = 0; f.moved = 0; f.reacts = 0; f.tired = 0; if (f.team === 1 && f.down === "out") f.tied = true; }
   look(g, [0]);
   say(g, "Nobody else has noticed.", s.fighters.filter((f) => f.team === 0));
 }
@@ -184,7 +187,7 @@ function hush(g: Ground): void {
 const GUNS: ReadonlySet<string> = new Set(["laser", "plasma", "slug", "pellets", "rocket"]);
 /** An order carried out (fight.ts act), and who of those who knew nothing sees or hears it, or is told. */
 export function play(g: Ground, o: Order): string | null {
-  const { field, s } = g, f = fighter(g, s.now);
+  const { s } = g, f = fighter(g, s.now);
   if (!s.calm || !f) return act(g, o);
   const round = s.round, gun = f.kit.arms[f.hand], held = f.grip, attack = o.do === "shoot" || o.do === "strike" || o.do === "grapple" || o.do === "grenade", told = o.do === "call" ? reached(g, f) : [];
   const loud = (o.do === "shoot" && !hushed(gun)) || (o.do === "grenade" && !weaponOf(o.id).cloud), lines = s.log.length, no = act(g, o);
@@ -194,11 +197,11 @@ export function play(g: Ground, o: Order): string | null {
   const by = s.round === round ? f : null;
   if (loud || shots) learn(g, s.calm.unaware!, by); else if (told.length) learn(g, told, by);
   else if (attack) {
-    const at = "at" in o ? [held ?? o.at, ...(o.do === "shoot" ? o.also ?? [] : [])].flatMap((id) => fighter(g, id) ?? []) : [], near = waysFrom(field, s, under(field, f.at), { most: SCUFFLE }).cost, there = at.map((t) => waysFrom(field, s, under(field, t.at), { most: SCUFFLE }).cost);
-    learn(g, [...at.filter((t) => t.team === 1).map((t) => t.id), ...watching(g).filter((e) => [f, ...at].some((x) => x !== e && !!line(field, s, e.at, x.at)) || [near, ...there].some((c) => c.has(e.at))).map((e) => e.id)], by);
+    const at = "at" in o ? [held ?? o.at, ...(o.do === "shoot" ? o.also ?? [] : [])].flatMap((id) => fighter(g, id) ?? []) : [], near = hearing(g, [f, ...at]);
+    learn(g, [...at.filter((t) => t.team === 1).map((t) => t.id), ...watching(g).filter((e) => notices(g, e, [f, ...at], near)).map((e) => e.id)], by);
   } else if (f.team === 0 && (o.do === "move" || o.do === "door")) learn(g, noticed(g), by);
   if (s.round !== round) { s.calm.tick++; patrol(g); look(g, [0]); learn(g, [...noticed(g), ...found(g)], null); }
-  if (!s.calm.unaware!.some((id) => !fighter(g, id)!.down)) delete s.calm;
+  if (!s.calm.unaware!.some((id) => !fighter(g, id)!.down)) allKnow(s);
   else if ((attack || s.round !== round) && settled(g)) hush(g);
   return null;
 }
@@ -240,12 +243,15 @@ export function takedowns(g: Ground, who: string | null = null): Takedown[] {
       }
       for (const [i, c] of f.kit.arms.entries()) { const w = weaponOf(c.weapon); if (!hushed(c) || !w.damage || (w.magazine && !c.shots)) continue; const d = shotDMs(g, { ...f, hand: i }, e, w); if (typeof d !== "string") offer(f, "shoot", i, totalDM(d.dms) * 2 + hurt(w.damage)); }
     }
-    for (const x of Object.values(best)) out.push({ ...x.t, odds: tried(g, x.t) });
+    for (const x of Object.values(best)) out.push({ ...x.t, odds: unasked(() => tried(g, x.t)) });
   }
   return out.sort((a, b) => b.odds - a.odds);
 }
-/** Whoever else of theirs, that we know of, would see it. */
-export const witnesses = (g: Ground, t: Takedown): Fighter[] => watching(g).filter((e) => e.id !== t.at && g.s.known[0][e.id]?.now && [t.by, t.at].some((id) => !!line(g.field, g.s, e.at, fighter(g, id)!.at)));
+/** Whether somebody would see a scuffle between these, or hear it. `near`: what is within hearing of each. */
+const notices = (g: Ground, e: Fighter, of: readonly Fighter[], near: readonly ReadonlyMap<number, number>[]): boolean => of.some((x) => x !== e && !!line(g.field, g.s, e.at, x.at)) || near.some((c) => c.has(e.at));
+const hearing = (g: Ground, of: readonly Fighter[]) => of.map((x) => waysFrom(g.field, g.s, under(g.field, x.at), { most: SCUFFLE }).cost);
+/** Whoever else of theirs, that we know of, would see or hear it. */
+export function witnesses(g: Ground, t: Takedown): Fighter[] { const of = [t.by, t.at].map((id) => fighter(g, id)!), near = hearing(g, of); return watching(g).filter((e) => e.id !== t.at && g.s.known[0][e.id]?.now && notices(g, e, of, near)); }
 /** It is done. Null, or why it can't be. If they drop and nobody sees or hears, there are still no turns. */
 export function takeDown(g: Ground, t: Takedown): string | null {
   const f = fighter(g, t.by), e = fighter(g, t.at);
@@ -269,6 +275,7 @@ export function creep(g: Ground, to: number, who: readonly string[], dark?: Read
   const { field, s } = g, q = s.quiet;
   if (!q) return "there";
   q.tick++;
+  if (s.round) timePasses(g);
   for (const f of s.fighters) if (f.stunned && !--f.stunned) delete f.stunned;
   const going = who.flatMap((id) => { const f = fighter(g, id); return f && f.team === 0 && able(f) ? [f] : []; });
   const held = new Set(s.fighters.filter((x) => !x.down && !going.includes(x)).map((x) => x.at));

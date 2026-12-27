@@ -8,10 +8,10 @@ import { cap, esc, plural, signed } from "../shared/text";
 import type { GameState } from "../shared/game";
 import { writeGame } from "../shared/store";
 import type { CrewMember } from "../shared/crew";
-import { armourOf, weaponOf, type Kit } from "../shared/ground/kit";
+import { armourOf, type Kit } from "../shared/ground/kit";
 import { fighterOf, fightingWorth } from "../shared/ground/people";
 import { FOES } from "../shared/ground/practice";
-import { beginRaid, cameToNothing, prospect, raidable, raiders, raidNow, raidOver, raidUnderWay, type Prospect } from "../shared/ground/raid";
+import { beginRaid, cameToNothing, lootSeen, prospect, raidable, raiders, raidNow, raidOver, raidUnderWay, type Prospect } from "../shared/ground/raid";
 import { siteCameToNothing, beginSite, siteGround, siteOver, siteProspect, siteStop, siteUnderWay, type SitePatron, type SiteProspect } from "../shared/ground/siteraid";
 import { scanOffer, siteBand } from "../shared/ground/shipscan";
 import type { RangeBand } from "../shared/distance";
@@ -31,7 +31,7 @@ import { skillOf, totalDM } from "../shared/skills";
 import { hereOf, systemNow } from "../shared/whereabouts";
 import { page } from "./boardview";
 import { cameThrough } from "./fightview";
-import { goersHtml, groundHelp } from "./groundsetup";
+import { goersHtml, groundHelp, kitText } from "./groundsetup";
 import { beginGround, dropGround, groundIs, groundSide, mountGround, type Real } from "./groundview";
 import { actButton } from "./html";
 import { S } from "./session";
@@ -111,13 +111,13 @@ function settle(before: GameState): void {
 const AIM = "Take their power plant, down on the lower level: end a round with someone in there and nobody of theirs able to stop them, and the base is ours. Or beat them all.";
 function deck({ raid, ground }: NonNullable<ReturnType<typeof raidUnderWay>>): void {
   onGround(ground, `The corsair base on ${raid.name}`, AIM, {
-    home: "Back aboard our ship",
+    home: "Back aboard our ship", laden: () => !!S.game && lootSeen(S.game, { ...raid, s: ground.s }),
     off: { label: "Call them back", back: true, ask: "Call them back? They make for our ship's ramp. Anyone who can't walk is left behind, and lost." },
     after: (won) => (won ? "The base is ours. Load what we want from it, and be gone before their ships come." : "The base is still theirs, and its ships will be coming. Those who got back are aboard; the rest are lost."),
   });
 }
 /** The ground, real: kept in the game as it goes on, and settled when it is over. */
-function onGround(ground: Ground, title: string, aim: string, o: Pick<Real, "home" | "slip" | "off" | "after">): void {
+function onGround(ground: Ground, title: string, aim: string, o: Pick<Real, "home" | "slip" | "off" | "laden" | "after">): void {
   const { seed, body, job } = S.game!.ship.raid!, id = `raid|${seed}|${body}|${job ?? ""}`;
   const now = () => hereOf(S.universe!, S.game!);
   if (!groundIs(id)) beginGround(ground, title, aim, false, () => {}, { ...o, id,
@@ -141,6 +141,7 @@ function siteDeck({ p, b, ground }: NonNullable<ReturnType<typeof siteUnderWay>>
   const s = p.mission.site, ship = s.from !== "port";
   onGround(ground, cap(s.name), siteAim(s, b), {
     home: ship ? "Back aboard our ship" : "Back to the starport", slip: s.from === "port" ? "Slip away" : "Slip back aboard",
+    laden: () => s.does === "explore" && ground.s.been[0][b.goals[1 - s.room]!.room] !== undefined,
     off: { label: "Call them back", back: true, ask: "Call them back? They make for the way in. Anyone who can't walk is left behind, and lost." },
     after: () => (s.does === "take" ? (ground.s.over === 0 ? "It is ours, and the rest give up." : "It is still theirs. Those who got back are with us; the rest are lost.")
       : ground.s.fetch?.out ? "We have what we came for, and are away." : ground.s.over === 0 ? "There is nobody left to stop us: we have what we came for." : "It is still in there. Those who got back are with us; the rest are lost."),
@@ -158,7 +159,7 @@ const sitePlan = (q: SiteProspect, bodies: readonly Body[]): Going => {
   const s = q.p.mission.site, id = q.p.id, ground = siteGround(s, q);
   return { ...q, band: siteBand(S.game!, s), outdoors: s.from !== "orbit", aboard: ground.field.aboard, title: cap(s.name), aim: siteAim(s, ground), slip: "Slip in",
     lead: q.ready ? "They have seen us here before, and they are ready for us: there is no slipping in." : `Nobody expects us. We can slip in and be ${s.does === "take" ? "on them" : "out again"} before they know it.`,
-    them: `${cap(howMany(q.n))} ${s.them}, ${["untrained", "few of them trained", "mostly trained", "veterans", "the best there are"][s.skill + 1]}, with ${FOES[s.foe].text}.`,
+    them: `${q.n === 1 ? `Only one of the ${s.them} left` : `${cap(howMany(q.n))} ${s.them}`}, ${["untrained", "few of them trained", "mostly trained", "veterans", "the best there are"][s.skill + 1]}, with ${FOES[s.foe].text}.`,
     loss: `Whoever doesn't get back is lost, unless nobody is left to stop us.${s.crime ? ` It is a crime${s.enemy ? ` to ${powerName(s.enemy)}` : ""}: once the alarm is given it is reported, and worse for anyone hurt or killed.` : ""}`,
     go: (names) => beginSite(S.game!, S.crew, q, names, bodies, hereOf(S.universe!, S.game!), peoplesAt(S.universe!, hereOf(S.universe!, S.game!))), still: () => !!S.game && sitesHere(S.game).some((x) => x.id === id) && !S.game.ship.raid };
 };
@@ -178,7 +179,7 @@ function choose(p: Going): void {
   }
   const draw = () => {
     const { going, kits, why } = raiders(g, S.crew, [...choosing!.going!], p.airless, p.aboard);
-    const carrying = (m: CrewMember) => { const k = kits.get(m); return `Stealth DM${signed(stealth(m, k ?? { arms: [], spare: {}, grenades: {} }))}${k ? `. ${[...k.arms.map((x) => weaponOf(x.weapon).name), armourOf(k.armour)?.name ?? "no armour", ...(k.belt ? ["grav belt"] : [])].join(", ")}` : ""}`; };
+    const carrying = (m: CrewMember) => { const k = kits.get(m); return `Stealth DM${signed(stealth(m, k ?? { arms: [], spare: {}, grenades: {} }))}${k ? `. ${kitText(k)}` : ""}`; };
     sheet.innerHTML = `<h3 class="top">${esc(title)}</h3>
       <p>${esc(p.lead)}</p>
       <p>${esc(p.aim)}</p>

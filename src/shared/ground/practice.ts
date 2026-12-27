@@ -16,7 +16,6 @@ import { waysFrom } from "./sight";
 import { armourOf, loaded, weaponOf, type Kit } from "./kit";
 import { issue } from "./locker";
 import { fighterOf } from "./people";
-import { owned, THINGS } from "./things";
 import { startFight, type Aim, type Fighter, type Ground } from "./fight";
 
 // ---- The ground ----
@@ -166,7 +165,8 @@ export async function practice(o: Setup): Promise<Ground> {
   const shut = { open: {}, locked: {} }, from = (i: number) => waysFrom(field, shut, i, { through: true }).cost, goalAt = goal.squares.find((i) => main.has(i))!, away = from(goalAt);
   // The way in: an outer door of hers, the farthest from what they are after; else the hold; else wherever is farthest.
   const locks = field.doors.filter((d) => d.outer).map((d) => d.between[0]![0]).filter((i) => main.has(i)), hold = room(["cargo"])?.squares.filter((i) => main.has(i)) ?? [];
-  const lock = at ? at.ways[Math.floor(random() * at.ways.length)]! : [...(locks.length ? locks : hold.length ? hold : main)].sort((a, b) => (away.get(b) ?? 0) - (away.get(a) ?? 0))[0]!;
+  // Of a built place's ways in, one that leads somewhere: rocks can wall in any but the first.
+  const ways = at?.ways.filter((i) => main.has(i) && field.squares[i]!.room !== goal.id) ?? [], lock = at ? ways[Math.floor(random() * ways.length)] ?? at.ways[0]! : [...(locks.length ? locks : hold.length ? hold : main)].sort((a, b) => (away.get(b) ?? 0) - (away.get(a) ?? 0))[0]!;
   // A breaching tube goes through her hull anywhere (High Guard): house rule 20, as near as half the way from the lock.
   const hull = (i: number) => { const q = field.squares[i]!; return free(i) && q.room !== goal.id && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([x, y]) => field.at(q.level, q.x + x!, q.y + y!) < 0); };
   const entry = (o.tube ? [...main].filter((i) => hull(i) && (away.get(i) ?? 0) >= (away.get(lock) ?? 0) / 2).sort((a, b) => away.get(a)! - away.get(b)!)[0] : undefined) ?? lock;
@@ -176,7 +176,7 @@ export async function practice(o: Setup): Promise<Ground> {
   // Those aboard: half where it matters, the rest about the ship, well clear of the way in.
   if (o.objective !== "clear") inside.push(...near(goalAt, Math.ceil(others / 2), goalRoom));
   const clear = from(entry), rooms = field.rooms.filter((r) => r.squares.filter(free).length >= 2 && r.squares.some((i) => (clear.get(i) ?? 0) > 15));
-  while (inside.length < others) { const r = rooms[Math.floor(random() * rooms.length)] ?? goal, got = near(r.squares.find((i) => main.has(i)) ?? goalAt, 1); if (!got.length) break; inside.push(...got); }
+  while (inside.length < others) { const r = rooms[Math.floor(random() * rooms.length)] ?? goal, got = near(r.squares.find((i) => main.has(i) && (clear.get(i) ?? 0) > 15) ?? goalAt, 1); if (!got.length) break; inside.push(...got); }
   const mine = o.objective === "repel" ? inside : comeIn, theirs = o.objective === "repel" ? comeIn : inside, aims: Record<string, Aim> = {}, kits = o.kits ?? autoKits(o.ours, o.armoury, o.tl, field.aboard);
   const fighters: Fighter[] = o.ours.slice(0, mine.length).map((m, i) => { const f = fighterOf(m, 0, mine[i]!, kits[i]!, `us${i}`); aims[f.id] = o.objective === "repel" ? { kind: goalRoom(f.at) ? "hold" : "take", room: goal.id } : o.objective === "clear" ? { kind: "hunt" } : { kind: "take", room: goal.id }; return f; });
   rolled.slice(0, theirs.length).forEach((m, i) => {
@@ -186,6 +186,3 @@ export async function practice(o: Setup): Promise<Ground> {
   });
   return startFight(field, fighters, o.seed, { aims, morale: [null, { mrl: FOES[o.foe].mrl + o.strength, leader: "them0", tested: 0 }], exits: o.objective === "repel" ? [null, entry] : [entry, null], ...(o.objective === "clear" ? {} : { goal: { team: o.objective === "repel" ? 1 : 0, room: goal.id } }) });
 }
-
-/** The weapons somebody carries, as their record names them, for the set-up's list. */
-export const armsOf = (m: CrewMember): string[] => owned(m).flatMap((id) => { const t = THINGS.get(id); return t && t.kind !== "gear" && t.kind !== "other" ? [t.name] : []; });
