@@ -74,6 +74,8 @@ export interface Fighter extends Skilled {
   fell?: number; tries?: number; fresh?: { round: number; pts: number }; aided?: true;
   /** Points lost in this fight that no first aid has been given for. */
   raw?: number;
+  /** All the damage done to them in it, however little they had left to lose; and taken down before they knew of us, with one well-placed attack: what becomes of what they wear and carry (raid.ts leftBehind). */
+  took?: number; neat?: true;
   /** Acting at the same moment as whoever brought them down (Core p73): what they had when it began. */
   ghost?: Record<Phys, number>;
   /** Waiting to act later in the round; `watch`, to fire at the first enemy to show. */
@@ -441,7 +443,7 @@ function hurtBy(g: Ground, f: Fighter, dmg: number, text: string, who: Fighter[]
   // Hurt again since their first aid: a new wound, to be seen to in its turn (Core p82: once for each injury).
   const seen = f.aided; delete f.aided;
   f.fresh = { round: g.s.round, pts: (f.fresh && !seen && f.fresh.round >= g.s.round - 10 ? f.fresh.pts : 0) + dmg };
-  f.raw += dmg;
+  f.raw += dmg; f.took = (f.took ?? 0) + dmg;
   delete f.aim;
   // Where they were hit, as a belt may set them down elsewhere.
   if (!fx && roll?.effect !== undefined && who.length === 2 && who[0]!.team !== who[1]!.team) fx = { how: "blow", by: who[0]!.id, from: who[0]!.at, to: who[1]!.at, hit: true };

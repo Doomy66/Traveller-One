@@ -298,7 +298,9 @@ export function takeDown(g: Ground, t: Takedown): string | null {
   const f = fighter(g, t.by), e = fighter(g, t.at);
   if (!g.s.quiet || !f || !e || e.down || !able(f)) return "Too late.";
   begin(g, [], f.id); poised(f, t);
-  return play(g, orderOf(t));
+  const no = play(g, orderOf(t));
+  if (!no && e.down) e.neat = true;
+  return no;
 }
 
 /** One of theirs who is down, that somebody could drag out of sight: beside them. */

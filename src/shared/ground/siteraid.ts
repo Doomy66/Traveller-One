@@ -31,7 +31,7 @@ import { withoutBackDoors, type Built } from "./layout";
 import { PLACES } from "./places";
 import { enemyOf, FOES, levelIn, noBetter, suited, theirKit } from "./practice";
 import { anyBack, seenBy, spent, unseen, untouched } from "./quiet";
-import { BREATHABLE, hurtsBefore, leftBehind, onPost, outThere, raiders, upIn, whatItCost, type Raid } from "./raid";
+import { BREATHABLE, hurtsBefore, leftBehind, onPost, ruinedText, outThere, raiders, upIn, whatItCost, type Raid } from "./raid";
 import { scanFor, siteBand } from "./shipscan";
 import { line, posts, reachedFrom } from "./sight";
 import { added, counted, listed } from "./things";
@@ -247,9 +247,12 @@ export function siteResult(site: SiteJob, s: Fight): { ours: boolean; got: boole
 
 /** What we come away with, once it is over (siteOver): what was in there, the record of the other chamber, and the arms of those who are down. */
 export function bringing(q: Site, b: Built, s: Fight): string[] {
-  const { ours, got } = siteResult(q.site, s), arms = ours ? counted(leftBehind(s)) : {}, seen = !!q.p && q.site.does === "explore" && (ours || (anyBack(s) && otherSeen(q, b, s)));
+  const { ours, got } = siteResult(q.site, s), arms = ours ? counted(leftBehind(s).whole) : {}, seen = !!q.p && q.site.does === "explore" && (ours || (anyBack(s) && otherSeen(q, b, s)));
   return [...(got && ["explore", "steal", "recover"].includes(q.site.does) ? [q.site.what!] : []), ...(seen ? [`the record of ${b.goals[1 - q.site.room]!.name}`] : []), ...(Object.keys(arms).length ? [`arms for the locker (${listed(arms)})`] : [])];
 }
+
+/** What of theirs was too badly damaged to bring, said; or nothing. */
+export const spoiled = (q: Site, s: Fight): string => (siteResult(q.site, s).ours ? ruinedText(leftBehind(s).ruined) : "");
 
 /** What became of those who held a place that is ours: the dead, those taken, who are left for whoever sent us, and those who got away. */
 function fate(theirs: readonly Fighter[], them: string, who = "whoever sent us"): string {
@@ -278,8 +281,9 @@ export function siteOver(g0: GameState, crew0: readonly CrewMember[], u: Univers
     : s.fetch?.lost ? `${cap(site.what!)} is dead: they were killed as we brought them out of ${site.name} ${where}.`
     : got ? `We have ${site.what} out of ${site.name} ${where}${seen ? "" : harm ? ", and nobody can say who did it" : ", and nobody saw us"}.` : `We came away from ${site.name} ${where} without ${site.what}.`);
   // Only once it is ours are their arms for the taking.
-  const arms = ours ? counted(leftBehind(s)) : {};
+  const left = ours ? leftBehind(s) : { whole: [], ruined: [] }, arms = counted(left.whole);
   if (Object.keys(arms).length) { g = { ...g, ship: { ...g.ship, locker: added(g.ship.locker, arms) } }; said.push(`Arms for the locker: ${listed(arms)}.`); }
+  if (left.ruined.length) said.push(ruinedText(left.ruined));
   g = { ...g, ship: { ...g.ship, log: loggedInOrder(g, ...said) } };
   if (got && p && site.does === "explore") g = { ...g, ship: { ...g.ship, emptied: [...(g.ship.emptied ?? []), site.seed] } };
   if (relic) g = { ...g, ship: { ...g.ship, relics: [...(g.ship.relics ?? []), relic] } };

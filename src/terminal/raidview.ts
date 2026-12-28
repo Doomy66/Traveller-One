@@ -12,7 +12,7 @@ import { armourOf, type Kit } from "../shared/ground/kit";
 import { fighterOf, fightingWorth, trained } from "../shared/ground/people";
 import { FOES } from "../shared/ground/practice";
 import { beginRaid, begun, cameToNothing, lootSeen, prospect, raidable, raiders, raidNow, raidOver, raidUnderWay, type Prospect } from "../shared/ground/raid";
-import { bringing, siteCameToNothing, beginSite, leftUp, otherSeen, siteGround, siteResult, wardAway, siteOver, siteProspect, siteStop, siteUnderWay, type SiteProspect } from "../shared/ground/siteraid";
+import { bringing, spoiled, siteCameToNothing, beginSite, leftUp, otherSeen, siteGround, siteResult, wardAway, siteOver, siteProspect, siteStop, siteUnderWay, type SiteProspect } from "../shared/ground/siteraid";
 import { scanOffer, siteBand } from "../shared/ground/shipscan";
 import type { RangeBand } from "../shared/distance";
 import { GRADES, howMany, isMany, sitesHere, withSite, type Site, type SiteJob } from "../shared/sitejobs";
@@ -159,7 +159,7 @@ function siteStands(q: Site, b: Built, s: Fight): string {
 }
 function siteDeck({ q, b, ground }: NonNullable<ReturnType<typeof siteUnderWay>>): void {
   const s = q.site, ship = s.from !== "port", home = ship ? "Back aboard our ship" : "Back to the starport";
-  const away = () => { const l = bringing(q, b, ground.s); return `${l.length ? ` We bring away ${andList(l)}.` : ""} Press ${home} to finish${q.p ? ": what is done is ticked off in Comms then" : ""}.`; };
+  const away = () => { const l = bringing(q, b, ground.s), bad = spoiled(q, ground.s); return `${l.length ? ` We bring away ${andList(l)}.` : ""}${bad && ` ${bad}`} Press ${home} to finish${q.p ? ": what is done is ticked off in Comms then" : ""}.`; };
   onGround(ground, cap(s.name), siteAim(s, b, !!q.p), {
     home, slip: s.does === "defend" ? "Leave them to it" : s.from === "port" ? "Slip away" : "Slip back aboard",
     stands: () => siteStands(q, b, ground.s),

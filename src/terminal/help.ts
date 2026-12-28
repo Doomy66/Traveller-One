@@ -659,6 +659,9 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         is somebody the sensors show whom nobody of ours can see, where they are now. Any ship's sensors show people out of doors. Improved or Advanced ones also lay out the plan indoors; without that, the map shows only what your people have seen, and fills in as they go. Advanced ones show people through walls: each of them
         from within a kilometre (a corsair base's field, a boarding, a station), and from farther off only which rooms have somebody in them, marked with a red trace. Nothing under the ground shows. A good roll shows more and a failure less. Nobody can be shot at until one of ours sees them. When we are boarded,
         our own cameras show anyone in the corridors, the hold and the common areas.</li>
+        <li><b>What they leave:</b> once a place is ours their arms go to the locker. Each suit of armour has to have come through the
+          fight: 2D, half the damage its owner took or more. A weapon needs only a quarter of it. Somebody stunned, taken down quietly or who gave up
+          unhurt leaves theirs as good as new.</li>
         <li><b>Bodies:</b> any of theirs who finds one raises the alarm. While we sneak, the Bodies buttons send somebody to
           take hold of one. Then click where to drag it, at half speed. In turns, while some of theirs still haven't noticed,
           somebody beside a body has <b>Drag</b>, a Minor Action. Attacking lets go of it.</li>

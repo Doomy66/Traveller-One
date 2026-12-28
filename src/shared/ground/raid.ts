@@ -196,8 +196,25 @@ export function whatItCost(g: GameState, crew: readonly CrewMember[], raid: Raid
   const hits = mine.filter((f) => !lost.has(f.name)).flatMap((f): Hit[] => { const h = costOf(f, raid.before[f.id]!); return h ? [h] : []; });
   return { ...casualties(g, [...crew], { lost, hits, lostHow: `${what} ${where}`, how: what.replace(/ (on|of)$/, "") }), lost: lost.size };
 }
-/** The weapons and armour of theirs, left to whoever holds the place. */
-export const leftBehind = (s: Fight): string[] => [...s.fighters.filter((f) => f.down !== "gone" || f.team === 0).flatMap((f) => [...f.kit.arms.filter((c) => (c.of ?? f.team) === 1 && !f.breed).map((c) => c.weapon), ...(f.team === 1 && !f.breed && f.kit.armour ? [f.kit.armour] : [])]), ...(s.dropped ?? [])].filter((id) => weaponOf(id).id === id || armourOf(id));
+/** How many points of damage to its owner put one on the 2D a suit of armour, or a weapon, needs to have come through it: the suit is what was hit (house rule 67). */
+const WRECKED = { armour: 2, weapon: 4 } as const;
+/** Whether a thing of somebody's that a fight can ruin has come through it: rolled for each once it is over, and the same however often it is asked. A stun does it no harm, nor one quiet attack that puts them down. */
+function sound(s: Fight, f: Fighter, id: string, n: number): boolean {
+  const hurt = f.neat ? 0 : f.took ?? f.hurt.STR + f.hurt.DEX + f.hurt.END;
+  return !hurt || dice(s.dice, "salvage", f.id, id, n).roll(2) >= Math.ceil(hurt / WRECKED[armourOf(id) ? "armour" : "weapon"]);
+}
+/** The weapons and armour of theirs, left to whoever holds the place: those fit to use, and those too badly damaged. */
+export function leftBehind(s: Fight): { whole: string[]; ruined: string[] } {
+  const whole: string[] = [...(s.dropped ?? [])], ruined: string[] = [], ours = (id: string) => weaponOf(id).id === id || armourOf(id);
+  for (const f of s.fighters) {
+    if (f.breed || (f.down === "gone" && f.team === 1)) continue;
+    const had = f.kit.arms.filter((c) => (c.of ?? f.team) === 1).map((c) => c.weapon), theirs = f.team === 1;
+    [...had, ...(theirs && f.kit.armour ? [f.kit.armour] : [])].forEach((id, n) => (theirs && !sound(s, f, id, n) ? ruined : whole).push(id));
+  }
+  return { whole: whole.filter(ours), ruined: ruined.filter(ours) };
+}
+/** What was too badly damaged to be worth taking, said; or nothing. */
+export const ruinedText = (ruined: readonly string[]): string => (ruined.length ? `Too badly damaged to use: ${listed(counted(ruined))}.` : "");
 
 /** Whether nothing came of a raid on a base (a job's: siteraid.ts siteCameToNothing): nobody the wiser, and nobody of ours got as far as anything worth taking, that we haven't had already. */
 export function cameToNothing(g: GameState, raid: Raid): boolean {
@@ -232,7 +249,7 @@ export function raidOver(g0: GameState, crew0: readonly CrewMember[], w: World):
   // Only with somebody back to carry it, and only once: it isn't made up until others move in.
   const home = away || anyBack(s), reached = (room: number) => home && s.been[0][room] !== undefined;
   // Cash from the leader's quarters and arms from the racks go with whoever got as far; the stores take time, and the base.
-  const cash = !had.cash && (won || reached(b.quarters[0]!)) ? p.cash : 0, racks = !had.racks && (won || reached(b.armoury)) ? p.racks : [], arms = [...racks, ...(won ? leftBehind(s) : [])];
+  const cash = !had.cash && (won || reached(b.quarters[0]!)) ? p.cash : 0, racks = !had.racks && (won || reached(b.armoury)) ? p.racks : [], left = won ? leftBehind(s) : { whole: [], ruined: [] }, arms = [...racks, ...left.whole];
   if (cash) prizes.push(`${cr(cash)} in cash`);
   if (arms.length) prizes.push(`arms for the locker (${listed(counted(arms))})`);
   g = { ...g, ship: { ...g.ship, credits: g.ship.credits + cash, books: booked(g.ship, "plunder", cash), ...(arms.length ? { locker: added(g.ship.locker, counted(arms)) } : {}) } };
@@ -258,6 +275,7 @@ export function raidOver(g0: GameState, crew0: readonly CrewMember[], w: World):
     }
     if (bonus) said.push(`The job pays for the base taken as well: ${cr(bonus)} more.`);
   }
+  if (left.ruined.length) said.unshift(ruinedText(left.ruined));
   if (prizes.length) said.unshift(`We carried off ${andList(prizes)}.`);
   // Empty for some weeks; or some of its people gone.
   const back = addDays(g.date, 7 * (dice(raid.seed, g.date, "back").roll(EMPTY_DICE) + EMPTY_PLUS));
