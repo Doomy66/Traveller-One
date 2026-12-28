@@ -14,8 +14,11 @@ import { authorityOf, powerOf, samePower } from "../polity";
 import { worldTL } from "../software";
 import type { Universe, World } from "../universe";
 
-/** What each level is worth: the Navy's word more than the Scouts'. */
-export const A_LEVEL: Readonly<Record<Service, number>> = { naval: 3, scout: 2 };
+/**
+ * What our level is worth, none to 3 (the user's, 28 December 2026; it was 3 a level from the Navy and 2 from the Scouts): battle
+ * dress and energy weapons, banned nearly everywhere, take a good name to come by.
+ */
+export const WORTH: Readonly<Record<Service, readonly number[]>> = { naval: [0, 2, 5, 10], scout: [0, 2, 4, 8] };
 
 /**
  * The Tech Levels of the powers listed, by powerOf: the average the setting gives each (the Traveller Wiki's pages; the
@@ -48,7 +51,7 @@ export const baseTL = (u: Universe, w: World, service: Service): number => polit
 
 /** What our standing is worth at a world, by whichever service does more for us; null if neither knows us there. */
 export function permitAt(g: GameState, u: Universe, w: World): { service: Service; worth: number } | null {
-  const [top] = (["naval", "scout"] as const).map((service) => ({ service, worth: levelAt(g, u, w, service) * A_LEVEL[service] })).sort((a, b) => b.worth - a.worth);
+  const [top] = (["naval", "scout"] as const).map((service) => ({ service, worth: WORTH[service][levelAt(g, u, w, service)]! })).sort((a, b) => b.worth - a.worth);
   return top!.worth ? top! : null;
 }
 
@@ -74,5 +77,5 @@ const SOLDIERS: readonly string[] = ["army", "marine"];
 export function armyTerms(g: GameState, u: Universe, w: World, crew: readonly CrewMember[]): { tl: number; law: number } | null {
   if (g.ship.trip || g.ship.jump || !atStarport(g.ship.loc) || !installationAt(w, "army")) return null;
   const p = permitAt(g, u, w);
-  return p || crew.some((c) => !c.dead && served(c, SOLDIERS)) ? { tl: polityTL(u, w).top - 1, law: Math.max(0, w.profile.law - Math.max(A_LEVEL.naval, p?.worth ?? 0)) } : null;
+  return p || crew.some((c) => !c.dead && served(c, SOLDIERS)) ? { tl: polityTL(u, w).top - 1, law: Math.max(0, w.profile.law - Math.max(WORTH.naval[1]!, p?.worth ?? 0)) } : null;
 }

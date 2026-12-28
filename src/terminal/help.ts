@@ -478,8 +478,8 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         <li><b>Kit</b> is fitted free at a refit at any shipyard in the polity that owes it, or the rest of its power, whatever the yard's tech level, in the yard's usual time,
           if the hold and the power plant allow it (Engineering, Refits). Kit already aboard isn't fitted twice; sensors
           owed cover any grade up to the one owed.</li>
-        <li><b>Arms:</b> with good standing the polity's starports sell you what they would keep from others. Each level counts as three off the
-          Law Level and three onto the Tech Level from the Navy, or two from the Scouts, whichever is the better, up to the polity's average Tech Level (TL12 in the Imperium).
+        <li><b>Arms:</b> with good standing the polity's starports sell you what they would keep from others. The three levels take 2, 5 and
+          10 off the Law Level and add as much to the Tech Level from the Navy, or 2, 4 and 8 from the Scouts, whichever is the better. The Tech Level goes no higher than the polity's average (TL12 in the Imperium).
           What the world can't make itself is imported, at double the price, or triple if it is three Tech Levels or more over the world's.
           A base whose service knows you sells arms too: a naval base at the polity's highest Tech Level (TL15 in the Imperium), a scout base at one less, or either at its system's if that is higher (Admin, Kit).</li>
         <li><b>Medals:</b> the polity's Navy Star or Scout Service Star at 20, its Starburst or Scout Starburst at 30. A
