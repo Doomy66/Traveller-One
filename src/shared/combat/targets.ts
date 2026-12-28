@@ -28,6 +28,7 @@ import {
     type CombatState, type PirateMind, type Side
 } from "./engine";
 import { PIRATES, chooseQuarry, gunsUp, readyToFire, reactAs, jamIncoming, fixWorst } from "./pirates";
+import { isShadow } from "../contactid";
 import { mulberry32, hashByChar, dieOf, twoDice } from "../seeded";
 
 export type { Role } from "../kinds";
@@ -98,7 +99,7 @@ export function contactShip(c: { name: string; kind: ContactKind; tons?: number;
   if (role === "pirate") {
     // Now and then a ship running dark is the FOO3, a stealth ship (the user's, 12 December 2026). Her own dice, from
     // her id, so every other dark ship proves to be the pirate she always was.
-    const foo = c.id && mulberry32(hashByChar(`${c.id}|rare`))() < 0.08 ? DESIGNS.find((d) => d.name === "FOO3") : undefined;
+    const foo = c.id && (isShadow(c.id) || mulberry32(hashByChar(`${c.id}|rare`))() < 0.08) ? DESIGNS.find((d) => d.name === "FOO3") : undefined;
     const ship = foo ? crewedShip(foo.text, foeShipName(FOES.pirates, r), FOES.pirates, r, false) : pirateShip(r, inDanger(FOES.pirates, c.danger));
     pirateHold(ship, c.mission, r);
     return { ship, foe: "pirates", lawful: false };

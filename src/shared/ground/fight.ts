@@ -16,7 +16,7 @@ import { ABOARD_DM, armourOf, bulkDM, canCarry, inArmour, MEDIKIT, suitDM, UNARM
 import { loadName } from "./things";
 import { breedOf, isAnimal, isRobot, paceOf } from "./breeds";
 import { above, inAir, METRES, under, type Field } from "./field";
-import { beside, coverAt, coverNear, line, metres, stepsFrom, waysFrom, wayTo, type Cover, type Doors } from "./sight";
+import { atDoor, beside, coverAt, coverNear, line, metres, stepsFrom, waysFrom, wayTo, type Cover, type Doors } from "./sight";
 
 /** Ours, theirs. */
 export type Team = 0 | 1;
@@ -75,6 +75,8 @@ export interface Fighter extends Skilled {
   /** Rounds before they have a weapon in hand: roused with nothing on them (a raid that took them by surprise). */
   busy?: number;
   down?: Down;
+  /** "Gone" only to wait outside while the rest go in unseen (quiet.ts waitOutside): they saw nothing, and carry nothing. */
+  outside?: true;
   /** Tied up and gagged, so they don't come round to call anyone; and whoever they are dragging out of sight. */
   tied?: true; drags?: string;
   /** One of their own, unconscious, whom they are carrying (house rule 55). */
@@ -99,7 +101,7 @@ export interface Cloud { kind: "smoke" | "aerosol"; at: number; radius: number; 
 export interface Damage { critical: boolean; room: number; grade: "light" | "heavy" | "wrecked" }
 
 /** What somebody not under orders is after: to take or hold a room, to find the enemy, to stay by somebody (`who`), or to get off by the way they came (brain.ts). */
-export interface Aim { kind: "take" | "hold" | "hunt" | "guard" | "leave"; room?: number; who?: string }
+export interface Aim { kind: "take" | "hold" | "hunt" | "guard" | "leave"; room?: number; who?: string; /** On post in the room that matters: they don't leave it to come for us, whatever the rest do (house rule 56). */ post?: true }
 /** Those still to come, and the square they come in by. */
 export interface Wave { fighters: Fighter[]; aims: Record<string, Aim>; way: number }
 
@@ -133,7 +135,7 @@ export interface Fight extends Doors {
   exits: [number | null, number | null];
   plans: [Plan | null, Plan | null];
   /** A side wins by ending a round with somebody in this room and none of the enemy able to fight in it. */
-  goal?: { team: Team; room: number };
+  goal?: { team: Team; room: number; /** The rounds in a row it must be held for, where one is not enough (house rule 56), and those it has been. */ hold?: number; held?: number };
   /** Ours called back to the way out (groundview.ts getOff). */
   back?: true;
   /** What our side came for, if it is something, or somebody, to bring away: who of ours has it, the square it was dropped on, and whether it is out. Until somebody has it, `goal` is where it is. */
@@ -256,10 +258,11 @@ const BODY = 75;
 const deadWeight = (b: Fighter): number => { const a = armourOf(b.kit.armour); return BODY + weightOf(b.kit) + (a ? (a.powered ? a.kg : a.kg * 0.75) : 0); };
 /**
  * What having `b` over a shoulder does: kg in all; DM-2 to what they do with their bodies over what they can carry (Core p98); over three
- * times it, DM-1 to everything for each STR of kg past that (Field Catalogue p5), and half as far at a time.
+ * times it, DM-1 to everything for each STR of kg past that (Field Catalogue p5), and half as far at a time. A body weighs
+ * what the gravity makes of it (house rule 57): the kit they have on them is counted as the book has it, whatever the world.
  */
-export function bearing(f: Fighter, b: Fighter): { kg: number; dm: number; slow: boolean } {
-  const c = inArmour({ ...f.chars, ...physNow(f) }, f.kit.armour), kg = weightOf(f.kit) + deadWeight(b), past = kg - 3 * canCarry(c, f);
+export function bearing(at: Pick<Field, "gravity">, f: Fighter, b: Fighter): { kg: number; dm: number; slow: boolean } {
+  const c = inArmour({ ...f.chars, ...physNow(f) }, f.kit.armour), kg = weightOf(f.kit) + deadWeight(b) * at.gravity, past = kg - 3 * canCarry(c, f);
   return { kg: Math.round(kg), dm: past > 0 ? -Math.ceil(past / Math.max(1, c.STR)) : 0, slow: past > 0 };
 }
 /** The worst of it that anybody can still walk with: past this they are too heavy. */
@@ -270,13 +273,13 @@ export function cantBear(g: Ground, f: Fighter, b: Fighter): string | null {
   if (f.bears) return "They are carrying somebody.";
   if (g.s.fighters.some((x) => x.bears === b.id)) return "Somebody has them.";
   if (inAir(g.field, f.at)) return "Not in the air.";
-  const w = bearing(f, b);
+  const w = bearing(g.field, f, b);
   return w.dm < TOO_HEAVY ? `Too heavy for them: ${w.kg} kg with what they have on.` : null;
 }
 /** Whoever they are carrying. */
 export const borne = (g: Ground, f: Fighter): Fighter | undefined => (f.bears ? fighter(g, f.bears) : undefined);
 /** Metres to a Minor Action: half as far with somebody too heavy for them over a shoulder. */
-export const strideOf = (g: Ground, f: Fighter): number => { const b = borne(g, f); return paceOf(f) / (b && bearing(f, b).slow ? 2 : 1); };
+export const strideOf = (g: Ground, f: Fighter): number => { const b = borne(g, f); return paceOf(f) / (b && bearing(g.field, f, b).slow ? 2 : 1); };
 /** Those being carried are where whoever has them is; and are let go of by anybody down, held or spinning. */
 function borneAlong(g: Ground): void {
   for (const f of g.s.fighters) { const b = borne(g, f); if (!b) continue; if (f.down || f.grip || f.spinning || b.down !== "out") delete f.bears; else b.at = f.at; }
@@ -284,7 +287,7 @@ function borneAlong(g: Ground): void {
 
 /** What weighs on all a person does (Core pp75, 80-81, 98, 100; High Guard p131), the bodily part only on bodily things. */
 export function burdens(g: Ground, f: Fighter, bodily: boolean): DMs {
-  const b = borne(g, f), w = b && bearing(f, b), over = !!w && w.kg > canCarry(inArmour(f.chars, f.kit.armour), f);
+  const b = borne(g, f), w = b && bearing(g.field, f, b), over = !!w && w.kg > canCarry(inArmour(f.chars, f.kit.armour), f);
   return [
     ...(w ? [{ label: "carrying somebody", dm: w.dm }] : []), ...(over && bodily && weightOf(f.kit) <= canCarry(inArmour(f.chars, f.kit.armour), f) ? [{ label: "overloaded", dm: -2 }] : []),
     { label: "reactions", dm: -f.tired }, { label: "fatigued", dm: f.fatigued ? -2 : 0 }, { label: "not used to flying", dm: inAir(g.field, f.at) ? Math.min(0, levelOf(f, "Flyer", "grav")) : 0 },
@@ -761,7 +764,7 @@ function carryOut(g: Ground, o: Order): string | null {
     }
     case "door": {
       const d = fl.doors[o.door];
-      if (!d || !d.between.some((p) => p.includes(f.at)) || d.outer) return "Not at that door.";
+      if (!d || d.outer || !atDoor(fl, s, d, f.at)) return "Not at that door.";
       if (s.locked[o.door]) return "It's locked.";
       const shut = { open: { ...s.open }, locked: s.locked }; delete shut.open[o.door];
       if (s.open[o.door] && s.fighters.some((x) => { const y = fighter(g, x.grip); return y && !beside(fl, shut, x.at, y.at); })) return "Somebody is in the way.";
@@ -1092,8 +1095,22 @@ function endRound(g: Ground): void {
   markNow(g);
   if (s.fetch) { letFall(g); takeUp(g); } else if (s.goal) {
     const there = s.fighters.filter((f) => able(f) && !f.shaken && f.id !== s.ward && g.field.squares[f.at]!.room === s.goal!.room);
-    if (there.length && there.every((f) => f.team === s.goal!.team)) { s.over = s.goal.team; s.now = null; }
+    if (there.length && there.every((f) => f.team === s.goal!.team)) holding(g);
+    else if (s.goal.held) { delete s.goal.held; say(g, there.length ? "They are back in there with us: it isn't ours yet." : "Nobody of ours is left in there to hold it.", s.fighters.filter((f) => f.team === 0)); }
   }
+}
+/** The rounds in a row a place's room is held for before the rest give up (house rule 56; the user's, 27 December 2026). */
+export const HOLD = 3;
+/** The room is ours, or theirs, as a round ends: won, or a round nearer it; and those it was taken from all come for it. */
+function holding(g: Ground): void {
+  const s = g.s, goal = s.goal!, held = (goal.held ?? 0) + 1, left = (goal.hold ?? 1) - held;
+  if (left <= 0) { s.over = goal.team; s.now = null; return; }
+  if (held === 1) {
+    delete s.lair; s.plans[1] = { round: s.round, at: goal.room, since: s.round, made: s.round, stage: "go" };
+    for (const f of s.fighters) if (f.team === 1 && able(f)) s.aims[f.id] = { kind: "take", room: goal.room };
+  }
+  goal.held = held;
+  say(g, `We have ${g.field.rooms[goal.room]!.name}, and ${held === 1 ? "they all know it" : "still hold it"}: ${left === 1 ? "one more round" : `${left} more rounds`} of it and the place is ours.`, s.fighters.filter((f) => f.team === 0));
 }
 /** A check to come round each minute, easier each time (Core p83); not while somebody stands over them on the same square, as there is room for one. */
 function waking(g: Ground, f: Fighter): void {
@@ -1224,7 +1241,7 @@ const DAUNTED = 2;
  */
 function lieInWait(g: Ground): void {
   const { field, s } = g, room = s.goal?.team === 0 ? s.goal.room : undefined;
-  if (!s.fallBack || s.helped) return;
+  if (!s.fallBack || s.helped || s.goal?.held) return;
   if (s.fetch?.by) { delete s.lair; return; }
   const them = s.fighters.filter((f) => f.team === 1 && able(f) && !unaware(s, f) && !isAnimal(f)), fallen = s.fighters.filter((f) => f.team === 1 && f.down && f.down !== "gone");
   if (!s.lair) {
@@ -1246,7 +1263,7 @@ function relieve(g: Ground): void {
   if (!w || s.round - Math.max(s.struckAt ?? 0, s.struck ?? 0) < STAND_OFF || !s.fighters.some((f) => f.team === 1 && able(f) && !unaware(s, f))) return;
   delete s.help; delete s.lair; s.helped = true; s.struckAt = s.round;
   comeIn(g, w);
-  for (const f of s.fighters) if (f.team === 1 && s.aims[f.id]?.kind === "hold") s.aims[f.id] = { kind: "hunt" };
+  for (const f of s.fighters) if (f.team === 1 && s.aims[f.id]?.kind === "hold" && !s.aims[f.id]!.post) s.aims[f.id] = { kind: "hunt" };
   say(g, `It has gone on too long: ${w.who} of theirs, ${w.fighters.length} strong, has come to help them.`, s.fighters.filter((f) => f.team === 0));
 }
 /** Ours are where they want to be: let them come. */

@@ -30,7 +30,7 @@ import { authorityText, watchText, watchElsewhere, nameDM, nameText, portLawOf }
 import { prizeCourtHere, prizeAward, jobOver, courtDice, courtTime } from "../shared/marque";
 import { chaseHtml, missionShipHtml, hailHtml, wireMissionShip, wireChase } from "./contacts";
 import { prizeVerb, prizeCargoValue } from "./lawview";
-import { contactsIn, contactPosition } from "../shared/traffic";
+import { contactAt, contactsIn } from "../shared/traffic";
 import { rangeBand, kmText, kmBetween } from "../shared/distance";
 import { atStation } from "./atstation";
 import { busyText, holdsShip, doing } from "../shared/tasks";
@@ -164,7 +164,7 @@ function contactInfo(chart: Chart, id: string): string | null {
   // Gone from the traffic: nothing selected any more.
   if (!c) { V.pilotContact = null; return null; }
   const hr = clockHours(now(gNow));
-  const km = kmBetween(shipNow(), contactPosition(c, (l) => positionOf(l, system, bodies), hr));
+  const km = kmBetween(shipNow(), contactAt(gNow, c, system, bodies, hr));
   const known = identified(c, km, gNow, S.crew);
   const act = chaseHtml(gNow, c);
   return `<p class="world"><b>${known ? esc(c.name) : "Unidentified ship"}</b>${known ? ` <span class="m">${esc(c.kind)}, ${c.tons} t</span>` : ""}${isTarget ? ` <span class="m">targeted</span>` : ""}</p>

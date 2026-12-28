@@ -6,7 +6,7 @@
  * has lost their nerve gets out of sight, runs or gives up.
  */
 import { chance, skillOf, totalDM } from "../skills";
-import { cantBear, strideOf, able, act, barred, blowDMs, breathless, blowWith, byFetch, comeDown, fighter, inBlast, inHand, lockedWith, ownCaught, roundsFor, shotDMs, statDM, steadyOdds, unaware, type Aim, type Fighter, type Ground, type Mode, type Order, type Plan, type Team } from "./fight";
+import { cantBear, twoHanded, strideOf, able, act, barred, blowDMs, breathless, blowWith, byFetch, comeDown, fighter, inBlast, inHand, lockedWith, ownCaught, roundsFor, shotDMs, statDM, steadyOdds, unaware, type Aim, type Fighter, type Ground, type Mode, type Order, type Plan, type Team } from "./fight";
 import { hushed, play, reached } from "./quiet";
 import { isAnimal } from "./breeds";
 import { armourOf, MEDIKIT, weaponOf, type Weapon } from "./kit";
@@ -257,7 +257,8 @@ export function think(g: Ground): Order {
   const kit = f.kit.medikit !== undefined && f.kit.medikit in MEDIKIT, hurt = kit ? s.fighters.filter((x) => x.team === f.team && x.down === "out" && !x.aided && x.fresh && s.round - x.fresh.round < 8) : [];
   const near = hurt.find((x) => beside(field, s, f.at, x.at) || x.at === f.at);
   if (near && f.big && !foes.length && !f.bears) return { do: "aid", who: near.id };
-  const armed = hasShots(f, f.hand);
+  // Not with a long gun and somebody over a shoulder: on with them, out of it.
+  const armed = hasShots(f, f.hand) && !twoHanded(f, "shoot");
   if (foes.length && f.big && f.small > 0 && !hushing) { const o = throwAt(g, f, foes); if (o) return o; }
   if (foes.length && armed) {
     // Those already hurt first, of those as easily hit: one out of it is worth two wounded.

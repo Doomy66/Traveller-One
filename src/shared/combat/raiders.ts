@@ -10,7 +10,7 @@
  */
 import { hexDistance, parseSectorHex } from "@planethex/location";
 import { pirateName } from "../shipnames";
-import { sheIsBeaten, type Outcome, type CombatState } from "./engine";
+import { sheIsBeaten, weGaveIn, type Outcome, type CombatState } from "./engine";
 import type { CombatShip } from "./ships";
 import { dayOf } from "../calendar";
 
@@ -23,6 +23,8 @@ export interface Raider {
   date: string;
   /** Still out there, or done with: destroyed, or disabled and taken or left. */
   fate: "at large" | "destroyed" | "disabled";
+  /** How it was left, for one at large: we gave in to her, or it was we who got away. */
+  how?: "robbed us" | "lost us";
 }
 
 /** How far from where she was last met a raider that got away may turn up again, in parsecs. */
@@ -46,7 +48,8 @@ export function raidersOf(c: CombatState, at: string, date: string): Raider[] {
     // A small craft (a pinnace off her) goes with her mother ship: not a raider of its own.
     if (seen.has(sh.name) || sh.tons < 100) return;
     seen.add(sh.name);
-    out.push({ name: sh.name, type: sh.type, at, date, fate: fateOf(o) });
+    const fate = fateOf(o), how = weGaveIn(c.outcome) ? "robbed us" as const : c.outcome === "escaped" || c.outcome === "jumped" ? "lost us" as const : undefined;
+    out.push({ name: sh.name, type: sh.type, at, date, fate, ...(fate === "at large" && how ? { how } : {}) });
   };
   for (const f of c.fallen ?? []) add(f.ship, f.outcome);
   add(c.ships.pirate, c.scuttled ? "pirates destroyed" : c.outcome);
@@ -92,5 +95,5 @@ export function returning(raiders: readonly Raider[] | undefined, at: string, to
 export function metBefore(x: Raider, here: string): string {
   const d = apart(x.at, here);
   const where = d === 0 ? "in this system" : `${d === 1 ? "a parsec" : `${d} parsecs`} from here`;
-  return `We have met her before: she got away from us on ${x.date}, ${where}.`;
+  return `We have met her before: ${x.how === "robbed us" ? "we gave in to her" : x.how === "lost us" ? "we got away from her" : "she got away from us"} on ${x.date}, ${where}.`;
 }

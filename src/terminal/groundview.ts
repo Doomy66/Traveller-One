@@ -15,7 +15,7 @@ import { isAnimal, isRobot } from "../shared/ground/breeds";
 import { able, barred, bearing, blowDMs, blowWith, borne, byFetch, cantBear, strideOf, twoHanded, carryOn, fighter, frontOf, firstAidDMs, giveUp, hasActed, inBlast, inCloud, inHand, initiative, leadDMs, lockedWith, look, overOrUnder, physNow, roundsFor, shotDMs, spareDMs, steadyOdds, throwDMs, turnOrder, unaware, type Fighter, type Ground, type Hold, type Mode, type Nerve, type Order, gotIt, letCome } from "../shared/ground/fight";
 import { ORDERS, playOut, stroll, think, toward } from "../shared/ground/brain";
 import { unasked } from "../shared/rolling";
-import { allHome, creep, drag as dragOff, hushed, play, stealthDMs, strikeFirst, takeDown, takedowns, toDrag, witnesses, type Takedown } from "../shared/ground/quiet";
+import { allHome, cantWait, comeIn, creep, waitOutside, drag as dragOff, hushed, play, stealthDMs, strikeFirst, takeDown, takedowns, toDrag, witnesses, type Takedown } from "../shared/ground/quiet";
 import { doneBy, drawBlip, drawFx, drawScar, drawTrace, edgesOn, lifted, scarsOf, staged, type Mark, type Scar, type Shown, type Trace } from "./groundfx";
 import { BANDS } from "./groundpeople";
 import { floorOf } from "./groundthings";
@@ -24,7 +24,7 @@ import { ground3d, ground3dMade, WALL_HIGH, WALL_LEAST, WALL_MOST, type Ground3d
 import { GROUND_CLOSE_KEY, GROUND_VIEW_KEY, GROUND_WALLS_KEY } from "../shared/keys";
 import { armourOf, diceText, weaponOf, type Weapon } from "../shared/ground/kit";
 import { charted, darkIn, learnt, scanText, shown, watched } from "../shared/ground/scanned";
-import { beside, coverAt, coverNear, line, metres, seenFrom, waysFrom } from "../shared/ground/sight";
+import { atDoor, beside, coverAt, coverNear, line, metres, seenFrom, waysFrom } from "../shared/ground/sight";
 import { mixedUnit } from "../shared/seeded";
 import { S } from "./session";
 import { rollText } from "./combatview";
@@ -330,6 +330,14 @@ function button(what: string): void {
     else if (verb === "back") { if (s.placing && !confirm("Leave them to it? They come without us, and the job has failed.")) return; clearTimeout(V.timer); V.real?.done(); return; }
     else if (verb === "come") { clearTimeout(V.timer); V.heading = null; V.who = null; letCome(V.g); after(); return; }
     else if (verb === "stop") { clearTimeout(V.timer); V.heading = null; }
+    else if (verb === "home") { V.who = null; if (s.exits[0] !== null) sneak(s.exits[0]); return; }
+    else if (verb === "outside" || verb === "in") {
+      const f = fighter(V.g, arg ?? null);
+      if (!f) return;
+      clearTimeout(V.timer); V.heading = null;
+      V.note = (verb === "in" ? comeIn(V.g, f) : waitOutside(V.g, f)) ?? (verb === "in" ? `${f.name} is back in with us.` : `${f.name} waits outside.`);
+      V.who = verb === "in" && !f.down ? f.id : null; V.real?.keep(); chart(); panels(); draw(); return;
+    }
     else if (verb === "belts") { for (const f of s.fighters) if (f.team === 0 && able(f) && f.kit.belt && (!V.who || f.id === V.who)) { const to = overOrUnder(V.g, f, arg === "up"); if (typeof to === "number") { f.at = to; delete f.drags; } else V.note = `${f.name}: ${to}`; } look(V.g, [0]); }
     if (["who", "stop", "belts", "drag"].includes(verb)) { panels(); draw(); return; }
   }
@@ -466,6 +474,10 @@ function dragButtons(us: readonly Fighter[]): string {
 function quietPanel(): void {
   const { g, who, heading } = V!, s = g.s, us = s.fighters.filter((f) => f.team === 0 && !f.down), foes = s.fighters.filter((f) => f.team === 1 && !f.down && s.known[0][f.id]?.now), belts = us.filter((f) => f.kit.belt && (!who || f.id === who)), up = belts.some((f) => inAir(g.field, f.at));
   const dm = (f: Fighter) => signed(Math.max(-9, totalDM(stealthDMs(g, f)))), team = (more: (f: Fighter) => string) => `<ul class="ground-team"><li class="${who ? "" : "on"}"><button type="button" class="small${who ? "" : " due"}" data-gr="who|">Everyone</button></li>${us.map((f) => `<li class="${who === f.id ? "on" : ""}"><button type="button" class="small${who === f.id ? " due" : ""}" data-gr="who|${f.id}">${badge(f)}</button> ${esc(f.name)} ${kitIcons(f.kit)} <span class="m">${[more(f), inAir(g.field, f.at) ? "in the air" : ""].filter(Boolean).join(" · ")}</span></li>`).join("")}</ul>`;
+  const one = us.find((f) => f.id === who), out = s.fighters.filter((f) => f.outside), wait = [
+    one && !s.placing ? actButton({ label: `Send ${esc(badge(one))} outside`, data: `data-gr="outside|${one.id}"`, why: cantWait(g, one), title: `${one.name} goes back out by the way in, out of sight and out of any fight. They can come back in only while nobody knows of us` }, false, true) : "",
+    ...out.map((f) => actButton({ label: `Bring ${esc(badge(f))} back in`, data: `data-gr="in|${f.id}"`, title: f.name }, false, true)),
+    s.exits[0] !== null ? actButton({ label: "Everybody back", data: `data-gr="home"`, why: allHome(g) ? "Everyone is by the way in" : null, title: "All of us back to the way in, unseen if we can" }, false, true) : ""].join("");
   const stop = heading !== null ? actButton({ label: "Stop", data: `data-gr="stop"` }, false, true) : "", lift = belts.length ? actButton({ label: up ? "Belts: come down" : "Belts: go up", data: `data-gr="belts|${up ? "down" : "up"}"` }, false, true) : "";
   // Holding a place: nobody has come for it yet.
   if (s.placing) {
@@ -480,10 +492,11 @@ function quietPanel(): void {
     <p class="note">${esc(V!.aim)}</p>
     ${scanNote()}
     <p class="m">Whoever comes into a guard's sight risks being seen: their Recon against our Stealth, the clumsiest of ours in view rolling for all, and again within ten metres. Keep behind things, and leave the clumsy behind. ${wild() ? "Animals don't tell each other." : `Whoever has seen us tells the others ${s.quiet!.radio ? "by radio, all at once" : "by shouting, to thirty metres"}, given a turn to do it.`}</p>
-    <h3>Who goes</h3>${team((f) => `Stealth DM${dm(f)}`)}
+    <h3>Who goes</h3>${team((f) => `Stealth DM${dm(f)}`)}${out.length ? `<p class="m">Waiting outside: ${out.map((f) => esc(f.name)).join(", ")}. If the alarm goes they stay there.</p>` : ""}
     ${downButtons()}
     <div class="act-grid">${dragButtons(us)}${actButton({ label: "Strike first", data: `data-gr="strike"`, why: foes.length ? null : "Nobody in sight to strike at", title: "Everyone at once, and never mind the noise. An ambush: DM+6 to our Initiative in the first round and DM-6 to theirs" }, false, true)}
     ${stop}
+    ${wait}
     ${lift}
     ${actButton({ label: V!.real?.slip ?? "Slip back aboard", data: `data-gr="back"`, title: gotIt(s) ? "Away with it done: nobody the wiser" : "Call it off: nobody the wiser", why: (gotIt(s) || V!.real?.laden?.()) && !allHome(g) ? "Everyone back to the way in first" : null }, false, true)}</div>
     ${foes.length ? `<p class="m">In sight: ${foes.map((f) => `${esc(badge(f))} ${esc(f.name)}${s.quiet!.asleep.includes(f.id) ? ", asleep" : ""}`).join("; ")}.</p>` : ""}`);
@@ -501,7 +514,7 @@ const scanNote = (): string => { const x = V!.g.s.scan; return x || !allKnown() 
 /** One of somebody's own characteristics as it stands, and what battle dress adds: "8 +6". */
 const statText = (f: Fighter, k: "STR" | "DEX" | "END", of = ""): string => { const n = Math.max(0, physNow(f)[k]), b = k === "END" ? 0 : armourOf(f.kit.armour)?.boost?.[k]; return `${n}${of}${b ? `${of ? "," : ""} +${b}` : ""}`; };
 function condition(f: Fighter): string {
-  return f.down === "dead" ? (isRobot(f) ? "Wrecked" : "Dead") : f.down === "out" ? "Unconscious" : f.down === "gone" ? "Got away" : f.down === "yielded" ? "Taken" : [f.stunned ? `Stunned, ${plural(f.stunned, "round")}` : "", f.stance === "standing" ? "" : f.stance === "prone" ? "Prone" : "Crouched", f.hidden ? "Hidden" : "", f.grip ? "Grappling" : "", f.bears ? `Carrying ${fighter(V!.g, f.bears)?.name}` : "", f.spinning ? "Spinning" : "", f.fatigued ? "Fatigued" : "", f.shaken === "routed" ? (isAnimal(f) ? "Driven off" : "Panicking") : f.shaken ? "Shaken" : "", f.team === 1 && V!.g.s.calm?.asleep.includes(f.id) ? "Asleep" : unaware(V!.g.s, f) ? "Hasn't noticed" : ""].filter(Boolean).join(", ");
+  return f.down === "dead" ? (isRobot(f) ? "Wrecked" : "Dead") : f.down === "out" ? "Unconscious" : f.outside ? "Waiting outside" : f.down === "gone" ? "Got away" : f.down === "yielded" ? "Taken" : [f.stunned ? `Stunned, ${plural(f.stunned, "round")}` : "", f.stance === "standing" ? "" : f.stance === "prone" ? "Prone" : "Crouched", f.hidden ? "Hidden" : "", f.grip ? "Grappling" : "", f.bears ? `Carrying ${fighter(V!.g, f.bears)?.name}` : "", f.spinning ? "Spinning" : "", f.fatigued ? "Fatigued" : "", f.shaken === "routed" ? (isAnimal(f) ? "Driven off" : "Panicking") : f.shaken ? "Shaken" : "", f.team === 1 && V!.g.s.calm?.asleep.includes(f.id) ? "Asleep" : unaware(V!.g.s, f) ? "Hasn't noticed" : ""].filter(Boolean).join(", ");
 }
 /** Whether there is anything to show of a level: some of it known, or somebody there by the ship's sensors or by the noise. */
 function levelKnown(i: number): boolean {
@@ -544,7 +557,7 @@ function written(): void {
   if (!f) { const now = fighter(g, s.now); writeLive(side, `${head}<p class="world">Round ${s.round}. ${now && (now.team === 0 || s.known[0][now.id]?.now) ? `${esc(now.name)}'s turn.` : "The turn of an enemy out of our sight."}</p>${ours}${foot}`); return; }
 
   const p = physNow(f), w = inHand(f), gun = f.kit.arms[f.hand], a = armourOf(f.kit.armour), locked = lockedWith(g, f), t = fighter(g, V.pick), contact = t && t.team === 1 ? s.known[0][t.id] : undefined;
-  const doors = g.field.doors.filter((d) => !d.outer && !s.locked[d.id] && d.between.some((x) => x.includes(f.at)));
+  const doors = g.field.doors.filter((d) => !d.outer && !s.locked[d.id] && atDoor(g.field, s, d, f.at));
   const no = f.big ? null : "No Significant Action left", few = f.small || f.big ? null : "No actions left", cond = condition(f);
   const acts: string[] = [], b = (label: string, data: string, not: string | null, tip = "") => { const why = not ?? twoHanded(f, data.split("|")[0] as Order["do"]); const title = why === null && f.big && !f.small && MINOR.has(data.split("|")[0]!) ? `${tip ? `${tip.replace(/\.$/, "")}. ` : ""}It takes their Significant Action` : tip; acts.push(actButton({ label: `${label}${KEY_OF[data] ? `<kbd>${KEY_OF[data]}</kbd>` : ""}`, data: `data-gr="${data}"`, why, ...(title ? { title } : {}) }, false, true)); };
   let target = "";
@@ -568,8 +581,8 @@ function written(): void {
     for (const x of s.fighters) if (x.team === 1 && x.stunned && !x.down && s.known[0][x.id]?.now && beside(g.field, s, f.at, x.at)) b(`Take ${esc(x.name)} prisoner`, `bind|${x.id}`, no, "Stunned: disarmed and tied up, out of the fight");
     for (const x of doors) { const side1 = doors.length > 1 ? doorSide(g.field, x, f.at) : ""; b(`${s.open[x.id] ? "Shut" : "Open"} the door${side1 ? `, ${side1}` : ""}`, `door|${x.id}`, few, side1 ? "As the deck is drawn from above" : ""); }
     const load = borne(g, f);
-    if (load) b(`Put ${esc(load.name)} down`, "drop", null, `${bearing(f, load).kg} kg with all they have on. It leaves one hand free: nothing that takes two${bearing(f, load).slow ? `, half as far at a time and DM${signed(bearing(f, load).dm)} to everything` : ""}`);
-    else for (const x of s.fighters) if (x.team === 0 && x.down === "out" && (x.at === f.at || beside(g.field, s, f.at, x.at))) { const w = bearing(f, x); b(`Carry ${esc(x.name)}`, `lift|${x.id}`, no ?? cantBear(g, f, x), `Over a shoulder, ${w.kg} kg with all they have on, one hand left free${w.slow ? `. More than three times what they can carry: half as far at a time, and DM${signed(w.dm)} to everything` : ""}`); }
+    if (load) b(`Put ${esc(load.name)} down`, "drop", null, `${bearing(g.field, f, load).kg} kg with all they have on. It leaves one hand free: nothing that takes two${bearing(g.field, f, load).slow ? `, half as far at a time and DM${signed(bearing(g.field, f, load).dm)} to everything` : ""}`);
+    else for (const x of s.fighters) if (x.team === 0 && x.down === "out" && (x.at === f.at || beside(g.field, s, f.at, x.at))) { const w = bearing(g.field, f, x); b(`Carry ${esc(x.name)}`, `lift|${x.id}`, no ?? cantBear(g, f, x), `Over a shoulder, ${w.kg} kg with all they have on, one hand left free${w.slow ? `. More than three times what they can carry: half as far at a time, and DM${signed(w.dm)} to everything` : ""}`); }
     const aid = f.kit.medikit ? s.fighters.filter((x) => x.team === 0 && x.fresh && !x.aided && x.down !== "dead" && x.down !== "gone" && s.round - x.fresh.round <= 10 && (x === f || x.at === f.at || beside(g.field, s, f.at, x.at))) : [];
     for (const x of aid) b(`First aid for ${x === f ? "themselves" : esc(x.name)} ${odds(firstAidDMs(g, f))}`, `aid|${x.id}`, no, "Medic with EDU: the Effect in points, within a minute of the wound, once");
     for (const [st, label] of [["standing", "Stand"], ["crouched", "Crouch"], ["prone", "Lie down"]] as const) if (st !== f.stance && !inAir(g.field, f.at)) b(label, `stance|${st}`, few ?? (f.bears && st === "prone" ? "Not with somebody over a shoulder" : null));
@@ -653,7 +666,8 @@ function keyHtml(): string {
 }
 /** Which side of somebody a door is, on the plan. */
 function doorSide(f: Field, d: Field["doors"][number], at: number): string {
-  const p = d.between.find((x) => x.includes(at))!, a = f.squares[at]!, b = f.squares[p[0] === at ? p[1]! : p[0]!];
+  // In the doorway, the way through it; beside it, the way to it.
+  const p = d.between.find((x) => x.includes(at)), a = f.squares[at]!, b = f.squares[p ? (p[0] === at ? p[1] : p[0]) : d.between.flat().sort((x, y) => metres(f, at, x) - metres(f, at, y))[0]!];
   return !b ? "" : b.x < a.x ? "left" : b.x > a.x ? "right" : b.y < a.y ? "top" : "bottom";
 }
 /** Our ship, standing on their field. */

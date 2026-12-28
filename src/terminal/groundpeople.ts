@@ -10,6 +10,7 @@ import { lookOf, type Look } from "../shared/looks";
 import { armourOf, weaponOf, type Weapon } from "../shared/ground/kit";
 import type { Fighter } from "../shared/ground/fight";
 import type { Models } from "./groundthings";
+import { platesOn, wornOf } from "./groundarmour";
 import { Beast } from "./groundbeasts";
 import { breedOf } from "../shared/ground/breeds";
 
@@ -19,14 +20,11 @@ const pointing = (dir: B.Vector3, up: B.Vector3): B.Quaternion => { const z = di
 /** A gripping hand: how far each finger is shut, of the way to the grip the seated figures have on a wheel. */
 const GRIP = { thumb: 0.8, index: 0.9, middle: 1, ring: 1, pinky: 1 };
 
-/** What each kind of armour looks like: its colour, and how much it adds to their build. */
-const WORN: readonly [RegExp, string, number][] = [[/^jack/, "#5c4129", 1.03], [/^mesh/, "#4d555d", 1.03], [/^cloth/, "#3a434d", 1.05], [/^flak/, "#4a5036", 1.1], [/^reflec/, "#8d979f", 1.02], [/^ablat/, "#757c83", 1.08],
-  [/softsuit/, "#9a7a35", 1.06], [/vacc-suit/, "#8c9196", 1.1], [/^combat-armour/, "#48503f", 1.2], [/^battle-dress/, "#343a42", 1.3]];
 /** How somebody looks in this fight: themselves, in what they have on (gloves, in a sealed suit). The enemy's own clothes are drab. */
 function dressed(f: Fighter): Look {
   const who = f.who ?? { name: `${f.id}|${f.name}`, upp: "777777", age: 30, gender: "", species: "Human", post: "" };
-  const look = lookOf(who), worn = WORN.find(([re]) => f.kit.armour && re.test(f.kit.armour)), stout = worn?.[2] ?? 1, s = look.shape;
-  return { ...look, ...(armourOf(f.kit.armour)?.sealed ? { fur: "#30353b" } : {}), uniform: worn?.[1] ?? (f.team === 1 ? "#4a3430" : look.uniform), ...(s ? { shape: { ...s, torso: s.torso * stout, shoulders: s.shoulders * stout, arms: s.arms * stout, legs: s.legs * stout } } : {}) };
+  const look = lookOf(who), worn = wornOf(f.kit.armour), stout = worn?.stout ?? 1, s = look.shape;
+  return { ...look, ...(armourOf(f.kit.armour)?.sealed ? { fur: "#30353b" } : {}), uniform: worn?.suit ?? (f.team === 1 ? "#4a3430" : look.uniform), ...(s ? { shape: { ...s, height: s.height * (worn?.tall ?? 1), torso: s.torso * stout, shoulders: s.shoulders * stout, arms: s.arms * stout, legs: s.legs * stout } } : {}) };
 }
 /** What our people wear a band of over their armour, by their number, to be told apart by. */
 export const BANDS = ["#ffd23f", "#ff5a4a", "#53d769", "#c77dff", "#ff9a3c", "#4ad8e8", "#ff8ac4", "#f4f7fa", "#b8e04a", "#8a7dff"] as const;
@@ -92,24 +90,29 @@ export class Actor {
     const still = this.unplaced();
     fresh(this.holder);
     this.rig = { fig, bones, rest, open: rest, grip, right: Math.sign(place("upperarm_r").x) || 1, ankle: place("foot_l").y, hip: place("thigh_l").y };
-    const a = armourOf(this.f.kit.armour);
-    if (a?.sealed || (a && a.protection >= 10)) {
-      const head = bones.get("Head")!, at = place("Head");
-      this.helmet = this.models.make("helmet", `helmet-${this.f.id}`);
+    const worn = wornOf(this.f.kit.armour), body = fig.meshes.filter((m) => m.skeleton).sort((a, b) => b.getTotalVertices() - a.getTotalVertices())[0], plates = worn && body instanceof B.Mesh ? platesOn(body, worn, `plates-${this.f.id}`, this.models.paint) : null, wide = look.shape?.torso ?? 1;
+    if (plates) this.trim.push(plates);
+    for (const x of worn?.fixed ?? []) {
+      const at = place(x.bone), m = this.models.built(x.key, () => x.parts, `${x.key}-${this.f.id}`);
+      m.position.set(at.x + x.at[0], at.y + x.at[1], at.z + x.at[2]); m.scaling.set(wide, 1, wide); m.computeWorldMatrix(true); m.setParent(bones.get(x.bone)!); this.trim.push(m);
+    }
+    if (worn?.helm) {
+      const head = bones.get("Head")!, at = place("Head"), { parts, key, size } = worn.helm;
+      this.helmet = this.models.built(key, () => parts, `helmet-${this.f.id}`);
       this.helmet.position.set(at.x, at.y + 0.095, at.z + 0.02);
       if (look.head) this.helmet.scaling.scaleInPlace(1.35);
       this.helmet.computeWorldMatrix(true);
       // The band goes over the top of it, front to back, where it is seen from above.
-      if (this.band) { const over = B.MeshBuilder.CreateSphere(`crest-${this.f.id}`, { diameterX: 0.07, diameterY: 0.335, diameterZ: 0.322, segments: 10 }, this.scene); over.material = this.models.plain(this.band); over.isPickable = false; over.parent = this.helmet; this.trim.push(over); }
+      if (this.band) { const over = B.MeshBuilder.CreateSphere(`crest-${this.f.id}`, { diameterX: 0.07, diameterY: 0.335 * size, diameterZ: 0.322 * size, segments: 10 }, this.scene); over.material = this.models.plain(this.band); over.isPickable = false; over.parent = this.helmet; if (key !== "helm-suit") over.position.z = -0.045; this.trim.push(over); }
       this.helmet.setParent(head);
       // Whatever hair, mane or muzzle would come through it.
       for (const m of fig.meshes) if (m !== this.helmet && (m.isDescendantOf(head) || m.metadata?.animalHead)) m.setEnabled(false);
     }
     if (this.band) for (const side of ["l", "r"] as Side[]) {
-      const from = place(`upperarm_${side}`), along = place(`lowerarm_${side}`).subtract(from), thick = 0.158 * (look.shape?.arms ?? 1);
+      const from = place(`upperarm_${side}`), along = place(`lowerarm_${side}`).subtract(from), thick = 0.158 * (look.shape?.arms ?? 1) + 2 * (worn?.sleeve ?? 0);
       const m = B.MeshBuilder.CreateCylinder(`band-${this.f.id}`, { height: 0.085, diameter: thick, tessellation: 14 }, this.scene);
       m.material = this.models.plain(this.band); m.isPickable = false;
-      m.position.copyFrom(from.add(along.scale(0.5))); m.rotationQuaternion = B.Quaternion.FromUnitVectorsToRef(B.Axis.Y, along.normalizeToNew(), new B.Quaternion());
+      m.position.copyFrom(from.add(along.scale(0.62))); m.rotationQuaternion = B.Quaternion.FromUnitVectorsToRef(B.Axis.Y, along.normalizeToNew(), new B.Quaternion());
       m.computeWorldMatrix(true); m.setParent(bones.get(`upperarm_${side}`)!);
       this.trim.push(m);
     }

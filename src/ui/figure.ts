@@ -74,6 +74,9 @@ const BUILD_AXES: Readonly<Record<string, readonly [string, "torso" | "shoulders
   thigh_l: ["calf_l", "legs"], calf_l: ["foot_l", "legs"], thigh_r: ["calf_r", "legs"], calf_r: ["foot_r", "legs"],
 };
 
+/** Where a bone lies as the body was bound to it, in the space its points are in. */
+export const boundAt = (b: B.Bone): B.Vector3 => b.getAbsoluteInverseBindMatrix().clone().invert().getTranslation();
+
 /**
  * A body made broader or slighter (looks.ts shapeOf): every vertex the torso, arms or legs move pushed out from (or
  * drawn in to) the line of its bone, by that part's width, blended by the bones' weights so the joints stay ease.
@@ -83,7 +86,7 @@ function reshape(mesh: B.Mesh, skeleton: B.Skeleton, shape: Shape): void {
   if (shape.torso === 1 && shape.shoulders === 1 && shape.arms === 1 && shape.legs === 1) return;
   // Where each bone lies at bind, in the space the vertices are in: the inverse of its inverse bind matrix.
   const byName = new Map(skeleton.bones.map((b) => [b.name, b]));
-  const at = (b: B.Bone) => b.getAbsoluteInverseBindMatrix().clone().invert().getTranslation();
+  const at = boundAt;
   const axes = skeleton.bones.map((b) => {
     const a = BUILD_AXES[b.name], to = a && byName.get(a[0]);
     if (!a || !to) return null;
@@ -110,7 +113,8 @@ function reshape(mesh: B.Mesh, skeleton: B.Skeleton, shape: Shape): void {
     }
     if (total > 0) { pos[i * 3] = out.x / total; pos[i * 3 + 1] = out.y / total; pos[i * 3 + 2] = out.z / total; }
   }
-  mesh.updateVerticesData(B.VertexBuffer.PositionKind, pos);
+  // Set afresh, as in moveVertices: updated in place, it changed here and not on the screen (12 to 27 December 2026).
+  mesh.setVerticesData(B.VertexBuffer.PositionKind, pos);
   mesh.refreshBoundingInfo();
 }
 

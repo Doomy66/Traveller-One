@@ -19,7 +19,7 @@ import { S } from "./session";
 import { V } from "./view";
 import { show, showMessage, switchTo, current, did, written } from "./shell";
 import { hereOf, ourState } from "../shared/whereabouts";
-import { sosHud, strandedWhy, sosTerms, plantHoursLeft, sendSos } from "../shared/sos";
+import { sosHud, strandedWhy, sosTerms, plantHoursLeft, sendForTow, sendSos, towTerms } from "../shared/sos";
 import { restartTrip } from "../shared/course";
 import { sentenceText, serve, quash } from "../shared/trade/contraband";
 import { courtAuth } from "../shared/favours";
@@ -45,15 +45,19 @@ import type { Chart, Courses } from "./courses";
 export const sosHtml = (g: GameState): string => {
   if (!S.universe) return "";
   const s = g.ship.sos;
-  if (s) { const h = sosHud(g)!; return `<h3>SOS</h3><p>${esc(h.line)}.</p>${h.warn ? `<p class="loss">${esc(h.warn)}</p>` : ""}`; }
+  if (s) { const h = sosHud(g)!; return `<h3>${s.tow ? "A tow" : "SOS"}</h3><p>${esc(h.line)}.</p>${h.warn ? `<p class="loss">${esc(h.warn)}</p>` : ""}`; }
   const here = hereOf(S.universe, g), why = strandedWhy(g, S.universe, here);
   if (!why) return "";
   const t = sosTerms(g, S.universe, here);
-  if (t.why || !t.port) return `<h3>Stranded</h3><p>${esc(why)}.</p><p class="m">${esc(t.why ?? "")}</p>`;
-  const alive = S.crew.some((m) => !m.dead && !m.away), soonest = 4 + t.leg, latest = 9 + t.leg, left = plantHoursLeft(g);
+  const alive = S.crew.some((m) => !m.dead && !m.away), near = towTerms(g, S.universe, here);
+  const tow = near ? `<p>${esc(here.name)}'s port can have us towed in: alongside in ${plural(near.out, "day")}, and there ${plural(near.back, "day")} after. <b>${cr(near.cost)}</b>${g.ship.credits < near.cost ? ` <span class="loss">the account holds ${cr(g.ship.credits)}: it goes into debt</span>` : ""}</p>
+    ${plantHoursLeft(g) < near.out * 24 && !g.ship.powerOut ? `<p class="loss">The plant's fuel runs out before then. Until she comes, everyone aboard takes 1D damage a day.</p>` : ""}
+    <p><button type="button" class="act" id="tow-send" ${alive ? "" : `disabled title="Nobody aboard is alive to ask"`}>Pay for a tow</button></p>` : "";
+  if (t.why || !t.port) return `<h3>Stranded</h3><p>${esc(why)}.</p>${tow}<p class="m">${esc(t.why ?? "")}</p>`;
+  const soonest = 4 + t.leg, latest = 9 + t.leg, left = plantHoursLeft(g);
   const lasts = left === Infinity ? "" : left < 48 ? `${Math.floor(left)} hours` : `${Math.floor(left / 24)} days`;
-  return `<h3>Stranded</h3><p>${esc(why)}.</p>
-    <p>An SOS registers the ship with the transport company at ${esc(t.port.name)}, the nearest class A starport${t.dist ? ` (${plural(t.dist, "parsec")})` : ", in this system"}: that takes 1D+3 days. Then the ${t.tons.toLocaleString()} t ship they send takes ${t.leg} days to reach us, and ${t.leg} more to carry us there. Alongside in ${soonest} to ${latest} days.</p>
+  return `<h3>Stranded</h3><p>${esc(why)}.</p>${tow}
+    <p>${tow ? "Or an" : "An"} SOS registers the ship with the transport company at ${esc(t.port.name)}, the nearest class A starport${t.dist ? ` (${plural(t.dist, "parsec")})` : ", in this system"}: that takes 1D+3 days. Then the ${t.tons.toLocaleString()} t ship they send takes ${t.leg} days to reach us, and ${t.leg} more to carry us there. Alongside in ${soonest} to ${latest} days.</p>
     <dl><dt>Her crew</dt><dd>${t.crew}: ${cr(t.wages)}</dd><dt>Life support</dt><dd>${cr(t.lifeSupport)}</dd>
       <dt>Fuel</dt><dd>${cr(t.fuel)} <span class="m">there and back</span></dd><dt>Company's fee</dt><dd>${cr(t.fee)}</dd>
       <dt>In all</dt><dd><b>${cr(t.cost)}</b>${g.ship.credits < t.cost ? ` <span class="loss">the account holds ${cr(g.ship.credits)}: it goes into debt</span>` : ""}</dd></dl>
@@ -95,6 +99,7 @@ export function eventsHtml(c: Chart, q: Courses): string {
     <p>${ct.id.endsWith("|piracy") ? `${esc(ct.how)}, for ${esc(ct.what)}. ${esc(cap(ct.crime ?? "piracy"))}: ${esc(ct.roll)}.` : `${esc(ct.how)} and found ${esc(ct.what)}, now seized. Smuggling: ${esc(ct.roll)}.`}</p>
     <p>${ct.options.length > 1 ? "The court lets us choose:" : "The sentence:"}</p>
     ${ct.options.map((s, i) => `<button type="button" class="${s.k === "fine" || s.k === "dismissed" || s.k === "exile" || s.k === "prison" ? "act" : "small danger"}" data-icon="⚖️" data-serve="${i}" ${trip ? "disabled title=\"Heard once the ship has stopped\"" : ""}>${esc(sentenceText(s, ct.where))}</button>`).join(" ")}
+    ${ct.id.endsWith("|piracy") && ct.options.every((s) => s.k !== "dismissed") ? `<p class="note">Whichever it is, serving it settles this crime: it comes off the record, with the Warning over it${ct.options.some((s) => s.k === "exile") ? ". Exile is for good" : ""}.</p>` : ""}
     ${ct.options.some((s) => s.k === "fine" && s.cr > g.ship.credits) ? `<p class="note">A fine the account can't cover leaves it overdrawn.</p>` : ""}${quashHtml(g, u, !!trip)}</div>` : "";
   // A search and rescue's area here (missionplay.ts): go there, and search it as Lie in wait is offered at Sensors.
   const searchHtml = running(g).filter((p) => p.mission.rescue?.at === g.at && !p.mission.rescue.found).map((p) => {
@@ -180,6 +185,10 @@ export function wireEvents(side: HTMLElement, c: Chart): void {
     const g = S.game!, here = hereOf(u, g);
     if (!strandedWhy(g, u, here)) return;
     if (did(sendSos(g, u, here, d6), (r) => writeGame(withHud(r.g, r.lines)))) show("piloting");
+  });
+  side.querySelector<HTMLButtonElement>("#tow-send")?.addEventListener("click", () => {
+    const g = S.game!;
+    if (did(sendForTow(g, u, hereOf(u, g)), (r) => writeGame(withHud(r.g, r.lines)))) show("piloting");
   });
   side.querySelector<HTMLButtonElement>("#ev-loot")?.addEventListener("click", () => settleEvent((g) => lootBeaten(g, S.crew)));
   side.querySelector<HTMLButtonElement>("#ev-takeprize")?.addEventListener("click", () => {

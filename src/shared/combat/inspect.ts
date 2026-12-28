@@ -29,6 +29,6 @@ export function inspection(law: Law, c: CombatState, goods: readonly Lot[], reno
   const us = c.ships.player, jamDM = totalDM(jammingDMs(us)), jamRoll = dice(c.seed, "inspection jam").roll(2), jam = jamRoll + jamDM + renown;
   const match = best && beatsJam(total, jam) ? best : undefined, found = taken ?? match;
   const said = [...(best ? [`${match ? "we fit" : "we don't fit"} the description on the Advisory (Electronics (sensors), 2D ${roll} ${signed(dm)}, ${LOOK(look)} ${signed(look)} = ${total}; 8+ and over our jamming, ${us.crew.sensors.name}, 2D ${jamRoll} ${signed(jamDM)}${renown ? `, renown ${signed(renown)}` : ""} = ${jam})`] : []),
-    taken ? `goods from ${taken.why} were in the hold` : "nothing aboard came from an attack they know of"];
+    taken ? `goods from ${taken.why} were in the hold` : "nothing in the hold came from an attack they know of"];
   return { ...(found ? { found } : {}), text: `The hunters inspected the ship: ${andList(said)}. ${found ? "They have us." : "They let us go, and won't trouble us again unless there's another attack."}` };
 }

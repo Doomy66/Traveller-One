@@ -300,7 +300,7 @@ async function sisterWindow(which, to, key) {
     });
     // Changes not saved there: the page asks to stay, which in this window would only leave its close button dead.
     win.webContents.on("will-prevent-unload", (e) => {
-      const go = dialog.showMessageBoxSync(win, { type: "question", title, message: "There are changes here that haven't been saved back to TravellerOne.",
+      const go = dialog.showMessageBoxSync(win, { type: "question", title, message: "There are changes here that haven't been saved back to TravellerOne.", detail: "Stay, and press Save there to send them back.",
         buttons: ["Lose them", "Stay"], defaultId: 1, cancelId: 1 });
       if (go === 0) e.preventDefault(); else leaving = false;
     });
@@ -319,6 +319,7 @@ async function sisterWindow(which, to, key) {
         try {
           const text = await fs.readFile(at, "utf8");
           if (!back.to.isDestroyed()) back.to.send(returned, { key: back.key, text });
+          if (which === "chargen" && it.win && !it.win.isDestroyed()) await it.win.webContents.executeJavaScript(`window.savedBack?.(${JSON.stringify(text)}); true`);
         } catch (err) { console.error(`${title}, return:`, err); }
         await fs.rm(at, { force: true });
       });
@@ -339,6 +340,14 @@ function showSister(win) {
 }
 // The character goes in as Char-Gen's stored session, and its Resume button opens it.
 const CHARGEN_STORE = "traveller-char-gen.session";
+// Char-Gen keeps what is done to a character as it is done, but doesn't ask before its page goes. This does (the user's,
+// 27 December 2026): it asks to stay while what is kept isn't what last went to or came from the game. Runs in its page.
+function watchUnsaved(store) {
+  const now = (text) => { try { const { setup, transcript, post, traveller } = JSON.parse(text); return JSON.stringify([setup, transcript, post, traveller]); } catch { return ""; } };
+  let sent = now(localStorage.getItem(store));
+  window.savedBack = (text) => { sent = now(text); };
+  window.addEventListener("beforeunload", (e) => { if (now(localStorage.getItem(store)) !== sent) e.preventDefault(); });
+}
 ipcMain.handle("edit-in-chargen", async (e, text, key) => {
   JSON.parse(text);
   const win = await sisterWindow("chargen", e.sender, String(key));
@@ -347,6 +356,7 @@ ipcMain.handle("edit-in-chargen", async (e, text, key) => {
   await win.loadURL(APPS.chargen);
   // Its Resume button, once the landing page has drawn it (up to 5 seconds).
   await win.webContents.executeJavaScript(`new Promise((done) => { let n = 0; const go = () => { const b = document.getElementById("landing-resume"); if (b) { b.click(); done(true); } else if (++n > 50) done(false); else setTimeout(go, 100); }; go(); })`);
+  await win.webContents.executeJavaScript(`(${watchUnsaved})(${JSON.stringify(CHARGEN_STORE)}); true`);
   showSister(win);
   return true;
 });

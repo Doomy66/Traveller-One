@@ -35,6 +35,25 @@ const dueOn = (crew: readonly CrewMember[], from: number, n: number): number =>
 /** What these of the crew were counted for in the arrears (tallyPay): their part, if they go without it. */
 export const tallyOf = (who: readonly CrewMember[], a: { due: string; months: number }): number => dueOn(who, dayOf(a.due), a.months);
 
+/** Anybody taken on is taken on for three months at least (the user's, 27 December 2026), of four weeks each, as pay is counted. */
+export const CONTRACT_DAYS = 3 * PAY_DAYS;
+export const contractFrom = (date: string): string => addDays(date, CONTRACT_DAYS);
+/**
+ * What it costs to let somebody go before their three months are up: their pay to the end of it, with the days since the
+ * last pay day, so that nobody comes cheaper by going the day before one. 0 once it is up, for the dead, and for anyone without one.
+ */
+export function contractPay(g0: GameState, m: CrewMember): number {
+  const g = now(g0);
+  if (!m.contract || m.dead || dayOf(m.contract) <= dayOf(g.date)) return 0;
+  const lastPay = dayOf(g.ship.payDue) + (periodsDue(g.ship.payDue, g.date) - 1) * PAY_DAYS;
+  return Math.round(((m.salary || 0) * (dayOf(m.contract) - Math.max(lastPay, m.joined ? dayOf(m.joined) : lastPay))) / PAY_DAYS);
+}
+/** The same paid, as they go. */
+export function contractPaid(g: GameState, m: CrewMember): GameState {
+  const due = contractPay(g, m);
+  return due ? { ...g, ship: { ...g.ship, credits: g.ship.credits - due, books: booked(g.ship, "wages", -due), log: logged(g, `Paid ${m.name} ${cr(due)}, their pay to the end of their three months on ${m.contract}.`) } } : g;
+}
+
 export interface PayState {
   /** How many pay days have passed unpaid. */
   months: number;

@@ -88,6 +88,8 @@ export interface CrewMember {
    * are dated by datedCrew from the oldest record the save holds.
    */
   joined?: string;
+  /** Taken on for three months at least (payroll.ts contractFrom): the day that is up. None for the crew a game begins with, or anyone from before there were contracts. */
+  contract?: string;
   /** The last pay day some of their pay was put by for (payroll.ts putByPay), so no pay day is counted twice. */
   putBy?: string;
   /**
@@ -492,7 +494,7 @@ function keptFrom(m: CrewMember, f0: CrewMember): CrewMember {
     post: m.post, postName: m.postName,
     ...(m.posts ? { posts: m.posts } : {}), ...(m.seat ? { seat: m.seat } : {}), ...(m.away ? { away: m.away } : {}),
     ...(m.refusing ? { refusing: m.refusing } : {}), ...(m.dead ? { dead: m.dead } : {}),
-    ...(m.joined ? { joined: m.joined } : {}), ...(m.putBy ? { putBy: m.putBy } : {}), ...(m.termsAboard ? { termsAboard: m.termsAboard } : {}),
+    ...(m.joined ? { joined: m.joined } : {}), ...(m.contract ? { contract: m.contract } : {}), ...(m.putBy ? { putBy: m.putBy } : {}), ...(m.termsAboard ? { termsAboard: m.termsAboard } : {}),
     ...(m.medals?.length ? { medals: m.medals } : {}), ...(m.outfit ? { outfit: m.outfit } : {}),
     ...(m.charGen ? { charGen: m.charGen } : {}),
     benefits: m.benefits, lookKey: m.lookKey ?? `${m.name}|${m.upp}|${m.age}`,

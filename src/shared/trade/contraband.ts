@@ -618,7 +618,8 @@ export function wantedMarks(g: GameState, u: Universe): (w: World) => string | n
  */
 export function arrivalLaw(g: GameState, u: Universe, crew: readonly CrewMember[], customs: boolean, naval?: string): (NonNullable<import("../travel").Trip["law"]> & { g?: GameState }) | undefined {
   const w = u.byHex.get(g.at);
-  if (!w) return undefined;
+  // A ship brought in with nobody alive aboard: nobody to arrest, or to ask (the user's, 27 December 2026).
+  if (!w || !crew.some((m) => !m.dead && !m.away)) return undefined;
   // Our renown in the polity (honours.ts, the user's, 18 December 2026): in our favour on every roll here.
   const renown = renownAt(g, u, w), famed = renown ? `, renown +${renown}` : "";
   // The port's own law and security (Traveller Companion 2024 pp140-141, law.ts): without a security force, nobody acts.

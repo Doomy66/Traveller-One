@@ -134,6 +134,8 @@ export interface Whereabouts {
   /** Ruins a patron sent us to, with nothing left in them: their seeds. */
   emptied?: number[];
   relics?: import("./ruins").Relic[];
+  /** The ship that follows us (shadow.ts): what she follows us for, by the ruin's or the job's id. */
+  shadow?: string;
 }
 
 /** What the game's time is spent on, and what holds it. */

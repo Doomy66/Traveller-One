@@ -46,7 +46,7 @@ export function floorOf(kind: string, open: boolean): Floor {
 }
 
 const LEAF = "#3f7034", LEAF2 = "#558a3f", CONCRETE = "#8b9094", SHEET = "#b9c3c9", VIOLET = "#b78cff";
-const PARTS: Readonly<Record<Exclude<Kind, "rock" | "crag"> | "helmet", readonly Part[]>> = {
+const PARTS: Readonly<Record<Exclude<Kind, "rock" | "crag">, readonly Part[]>> = {
   // Everything's back is to +z, which is put to the wall it stands by.
   bunk: [[0, 0.2, 0.22, 1.4, 0.3, 0.86, "#4d3a28"], [0, 0.42, 0.22, 1.32, 0.16, 0.8, SHEET], [0.2, 0.51, 0.22, 0.92, 0.05, 0.82, "#48638a"], [-0.52, 0.53, 0.22, 0.24, 0.1, 0.55, "#e6ebee"], [0, 0.62, 0.68, 1.4, 0.5, 0.06, "#5d4732"], [-0.73, 0.4, 0.22, 0.06, 0.6, 0.86, "#4d3a28"]],
   table: [[0, 0.72, 0, 1.15, 0.06, 0.8, "#8a7350"], [0, 0.35, 0, 0.14, 0.7, 0.14, DARK], [0, 0.03, 0, 0.6, 0.05, 0.5, DARK], [-0.35, 0.22, -0.58, 0.34, 0.44, 0.3, CLOTH, "drum"], [0.35, 0.22, 0.58, 0.34, 0.44, 0.3, CLOTH, "drum"], [0.3, 0.79, -0.1, 0.09, 0.1, 0.09, SHEET, "drum"], [-0.25, 0.76, 0.1, 0.3, 0.02, 0.22, SHEET]],
@@ -81,7 +81,6 @@ const PARTS: Readonly<Record<Exclude<Kind, "rock" | "crag"> | "helmet", readonly
     [-0.18, 1.06, 0.12, 0.6, 0.34, 0.5, "#5d6d59"], [-0.18, 1.06, -0.135, 0.2, 0.08, 0.02, AMBER]],
   seat: [[0, 0.22, 0, 0.95, 0.28, 0.75, CLOTH], [0, 0.6, 0.33, 0.95, 0.55, 0.16, "#4a4360"], [-0.5, 0.4, 0, 0.1, 0.36, 0.75, DARK], [0.5, 0.4, 0, 0.1, 0.36, 0.75, DARK], [0, 0.04, 0, 0.8, 0.08, 0.6, BLACK]],
   console: [[0, 0.38, 0.1, 1.15, 0.76, 0.5, "#3d4650"], [0, 0.8, 0.02, 1.25, 0.07, 0.72, STEEL], [0, 1.08, 0.22, 1.05, 0.46, 0.06, DARK], [0, 1.08, 0.185, 0.95, 0.38, 0.02, GLOW], [-0.3, 0.845, -0.15, 0.35, 0.02, 0.2, GLOW], [0.3, 0.845, -0.15, 0.3, 0.02, 0.2, AMBER]],
-  helmet: [[0, 0, 0, 0.27, 0.31, 0.3, "#7f868c", "ball"], [0, -0.005, 0.045, 0.23, 0.2, 0.24, "#12202b", "ball"]],
 };
 /** A weapon's parts, and how far ahead of the grip its end is. */
 function weaponParts(w: Weapon): { parts: Part[]; reach: number } {
@@ -137,7 +136,7 @@ export class Models {
   constructor(private scene: B.Scene) { this.paint = pbrMat(scene, "groundPaint", [1, 1, 1], 0, 0.62, 0); }
 
   /** One to copy, never seen itself. */
-  model(kind: Kind | "helmet"): B.Mesh {
+  model(kind: Kind): B.Mesh {
     return this.keep(kind, () => (kind === "rock" || kind === "crag" ? stone(this.scene, kind, kind === "crag") : assemble(this.scene, kind, PARTS[kind])));
   }
   private keep(key: string, build: () => B.Mesh): B.Mesh {
@@ -148,7 +147,6 @@ export class Models {
   private copy(of: B.Mesh, name: string): B.Mesh { const m = of.clone(name, null)!; m.setEnabled(true); m.isPickable = false; return m; }
   /** One of something put together elsewhere (groundbeasts.ts), its parts asked for the first time only. */
   built(key: string, parts: () => readonly Part[], name: string): B.Mesh { return this.copy(this.keep(key, () => assemble(this.scene, key, parts())), name); }
-  make(kind: "helmet", name: string): B.Mesh { return this.copy(this.model(kind), name); }
   weapon(w: Weapon, name: string): B.Mesh {
     return this.copy(this.keep(`weapon|${w.id}`, () => { const { parts, reach } = weaponParts(w); this.ends.set(w.id, reach); return assemble(this.scene, w.id, parts); }), name);
   }

@@ -76,8 +76,11 @@ export const ATTACKERS: readonly number[] = [1.5, 1.2, 1.4, 1.3];
 /** What they are armed as at each grade, but for one that is guarded: that goes by who they are. And who holds a place that isn't the Navy's to raid, where it is more than its own people can. */
 const ARMED: readonly (FoeKind | null)[] = ["toughs", null, "soldiers", "elite"];
 export const HIRED: readonly ({ called: string; them: string } | null)[] = [null, null, { called: "Gunman", them: "hired gunmen" }, { called: "Mercenary", them: "mercenaries" }];
-/** Mostly at our own level, now and then a grade easier or harder. */
-export const gradeNear = (d: Dice, level: Grade): Grade => { const x = d.d6(); return Math.max(0, Math.min(3, level + (x === 1 ? -1 : x === 6 ? 1 : 0))) as Grade; };
+/**
+ * At our own level or near it. A crew that is a match for the well guarded still hears of easier work, as often as not
+ * (the user's, 27 December 2026: a few suits of combat armour drew hardly anything but fortresses all year).
+ */
+export const gradeNear = (d: Dice, level: Grade): Grade => { const x = d.d6(), step = x === 6 ? 1 : x === 1 ? (level >= 2 ? -2 : -1) : x <= 3 && level >= 2 ? -1 : 0; return Math.max(0, Math.min(3, level + step)) as Grade; };
 /** How many there may be, to say: near enough. */
 export const howMany = (n: number): string => (n <= 3 ? "two or three" : `perhaps ${n - (n < 7 ? 1 : 2)} to ${n + (n < 7 ? 1 : 2)}`);
 
@@ -220,8 +223,9 @@ export function siteMission(u: Universe, g: GameState, here: World, d: Dice, doe
     : does === "sabotage" ? `${What} at ${s.name} ${where} ${are} to be blown up. ${cap(s.them)} are there, ${howMany(s.n)} of them. ${go}, set the charge we give you, and get clear.${s.crime ? "" : " They are outlaws, so it is no crime."}`
     : does === "defend" ? `${cap(s.them)} mean to ${s.ward ? `kill ${s.what}, who is at ${s.name} ${where}` : s.what === "the family" ? `carry off the family at ${s.name} ${where}` : /port$|station$/.test(s.what!) ? `take ${s.name} ${where}` : `have ${s.what} from ${s.name} ${where}`}: ${howMany(s.n)} of them, ${s.grade! >= 2 ? "in two waves, " : ""}within six days of your getting there. ${s.from === "port" ? `Berth at ${possessive(s.bodyName)} starport` : s.from === "orbit" ? "Go into orbit there" : "Land out near it"}, put your people where you want them, and beat them off.`
     : `There are ruins ${where} that nobody has looked into properly, and word is that ${s.them} are already there, ${howMany(s.n)} of them. Land out near them, go in on foot, and bring back what is said to be in them: ${s.what}.`;
+  const armed = s.foe === "elite" ? " They are the best there are: combat armour and gauss rifles, and a few in battle dress with plasma guns." : "";
   const text = does === "take" ? `Raid ${{ secret: "a base", compound: "a compound", labs: "a laboratory", station: "a station" }[s.place]!}` : does === "steal" ? "Steal something" : does === "recover" ? "Recover stolen goods" : does === "kill" ? "Assassinate somebody" : does === "sabotage" ? "Sabotage" : does === "defend" ? (s.ward ? "Protect somebody" : "Defend a place") : does === "rescue" ? "Free a captive" : "Explore a ruin", held = `${text} (${does === "defend" ? ATTACKS[grade]! : GRADES[grade]!.text})`;
-  return { kind: "site", text: held, to: s.at, toName: s.atName, days: jobDays(28, jumps, 4, true), pay: 0, goals, brief, site: s };
+  return { kind: "site", text: held, to: s.at, toName: s.atName, days: jobDays(28, jumps, 4, true), pay: 0, goals, brief: brief + armed, site: s };
 }
 
 /** A place to go into on foot: a job's, with whose it is, or ruins we found ourselves (ruins.ts). */

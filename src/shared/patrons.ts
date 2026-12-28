@@ -334,11 +334,19 @@ export function rumourAt(u: Universe, g: GameState, here: World, seed: string): 
   return null;
 }
 
-/** Rumours newest first, the stale market tips gone (12 at most). */
+/** The most of the news to keep, and of the places we have heard of. */
+const NEWS_KEPT = 12, PLACES_KEPT = 40;
+/** Rumours to keep, newest first: a dozen of the passing kind, and every ruin and hidden base we have heard of (the user's, 27 December 2026: market gossip had pushed them off the list unsaid). */
+export function rumoursKept(all: readonly Rumour[]): Rumour[] {
+  const place = (r: Rumour) => !r.until && (r.kind === "base" || r.kind === "ruins"), n = { news: 0, places: 0 };
+  return all.filter((r) => (place(r) ? ++n.places <= PLACES_KEPT : ++n.news <= NEWS_KEPT));
+}
+
+/** Rumours newest first, the stale market tips gone (rumoursKept). */
 export function withRumour(g: GameState, r: Rumour): GameState {
   const today = dayOf(g.date);
   const kept = (g.ship.rumours ?? []).filter((x) => !x.until || dayOf(x.until) >= today);
-  return { ...g, ship: { ...g.ship, rumours: [r, ...kept].slice(0, 12) } };
+  return { ...g, ship: { ...g.ship, rumours: rumoursKept([r, ...kept]) } };
 }
 
 /** The HUD's line for a rumour. */

@@ -110,7 +110,7 @@ export function missionViews(c: MissionContext) {
     const m = p.mission;
     if (!m.goals) return `Paid in full ${handInOf(p).who ? "on reporting back" : "on delivery"}, if on time. ${lateRule(p)}`;
     const gs = goalsOf(g, p);
-    return `${m.rescue ? "Finding her pays only if nothing more is met; each other goal met pays its own line. " : m.anti ? "Every goal met: the whole pays half as much again. " : "Each goal met pays its own line. "}Up to ${cr(goalsPay(m))}${p.taken && !p.done ? `; met so far, ${cr(goalsEarned({ ...m, goals: gs }))}` : ""}. ${lateRule(p)}`;
+    return `${m.rescue ? "Finding her pays only if nothing more is met; each other goal met pays its own line. " : m.anti ? "Every goal met: the whole pays half as much again. " : "Each goal met pays its own line. "}Up to ${cr(goalsPay(m))}${p.taken && !p.done ? `; ${pastDue(p) ? `done in time, ${cr(reportPay(g, p))}` : `met so far, ${cr(goalsEarned({ ...m, goals: gs }))}`}` : ""}. ${lateRule(p)}`;
   };
 
   // ---- Lines ----
@@ -165,7 +165,7 @@ export function missionViews(c: MissionContext) {
   /** Her owners' salvage award for what the patron didn't ask for (missionplay.ts salvageAward). */
   const salvageNote = (p: Patron) => {
     const r = p.mission.rescue;
-    if (!r || p.done || r.find === "bait" || r.stripped || r.salvaged || (r.found && r.find === "wreck")) return "";
+    if (!r || p.done || (r.found && r.find === "bait") || r.stripped || r.salvaged || (r.found && r.find === "wreck")) return "";
     const pc = `${Math.round(SALVAGE_SHARE * 100)}%`, worth = cargoWorth([...r.ship.cargo, ...heldFor(g, p.id)]);
     // Not her value once she's found and can't be moved (S2's playtest).
     const parts = [r.want !== "vessel" && !(r.found && neverMoved(r, p.at)) ? `${pc} of her value if she's brought in (${cr(salvageOf(r.ship.value))})` : "",
@@ -340,7 +340,7 @@ export function missionViews(c: MissionContext) {
       m.pardon ? `<p>${p.pardoned ? pardonedText(p) : `A pardon from ${esc(officialName(m.official!, p.where))} for any success: the Warning, the Advisory and an extradition request, for this mission's attacks only.`}</p>` : "",
       m.official && p.taken && !p.done ? `<p class="gain">Safe conduct at ${p.station ? `the ${p.station} base at ` : "the starport at "}${esc(p.where)} while the contract runs: no arrest, and no check or search on arriving.</p>` : "",
       rescueSection(p), targetSection(p), areaSection(p), escortSection(p),
-      p.done ? `<p>${ended(p)}</p>` : p.taken ? `<p>${status(p, true)}</p>` : "",
+      p.done ? `<p>${ended(p)}</p>` : p.taken ? `<p>${status(p, true)}</p>` : notes(p) ? `<p>${notes(p)}</p>` : "",
     ].join("");
   };
 

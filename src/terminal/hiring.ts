@@ -9,11 +9,11 @@ import { atCorsairBase } from "../shared/corsair";
 import type { GameState } from "../shared/game";
 import { levelFor, postStat, rolesText, HAND_SKILLS, takeRole, asPost, writePool, fromSaved, rollLeaning, leanFor, hireDM, poolKey, weekOf, beltersAt, readPool, rollApplicants, applicantCount, BELTER, outlawsAt, type CrewMember } from "../shared/crew";
 import { S } from "./session";
-import { holdingOf, worth, canLeave, memberKey } from "../shared/funds";
+import { holdingOf, worth, memberKey } from "../shared/funds";
 import { hereOf } from "../shared/whereabouts";
-import { backAboard, cantGo, formerHere, withFormer, withoutFormer } from "../shared/crewlife";
+import { backAboard, formerHere, whyStay, withFormer, withoutFormer } from "../shared/crewlife";
 import { rolesOf } from "../shared/looks";
-import { moraleDM } from "../shared/payroll";
+import { contractFrom, contractPaid, contractPay, moraleDM } from "../shared/payroll";
 import { show, showMessage, written } from "./shell";
 import { dayOf } from "../shared/calendar";
 import { now } from "../shared/gameclock";
@@ -94,6 +94,8 @@ export async function showApplicants(side: HTMLElement, g: GameState, post: stri
   side.innerHTML = `<h2>Admin</h2>
     ${m ? `<p class="world"><b>Replace ${esc(m.name)}</b></p>
     <p class="where">${esc(postName)} · now ${cr(m.salary)} every four weeks · skill ${Math.max(0, levelFor(m, post))}${postStat(m, post) ? `, ${postStat(m, post)}` : ""}${rolesOf(m).length > 1 ? ` · keeps ${esc(rolesText(takeRole(m, post)))}` : ""}</p>` : `<p class="world"><b>Hire ${/^[aeiou]/i.test(postName) ? "an" : "a"} ${esc(postName.toLowerCase())}</b></p><p class="where">The role is vacant.</p>`}
+    ${m && !m.dead && rolesOf(m).length <= 1 && contractPay(g, m) ? `<p class="note">Their three months aren't up until ${esc(m.contract!)}: replaced now, they are paid ${cr(contractPay(g, m))}, to the end of it.</p>` : ""}
+    <p class="m">Anyone taken on is taken on for three months of four weeks. Let go sooner, they are paid to the end of it.</p>
     ${outText ? `<p class="m">Leaving, they take their part of the pot: ${outText}.</p>` : ""}
     <h3>${base ? "Looking for a berth at the corsair base" : `Applicants at ${esc(here.name)}`}</h3>
     ${base && list.length ? `<p class="note">Rogues and drifters for the most part, up to three a week, looking for any berth: taken on for this post, at its pay.</p>` : ""}
@@ -129,7 +131,8 @@ export async function showApplicants(side: HTMLElement, g: GameState, post: stri
     // The dead (crew.ts dead) go whatever roles they held, and nothing is paid out: that was seen to when they died.
     const keeps = m && !m.dead && rolesOf(m).length > 1;
     // A stakeholder in the paid-off ship goes only if the account can pay out their shares (funds.ts canLeave).
-    if (m && !m.dead && !keeps && !canLeave(g, m)) { showMessage(cantGo(g, m)); return; }
+    const stays = m && !m.dead && !keeps ? whyStay(g, m) : null;
+    if (stays) { showMessage(stays); return; }
     // One more aboard needs a bed, as a passenger does (playtest, 16 December 2026: 44 staterooms' worth in 40).
     if (i === null || keeps) {
       const b = berthsOf(S.game!, [...S.crew, who]);
@@ -147,12 +150,12 @@ export async function showApplicants(side: HTMLElement, g: GameState, post: stri
     const back = [...former, ...(S.game!.ship.formerCrew ?? [])].find((f) => f.m === who);
     // Aboard from today; one of the former crew back starts again.
     const again = back && backAboard(S.game!, who, post);
-    who = again ? { ...again.m, postName } : { ...who, joined: now(g).date };
+    who = again ? { ...again.m, postName } : { ...who, joined: now(g).date, contract: contractFrom(now(g).date) };
     S.crew = i === null ? [...S.crew, who] : keeps ? [...S.crew.map((x, j) => (j === i ? takeRole(x, post) : x)), who] : S.crew.map((x, j) => (j === i ? who : x));
     // Hired, and whoever they replace let go, in one write.
     let next = again ? again.g : S.game!;
     if (back) next = withoutFormer(next, back);
-    if (m && !keeps && !m.dead) next = withFormer(next, m);
+    if (m && !keeps && !m.dead) next = withFormer(contractPaid(next, m), m);
     next = { ...next, ship: { ...next.ship, log: logged(next, `${who.name} ${back ? "came back aboard" : "joined the crew"} as ${postName.toLowerCase()}, at ${cr(who.salary)} every four weeks.`) } };
     writeGame(next, S.crew);
     poolFunds(S);

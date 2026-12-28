@@ -338,7 +338,7 @@ ${cr(o.cost)}.${(() => { const off = stoppedBy(S.game!, o.pkg, o.level); return 
       written(buySoftware(S.game!, pkg as ForSale, Number(level), worldTL(here.uwp ?? ""), sur));
     } else if (el.dataset.replace) {
       const f = (S.game!.ship.faults ?? []).find((x) => x.id === el.dataset.replace), days = f && replaceDays(f, worldTL(here.uwp ?? ""));
-      if (!f || !confirm(`Have the yard fit a new ${FAULT_NAME[f.kind]}?\n\n${paidText(replaceCost(S.game!, f, surYard), freeYard)}, and ${plural(days!, "day")} in the yard.`)) return;
+      if (!f || !confirm(`Have the yard fit a new ${f.kind === "weapon" ? `weapon${f.mount ? ` (${f.mount})` : ""}` : FAULT_NAME[f.kind]}?\n\n${paidText(replaceCost(S.game!, f, surYard), freeYard)}, and ${plural(days!, "day")} in the yard.`)) return;
       written(replaceAtYard(S.game!, el.dataset.replace, worldTL(here.uwp ?? ""), surYard));
     } else if (el.dataset.repair) {
       // Short of spares, say so before the time is spent.

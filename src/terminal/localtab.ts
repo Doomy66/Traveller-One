@@ -105,6 +105,7 @@ function wireOrders(d: Desk, root: HTMLElement): void {
     const pick = d.contacts().find((x) => x.c.id === V.sensorsTarget);
     if (!pick || b.disabled) return;
     if (b.dataset.attack === "fire" && !confirm(`Open fire on ${pick.known ? `the ${pick.c.name}` : "the unidentified contact"} without warning?`)) return;
+    if (b.dataset.attack === "demand" && !confirm(`Order ${pick.known ? `the ${pick.c.name}` : "the unidentified contact"} to heave to? She may run or fight. Against a lawful ship it is piracy, whatever she does.`)) return;
     attackContact(pick.c, pick.km, b.dataset.attack as "demand" | "fire", Math.atan2(pick.dy, pick.dx));
   });
 }

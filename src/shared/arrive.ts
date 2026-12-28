@@ -2,6 +2,7 @@
  * What comes of things as their time ends: a trip arrived, a jump emerged from, a task done. And setting off, which ends
  * what was under way.
  */
+import { rumoursKept } from "./patrons";
 import { type GameState } from "./game";
 import { now, later, idle, jumpProgress } from "./gameclock";
 import { liftoffSettled } from "./whereabouts";
@@ -27,6 +28,8 @@ import { writeGame } from "./store";
 import { baseSearched } from "./scan";
 import { landingsSearched } from "./sitejobs";
 import { booked } from "./books";
+import { atStarport } from "./bases";
+import { shadowFrom } from "./shadow";
 import { escortArrives, rejoinHer, withoutFault } from "./escort";
 
 /**
@@ -283,7 +286,9 @@ function settle(g: GameState): GameState | null {
   const { trip: _done, ...ship0 } = berthing ? (({ target: _t, chase: _c, ...rest }) => rest)(moved.ship) : moved.ship;
   // Tasks begun on the way, still running: their clock counted from now, as the trip's time is in the date already
   // (the hours they ran during the trip would otherwise move the clock again when they end).
-  const ship = ship0.busy ? { ...ship0, busy: fromNow(ship0.busy) } : ship0;
+  const ship1 = ship0.busy ? { ...ship0, busy: fromNow(ship0.busy) } : ship0;
+  // Making port with something out of a ruin aboard: somebody takes an interest (shadow.ts).
+  const ship: ShipState = berthing && atStarport(t.to) ? { ...ship1, shadow: shadowFrom(moved) } : ship1;
   // A landing's Pilot check: logged, and a failure has knocked the hull about.
   const w = t.wild, lost = t.damage ? hullLoss(t.damage) : "";
   const checkLine = !t.check ? "" : w ? `Landing: ${t.check}. 2D + Effect ${w.result} on the Wilderness Landing table: ${w.text}${lost ? `, ${lost}` : ""}${w.tilt ? ` (DM-${w.tilt} to lift off)` : ""}.`
@@ -357,7 +362,7 @@ function jumpHazard(seed: number): number {
 /** A run of numbers from 0 to 1 from a seed that is a number from 0 to 1 itself, or a time: the same seed, the same run. */
 const seededUnit = (seed: number): (() => number) => shuffled(Math.floor(seed * 1_000_003));
 
-/** Asking round done (patrons.ts): the rumour heard (newest first, 12 kept) and the patron met. */
+/** Asking round done (patrons.ts): the rumour heard (newest first; patrons.ts rumoursKept) and the patron met. */
 function heardAfter(ship: ShipState, done: readonly Task[]): Partial<ShipState> {
   const rumours = done.flatMap((k) => (k.heard?.rumour ? [k.heard.rumour] : []));
   // Each patron's id unique: takeJob finds the job by it, so two alike would take one job with the other's terms.
@@ -368,7 +373,7 @@ function heardAfter(ship: ShipState, done: readonly Task[]): Partial<ShipState> 
     ids.add(id);
     return id === p.id ? p : { ...p, id };
   });
-  return { ...(rumours.length ? { rumours: [...rumours, ...(ship.rumours ?? [])].slice(0, 12) } : {}),
+  return { ...(rumours.length ? { rumours: rumoursKept([...rumours, ...(ship.rumours ?? [])]) } : {}),
     ...(patrons.length ? { patrons: [...(ship.patrons ?? []), ...patrons] } : {}) };
 }
 

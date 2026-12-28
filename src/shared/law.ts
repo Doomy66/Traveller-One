@@ -211,6 +211,8 @@ export interface ExtraditionRequest { at: string; where: string; level: number; 
 /** An attack on the record with one authority. */
 /** A crime done on foot (sitejobs.ts), and what a court calls each: not piracy, which is done to ships. */
 export type FootCrime = "theft" | "raid" | "murder" | "sabotage";
+/** The deed itself, as it is told; anything done with the ship is an attack. */
+const DEED: Record<FootCrime, string> = { theft: "break-in", raid: "raid", murder: "killing", sabotage: "sabotage" };
 export const CRIME_NAME: Record<FootCrime, string> = { theft: "robbery", raid: "an armed raid", murder: "murder", sabotage: "sabotage" };
 export interface Offence {
   /** Done on foot: which crime. None for an attack on a ship, or on a record from before it was kept. */
@@ -548,6 +550,8 @@ export interface Attack {
   /** Done on foot, not with the ship (ground/siteraid.ts): our transponder had nothing to do with it. */
   foot?: true;
   crime?: FootCrime;
+  /** Nobody living saw who did it, and nobody of ours was left there: there is nobody to describe. */
+  unseen?: true;
 }
 
 /** An attack reported (or not) to the authority whose space it was in: the watch lists, the response roll, and what comes of it. Lines for the log. */
@@ -563,6 +567,9 @@ export function reportAttack(g: GameState, a: Attack): { g: GameState; lines: st
     return { g, lines, known };
   }
   const how = [a.survived ? `the ${a.reporters || a.victim} reported it` : "", a.distress ? "her distress call got out" : "", a.witnesses ? `${plural(a.witnesses, "other ship")} saw it` : "", a.tower ? "the highport's traffic control saw it" : ""].filter(Boolean).join(", ");
+  const deed = a.crime ? DEED[a.crime] : "attack";
+  // Nobody to describe, so nothing to put on a watch list, and nobody to send ships after (the user's, 27 December 2026).
+  if (a.unseen) return { g, known, lines: [`The ${deed} at the ${a.victim} is known (${how}), but nobody can say who did it: there is nothing against us.`] };
   // On the record until its notice lapses, with the mission it was part of (a pardon covers only those).
   const offence: Offence = { id: attackId(today, a.victim, a.where, a.fight), why: `the attack on the ${a.victim} at ${a.where}`, until: today,
     ...(a.mission ? { mission: a.mission } : {}), ...(a.jobFor ? { jobFor: a.jobFor } : {}), ...(a.crime ? { crime: a.crime } : {}), ...(a.named ? { named: true } : {}), circumstance: a.circumstance, where: a.where, ...(a.lawLevel !== undefined ? { level: a.lawLevel } : {}), fight: a.fight,
@@ -571,14 +578,14 @@ export function reportAttack(g: GameState, a: Attack): { g: GameState; lines: st
     ...(a.marque ? { marque: true, ...(a.marqueBy ? { marqueBy: a.marqueBy } : {}) } : {}) };
   const record = (until: string) => { law.offences = [...(law.offences ?? []), { ...offence, until }]; };
   // The watch lists (pp76-77).
-  if (a.named) lines.push(...onWarning(g, law, a, offence, today, r, `The attack is known (${how}), and ${a.sighting ?? "our transponder named us"}`));
+  if (a.named) lines.push(...onWarning(g, law, a, offence, today, r, `The ${deed} is known (${how}), and ${a.sighting ?? "our transponder named us"}`));
   else {
     const months = dieOf(r), until = addDays(today, months * PERIOD_DAYS);
     law.advisory = raisedAdvisory(law, today, months);
     const dm = law.advisory.dm;
     record(law.advisory.until);
     const till = runsText(law.advisory.until, until, months);
-    lines.push(`The attack is known (${how}). ${a.foot ? "We" : "Running dark, we"} weren't named${a.sighting ? `: ${a.sighting}` : ""}. A ship of our description is on ${their} watch lists: Advisory DM+${dm}, ${till}.`);
+    lines.push(`The ${deed} is known (${how}). ${a.foot ? "We" : "Running dark, we"} weren't named${a.sighting ? `: ${a.sighting}` : ""}. A ship of our description is on ${their} watch lists: Advisory DM+${dm}, ${till}.`);
   }
   // Moving on: an attack far from the last may convince them the trouble has gone elsewhere (p71).
   if (a.parsecs !== undefined && a.parsecs >= 6 && law.pri > 0 && twoDice(r) + a.parsecs >= 12) {

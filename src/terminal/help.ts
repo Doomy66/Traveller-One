@@ -179,7 +179,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
       <ul>
         <li><b>Fuel:</b> buy it docked or landed at a starport. Class A and B ports sell refined fuel; C and D only
         unrefined. A fuel processor, if the ship has one, refines what is in the tanks. With the tanks dry the power plant
-        stops: no drive and no guns until there is fuel aboard, and Piloting can send an SOS.</li>
+        stops: no drive and no guns until there is fuel aboard, and Piloting can send an SOS, or, where this system's port can put things right, pay for a tow.</li>
         <li><b>Maintenance</b> falls due every four weeks; skip it and things start to break. A yearly overhaul at a
         class A or B shipyard keeps the ship in the yard for two weeks. Late, the first four weeks are free; each
         four weeks after adds 1 to the Poor Maintenance roll. It doesn't mend faults: Shipyard repairs does.</li>
@@ -353,15 +353,15 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         goes up as "Mission: ...". A mission's target can be told from innocent traffic.</li>
         <li><b>Jobs on foot:</b> some jobs are at a place, not a ship. The Navy wants bases, compounds, laboratories and stations raided. Patrons want something stolen from an estate, offices, a mall or a
         laboratory, something stolen from them got back, somebody held brought out, a ruin explored (so now and then do the Scouts), somebody killed, something blown up, or a place or a person defended. In the system, Piloting says where to take the ship (the starport, a landing out near the place, with a <b>Search for a safe site</b> to do from orbit first, or orbit)
-        and then has <b>Choose who goes</b>. Nobody expects us the first time, so we can slip in, and take guards down quietly on the way. In a raid, take the room named. In the others, get to what we came for and carry it, or bring them, back
+        and then has <b>Choose who goes</b>. Nobody expects us the first time, so we can slip in, and take guards down quietly on the way. Pick somebody by the way in to <b>send them outside</b> to wait, and <b>Everybody back</b> brings us all to the way in. In a raid, take the room named and hold it: three rounds in a row that end with some of us in there, and none of them in it who can still fight. One or two of theirs are always on post in it, and once we are in, the rest come for it. In the others, get to what we came for and carry it, or bring them, back
         to the way in: click there, then <b>Slip away</b>. If whoever has it falls, send another of us to where it lies. The offer says how hard it is: <b>lightly guarded</b> (two or three toughs), <b>guarded</b>, <b>strongly guarded</b> (a dozen or so soldiers or the like) or <b>guarded like a fortress</b>
-        (elite troops, one perhaps in battle dress). Most are about what we could manage when it is offered, by how many of us could go, how well they fight and what they have; some are a step easier or harder. The pay goes with it. Whoever doesn't get back is lost, unless nobody is left to stop us. <b>Carry</b> brings out somebody unconscious: one hand is left free, and most people go at half speed under the weight and fight badly.
+        (elite troops, one perhaps in battle dress). Most are about what we could manage when it is offered, by how many of us could go, how well they fight and what they have; some are easier or harder, and a strong crew hears of easier ones too. The pay goes with it. Whoever doesn't get back is lost, unless nobody is left to stop us. <b>Carry</b> brings out somebody unconscious: one hand is left free, and most people go at half speed under the weight and fight badly, less so in low gravity.
         Once two of theirs lie dead in sight they stop coming out and wait for us under cover. In a town, at a secret base or at a compound, two minutes with nobody attacking brings them help. Once the alarm
         has been given they are ready for us for 14 days. A theft is a crime, and so are killing or blowing up what belongs to people who aren't outlaws, and a raid on another power's base, to that power (the offer says so): never seen and nobody hurt, nobody hears of it. Otherwise it is reported, worse for
-        anyone hurt or killed, but if nobody saw us nobody can name us.</li>
+        anyone hurt or killed, but if nobody living saw us there is nobody to describe, and nothing is held against us.</li>
         <li><b>Killing, sabotage and defence:</b> somebody we are sent to <b>kill</b> makes for another way out once they know of us, with two of theirs by them, and if they get away the job has failed. Reach them if they are only down, to make sure
-        of it. For <b>sabotage</b>, get somebody into the room with nobody there to stop them: the charge is set, and everybody gets out. To <b>defend</b> a place, <b>Take post</b> moves the game on to when the attack comes, up to six days. Put
-        everybody where you want them, then <b>Let them come</b>. If a round ends with some of theirs in the room and none of ours able to stop them, it is lost. A witness is no fighter, but can be moved, and must live. A strong attack comes in two waves, by
+        of it. For <b>sabotage</b>, get somebody into the room with nobody there to stop them: the charge is set, and everybody gets out. To <b>defend</b> a place, <b>Take post</b> moves the game on to when the attack comes, up to six days, but in time for the job to count. Put
+        everybody where you want them, then <b>Let them come</b>. If a round ends with some of theirs in the room, and none of ours in it with them who can still fight, it is lost: ours anywhere else don't count. A witness is no fighter, but can be moved, and must live. A strong attack comes in two waves, by
         different ways where there are enough. Lose, and they go with what they came for: our people come home if any are still on their feet.</li>
         <li><b>Ruins:</b> about one system in ten has ruins on one of its worlds or moons. A scan with Effect 4+ finds them, and rumours tell which world to scan, though not all are true. Found ones are marked <b>Π</b> on the maps and stay so.
         Land out near them from Piloting, then <b>Choose who goes</b>. Animals live in them where there is air and water, robots guard them where there isn't, and now and then there are looters, or nobody. How many, and what kind, is matched to our crew when we first go in and stays so.
@@ -506,7 +506,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         Char-Gen, beside it, opens them in Char-Gen in a window of its own: change what you like and press Save there,
         and their record aboard is updated at once (characteristics, age, skills, careers, and gear or augments bought
         there, paid from their own cash), with no file to find. Save
-        as often as you like; close the window when done.</li>
+        as often as you like; close the window when done. Closing it, or opening somebody else there, asks first if there are changes not saved.</li>
         <li><b>Ageing:</b> every four years aboard, counted from the day each came aboard, is a term, and the Ageing
         button by the Crew heading lists everyone with a term ended (it says how many are due). Each term is served as
         in character creation: a skill roll on a table, then an advancement roll, a pass giving a rank, any skill it
@@ -530,7 +530,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         (remote ops)) are listed too: one, or two at an asteroid-belt world. Each applicant, belter or person found
         asking round is rolled for a skill level, at least: 2D, plus 2 at a class A starport, 1 at B, −1 at D, −2 at E
         or X, plus 1 at population 9 or more and −1 at 3 or less; 2–8 is level 1, 9–11 level 2, 12 or more level 3.
-        Pay is the post's salary, half as much again for each level above 1 (Core p181). A new ship's crew have
+        Pay is the post's salary, half as much again for each level above 1 (Core p181). Anyone you take on stays three months of four weeks at least: let them go or replace them sooner, and they are paid to the end of it. A new ship's crew have
         level 2 or better.</li>
         <li><b>Ask round for someone:</b> on the hiring screen, tick who goes and pick the skill each of them asks
         for. Each asks round the port on their own, all at once, with Admin (EDU) or Streetwise (INT or SOC): 8+, 1D
@@ -644,7 +644,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         <li><b>Raiding a corsair base:</b> land on the field of a base you have found and press <b>Raid the corsair base</b> at Piloting. If
         they are already our enemies, Piloting offers a landing to raid it, and they are ready for us. If they take us for a customer, we can slip off the ship:
         click where to go, with no turns until somebody sees us (their Recon against our Stealth) or we strike. Most of them will
-        be unarmed or asleep. Pick one person to go ahead, or everyone. Take the power plant on the lower level or beat them all, and the base is ours: stolen goods,
+        be unarmed or asleep. Pick one person to go ahead, or everyone. Take the power plant on the lower level and hold it for three rounds, or beat them all, and the base is ours: stolen goods,
         cash, arms for the locker, the bounty on whoever gives up, and sometimes captives to free. Whoever doesn't get back aboard is lost unless we win. Their ships come 1D hours
         after the alarm, and the corsairs think 4 less of us, won or lost, unless we were never seen and only robbed them. They are about as strong as we are when we first raid them, and the page before you go says how strong. A base we take stands empty for 2D+6 weeks: no market, yard or work there until others move in.
         Where there is no air, everyone who goes needs a sealed suit. On a Size 0 world there is no gravity: a blow, a throw, or a gun without the Zero-G trait may miss and set them spinning.</li>
@@ -710,7 +710,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         fight. Nothing that happens in it counts. <b>On foot</b> fights it out on a ship's deck, or in one of nineteen other places
         (laboratories, a mall, homes, offices, a secret base, an estate, a compound, ruins, a space station, and highports and downports of each class), seen from above: pick the
         place, what you are after, who the enemy are and who of ours goes. Click a square to walk there or an enemy to
-        make them the target, and use the buttons for the rest. You see only what your people can see, and the plan fills in as they see it: click a door, or the first square past it, to look beyond. Your own ship is all known from the start. <b>Key</b> says what the symbols are.
+        make them the target, and use the buttons for the rest. You see only what your people can see, and the plan fills in as they see it: click a door, or the first square past it, to look beyond. Somebody in a doorway, or beside it along the wall, can open or shut the door: from beside it, most of the room beyond can't see them. Your own ship is all known from the start. <b>Key</b> says what the symbols are.
         <b>3D view</b> shows the same fight in 3D, with everybody as themselves: drag to move over the deck, right-drag (or Shift and drag) to turn, and the wheel zooms. <b>Wall height</b> lowers the walls to see over them, or raises them. <b>From above</b> goes back, and it opens next time as you left it.
         Point at a square to see the way there, how many actions it takes and what cover it gives; each enemy in sight has the chance of hitting them by their mark. With a grenade picked to throw, the squares it would reach are shown, and Esc puts it away. <b>Close-ups</b> brings the camera in on shots that tell.
         Everybody acts in Initiative order, ours and theirs alike: <b>Turn order</b> lists ours and any enemy in sight that way, those who have been this round dimmed, and marks who of ours has a heavy weapon (a gun), a medikit (a cross) or a grav belt (an arrow). A stunned enemy can be taken

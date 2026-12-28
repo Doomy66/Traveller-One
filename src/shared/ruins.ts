@@ -11,7 +11,8 @@ import type { GameState } from "./game";
 import { lawBarsWild } from "./refuel";
 import { dice, hashByChar, mixedUnit, pickOf, type Dice } from "./seeded";
 import { loggedInOrder } from "./shiplog";
-import { FINDS, GRADES, type Site, type SiteJob } from "./sitejobs";
+import type { Patron } from "./patrons";
+import { FINDS, GRADES, siteWhere, type Site, type SiteJob } from "./sitejobs";
 import { cap, cr } from "./text";
 import { tradesWithUs } from "./trade/market";
 import { systemOfWorld, type Universe, type World } from "./universe";
@@ -62,6 +63,20 @@ export function sellRelic(g: GameState, here: World, id: string): { g: GameState
   if (!to) return `Nobody here would buy it: a Tech Level ${RELIC_TL} world, or a scout base.`;
   const line = `${cap(r.what)} from ${r.from} sold to ${to} for ${cr(r.worth)}.`, ship = { ...g.ship, credits: g.ship.credits + r.worth, books: booked(g.ship, "salvage", r.worth), relics: g.ship.relics!.filter((x) => x !== r) };
   return { g: { ...g, ship: { ...ship, log: loggedInOrder(g, line) } }, line };
+}
+
+/**
+ * A job into ruins over: they stay as they are, no different from ruins we found ourselves (the user's, 27 December
+ * 2026), and unless what was in them was `paid` for it is ours: to sell, or to go back for. It went without a word if
+ * we were late. With what to say of it.
+ */
+export function ruinKept(g: GameState, p: Patron, paid: boolean): { g: GameState; lines: string[] } {
+  const s = p.mission.site;
+  if (s?.does !== "explore") return { g, lines: [] };
+  const all = g.ship.ruins ?? [], was = all.find((r) => r.site.seed === s.seed), kept: Ruin = { id: was?.id ?? `ruins|${p.id}`, date: was?.date ?? p.taken ?? g.date, site: s };
+  const relic = s.got && !paid ? relicOf({ id: p.id, site: s, p }) : null;
+  return { g: { ...g, ship: { ...g.ship, ruins: [...all.filter((r) => r !== was), kept], ...(relic ? { relics: [...(g.ship.relics ?? []), relic] } : {}) } },
+    lines: paid ? [] : [relic ? `${cap(relic.what)}, not paid for, is ours: worth ${cr(relic.worth)} to the Scouts, or on a high-tech world.` : `${cap(s.name)} ${siteWhere(s)} are as we left them, and ${s.what} is ours if we go back for it.`] };
 }
 
 // ---- Word of them ----

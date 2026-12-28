@@ -3,7 +3,7 @@
  */
 import { writeCrew } from "../shared/crewstore";
 import { ourShip } from "../shared/combat/ourship";
-import { signed, esc } from "../shared/text";
+import { cr, signed, esc } from "../shared/text";
 import type { GameState } from "../shared/game";
 import { termsDue, ageNow } from "../shared/ageing";
 import { rosterOf, levelFor, postStatOf, statScore, postStat, standardRoles, rolesText, takeRole, giveRole, type CrewMember } from "../shared/crew";
@@ -13,12 +13,12 @@ import { hereOf } from "../shared/whereabouts";
 import { readSettings } from "../shared/settings";
 import { atStarport } from "../shared/bases";
 import { atCorsairBase } from "../shared/corsair";
-import { cantGo, letCrewGo } from "../shared/crewlife";
+import { letCrewGo, whyStay } from "../shared/crewlife";
 import { SHIP } from "../shared/ship";
 import { marinesOnDuty } from "../shared/combat/ships";
 import { rolesOf, seatsFor, roleStation, rollFor, FILL_ORDER, type SeatId } from "../shared/looks";
 import { untrainedDM, jackOf } from "../shared/skills";
-import { payrollOf } from "../shared/payroll";
+import { contractPay, payrollOf } from "../shared/payroll";
 import { V } from "./view";
 import { SPARE_SEATS, bridgeOf } from "../shared/bridges";
 import { station, type StationId } from "../shared/stations";
@@ -39,7 +39,7 @@ function rosterView(g: GameState) {
   // Hiring needs a port: docked at the highport or down at a starport, or at a corsair base (the user's, 24 December 2026).
   const atPort = !g.ship.raid && (atStarport(g.ship.loc) || atCorsairBase(g));
   /** Letting a member go (or replacing them in their only role): a port, and their stake in the ship paid out (funds.ts). */
-  const goOnly = (m: CrewMember, leaves: boolean) => (leaves && !canLeave(g, m) ? `disabled title="${esc(cantGo(g, m))}"` : portOnly);
+  const goOnly = (m: CrewMember, leaves: boolean) => { const why = leaves ? whyStay(g, m) : null; return why ? `disabled title="${esc(why)}"` : portOnly; };
   // The tooltip only: written under every Hire, Replace and Let go it cluttered the list (showWhyNot skips data-quiet).
   const portOnly = atPort ? "" : g.ship.raid ? "disabled data-quiet title=\"Not with a fight on foot under way (Sensors)\"" : "disabled data-quiet title=\"Only at a starport, docked at the highport or landed, or at a corsair base\"";
   const extraRoles = g.ship.extraRoles ?? [];
@@ -239,7 +239,7 @@ export function wireCrew(b: HTMLElement, side: HTMLElement, g: GameState): () =>
       // Let go at the port: they take their pooled funds and look for a berth here.
       const m = S.crew[Number(btn.dataset.letgo)]!;
       const port = hereOf(S.universe!, g).name, r = letCrewGo(g, S.crew, m, port);
-      if (typeof r !== "string" && !m.dead && !confirm(`Let ${m.name} go at ${port}?\n\nThey take their part of anything pooled with them, and can be hired back here for four weeks.`)) return;
+      if (typeof r !== "string" && !m.dead && !confirm(`Let ${m.name} go at ${port}?\n\n${contractPay(g, m) ? `Their three months aren't up until ${m.contract}: they are paid ${cr(contractPay(g, m))}, to the end of it. ` : ""}They take their part of anything pooled with them, and can be hired back here for four weeks.`)) return;
       // They stay at the port looking for a berth, and can be hired back here for a while (formerHere); the dead are
       // given into the port's care.
       if (!written(r)) return;

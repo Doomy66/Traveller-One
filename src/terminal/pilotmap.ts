@@ -13,7 +13,7 @@ import { AU_KM } from "@planethex/gen/jump";
 import { shipPlace, positionOf, pathState } from "../shared/travel";
 import { sitesOnMap, fieldsOnMap } from "./prospectview";
 import { DERELICT_COLOUR, contactColour } from "./contacts";
-import { contactsIn, contactPosition, type Contact } from "../shared/traffic";
+import { contactAt, contactsIn, type Contact } from "../shared/traffic";
 import { scannedClosely } from "../shared/corsair";
 import { BASE_MARK } from "../shared/bases";
 import { RUIN_MARK } from "../shared/ruins";
@@ -63,7 +63,7 @@ export function mapOptions(c: Chart): Omit<SystemViewOptions, "onSelect"> {
     const key = contactsKey(gNow, hr);
     if (key !== shownWatch) { shownWatch = key; contacts = contactsIn(u, here, bodies, gNow); }
     return contacts.map((c) => {
-      const p = contactPosition(c, (l) => positionOf(l, system, bodies), hr);
+      const p = contactAt(S.game!, c, system, bodies, hr);
       const known = identified(c, kmBetween(shipNow(), p), gNow, S.crew) || !!c.job;
       if (c.derelict) return { ...p, id: c.id, label: `${c.name} · ${c.mission === "struck to us" ? "prize" : "salvage"}`, colour: DERELICT_COLOUR };
       return { ...p, id: c.id, label: known ? `${c.name} · ${c.kind}${c.job ? (rivalOf(gNow, c.id) ? " · rival" : " · mission") : ""}` : "unidentified", colour: contactColour(gNow, u, here, c, known) };

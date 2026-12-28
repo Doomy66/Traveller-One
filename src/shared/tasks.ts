@@ -226,7 +226,7 @@ export const plottingNow = (g: GameState): Task | undefined => (g.ship.busy?.tas
 
 /** Why the ship can do nothing for herself: in a rescue ship's hold (sos.ts). Null if she isn't. */
 export const carried = (g: GameState): string | null =>
-  g.ship.sos?.aboard ? `Aboard the ${g.ship.sos.rescuer}, being carried to ${g.ship.sos.port} (due ${g.ship.sos.due})` : null;
+  g.ship.sos?.aboard ? `${g.ship.sos.tow ? "In tow by" : "Aboard"} the ${g.ship.sos.rescuer}, being ${g.ship.sos.tow ? "taken" : "carried"} to ${g.ship.sos.port} (due ${g.ship.sos.due})` : null;
 
 /** Whether a task keeps the ship where it is: plotting a jump doesn't, nor waiting for the fuel to refine (setting off ends the wait, and the processor refines on the way). */
 export const holds = (t: Task): boolean => !t.onTheWay && t.kind !== "plot" && t.kind !== "background" && t.kind !== "refine";

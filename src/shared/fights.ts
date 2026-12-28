@@ -23,7 +23,7 @@ import { corsairsHear } from "./corsairstanding";
 import type { CrewMember } from "./crew";
 import { startPirates, startAttack, outgunning, closeCombat, firedOn, victimOf, fightCircumstance, lawLost, ofTheLaw, foundOut, struckTo, transferring, type PirateStart } from "./combat/game";
 import { contrabandAboard } from "./trade/contraband";
-import { contactsIn, contactPosition, type Contact } from "./traffic";
+import { contactAt, contactsIn, type Contact } from "./traffic";
 import { rangeBand, VERY_LONG_KM, bandAt, kmText } from "./distance";
 import { beatenOf, dropTarget, struckWaiting } from "./pursuit";
 import { coverOf } from "./marque";
@@ -45,7 +45,7 @@ import { mortgageState } from "./mortgage";
 import { applyWounds, firstAid, withDeaths, deathOf, deathLine, type Hit } from "./injury";
 import { moraleDM } from "./payroll";
 import { starportOf } from "./starport";
-import { positionOf, shipAt, tripHours, type Location, isBerthed } from "./travel";
+import { shipAt, tripHours, type Location, isBerthed } from "./travel";
 import { AU_KM } from "@planethex/gen/jump";
 import { shuffled } from "./seeded";
 import { now, later } from "./gameclock";
@@ -429,7 +429,7 @@ export function bystanders(g: GameState, crew: readonly CrewMember[], u: Univers
   const { here, system, bodies, hr } = systemNow(g, u);
   const at = shipAt(g, system, bodies);
   const list = contactsIn(u, here, bodies, gNow).filter((c) => c.id !== g.ship.combat?.contact).map((c) => {
-    const p = contactPosition(c, (l) => positionOf(l, system, bodies), hr);
+    const p = contactAt(g, c, system, bodies, hr);
     const dx = (p.x - at.x) * AU_KM, dy = -(p.y - at.y) * AU_KM;
     return { id: c.id, c, dx, dy, label: identified(c, Math.hypot(dx, dy), g, crew) ? c.name : "?" };
   });

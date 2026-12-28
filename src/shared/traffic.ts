@@ -29,21 +29,22 @@
  * lanes' traders keep their schedules: the traffic never changes all at once.
  */
 import { kmBetween } from "./distance";
-import { areaPirateId, findContactId, findOf, missionShipId, missionShipOf } from "./contactid";
+import { areaPirateId, findContactId, findOf, isShadow, missionShipId, missionShipOf } from "./contactid";
 import { pirateName, shipName, uniqueName } from "./shipnames";
 import { bodiesFor, hasNavalBase, hasScoutBase } from "./bases";
 import { AU_KM } from "@planethex/gen/jump";
-import { starShadowAu } from "@planethex/gen/system";
+import { starShadowAu, type StarSystem } from "@planethex/gen/system";
 import { type Universe, type World, systemOfWorld } from "./universe";
 import { type Body, portOf, bodyByKey } from "./bodies";
 import { starportOf } from "./starport";
-import { bodyAt, clearOf, along, LOCAL_KM, ORBIT_KM, placeRunHours, placeRunShare, runHours, type Location } from "./travel";
+import { bodyAt, clearOf, along, LOCAL_KM, ORBIT_KM, placeRunHours, placeRunShare, positionOf, runHours, type Location } from "./travel";
 import { lanesOf, otherEnd, shipsForBtn, type Lane } from "./lanes";
 import { sensorPost, type CrewMember } from "./crew";
 import { canAct, handOf } from "./skills";
 import type { GameState } from "./game";
 import { trackEnd, trackState, type Track } from "./track";
 import { targetContact } from "./chase";
+import { shadowId, shadowPlace } from "./shadow";
 import { hiddenBaseBody, hiddenBasesNear, pirateDanger } from "./corsair";
 import { contactShipOf } from "./combat/targets";
 import { KIND, MITHGILADAN_SHARE, ROAM_POD_SHARE, ROAM_POD_TONS, SWAN_SHARE, type ContactKind } from "./kinds";
@@ -384,6 +385,9 @@ export function contactsIn(u: Universe, w: World, bodies: readonly Body[], g: Ga
   out.push(...missionShips(u, g, w, bodies, hours, main, !!hasHigh, limitOf, kept, lifted).filter((c) => !isGone(g, c.id)));
   // A corsair base's own ships, unfound and with no job about it: now and then (baseShips).
   out.push(...baseShips(u, g, w, bodies, hours, main, limitOf, kept, lifted).filter((c) => !isGone(g, c.id)));
+  // Whoever follows us for what we took out of a ruin (shadow.ts); where she is goes by where we are (contactAt).
+  const tail = g.at === w.at ? shadowId(g) : null;
+  if (tail && !isGone(g, tail)) out.push({ id: tail, name: pirateName(rng(tail, "name"), w.allegiance), kind: "Unknown", tons: 300, mission: "holding off", thrust: 0, transponder: false, place: { body: main.key, mode: "clear", km: 0, bearing: 0 } });
   // The targeted ship (chase.ts): on her own fixed course, in place of the traffic's, until it ends (she docks, lands
   // or jumps) or she's fought; nothing in the traffic moves her or takes her away.
   const tg = g.ship.target;
@@ -671,6 +675,10 @@ export function contactPosition(c: Contact, positionOf: (l: Location) => { x: nu
   const bearing = c.place.bearing + (turning ? (hours! / Math.max(1.5, c.place.km / 4000)) * Math.PI * 2 : 0);
   return { x: base.x + Math.cos(bearing) * au, y: base.y + Math.sin(bearing) * au };
 }
+
+/** Where a contact is now, AU, at game hour `hour`: as contactPosition has it, but for the ship that follows us, who is where we are and off a way. */
+export const contactAt = (g: GameState, c: Contact, system: StarSystem, bodies: readonly Body[], hour: number): { x: number; y: number } =>
+  (isShadow(c.id) && !c.track ? shadowPlace(g, system, bodies, hour) : contactPosition(c, (l) => positionOf(l, system, bodies), hour));
 
 // ---- Seeing them --------------------------------------------------------------------
 

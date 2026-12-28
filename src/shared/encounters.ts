@@ -48,6 +48,7 @@ import { withHud, hullLoss } from "./hudlines";
 import { type TaskKind, addTask, doing, paidWhenDone } from "./tasks";
 import { logged, loggedOn } from "./shiplog";
 import { booked } from "./books";
+import { driveOut } from "./upkeep";
 
 
 /** The chance of an encounter in an hour, at the book's 1 in 6 a day. */
@@ -257,6 +258,8 @@ export function resolveEncounters(stored: GameState, current: GameState, u: Univ
         break;
       }
       case "distress": {
+        // Adrift ourselves, there is nothing we could do, and nobody asks (the user's, 27 December 2026).
+        if (driveOut(s)) break;
         s = { ...s, ship: { ...s.ship, event: { id, kind: "distress", title: o.what === "an escape pod" ? "An escape pod" : "A distress call",
           text: o.what === "an escape pod" ? "An escape pod's beacon, close by. The law says any ship that hears an SOS must answer it." : "An SOS from a ship in trouble. The law says any ship that hears an SOS must answer it; now and then it's a trap." } } };
         return { state: s, happened: true, at };

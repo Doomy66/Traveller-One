@@ -4,7 +4,9 @@
  * Each is laid out here in squares and furnished by what its rooms are; the seed turns it about and moves its furniture.
  * How big a port is goes by High Guard's table of what each class must have (p69), a long way from to scale.
  */
+import { rng } from "../seeded";
 import { CRATES, HULL, shipSize } from "./build";
+import { hiddenBase, modules, officeBlock, openTo, walledYard } from "./buildings";
 import { dungeon } from "./dungeons";
 import { CONTAINER, FOUNTAIN, HEDGE, PARAPET, PILLAR, PLANT, Site, WALLING, type Built } from "./layout";
 
@@ -155,11 +157,13 @@ function downport(cls: PortClass, seed: number, tons: number): Built {
 }
 
 const CLASSES = ["A", "B", "C", "D"] as const;
+/** One laid out afresh by its seed (buildings.ts), or, one time in four, on the plan drawn here. */
+const varied = (was: (seed: number) => Built, make: (seed: number) => Built) => ({ was, make: (seed: number) => { const old = rng("plan", seed)() < 0.25 ? was(seed) : null; return old && openTo(old) ? old : make(seed); } });
 /** Every place there is, by the group it is listed in. */
-export const PLACES: readonly { id: string; name: string; group: string; make: (seed: number, tons: number) => Built }[] = [
-  { id: "labs", name: "Science labs", group: "On a world", make: labs }, { id: "mall", name: "Shopping mall", group: "On a world", make: mall }, { id: "homes", name: "Residential area", group: "On a world", make: homes }, { id: "offices", name: "Offices", group: "On a world", make: offices },
-  { id: "secret", name: "Secret base", group: "On a world", make: secret }, { id: "estate", name: "Rich estate", group: "On a world", make: estate }, { id: "compound", name: "Compound", group: "On a world", make: compound }, { id: "ruins", name: "Ruins", group: "On a world", make: (seed) => dungeon(seed) },
-  { id: "station", name: "Space station", group: "Ports and stations", make: station },
+export const PLACES: readonly { id: string; name: string; group: string; make: (seed: number, tons: number) => Built; /** The one plan it had before 27 December 2026, for a fight under way in it since then. */ was?: (seed: number) => Built }[] = [
+  { id: "labs", name: "Science labs", group: "On a world", make: labs }, { id: "mall", name: "Shopping mall", group: "On a world", make: mall }, { id: "homes", name: "Residential area", group: "On a world", make: homes }, { id: "offices", name: "Offices", group: "On a world", ...varied(offices, officeBlock) },
+  { id: "secret", name: "Secret base", group: "On a world", ...varied(secret, hiddenBase) }, { id: "estate", name: "Rich estate", group: "On a world", make: estate }, { id: "compound", name: "Compound", group: "On a world", ...varied(compound, walledYard) }, { id: "ruins", name: "Ruins", group: "On a world", make: (seed) => dungeon(seed) },
+  { id: "station", name: "Space station", group: "Ports and stations", ...varied(station, modules) },
   ...CLASSES.map((c) => ({ id: `highport${c}`, name: `Highport, class ${c}`, group: "Ports and stations", make: (seed: number) => highport(c, seed) })),
   ...([...CLASSES, "E", "X"] as const).map((c) => ({ id: `downport${c}`, name: c === "X" ? "No port, class X" : `Downport, class ${c}`, group: "Ports and stations", make: (seed: number, tons: number) => downport(c, seed, tons) })),
 ];

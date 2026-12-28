@@ -2,7 +2,7 @@
  * What can be seen and walked to on the ground of a fight: straight lines from square to square, stopped by walls, shut
  * doors and tall things (house rule 1, docs/ground-combat.md); cover (Core p77); and the shortest way anywhere.
  */
-import { inAir, OPEN, METRES, SIDES, type Field } from "./field";
+import { inAir, OPEN, METRES, SIDES, type Door, type Field } from "./field";
 
 /** The part of a fight that changes the ground: doors standing open. */
 export interface Doors { open: Record<number, true>; locked: Record<number, true> }
@@ -69,6 +69,12 @@ export function line(f: Field, d: Doors, a: number, b: number): number[] | null 
 export const metres = (f: Field, a: number, b: number): number => Math.hypot((f.squares[a]!.x - f.squares[b]!.x) * METRES, (f.squares[a]!.y - f.squares[b]!.y) * METRES, inAir(f, a) !== inAir(f, b) ? ALOFT : 0);
 /** Side by side, corners included: within close combat's two metres (Core p76), as nobody stands at the middle of a square. */
 export const beside = (f: Field, d: Doors, a: number, b: number): boolean => a !== b && f.squares[a]!.level === f.squares[b]!.level && Math.max(Math.abs(f.squares[a]!.x - f.squares[b]!.x), Math.abs(f.squares[a]!.y - f.squares[b]!.y)) === 1 && !!line(f, d, a, b);
+
+/** Whether a door can be opened or shut from a square: in the doorway, or beside it along the wall (the user's, 27 December 2026), on either side. */
+export const atDoor = (f: Field, d: Doors, door: Door, at: number): boolean => door.between.some(([a, b]) => at === a || at === b || ([[a, b], [b, a]] as const).some(([near, far]) => {
+  const n = f.squares[near]!, o = f.squares[far]!, p = f.squares[at]!;
+  return beside(f, d, at, near) && (p.x - n.x) * (o.x - n.x) + (p.y - n.y) * (o.y - n.y) === 0;
+}));
 
 /** Cover from the edge of a doorway or a corner: a stone wall's, on the book's table (Core p78). */
 const CORNER: Cover = { what: "the corner", protection: 8 };

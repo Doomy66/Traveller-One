@@ -20,14 +20,15 @@ import { dayOf, addDays, PERIOD_DAYS } from "./calendar";
 import { SHIP } from "./ship";
 import { starportOf } from "./starport";
 import { DAYS_A_JUMP } from "./fleet";
-import { LIFE_SUPPORT, sparesFree, hullLost, driveOut } from "./upkeep";
+import { LIFE_SUPPORT, sparesFree, hullLost, driveOut, unpowered } from "./upkeep";
 import { jumpFuel } from "./route";
-import { fuelAt } from "./refuel";
+import { fuelAt, portFuelReachable } from "./refuel";
 import { fuelLacks } from "./trade/contraband";
 import { systemNow } from "./whereabouts";
-import type { Location } from "./travel";
+import { positionOf, runHours, shipAt, type Location } from "./travel";
+import { kmBetween } from "./distance";
 import { hashByChar } from "./seeded";
-import { berthed } from "./gameclock";
+import { berthed, now } from "./gameclock";
 import { logDate, loggedInOrder, loggedOn } from "./shiplog";
 import { startLoc } from "./newgame";
 import { hasShipyard, repairsAt } from "./services";
@@ -49,6 +50,8 @@ export interface Sos {
   ready: string;
   alongside: string;
   due: string;
+  /** Only a tow to this system's own port. */
+  tow?: true;
   /** Taken aboard the rescue ship: her power and life support are the big ship's from then. */
   aboard?: boolean;
 }
@@ -64,6 +67,8 @@ const RESCUE_JUMP = 2;
 const IN_SYSTEM_DAYS = 2;
 /** Refined fuel, Cr a ton, and the company's fee on the crew's wages and life support (as a delivery: fleet.ts). */
 const FUEL_CR = 500, FEE = 0.5;
+/** A tow in from this system's own port (towTerms): Cr for each ton of ours a day, the tug's Thrust by herself (towing her own tonnage it is half that: High Guard, tow cable), and the hours to raise one. */
+const TOW_CR = 50, TUG_THRUST = 4, TUG_HOURS = 6;
 /** An ordinary person's STR, DEX and END together: a passenger's damage before they die without power. */
 export const PAX_LIFE = 21;
 
@@ -144,13 +149,40 @@ export function sosTerms(g: GameState, u: Universe, here: World): SosTerms {
 }
 
 
+/** Where a ship brought in is left: the highport, or set down at the downport; in orbit only if she can't come down there (she was left in orbit at any port with no highport, as stranded as before: found 27 December 2026). */
+const berthOf = (w: World): Location => { const l = startLoc(w); return l.mode === "orbit" && portFuelReachable(w.uwp, w.seed) ? { mode: "landed", body: l.body } : l; };
+
+export interface TowTerms { port: World; cls: string; /** Days until she is alongside, and to port from there. */ out: number; back: number; cost: number; date: string }
+/**
+ * A tow by this system's own port, or a ship it finds for the work, where that would put us right: the drives or the power
+ * out, and a port here that has fuel, or can mend what is broken (the user's, 27 December 2026: adrift in sight of a port,
+ * the only help was a transport from a class A one weeks away). The books give no price for it (house rule). Null: no such port.
+ */
+export function towTerms(g: GameState, u: Universe, here: World): TowTerms | null {
+  if (!driveOut(g) || strandedWhy(g, u, here) === null || (g.ship.exiled ?? []).includes(here.at)) return null;
+  const cls = starportOf(here.uwp, here.seed).cls, broken = (g.ship.faults ?? []).filter((f) => f.kind === "mdrive" || f.kind === "power");
+  if (!"ABCD".includes(cls) || berthOf(here).mode === "orbit" || (unpowered(g) !== "fuel" && !repairsAt(cls)) || (unpowered(g) !== "fuel" && cls === "D") || (broken.some((f) => f.destroyed) && !hasShipyard(cls))) return null;
+  const { system, bodies } = systemNow(g, u), t = now(g), km = kmBetween(shipAt(g, system, bodies), positionOf(berthOf(here), system, bodies));
+  const out = Math.max(1, Math.ceil((t.hour + TUG_HOURS + runHours(km, TUG_THRUST, false)) / 24)), back = Math.max(1, Math.ceil(runHours(km, TUG_THRUST / 2, false) / 24));
+  return { port: here, cls, out, back, cost: TOW_CR * SHIP.tons * (out + back), date: t.date };
+}
+/** Pay for the tow: charged now, into debt if need be, as an SOS is. */
+export function sendForTow(g: GameState, u: Universe, here: World): { g: GameState; lines: string[] } | string {
+  const t = towTerms(g, u, here);
+  if (!t) return "Nobody here can tow us in.";
+  const alongside = addDays(t.date, t.out), due = addDays(alongside, t.back), rescuer = NAMES[hashByChar(`${g.ship.crewSeed}|${g.date}|${here.at}|tow`) % NAMES.length]!;
+  const sos: Sos = { from: here.at, at: here.at, port: here.name, loc: berthOf(here), rescuer, tons: SHIP.tons, jumps: 0, cost: t.cost, sent: t.date, ready: t.date, alongside, due, tow: true };
+  const lines = [`${here.name}'s port sends the ${rescuer} to tow us in: alongside on ${alongside}, and at the port on ${due}. ${cr(t.cost)}${g.ship.credits < t.cost ? ": the account is in debt for it" : ""}.`];
+  return { g: { ...g, ship: { ...g.ship, credits: g.ship.credits - t.cost, books: booked(g.ship, "yard", -t.cost), sos, log: loggedInOrder(g, ...lines) } }, lines };
+}
+
 /** Send the SOS: registered with the company in 1D+3 days (`d6`), charged now (into debt if need be). */
 export function sendSos(g: GameState, u: Universe, here: World, d6: () => number): { g: GameState; lines: string[] } | string {
   const t = sosTerms(g, u, here);
   if (t.why || !t.port) return t.why ?? "No port to send to.";
   const reg = d6() + 3, ready = addDays(g.date, reg), alongside = addDays(ready, t.leg), due = addDays(alongside, t.leg);
   const rescuer = NAMES[hashByChar(`${g.ship.crewSeed}|${g.date}|${here.at}|rescue`) % NAMES.length]!;
-  const sos: Sos = { from: here.at, at: t.port.at, port: t.port.name, loc: startLoc(t.port), rescuer, tons: t.tons, jumps: t.jumps, cost: t.cost, sent: g.date, ready, alongside, due };
+  const sos: Sos = { from: here.at, at: t.port.at, port: t.port.name, loc: berthOf(t.port), rescuer, tons: t.tons, jumps: t.jumps, cost: t.cost, sent: g.date, ready, alongside, due };
   const credits = g.ship.credits - t.cost;
   const lines = [
     `SOS sent: registering with the ${t.port.name} transport company takes ${reg} days (until ${ready}). Then the ${rescuer} (${t.tons.toLocaleString()} t) comes for us${t.jumps ? ` in ${plural(t.jumps, "jump")}` : ""}, alongside on ${alongside}, and carries us to ${t.port.name}, due ${due}. ${cr(t.cost)}${credits < 0 ? `: the account is ${cr(-credits)} in debt` : ""}.`,
@@ -175,7 +207,7 @@ export function sosTick(g: GameState, u: Universe, date = logDate(g)): { g: Game
   if (!s.aboard && today >= dayOf(s.alongside)) {
     if (g.ship.combat && !g.ship.combat.outcome) return null;
     const { trip: _t, target: _tg, chase: _c, ...ship } = g.ship;
-    const line = `The ${s.rescuer} (${s.tons.toLocaleString()} t) has come alongside and taken us aboard: her power and life support keep us now, until ${s.port} on ${s.due}.`;
+    const line = `The ${s.rescuer} (${s.tons.toLocaleString()} t) has come alongside and ${s.tow ? "has us in tow" : "taken us aboard"}: her power and life support keep us now, until ${s.port} on ${s.due}.`;
     return { g: { ...g, ship: { ...ship, sos: { ...s, aboard: true }, log: loggedOn(g, s.alongside, line) } }, lines: [line] };
   }
   if (s.aboard && today >= dayOf(s.due)) {
@@ -199,9 +231,9 @@ export function sosHud(g: GameState): { line: string; warn: string | null } | nu
   const s = g.ship.sos;
   if (!s) return null;
   const today = dayOf(g.date), days = (d: string) => { const n = dayOf(d) - today; return n <= 0 ? "today" : `in ${plural(n, "day")}`; };
-  const line = s.aboard ? `Aboard the ${s.rescuer} · at ${s.port} on ${s.due}, ${days(s.due)}`
+  const line = s.aboard ? `${s.tow ? "In tow by" : "Aboard"} the ${s.rescuer} · at ${s.port} on ${s.due}, ${days(s.due)}`
     : today < dayOf(s.ready) ? `SOS · registering with the ${s.port} transport company until ${s.ready}; the ${s.rescuer} alongside on ${s.alongside}, ${days(s.alongside)}`
-    : `SOS · the ${s.rescuer} is on her way: alongside on ${s.alongside}, ${days(s.alongside)}`;
+    : `${s.tow ? "Tow" : "SOS"} · the ${s.rescuer} is on her way: alongside on ${s.alongside}, ${days(s.alongside)}`;
   let warn: string | null = null;
   if (!s.aboard && !g.ship.powerOut) {
     const left = plantHoursLeft(g), need = (dayOf(s.alongside) - today) * 24 - g.hour;

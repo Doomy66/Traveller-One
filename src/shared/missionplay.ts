@@ -11,6 +11,8 @@
  * - Reported where the patron was met: paid for the goals met by the due date, however late the report (a goal met
  *   after it, nothing; a trap, nothing), a pardon given for any success, the patron becoming a regular; complete failure, a Naval patron's bar once the ship has left.
  */
+import { ruinKept } from "./ruins";
+import { shadowId } from "./shadow";
 import { siteWhere } from "./sitejobs";
 import { patronOf, withPatron } from "./byid";
 import { keepingStation } from "./chase";
@@ -41,7 +43,7 @@ import { isHeavyPirate } from "./combat/foes";
 import { reportedAt, sailedOn, stillAbout, herGone, herWreck, cargoInHer, goalsEarned, successOf, targetAt, cargoWorth, type HerFault, type Rescue, type TargetShip, type Goal, goalMet, areaRel, navysJob, baseSold, salvageOf, hourText } from "./missions";
 import { now } from "./gameclock";
 import { escortAfter, escortHeld, escortJob, herAway, herFaults, lostInFight, retaken, withEscort, type Escort } from "./escort";
-import { befriend, payTimes, dropRegular, lateDelivery, letDown, lotMission, markDropped, serviceLetDown, nearestReportBase, regularOf, reportPolity, reportsAt, NOTHING_ABOARD, surveyName, heroDM, stretchJobs, type Patron, type MissionKind } from "./patrons";
+import { befriend, rumoursKept, payTimes, dropRegular, lateDelivery, letDown, lotMission, markDropped, serviceLetDown, nearestReportBase, regularOf, reportPolity, reportsAt, NOTHING_ABOARD, surveyName, heroDM, stretchJobs, type Patron, type MissionKind } from "./patrons";
 import { scoutIntelIn } from "./honours";
 import { scoutIntel } from "./corsair";
 import { corsairsHearJob, corsairsShun } from "./corsairstanding";
@@ -169,7 +171,7 @@ export function contactsKey(g: GameState, h: number): string {
   const jobs = running(g).map((p) => { const m = p.mission, at = m.target ? targetAt(m.target, h) : null;
     return [p.id, m.rescue?.sweeps, m.rescue?.found?.h, m.rescue?.crewed?.length, m.rescue?.rival?.covered.length, m.rescue?.rival?.gone, m.target?.taken, m.target?.destroyed, at?.stop, at?.inJump].join(","); });
   const wrecks = (g.ship.derelicts ?? []).map((d) => `${d.id}${d.place ? "p" : ""}${d.repairable ? "r" : ""}`), tg = g.ship.target;
-  return [g.at, Math.floor(h / 6), jobs.join(";"), wrecks.join(","), g.ship.gone?.join(","), tg && `${tg.id}${tg.track.end.kind}${tg.track.end.at}`].join("|");
+  return [g.at, Math.floor(h / 6), jobs.join(";"), wrecks.join(","), g.ship.gone?.join(","), shadowId(g), tg && `${tg.id}${tg.track.end.kind}${tg.track.end.at}`].join("|");
 }
 
 /** The mission a contact belongs to, if it is running. */
@@ -694,7 +696,7 @@ export function captiveTalks(g: GameState, seed: number, at: string, name: strin
   const today = logDate(g), id = `${at}|${today}|captive`;
   if (dice(seed, "talk").d6() < 4 || (g.ship.rumours ?? []).some((x) => x.id === id)) return { g, lines: [] };
   const rumour = { id, heard: today, where: "a captive", kind: "base" as const, about: at, text: `A captive pirate talked: their base is in the ${name} system.` };
-  return { g: { ...g, ship: { ...g.ship, rumours: [rumour, ...(g.ship.rumours ?? [])].slice(0, 12) } }, lines: [rumour.text] };
+  return { g: { ...g, ship: { ...g.ship, rumours: rumoursKept([rumour, ...(g.ship.rumours ?? [])]) } }, lines: [rumour.text] };
 }
 
 /** How many of a beaten pirate's crew a job here would have as captives, taken or looted. */
@@ -1203,6 +1205,9 @@ export function reportMission(g: GameState, id: string, worldOf?: (at: string) =
     hold: cargoPaid ? g.ship.hold.filter((l) => !(l.kind === "goods" && l.mission === id)) : oursNow(g.ship.hold, (x) => x === id),
     passengers: (g.ship.passengers ?? []).filter((x) => x.mission !== id),
     patrons: (g.ship.patrons ?? []).map((x) => (x.id === id ? { ...p, done, paid: earned, until: addDays(g.date, 28) } : x)) } };
+  // Ruins it was about are ruins like any others now, and what we had out of them, not paid for, is ours.
+  const kept = ruinKept(next, p, !m.trap && !late && goalMet((m.goals ?? []).find((x) => x.id === "site")));
+  next = kept.g; lines.push(...kept.lines);
   // A pardon for any success (the user's), from the power whose official made the offer.
   if (m.pardon && m.official && how !== "none" && !m.trap && !late) {
     const r = pardon(next, namedAt(m.official, p.where), id, p.who);
@@ -1279,6 +1284,8 @@ export function overdueJobs(g: GameState): { g: GameState; lines: string[]; back
   const patrons = dropped.reduce(markDropped, (g.ship.patrons ?? []).map((p) => (closed.has(p.id) ? { ...p, done: closed.get(p.id)!, lateBarred: true as const, until: addDays(g.date, 28) } : p)));
   // Its cargo, no longer the job's: ours, as stolen goods.
   const hold = oursNow(g.ship.hold, (id) => closed.has(id));
+  // Ruins a job was about, as in reportMission.
+  for (const p of g.ship.patrons ?? []) if (closed.has(p.id)) { const r = ruinKept(g, p, false); g = r.g; lines.push(...r.lines); }
   // A ship in our charge isn't ours to see in any more.
   for (const p of g.ship.patrons ?? []) if (closed.has(p.id) && p.mission.escort && !p.mission.escort.lost) lines.push(`The ${p.mission.escort.name} goes on without us.`);
   const next = { ...g, ship: { ...g.ship, navyFails, patrons, hold, ...(regulars ? { regulars } : {}), ...(navyServed ? { navyServed } : {}), log: loggedInOrder(g, ...lines) } };

@@ -27,7 +27,8 @@ export async function editInCharGen(m: CrewMember): Promise<void> {
     const f = charGenFiles(saveGameText(galaxyHome(S.universe!)), m)[0];
     const app = appFiles();
     if (!f || !app?.editInCharGen) return;
-    await app.editInCharGen(f.text, memberKey(m));
+    // False: they stayed with somebody not saved back yet.
+    if (!(await app.editInCharGen(f.text, memberKey(m)))) return;
     showMessage(`${m.name} is open in Char-Gen. Save them there (its Save button) and their record here is updated; save as often as you like.`);
   } catch (err) {
     showMessage(appError("open Char-Gen", err), true);

@@ -76,7 +76,7 @@ Core Rulebook 2022 unless said.
 2. **Noise.** A shot tells the other side roughly where it came from, if there is a way through for the sound.
 3. **What gives cover.** Furniture, crates and machinery, with Protection from the book's own table (p78), whose
    values the referee is told to extend.
-4. **Doors.** Opening or closing one is a Minor Action. A locked one takes the book's check.
+4. **Doors.** Opening or closing one is a Minor Action, from the doorway or from beside it along the wall (the user's, 27 December 2026). A locked one takes the book's check.
 5. **Furniture where the plan has none.** Set by the kind of room, the same every time for the same ship.
 6. **What enemies carry.** By who they are, their Tech Level and the law where they live.
 7. **Time.** A fight aboard nearly always lasts less than the six minutes of one ship round, so the fight in space waits for it. Only what runs
@@ -116,7 +116,7 @@ Core Rulebook 2022 unless said.
 23. **Slipping past a guard.** The book opposes Recon and Stealth and doesn't say when. Whoever comes into a guard's sight is tested then, again within
     ten metres, and again each minute in sight. The least stealthy of ours in view rolls for all of them. Nobody is noticed through a wall.
 24. **Caught off guard.** Corsairs off watch have no armour on and nothing in hand. One who is up needs up to 6 rounds to arm, one asleep 2 to 12.
-25. **A base's people** are as strong as we are, near enough, as on a job on foot (the user's, 27 December 2026): the same four grades, one easier once in six and one harder once in six. They are armed as toughs, pirates,
+25. **A base's people** are as strong as we are, near enough, as on a job on foot (the user's, 27 December 2026): the same four grades, one easier or harder now and then, as jobs are (below). They are armed as toughs, pirates,
     soldiers or elite troops, all with radios, and there are two fewer for each of their ships we have beaten. The grade is set when we first raid them, and stays whatever we hire or buy, until others move in.
     Those we kill in a raid that fails are made up after eight weeks.
 26. **A base taken** stands empty for 2D+6 weeks, then others move in. The corsairs think 4 less of us, won or lost, unless we were never seen, left nobody there and didn't take it.
@@ -125,7 +125,7 @@ Core Rulebook 2022 unless said.
     whoever passes out in it. Only out of doors, and only ours have them.
 28. **Who holds a place.** The book doesn't say, so it goes by the job's grade (below). Those we kill are not made up. Untrained people have the book's DM-3.
 29. **On their guard.** Once the alarm has been given at a place they are ready for us for 14 days.
-30. **What the law hears.** Nothing, if we are never seen and hurt nobody. If somebody was hurt but nobody living saw us, it is reported with nobody to name; but not if we take a place unseen with all of theirs alive and in our hands, as there is nobody to report it (the user's, 27 December 2026). Otherwise it is reported as an attack is (Companion pp69-77): circumstances -4 if nobody was hurt, -2 if somebody was, 0 or worse once anybody is dead. We are named if one of ours was left
+30. **What the law hears.** Nothing, if we are never seen and hurt nobody. If somebody was hurt but nobody living saw us, it is reported, but there is nobody to describe, so nothing goes on any list against us and nobody is sent after us (the user's, 27 December 2026; it was an Advisory for a ship of our description); and it isn't reported at all if we take a place unseen with all of theirs alive and in our hands, as there is nobody to report it (the user's, 27 December 2026). Otherwise it is reported as an attack is (Companion pp69-77): circumstances -4 if nobody was hurt, -2 if somebody was, 0 or worse once anybody is dead. We are named if one of ours was left
     there, or on 2D 8+ because somebody knew our faces.
 31. **Somewhere to land.** The most level dry ground of forty points looked at, always the same for the same place. The Pilot check is the ordinary one for landing in the wilds. From orbit, the sensors can look for a safe site there first (Companion p91), as they can round a mark on the Planet map: found, the landing is Routine (6+).
 32. **Who knows.** There is no alarm for the whole place. Each of theirs knows only what they see, hear or are told; the rest have no turns and carry on with their rounds or their sleep. A gunshot or a grenade is heard by all.
@@ -170,7 +170,7 @@ Core Rulebook 2022 unless said.
     One of ours beside them once they are down makes sure of it, with no roll. If they get away the job has failed, with no second try.
 50. **Sabotage** (the user's pick 8a). The patron gives us the charge ready made, so setting it takes no Explosives check: somebody in the room as a round ends, with nobody there able to stop them, has set it. It counts from then, whoever gets out.
 51. **Holding a place** (the user's picks 4a and 5a; siteraid.ts `defendFight`). The attack comes within 1D days of our taking post, and the clock goes on to it. We know the whole plan, and put our people where we like before anybody comes. The attackers come in by a way picked by chance, and ours can leave by another. From "strong attack" up,
-    two in five of them come in later, by a third way if there is one: two rounds after the first lot are done with, or ten rounds after they came. It is lost if a round ends with theirs in the room and none of ours able to stop them. They then go with what they came for, and if any of ours is on their feet they bring the rest away. If none is, those there are lost.
+    two in five of them come in later, by a third way if there is one: two rounds after the first lot are done with, or ten rounds after they came. It is lost if a round ends with theirs in the room and none of ours in it with them able to fight. They then go with what they came for, and if any of ours is on their feet they bring the rest away. If none is, those there are lost.
 52. **A witness** is no fighter and has no part in who holds what. They start indoors, as far from the ways in as may be near by, and can be moved like anybody else. Left to themselves they keep out of sight. Half the attackers go looking for them from the first. If they die it is lost.
 53. **Lying in wait** (the user's, 27 December 2026). Once two of their own are down where they can see them, those holding a place stop coming out one by one. Whoever knows of us waits under cover with the doors in sight: about half in the room we came for, the rest where they are.
     They come after us again if we have what we came for. Animals never do this, nor do attackers in a defence.
@@ -179,6 +179,12 @@ Core Rulebook 2022 unless said.
 55. **Carrying a comrade** (the user's, 27 December 2026). Somebody unconscious can be picked up for a Significant Action from beside them, and put down for nothing. It leaves one hand free: no long guns, reloading, first aid, tying up, grappling or grav belts. What it does goes by weight: 75 kg (ours, the books don't say)
     and all they have on, their armour at its whole weight. Over what somebody can carry is the usual DM-2 to bodily things (Core p98). Over three times it, DM-1 to everything for each STR in kg past that (Field Catalogue p5), and half speed (ours). Worse than DM-12 and they can't be lifted. So nearly everybody
     goes at half speed, and only the strong, or somebody in battle dress, can still shoot straight. The Encumbrance setting counts here too. Left to themselves, ours carry whoever they can on the way out, if no enemy is in sight, and put them down to fight.
+56. **Holding the room** (the user's, 27 December 2026: one woman took a station with eleven men in it by getting to an empty control room). In a raid, or at a corsair base, one of theirs is on post in the room that matters, two where they are eight or more, and they don't leave it. Taking it is not enough either: it is ours once three rounds in a row end with some of us
+    in it and none of theirs in it able to fight. As soon as the first does, or we get into it unseen, the alarm goes, and all but those already down come for it. Taking the bridge of a ship still takes one round, as do the practice fight and a place we defend.
+    Tested at "guarded", "strongly guarded" and "fortress": somebody alone won 64%, 45% and 40% before and 34%, 5% and 11% after; the crews in the table above win as often as they did, unseen or not.
+57. **Gravity in a carry** (the user's, 27 December 2026). Whoever is being carried, with their armour and kit, weighs what the gravity makes of them: a third as much on Mars, a third more at 1.35 G. What people wear and carry themselves is counted as the book has it, whatever the world.
+58. **Waiting outside** (the user's, 27 December 2026). While nobody knows of us, anyone by the way in can go back out and wait there, but not the last of us. They are in no fight, see nothing and carry nothing. They can come back in until the alarm goes; after that they stay out. **Everybody back** walks everyone to the way in.
+59. **When the attack comes**, holding a place, is within 1D days of our taking post, and in time for the job to be done by its due date if we got there by then (the user's, 27 December 2026: arriving with a day left, six in ten defences were won too late to be paid).
 
 An armoury holds a cutlass, a club, a snub pistol, a laser pistol (a stunner below its Tech Level), and cloth armour (a jack
 below that). Each marine aboard can have a gauss rifle too, or an accelerator rifle below TL12 (High Guard p58). A ton of it serves 25 of the
@@ -206,10 +212,15 @@ stops for it and nothing in it is kept.
 - **The deck.** A key says what each symbol is. The deck is drawn, and its rooms named, as ours see it or by the ship's scan. Our own
   ship is all there from the start.
 
+### What they wear, in the 3D view
+
+Each armour has its own look (terminal/groundarmour.ts, 27 December 2026): plates, pouches, air tanks and helmets, cut from the wearer's own body so that they fit any build and bend with it. Cloth is a vest, combat armour a suit of plates, and battle dress bulkier and taller than its wearer. The band on the arm still tells sides apart. Making it takes 20 to 90 thousandths of a second a person, once. Builds (figure.ts reshape) show again on the bridge crew too: they had been worked out but not drawn since 12 December.
+
 ### Places that aren't ships
 
-The user's, 25 December 2026, for naval raids and the like. Each has its own layout, turned about and furnished afresh each time, and two rooms worth
-taking. They are laid out in src/shared/ground/places.ts, with the builder the corsair bases use (build.ts).
+The user's, 25 December 2026, for naval raids and the like. Each is turned about and furnished afresh each time, and two rooms worth
+taking. They are laid out in src/shared/ground/places.ts, with the builder the corsair bases use (build.ts). Offices, the secret base, the compound and the space station are laid out afresh too, by the seed (buildings.ts; the user's, 27 December 2026, as ruins are): how many levels, which rooms, how big, and how
+the passages run. One in four has the plan in places.ts, the only one until then; a fight under way in one since before keeps it. Won as often as before, at every grade.
 
 | Place | Levels | Worth taking |
 | --- | --- | --- |
@@ -247,7 +258,7 @@ get to the place and has a **Choose who goes** button. From there it is fought a
 | Sabotage | A patron who rolls 26 | Outlaws' power plant or armoury; a laboratory or computer room | As the place | Outlaws, no; the others, yes |
 | Defend a place, or somebody | A patron who rolls 16 or 65, or 63 a third of the time | Estate, offices, mall, labs, houses (a witness); compound, ruins; station; highport or downport, class C to E | As the place | No |
 
-- **A raid** is won as a corsair base is: end a round in the room named with nobody of theirs able to stop us, or beat them all. Their leader, if alive, goes in the brig and pays extra.
+- **A raid** is won as a corsair base is: hold the room named for three rounds (house rule 56), or beat them all. Their leader, if alive, goes in the brig and pays extra.
 - **The others** are for something, or somebody, to be brought away. Whoever of ours gets to the room first, with nobody there to stop them, has it. It must then get back to the way in. If they fall it stays where
   they fell until another of us reaches it. Get clear unseen and nobody ever knows; guards taken down on the way are found later, and put the place on its guard.
 - **Mercenary work** (the user's picks 1a to 8a, 27 December 2026: "Recover, steal, assassinate, or defend for many of these floor maps"). Recovering is as stealing is, from thieves or outlaws. Pay at "guarded": recover as steal, 3D x Cr15,000; defend and
@@ -262,7 +273,7 @@ get to the place and has a **Choose who goes** button. From there it is fought a
 | Strongly guarded | 8 to 12 in cloth with assault rifles and laser carbines, or 6 to 8 of another navy's marines in combat armour | 1, sometimes 2 | Double | 7 with skill 2, gauss rifles and TL12 vacc suits |
 | Guarded like a fortress | 10 to 14 elite troops: gauss rifles, combat armour, one of them perhaps in battle dress with a plasma gun | 2, sometimes 3 | Four times | 8 with skill 3 in combat armour, two in battle dress |
 
-  One in five of theirs, and their leader, is a level better. The offer is at our own grade four times in six, one easier once and one harder once. Our grade is our strength when the offer is made: the best eight who could go, with
+  One in five of theirs, and their leader, is a level better. The offer is at our own grade, one easier or one harder. Of six offers to a crew that is a match for the lightly guarded or the guarded: four at our own grade, and one a grade each way where there is one. To a stronger crew: two at our own grade, two one easier, one two easier and one harder (the user's, 27 December 2026: a few suits of combat armour drew hardly anything but fortresses). Our grade is our strength when the offer is made: the best eight who could go, with
   one left aboard, by the best of their skill and weapon and their armour. A job keeps its grade whatever we hire or buy afterwards. Another power's bases are only offered from strongly guarded up.
   Tested with both sides played by the game and the guards alerted, those four crews win 100%, 95%, 75% and 73% at their own grade, and about none to one in six a grade above. Corsair bases go by it too (house rule 25).
   The four kinds of mercenary work, tested the same way with those crews going in unseen or taking post first, are won about nine times in ten at each grade. The attackers in a defence are 1.5, 1.2, 1.4 and 1.3 times what would hold the place (sitejobs.ts `ATTACKERS`).
@@ -310,9 +321,9 @@ From Piloting, once down on the landing field of a base we have found. If they h
   Each base has a layout of its own, always the same. Where a world has no air, whoever goes out needs a sealed suit. Gravity is the world's.
 - **Slipping off the ship.** If they take us for a customer there are no turns until we are seen or strike. Take guards down one at a time with nobody the wiser (house rules 32 to 36), or strike first at all of them and it is the book's ambush
   (p73): DM+6 to our Initiative and DM-6 to theirs, for the first round. If they know us for an enemy, they are ready.
-- **Winning.** End a round in the power plant with nobody of theirs able to stop us, or beat them all. We can go back aboard at any time. Whoever doesn't get back is lost.
+- **Winning.** Hold the power plant for three rounds (house rule 56), or beat them all. We can go back aboard at any time. Whoever doesn't get back is lost.
   Left to themselves, ours fall back once half are down.
-- **What it brings.** The base taken: stolen goods from the stores, cash, arms for the locker, the bounty on those who give up, and sometimes captives freed.
+- **What it brings.** The base taken: stolen goods from the stores, cash, arms for the locker, the bounty on those who give up, and sometimes captives freed. The stores hold 2D x 2 tons of anything and a few tons of something dear, worth 2D x Cr50,000, 100,000, 200,000 or 300,000 by the grade (the user's, 27 December 2026: a base brought a sixth of what a naval raid did). The dearest is loaded first, so leave a few tons of the hold free.
   A Stop the Pirates job against it pays for the base again. If we are driven off, only the cash or the racks of arms, and only if one of ours saw that room.
 - **Their ships** come 1D hours after the alarm.
 

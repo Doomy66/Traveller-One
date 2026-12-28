@@ -8,6 +8,7 @@
  * How long a ship takes to come by depends on where: at a busy world's highport, minutes; at a gas giant, its own
  * skimmers and the odd trader topping up, often many hours; in a quiet system's outer reaches, perhaps never.
  */
+import { isShadow } from "./contactid";
 import { identified } from "./sensing";
 import { bodiesFor } from "./bases";
 import { type GameState } from "./game";
@@ -40,7 +41,8 @@ export function lurk(g: GameState, u: Universe, w: World, maxHours: number,
     const date = addDays(g.date, day), gAt: GameState = { ...g, date, hour };
     const { system, names } = systemOfWorld(u, w, date, Math.floor(hour));
     const bodies = bodiesFor(system, names, w), me = ours(bodies, system);
-    return contactsIn(u, w, bodies, gAt).map((c) => {
+    // (Whoever follows us keeps out of range: shadow.ts.)
+    return contactsIn(u, w, bodies, gAt).filter((c) => !isShadow(c.id)).map((c) => {
       const p = contactPosition(c, (l) => positionOf(l, system, bodies), abs);
       return { c, km: kmBetween(p, me) };
     });

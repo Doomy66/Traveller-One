@@ -30,8 +30,8 @@ import { parseUwp } from "@planethex/planet";
 import type { World } from "../universe";
 import { baseGround, type BaseGround } from "./baseground";
 import type { Field } from "./field";
-import { roused, seenBy, spent, unseen, untouched } from "./quiet";
-import { look, setDown, opened, type Aim, type Fight, type Fighter, type Ground } from "./fight";
+import { anyBack, roused, seenBy, spent, unseen, untouched } from "./quiet";
+import { HOLD, look, setDown, opened, type Aim, type Fight, type Fighter, type Ground } from "./fight";
 import { armouryTons, issue } from "./locker";
 import { armourOf, weaponOf, type Kit } from "./kit";
 import { costOf, fighterOf } from "./people";
@@ -43,7 +43,7 @@ import { waysFrom } from "./sight";
 import { added, counted, listed } from "./things";
 
 /** A raid under way: on which base, what its ground is made from, the fight, what each of ours had lost when it began, and whether they were ready for us. `job`: a job's (siteraid.ts), by its patron, and not on a base of theirs. */
-export interface Raid { job?: string; at: string; body: string; name: string; seed: string; tons: number; gravity: number; airless: boolean; /** Nothing grows there (siteraid.ts): not on a raid from before ruins had plans of their own. */ barren?: boolean; s: Fight; before: Record<string, Record<Phys, number>>; ready: boolean; /** Hours we waited for them, holding a place. */ waited?: number }
+export interface Raid { job?: string; at: string; body: string; name: string; seed: string; tons: number; gravity: number; airless: boolean; /** Nothing grows there (siteraid.ts): not on a raid from before ruins had plans of their own. */ barren?: boolean; /** Nor this, from before other places had (places.ts varied). */ varied?: true; s: Fight; before: Record<string, Record<Phys, number>>; ready: boolean; /** Hours we waited for them, holding a place. */ waited?: number }
 
 /** Surface gravity by Size (Core p249), and the Atmospheres nobody can breathe without a sealed suit (Core p250). */
 const GRAVITY = [0, 0.06, 0.15, 0.25, 0.35, 0.45, 0.7, 0.9, 1, 1.25, 1.4], AIRLESS = new Set([0, 1, 10, 11, 12, 15]);
@@ -101,6 +101,8 @@ export function posts(field: Field, random: () => number): { near: (i: number, n
     somewhere: (room) => { const free = field.rooms[room]!.squares.filter((j) => !field.squares[j]!.thing && !taken.has(j)); const j = free[Math.floor(random() * free.length)]; if (j !== undefined) taken.add(j); return j; },
   };
 }
+/** How many of those who hold a place are on post in the room that loses it, of so many (house rule 56; the user's, 27 December 2026: a room left empty lost a station to one woman). */
+export const onPost = (n: number): number => (n >= 8 ? 2 : 1);
 /** Rounds one roused takes to be up and about (house rule): from their bunk, or only without their armour to hand. */
 export const upIn = (random: () => number, asleep: boolean): number => (asleep ? 2 + Math.floor(random() * 6) + Math.floor(random() * 6) : 1 + Math.floor(random() * 6));
 
@@ -118,6 +120,8 @@ export async function raidFight(b: BaseGround, { foe = "pirates", skill = 1, ...
     if (sentry) {
       // Two outdoors: one before the block's door, one walking the field. The third by the way in to the hall.
       if (i === 0) { at = out(18, 20); beat = [at, out(12, 21)]; } else if (i === 1) { at = out(28, 30); beat = [at, out(28, 40), out(6, 40), out(6, 30)]; } else { at = near(b.shaft, 1, inside(b.hall))[0]!; aim = { kind: "hold", room: b.hall }; }
+    } else if (i < onWatch + onPost(o.n)) {
+      at = somewhere(b.power); aim = { kind: "hold", room: b.power, post: true };
     } else if (o.ready) {
       const k = i % 3;
       at = somewhere(k === 0 ? b.power : k === 1 ? b.hall : b.block); aim = { kind: "hold", room: field.squares[at ?? b.ramp]!.room };
@@ -133,7 +137,7 @@ export async function raidFight(b: BaseGround, { foe = "pirates", skill = 1, ...
     if (sentry) watch[id] = { beat, to: 1 };
     fighters.push(f); aims[id] = aim;
   });
-  const g = setDown(field, fighters, o.seed, { aims, morale: [null, { mrl: Math.max(FOES.pirates.mrl + 1, FOES[foe].mrl), leader: `them${o.n - 1}`, tested: 0 }], exits: [b.ramp, null], goal: { team: 0, room: b.power } });
+  const g = setDown(field, fighters, o.seed, { aims, morale: [null, { mrl: Math.max(FOES.pirates.mrl + 1, FOES[foe].mrl), leader: `them${o.n - 1}`, tested: 0 }], exits: [b.ramp, null], goal: { team: 0, room: b.power, hold: HOLD } });
   g.s.fallBack = true;
   if (o.ready) opened(g); else { g.s.quiet = { tick: 0, watch, asleep, tried: {}, radio: true }; look(g, [0]); }
   return g;
@@ -177,10 +181,17 @@ export function raidNow(g: GameState, s: Fight, w: World): GameState {
   return next.ship.raid!.job || !roused(s) ? next : rouseBase(next, w);
 }
 
+/** What the pick of what they have taken is worth, Cr, for each of 2D, by how strongly the place is held (the user's, 27 December 2026: a base paid a sixth of what a naval job of the same sort did). */
+const PICKINGS: readonly number[] = [50_000, 100_000, 200_000, 300_000];
+/** Goods a corsair takes a ship for: dear by the ton, and no trouble to sell. */
+const DEAR = GOODS.filter((x) => x.base >= 50_000 && x.base <= 250_000 && !/^Illegal/.test(x.name));
 /** What lies in the stores, their cash and what is in the armoury's racks, and whom they hold: the base's own, until it is taken. */
 export function plunderOf(base: FoundBase): { cargo: { d66: number; name: string; tons: number }[]; cash: number; racks: string[]; held: number } {
   const d = dice(base.seed, "plunder", base.back ?? ""), r = rng(base.seed, "stores", base.back ?? ""), arms = FOES.pirates.arms.map((x) => x[0]!);
-  return { cargo: randomCargo(d.roll(2) * 4, GOODS, 1 + Math.ceil(d.d6() / 2), r), cash: d.roll(2) * 10_000, racks: Array.from({ length: d.roll(2) }, (_, i) => arms[i % arms.length]!), held: d.d6() <= 2 ? d.d6() : 0 };
+  const best = dice(base.seed, "pickings", base.back ?? ""), dear = DEAR[Math.floor(rng(base.seed, "dear", base.back ?? "")() * DEAR.length)]!, tons = Math.max(1, Math.round((best.roll(2) * PICKINGS[base.grade ?? 1]!) / dear.base));
+  const common = randomCargo(d.roll(2) * 2, GOODS, 1 + Math.ceil(d.d6() / 2), r), had = common.find((x) => x.d66 === dear.d66);
+  if (had) had.tons += tons;
+  return { cargo: had ? common : [{ d66: dear.d66, name: dear.name, tons }, ...common], cash: d.roll(2) * 10_000, racks: Array.from({ length: d.roll(2) }, (_, i) => arms[i % arms.length]!), held: d.d6() <= 2 ? d.d6() : 0 };
 }
 
 /** What each of those they held is worth to whoever wants them back, Cr: as a captive brought in is to a patron. */
@@ -226,7 +237,7 @@ export function raidOver(g0: GameState, crew0: readonly CrewMember[], w: World):
   g = won || seenBy(s) || after.lost ? corsairsHear(after.g, "raid") : after.g;
   const said: string[] = [], p = plunderOf(base), prizes: string[] = [], had = base.taken ?? {};
   // Only with somebody back to carry it, and only once: it isn't made up until others move in.
-  const home = away || s.fighters.some((f) => f.team === 0 && f.down === "gone"), reached = (room: number) => home && s.been[0][room] !== undefined;
+  const home = away || anyBack(s), reached = (room: number) => home && s.been[0][room] !== undefined;
   // Cash from the leader's quarters and arms from the racks go with whoever got as far; the stores take time, and the base.
   const cash = !had.cash && (won || reached(b.quarters[0]!)) ? p.cash : 0, racks = !had.racks && (won || reached(b.armoury)) ? p.racks : [], arms = [...racks, ...(won ? leftBehind(s) : [])];
   if (cash) prizes.push(`${cr(cash)} in cash`);

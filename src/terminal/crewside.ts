@@ -1,6 +1,7 @@
 /**
  * Admin's side panel for the crew: one's record, their ageing, and every skill aboard.
  */
+import { contractPay } from "../shared/payroll";
 import { cr, signed, esc, errText, possessive, plural, cap } from "../shared/text";
 import { appFiles } from "../shared/appfiles";
 import type { GameState } from "../shared/game";
@@ -94,7 +95,7 @@ export function showMember(side: HTMLElement, m: CrewMember, role = m.post): voi
         <p class="world"><b>${esc(m.name)}</b> <span class="uwp">${m.dead ? "000000" : m.upp}</span></p>
         <p class="where">${esc(rolesText(m))}<br>${esc(m.species)} · ${esc(m.gender)} · age ${ageNow(m, S.game!.date)}</p>
         <dl><dt>Salary</dt><dd>${cr(m.salary)} every four weeks</dd>
-          ${m.joined && S.crew.includes(m) ? `<dt>Aboard</dt><dd>${aboardText(m.joined, S.game!.date)} <span class="m">since ${esc(m.joined)}</span></dd>` : ""}</dl>
+          ${m.joined && S.crew.includes(m) ? `<dt>Aboard</dt><dd>${aboardText(m.joined, S.game!.date)} <span class="m">since ${esc(m.joined)}</span></dd>` : ""}${m.contract && !m.dead && S.crew.includes(m) && contractPay(S.game!, m) ? `<dt>Contract</dt><dd>to ${esc(m.contract)} <span class="m">${cr(contractPay(S.game!, m))} to let them go now</span></dd>` : ""}</dl>
       </div>
     </div>
     <h3>Skills${role ? ` <span class="m">for ${esc((() => { try { return standardRoles().find((r) => r.id === role)?.name ?? role; } catch { return role; } })())}</span>` : ""}</h3>${skillsHtml(m, role)}

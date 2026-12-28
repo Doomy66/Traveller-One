@@ -17,8 +17,8 @@ import { groundHelp } from "./groundsetup";
 import { dropGround, groundOn, groundSide, mountGround } from "./groundview";
 import { showBoarding } from "./boardview";
 import { showRaid } from "./raidview";
-import { contactsIn, contactPosition, type Contact } from "../shared/traffic";
-import { positionOf, shipAt } from "../shared/travel";
+import { contactAt, contactsIn, type Contact } from "../shared/traffic";
+import { shipAt } from "../shared/travel";
 import { AU_KM } from "@planethex/gen/jump";
 import { atStation } from "./atstation";
 import { mountRangePlot } from "./rangeplot";
@@ -125,7 +125,7 @@ export function sensors(): () => void {
     const g = S.game!, { system, bodies } = sys!;
     const at = shipAt(g, system, bodies);
     return contacts.map((c) => {
-      const p = contactPosition(c, (l) => positionOf(l, system, bodies), clockHours(now(g)));
+      const p = contactAt(g, c, system, bodies, clockHours(now(g)));
       const dx = (p.x - at.x) * AU_KM, dy = -(p.y - at.y) * AU_KM;
       const km = Math.hypot(dx, dy);
       return { c, dx, dy, km, known: identified(c, km, g, S.crew) };

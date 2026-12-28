@@ -13,7 +13,7 @@ import { applyWounds, firstAid, healCrew, careFor, surgeonFor, placesFor, wound,
 import { estateOfTheDead, stakeOf, SHARE_CR, canLeave, holdingOf, ownCash, takesAlong, worth, memberKey, rekeyMember, syncPooled } from "./funds";
 import { newlyDead } from "./fights";
 import { mortgageState, settleIfPaid } from "./mortgage";
-import { moraleDM, payState, crewLeaves, tallyOf } from "./payroll";
+import { contractFrom, contractPaid, contractPay, moraleDM, payState, crewLeaves, tallyOf } from "./payroll";
 import { type Universe } from "./universe";
 import { dayOf, addDays } from "./calendar";
 import { atStarport, navalHospital } from "./bases";
@@ -140,6 +140,12 @@ export function powerTick(g: GameState, crew: CrewMember[], u: Universe): Both |
 }
 
 /** Why a stakeholder can't be let go or replaced: their shares, and what the account holds. */
+/** Why the account can't let one of the crew go now: their stake in the ship, or their pay to the end of their three months; or null. */
+export const whyStay = (g: GameState, m: CrewMember): string | null => {
+  if (!canLeave(g, m)) return cantGo(g, m);
+  const due = contractPay(g, m), all = due + takesAlong(g, m);
+  return due && g.ship.credits < all ? `${m.name} can't be let go: they are owed ${cr(due)}, their pay to the end of their three months on ${m.contract}${all > due ? `, and ${cr(all - due)} of their own` : ""}, and the account holds ${cr(Math.max(0, Math.round(g.ship.credits)))}.` : null;
+};
 export const cantGo = (g: GameState, m: CrewMember) => {
   const n = stakeOf(g, m), pot = worth(g, holdingOf(g, m));
   return `${m.name} can't be let go: their ${plural(n, "ship share")} in the paid-off ship must be paid out as they leave, ${cr(n * SHARE_CR)}${pot ? ` (and their part of the account, ${cr(pot)})` : ""}, and the account holds ${cr(Math.max(0, Math.round(g.ship.credits)))}.`;
@@ -309,19 +315,20 @@ export const withoutFormer = (g1: GameState, f: FormerCrew): GameState =>
  * today; and nothing left of why they went (refusing duty) or of being away.
  */
 export function backAboard(g: GameState, m: CrewMember, post: string): { m: CrewMember; g: GameState } {
-  const { termsAboard: _t, refusing: _r, away: _a, ...was } = m;
+  const { termsAboard: _t, refusing: _r, away: _a, contract: _c, ...was } = m;
   const placed = (() => { try { return asPost(was, post); } catch { return { ...was, post }; } })();
-  const back: CrewMember = { ...placed, posts: [], age: ageNow(m, g.date), joined: g.date, lookKey: m.lookKey ?? `${m.name}|${m.upp}|${m.age}` };
+  const back: CrewMember = { ...placed, posts: [], age: ageNow(m, g.date), joined: g.date, contract: contractFrom(g.date), lookKey: m.lookKey ?? `${m.name}|${m.upp}|${m.age}` };
   return { m: back, g: rekeyMember(g, memberKey(m), memberKey(back)) };
 }
 
 /** One of the crew let go at a port, to look for a berth there, or one of the dead given into its care. A string: why not. */
 export function letCrewGo(g: GameState, crew: CrewMember[], m: CrewMember, port: string): Both | string {
   if (g.ship.raid) return "Not with a fight on foot under way (Sensors).";
-  if (!m.dead && !canLeave(g, m)) return cantGo(g, m);
+  const stays = m.dead ? null : whyStay(g, m);
+  if (stays) return stays;
   // Never an empty ship: she went on trading, flying and fighting with nobody aboard (playtest, 16 December 2026).
   if (!m.dead && !crew.some((x) => x !== m && !x.dead && !x.away)) return `${m.name} is the last of the crew aboard: hire somebody else first.`;
   const line = m.dead ? `${m.name} (${rolesText(m)}), dead since ${m.dead}, given into the care of ${possessive(port)} port.` : `Let ${m.name} go at ${port}.`;
-  const next = { ...g, ship: { ...g.ship, log: logged(g, line) } };
+  const said = { ...g, ship: { ...g.ship, log: logged(g, line) } }, next = contractPaid(said, m);
   return { g: m.dead ? next : withFormer(next, m), crew: crew.filter((x) => x !== m) };
 }

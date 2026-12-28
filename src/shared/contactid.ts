@@ -7,6 +7,7 @@
  *   "m|<job>|r"            a rival searching for her too
  *   "m|<job>|p<n>|<stay>"  one of an area's pirates, and which of her stays it is
  *   "d|<find>"             a find on the sensors (encounters.ts Derelict)
+ *   "s|<ruin or job>"      the ship that follows us for what we took out of a ruin (shadow.ts)
  * Anything else is ordinary traffic. A job's own id has bars in it, so a part is read from the end.
  */
 
@@ -28,6 +29,10 @@ export function missionShipOf(id: string): { job: string; part: MissionPart } | 
   const m = /^m\|(.+)\|(?:([twr])|p\d+\|[^|]*)$/.exec(id);
   return m ? { job: m[1]!, part: m[2] ? PART[m[2]]! : "pirate" } : null;
 }
+
+/** The id of the ship that follows us, and whether a contact is her. */
+export const shadowShipId = (thing: string): string => `s|${thing}`;
+export const isShadow = (id: string | undefined): boolean => !!id?.startsWith("s|");
 
 /** The find a contact is, by its own id; null if she isn't one. */
 export const findOf = (id: string): string | null => (id.startsWith("d|") ? id.slice(2) : null);

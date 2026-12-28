@@ -12,10 +12,10 @@ import { buildStreaks, type Streaks } from "./streaks";
 import { buildCargo, type Cargo } from "./cargo";
 import { buildEntry, airShake, type Entry } from "./entry";
 import { lookOf, wildLookOf, portSeedOf, type WorldLook } from "./world";
-import { bodyAt, clearOf, progress, tripAlong, speedKms, positionOf, roundRing, LOCAL_KM, LANDING_HOURS, type Location, type Trip, shipAt, isBerthed } from "../shared/travel";
+import { bodyAt, clearOf, progress, tripAlong, speedKms, roundRing, LOCAL_KM, LANDING_HOURS, type Location, type Trip, shipAt, isBerthed } from "../shared/travel";
 import { centreOf, portOf, type Body } from "../shared/bodies";
 import { netDirection } from "../shared/landing";
-import { contactsIn, contactPosition, type Contact } from "../shared/traffic";
+import { contactAt, contactsIn, type Contact } from "../shared/traffic";
 import { systemOfWorld, type Universe } from "../shared/universe";
 import { dayOf, clockHours } from "../shared/calendar";
 import { starportOf } from "../shared/starport";
@@ -675,7 +675,7 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
       if (import.meta.env.DEV && performance.now() - tr0 > 50) console.log(`[perf] traffic for ${key}: the system ${(tr1 - tr0).toFixed(0)} ms, its ${contacts.length} ships ${(performance.now() - tr1).toFixed(0)}`);
     }
     const at = shipAt(g, s.system, s.bodies);
-    const km = contacts.map((c) => ({ c, km: kmBetween(at, contactPosition(c, (l) => positionOf(l, s.system, s.bodies), hr)) }));
+    const km = contacts.map((c) => ({ c, km: kmBetween(at, contactAt(g, c, s.system, s.bodies, hr)) }));
     // Beside the ship we're chasing (alongside, closing in, hailed, close): she is kept off the bow, where she can be
     // seen (ships.ts `ahead`), nearer than she is, as a fight's ships are (the user's, 6 December 2026). So is a
     // mission's ship we've stopped beside out in space, the chase over (a lost ship we're taking the crew off).

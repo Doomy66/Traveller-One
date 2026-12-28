@@ -3,7 +3,7 @@
  * that comes to as time passes (chaseStep). Each takes the game and gives the game back, or says why it can't be done.
  */
 import { derelictById } from "./byid";
-import { findContactId, findOf, missionShipId, missionShipOf } from "./contactid";
+import { findContactId, findOf, isShadow, missionShipId, missionShipOf } from "./contactid";
 import { kmText, VERY_LONG_KM, kmBetween } from "./distance";
 import { spanD } from "./rules";
 import { type Path, type Trip, pathTrip, pathState, escortState, nearestBody, positionOf, LOCAL_KM, shipAt, clearKept, isBerthed } from "./travel";
@@ -31,6 +31,7 @@ import { stopFastForward } from "./fastforward";
 import { withHud } from "./hudlines";
 import { setOff, flyOn, newCourse } from "./arrive";
 import { identified, classAndName } from "./sensing";
+import { shadowRuns } from "./shadow";
 
 /** A part of the intercept, as a trip: from `t0` hours into it, `hours` long. */
 function interceptPart(path: Path, t0: number, hours: number): Trip {
@@ -288,12 +289,18 @@ function setsOut(g: GameState, crew: readonly CrewMember[], u: Universe, tg: Tar
 
 /** Target a ship: her course fixed from now on (chase.ts trackOf). */
 function targetShip(g: GameState, c: Contact, system: StarSystem, bodies: Body[], hr: number): GameState {
-  const track = trackOf(c, system, bodies, hr, (x, h) => contactPosition(x, (l) => positionOf(l, system, bodies), h));
+  const runs = isShadow(c.id) && !c.track, frame = shipFrame(g, system, bodies);
+  const track = runs ? shadowRuns(now(g), system, bodies, hr, frame, ourState(g, system, bodies, frame))
+    : trackOf(c, system, bodies, hr, (x, h) => contactPosition(x, (l) => positionOf(l, system, bodies), h));
   const tg: Target = { id: c.id, at: g.at, name: c.name, kind: c.kind, tons: c.tons, transponder: c.transponder, mission: c.mission, track, ...(c.fleet ? { fleet: c.fleet } : {}), ...(c.danger !== undefined ? { danger: c.danger } : {}),
     ...(c.derelict ? { derelict: c.derelict } : {}), ...(c.design ? { design: c.design } : {}),
     ...(!("from" in c.place) && c.place.mode === "docked" && !c.track ? { docked: true } : {}) };
-  return { ...g, ship: { ...g.ship, target: tg } };
+  // Seen, the ship that follows us is off, and leaves us be until we next make port.
+  const { shadow: _s, ...ship } = g.ship;
+  return { ...g, ship: { ...(runs ? ship : g.ship), target: tg } };
 }
+/** The body nearest us, to keep a course by. */
+const shipFrame = (g: GameState, system: StarSystem, bodies: readonly Body[]): string => { const at = shipAt(g, system, bodies); return nearestBody(at.x, at.y, bodies).body.key; };
 
 /** Set an intercept on the target: the first part to where she comes within range (or all of it, if she's within range already). */
 function chaseTarget(g: GameState, u: Universe): GameState | string {
@@ -385,7 +392,7 @@ export function targetHer(g: GameState, crew: readonly CrewMember[], u: Universe
   const next = targetShip(g, c, system, bodies, hr);
   // Her class as the sensors give it: a ship running dark is no "Unknown" once known.
   const who = knowHer(next, crew, u, next.ship.target!) ? `the ${classAndName(next.ship.target!)}` : "an unidentified ship";
-  return { ...next, ship: { ...next.ship, log: logged(next, `Targeted ${who}: her course is plotted, and she's in our list until she docks, lands or jumps.`) } };
+  return { ...next, ship: { ...next.ship, log: logged(next, `Targeted ${who}: her course is plotted, and ${isShadow(id) ? "she's running from us, for the jump limit" : "she's in our list until she docks, lands or jumps"}.`) } };
 }
 
 /** The ship targeted, as the log may call her: by name once we know it. */

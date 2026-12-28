@@ -133,6 +133,33 @@ export function allHome(g: Ground): boolean {
   const { s, field } = g, near = waysFrom(field, s, s.exits[0]!, { through: true, most: HOME }).cost;
   return s.fighters.every((f) => f.team !== 0 || !!f.down || near.has(under(field, f.at)));
 }
+/** Whether any of ours got away who had been in there: not somebody who only waited outside. */
+export const anyBack = (s: Fight): boolean => s.fighters.some((f) => f.team === 0 && f.down === "gone" && !f.outside);
+/** Why somebody can't go back out to wait, or null: unseen, by the way in, and not the last of us in there (the user's, 27 December 2026: the clumsy ones left at the door were in every fight). */
+export function cantWait(g: Ground, f: Fighter): string | null {
+  const { s, field } = g;
+  if (!s.quiet || s.placing || s.exits[0] === null || f.team !== 0 || f.down || f.id === s.ward) return "Not now.";
+  if (inAir(field, f.at)) return "Come down first.";
+  if (s.fetch?.by === f.id) return "They have what we came for.";
+  if (!s.fighters.some((x) => x !== f && x.team === 0 && able(x) && x.id !== s.ward)) return "Somebody has to go in.";
+  return waysFrom(field, s, s.exits[0], { through: true, most: HOME }).cost.has(f.at) ? null : "Back to the way in first.";
+}
+/** Out of it, for as long as nobody knows of us: once the alarm is given, they stay where they are. */
+export function waitOutside(g: Ground, f: Fighter): string | null {
+  const no = cantWait(g, f);
+  if (no) return no;
+  delete f.drags; delete f.bears; f.down = "gone"; f.outside = true;
+  return null;
+}
+/** Back in by the way we came. */
+export function comeIn(g: Ground, f: Fighter): string | null {
+  const { s, field } = g;
+  if (!s.quiet || !f.outside || s.exits[0] === null) return "Not now.";
+  const full = new Set(s.fighters.filter((x) => !x.down).map((x) => x.at)), spot = [...waysFrom(field, s, s.exits[0], { through: true, most: HOME }).cost].filter(([i]) => !full.has(i) && !field.squares[i]!.thing?.solid).sort((a, b) => a[1] - b[1])[0]?.[0];
+  if (spot === undefined) return "No room by the way in.";
+  delete f.down; delete f.outside; f.at = spot; look(g, [0]);
+  return null;
+}
 /** We could slip away now with nobody after us; and with nothing done that anybody would find. */
 export const unseen = (s: Fight): boolean => !!s.quiet && s.over === undefined;
 export const untouched = (s: Fight): boolean => unseen(s) && !s.placing && !s.round && !gotIt(s);
@@ -206,6 +233,7 @@ function playCalm(g: Ground, o: Order, f: Fighter): string | null {
     const at = "at" in o ? [held ?? o.at, ...(o.do === "shoot" ? o.also ?? [] : [])].flatMap((id) => fighter(g, id) ?? []) : [], near = hearing(g, [f, ...at]);
     learn(g, [...at.filter((t) => t.team === 1).map((t) => t.id), ...watching(g).filter((e) => notices(g, e, [f, ...at], near)).map((e) => e.id)], by);
   } else if (f.team === 0 && (o.do === "move" || o.do === "door")) learn(g, noticed(g), by);
+  if (s.goal?.held && s.calm.unaware!.length) learn(g, s.calm.unaware!, null);
   if (s.round !== round) { s.calm.tick++; patrol(g); look(g, [0]); learn(g, [...noticed(g), ...found(g)], null); }
   if (!s.calm.unaware!.some((id) => !fighter(g, id)!.down)) allKnow(s);
   else if ((attack || s.round !== round) && settled(g)) hush(g);
@@ -301,7 +329,12 @@ export function creep(g: Ground, to: number, who: readonly string[], dark?: Read
   patrol(g);
   const fresh = look(g, [0])[0];
   markNow(g);
-  if (s.fetch) { if (takeUp(g)) return "got"; } else if (s.goal?.team === 0 && !s.fighters.some((f) => f.team === 1 && able(f) && field.squares[f.at]!.room === s.goal!.room) && s.fighters.some((f) => f.team === 0 && able(f) && field.squares[f.at]!.room === s.goal!.room)) { s.over = 0; return "won"; }
+  if (s.fetch) { if (takeUp(g)) return "got"; } else if (s.goal?.team === 0 && !s.fighters.some((f) => f.team === 1 && able(f) && field.squares[f.at]!.room === s.goal!.room) && s.fighters.some((f) => f.team === 0 && able(f) && field.squares[f.at]!.room === s.goal!.room)) {
+    if ((s.goal.hold ?? 1) <= 1) { s.over = 0; return "won"; }
+    // Theirs only once it has been held: from here they know.
+    say(g, `We are in ${field.rooms[s.goal.room]!.name}, and the alarm goes.`, s.fighters.filter((f) => f.team === 0));
+    begin(g, s.fighters.filter((f) => f.team === 1).map((f) => f.id)); return "seen";
+  }
   const knows = [...new Set([...noticed(g), ...found(g)])];
   if (knows.length) { begin(g, knows); return "seen"; }
   return fresh.length ? "sighted" : moved ? null : "there";

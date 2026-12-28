@@ -8,7 +8,7 @@ import { missionShipOf } from "../shared/contactid";
 import { roleOf } from "../shared/combat/targets";
 import { cameOf } from "../shared/shiplog";
 import { type GameState } from "../shared/game";
-import { contactsIn, contactPosition, type Contact } from "../shared/traffic";
+import { contactAt, contactsIn, type Contact } from "../shared/traffic";
 import { rangeBand, kmText, kmBetween } from "../shared/distance";
 import { jobOfContact, rivalOf, RIVAL_COLOUR, MISSION_COLOUR, takeHerCrew, takeBeaten, lootBeaten, captivesWanted, captivesIn, huntedFor, sinkBeaten, takeHerCargo, salvageHer, crewHer, lostShipJob, nobodyAboard, repairHerBlock, type WarnHow } from "../shared/missionplay";
 import { type Universe, type World } from "../shared/universe";
@@ -32,7 +32,7 @@ import type { StationId } from "../shared/stations";
 import { systemNow, ourState, systemAtStart } from "../shared/whereabouts";
 import { intercept, CHASE_RANGE_KM, closeHours } from "../shared/chase";
 import { travelLabel } from "@planethex/gen/travel";
-import { positionOf, shipAt } from "../shared/travel";
+import { shipAt } from "../shared/travel";
 import { classOf, identified, pictureOf, scanShip } from "../shared/sensing";
 import { withHud } from "../shared/hudlines";
 import { fastForwardTask, lastTask } from "../shared/tasks";
@@ -366,7 +366,7 @@ export function trafficHtml(u: Universe, here: World, g: GameState): string {
   const usAt = shipAt(g, system, bodies);
   const gNow = now(g), hr = clockHours(gNow);
   const list = contactsIn(u, here, bodies, gNow).map((c) => {
-    const km = kmBetween(usAt, contactPosition(c, (l) => positionOf(l, system, bodies), hr));
+    const km = kmBetween(usAt, contactAt(g, c, system, bodies, hr));
     return { c, km, band: rangeBand(km), known: identified(c, km, g, S.crew) };
   }).sort(byRange(g));
   return `<h3 class="top">Traffic at ${esc(here.name)}</h3>
