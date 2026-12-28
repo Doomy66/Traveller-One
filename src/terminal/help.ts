@@ -355,7 +355,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         goes up as "Mission: ...". A mission's target can be told from innocent traffic.</li>
         <li><b>Jobs on foot:</b> some jobs are at a place, not a ship. The Navy wants bases, compounds, laboratories and stations raided. Patrons want something stolen from an estate, offices, a mall or a
         laboratory, something stolen from them got back, somebody held brought out, a ruin explored (so now and then do the Scouts), somebody killed, something blown up, or a place or a person defended. In the system, Piloting says where to take the ship (the starport, a landing out near the place, with a <b>Search for a safe site</b> to do from orbit first, or orbit)
-        and then has <b>Choose who goes</b>. Nobody expects us the first time, so we can slip in, and take guards down quietly on the way. Pick somebody by the way in to <b>send them outside</b> to wait, and <b>Everybody back</b> brings us all to the way in. In a raid, take the room named and hold it: three rounds in a row that end with some of us in there, and none of them in it who can still fight. One or two of theirs are always on post in it, and once we are in, the rest come for it. In the others, get to what we came for and carry it, or bring them, back
+        and then has <b>Choose who goes</b>. Nobody expects us the first time, so there are two ways in. <b>Go in fighting</b>, and everybody takes turns from the first step. Or <b>Sneak in</b>: there are no turns until they know of us, and we can take guards down quietly on the way. Tick who is to sneak ahead (<b>Only the quiet ones</b> does it by their Stealth), then click where they are to go, or <b>Sneak up on</b> a guard in sight: the <b>Take down</b> buttons come up once somebody is within reach. The rest hold where they are, and join in if the alarm goes. <b>Go down</b> and <b>Go up</b> take a way to another level, and <b>Everybody back</b> brings us all to the way in. In a raid, take the room named and hold it: three rounds in a row that end with some of us in there, and none of them in it who can still fight. One or two of theirs are always on post in it, and once we are in, the rest come for it. In the others, get to what we came for and carry it, or bring them, back
         to the way in: click there, then <b>Slip away</b>. If whoever has it falls, send another of us to where it lies. The offer says how hard it is: <b>lightly guarded</b> (two or three toughs), <b>guarded</b>, <b>strongly guarded</b> (a dozen or so soldiers or the like) or <b>guarded like a fortress</b>
         (elite troops, one perhaps in battle dress). Most are about what we could manage when it is offered, by how many of us could go, how well they fight and what they have; some are easier or harder, and a strong crew hears of easier ones too. The pay goes with it. Whoever doesn't get back is lost, unless nobody is left to stop us. <b>Carry</b> brings out somebody unconscious: one hand is left free, and most people go at half speed under the weight and fight badly, less so in low gravity.
         Once two of theirs lie dead in sight they stop coming out and wait for us under cover. In a town, at a secret base or at a compound, two minutes with nobody attacking brings them help. Once the alarm
@@ -441,8 +441,9 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
   {
     id: "honours", title: "Honours from the Navy and the Scouts", html: `
       <p>A regular at a naval or scout base who has had 10, 20 and 30 jobs done for them raises you a level with
-        their service in the polity of their world: Friend of, Honoured by, then Hero to the Navy or the Scouts. The
-        Navy and the Scouts are counted apart, and each counts your best contact there. Contacts shows each regular's
+        their service in the polity of their world: Friend of, Honoured by, then Hero to the Navy or the Scouts. So do 20,
+        40 and 60 jobs for all that service's contacts in the polity between them, whichever you reach first. Reaching
+        a level both ways brings its reward once. The Navy and the Scouts are counted apart. Contacts shows each regular's
         jobs toward the next level, and the Law tab's Honours section shows where you stand in each polity. The books
         have no table for this: it is a house rule.</p>
       <p>Some powers have no one government: each Aslan clan answers for itself, and so do the member states of the
@@ -453,19 +454,19 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
       <ul>
         <li><b>Renown:</b> +1 a level in your favour on that polity's police checks, searches, boardings, customs,
           Navy inspections and court totals. The better of your Navy and Scout levels counts; they don't add.</li>
-        <li><b>Admiral's favours:</b> each contact gives one at each level, and they stack. A favour is spent only in
+        <li><b>Admiral's favours:</b> one at each level, and another for every further contact you do that many jobs for; they stack. A favour is spent only in
           its own polity, to quash a court case (no sentence, the attack struck off the record), to wipe the polity's
           notices (Warning, Advisory, extradition request, hunters; your PRI and pirate name stay), to lift the Navy's
           bar for a job let down, or to free the ship from a port's hold with the fine waived. Under the standing order
           on the Law tab (on by default) a favour also calls off a search, a police boarding or an inspection before it
           starts, but only one that would have found something. Pirate hunters' inspections are called off if there is
           anything they could find.</li>
-        <li><b>10 jobs:</b> military sensors fitted free; the service's bases in the polity open to you (for the Scouts, the naval bases
+        <li><b>10 jobs, or 20 among them:</b> military sensors fitted free; the service's bases in the polity open to you (for the Scouts, the naval bases
           they work out of where a polity has no scout bases); free fuel at them; priority docking (traffic control never holds you off a port).</li>
-        <li><b>20 jobs:</b> a countermeasures suite fitted free (DM+4 on all jamming and electronic warfare, High Guard
+        <li><b>20 jobs, or 40 among them:</b> a countermeasures suite fitted free (DM+4 on all jamming and electronic warfare, High Guard
           p54); free berthing and fuel at the polity's starports, and free maintenance, overhaul, yard repairs and
           replacement parts at their yards (life support and spare parts are still paid); a medal.</li>
-        <li><b>30 jobs:</b> a second medal, and hero in the news: DM+1 on passenger traffic, asking round, Naval
+        <li><b>30 jobs, or 60 among them:</b> a second medal, and hero in the news: DM+1 on passenger traffic, asking round, Naval
           Intelligence's table and a regular's roll for work in the polity. From the Navy: military countermeasures
           (DM+6, 15 t, if there is room), the friendly transponder (pirate hunters and naval traffic control never
           inspect you there, and the nearest Navy patrol ship within Very Long range joins your fights with pirates
@@ -658,10 +659,13 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         is somebody the sensors show whom nobody of ours can see, where they are now. Any ship's sensors show people out of doors. Improved or Advanced ones also lay out the plan indoors; without that, the map shows only what your people have seen, and fills in as they go. Advanced ones show people through walls: each of them
         from within a kilometre (a corsair base's field, a boarding, a station), and from farther off only which rooms have somebody in them, marked with a red trace. Nothing under the ground shows. A good roll shows more and a failure less. Nobody can be shot at until one of ours sees them. When we are boarded,
         our own cameras show anyone in the corridors, the hold and the common areas.</li>
+        <li><b>Bodies:</b> any of theirs who finds one raises the alarm. While we sneak, the Bodies buttons send somebody to
+          take hold of one. Then click where to drag it, at half speed. In turns, while some of theirs still haven't noticed,
+          somebody beside a body has <b>Drag</b>, a Minor Action. Attacking lets go of it.</li>
         <li><b>Taking out a guard quietly:</b> on a raid or a job on foot, get somebody beside a guard who hasn't noticed us. <b>Take down</b> then offers a blow or a grab, with the chance of its working
         at once, and a shot from any distance with a stunner or a gun with a suppressor. If the guard drops, nobody else knows. If not, only that guard does: ours nearby usually act first, and then the guard spends
         a turn calling for help. Guards, soldiers, marines, elite troops and corsairs have radios and tell everyone at once; the rest can only shout, to 30 metres. A guard held in a grapple can't call. An ordinary gunshot
-        tells the whole place; a blow, a struggle or a quiet shot only those within 9 metres with no shut door between, or who can see it. Anybody who comes across a body raises the alarm, so <b>Drag</b> it out of sight, at half speed.
+        tells the whole place; a blow, a struggle or a quiet shot only those within 9 metres with no shut door between, or who can see it.
         <b>Strike first</b> is for attacking everybody at once.</li>
         <li><b>Corsair bases:</b> a scan with Effect 4+ finds a corsair base hidden on that body, if there is one (the
         book has them at class D, E and X ports). One that works with less says it was too rough to show a base,
@@ -858,7 +862,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         <b>F11</b> full screen.</li>
         <li>On Piloting's map: <b>S</b> the ship, <b>A</b> the whole system.</li>
         <li>In a fight on foot: <b>N</b> next target, <b>S</b> shoot or strike, <b>B</b> burst, <b>A</b> aim, <b>T</b> strike, <b>R</b> reload,
-        <b>C</b> crouch or stand, <b>X</b> lie down, <b>E</b> end the turn, <b>V</b> change the view.</li>
+        <b>C</b> stand up, <b>X</b> lie down, <b>E</b> end the turn, <b>V</b> change the view.</li>
       </ul>`,
   },
 ];

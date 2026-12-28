@@ -22,7 +22,8 @@ import { atDoor, beside, coverAt, coverNear, line, metres, nearestFirst, reached
 /** Ours, theirs. */
 export type Team = 0 | 1;
 export const other = (t: Team): Team => (t === 0 ? 1 : 0);
-export type Stance = "standing" | "crouched" | "prone";
+/** Crouching, a Minor Action too in the book (Core p73), does nothing there: it isn't offered (the user's, 28 December 2026). An older saved fight may have some at it, as good as standing. */
+export type Stance = "standing" | "prone";
 /** The standing order for being shot at (the user's 2a): dodge never, only with no cover, or always; or throw themselves behind cover. */
 export type Nerve = "never" | "open" | "always" | "dive";
 export type Down = "out" | "dead" | "yielded" | "gone";
@@ -80,7 +81,7 @@ export interface Fighter extends Skilled {
   /** Rounds before they have a weapon in hand: roused with nothing on them (a raid that took them by surprise). */
   busy?: number;
   down?: Down;
-  /** "Gone" only to wait outside while the rest go in unseen (quiet.ts waitOutside): they saw nothing, and carry nothing. */
+  /** "Gone" only to wait outside, in a game saved when some could (quiet.ts comeIn): they saw nothing, and carry nothing. */
   outside?: true;
   /** Tied up and gagged, so they don't come round to call anyone; and whoever they are dragging out of sight. */
   tied?: true; drags?: string;
@@ -297,10 +298,11 @@ export function cantBear(g: Ground, f: Fighter, b: Fighter): string | null {
 }
 /** Whoever they are carrying. */
 export const borne = (g: Ground, f: Fighter): Fighter | undefined => (f.bears ? fighter(g, f.bears) : undefined);
-/** Metres to a Minor Action: half as far with somebody too heavy for them over a shoulder. */
-export const strideOf = (g: Ground, f: Fighter): number => { const b = borne(g, f); return paceOf(f) / (b && bearing(g.field, f, b).slow ? 2 : 1); };
+/** Metres to a Minor Action: half as far with somebody too heavy for them over a shoulder, or dragging one along (house rule 36). */
+export const strideOf = (g: Ground, f: Fighter): number => { const b = borne(g, f); return paceOf(f) / ((b && bearing(g.field, f, b).slow) || f.drags ? 2 : 1); };
 /** Those being carried are where whoever has them is; and are let go of by anybody down, held or spinning. */
 function borneAlong(g: Ground): void {
+  for (const f of g.s.fighters) if (f.drags && (f.down || f.grip || f.spinning || !fighter(g, f.drags)?.down)) delete f.drags;
   for (const f of g.s.fighters) { const b = borne(g, f); if (!b) continue; if (f.down || f.grip || f.spinning || b.down !== "out") delete f.bears; else b.at = f.at; }
 }
 
@@ -654,7 +656,7 @@ export type Order =
   | { do: "aim"; at: string } | { do: "shoot"; at: string; mode?: Mode; also?: string[] } | { do: "grenade"; id: string; to: number }
   | { do: "strike"; at: string } | { do: "grapple"; at: string; then: Hold }
   | { do: "ready"; arm: number } | { do: "reload" } | { do: "stance"; stance: Stance } | { do: "hide" } | { do: "spot"; at?: string } | { do: "steady" }
-  | { do: "lift"; who: string } | { do: "drop" } | { do: "aid"; who: string } | { do: "bind"; who: string } | { do: "lead" } | { do: "drug" }
+  | { do: "lift"; who: string } | { do: "drop" } | { do: "haul"; who: string } | { do: "loose" } | { do: "aid"; who: string } | { do: "bind"; who: string } | { do: "lead" } | { do: "drug" }
   | { do: "nerve"; nerve: Nerve } | { do: "wait"; watch?: boolean } | { do: "yield" } | { do: "leave" } | { do: "slink" } | { do: "call" } | { do: "done" };
 
 /** What takes both hands, and can't be done with somebody over a shoulder; null if it can. */
@@ -696,6 +698,8 @@ function carryOut(g: Ground, o: Order): string | null {
   // Hit at the moment they acted (ghost), they have only that action: no giving up or getting away after it.
   if ((o.do === "yield" || o.do === "leave") && f.down) return "They are down.";
   if (o.do === "yield") { f.down = "yielded"; letGo(g, f); say(g, `${f.name} surrenders.`, [f]); finish(g, f); return null; }
+  // Both hands for a fight, or for anything else: whoever they were dragging is let go of.
+  if (["shoot", "strike", "grapple", "grenade", "lift", "rise", "wait"].includes(o.do)) delete f.drags;
   if (f.grip && o.do !== "grapple" && !(f.spinning && o.do === "steady")) return "Held fast: only grappling will do.";
   if (f.spinning && o.do !== "steady") return "Spinning out of control.";
   const full = twoHanded(f, o.do);
@@ -735,7 +739,7 @@ function carryOut(g: Ground, o: Order): string | null {
       }
       delete f.hidden; s.spotted[other(f.team)] = s.spotted[other(f.team)].filter((x) => x !== f.id);
       const from = f.at;
-      let last = f.at, held = false;
+      let last = f.at, held = false, behind = f.at;
       for (const step of way) {
         if (f.stride < step.cost * slow - 1e-9) break;
         const on = onWatch(g, f);
@@ -755,7 +759,7 @@ function carryOut(g: Ground, o: Order): string | null {
         if (!wanted(s, f)) for (const e of lockedWith(g, f)) if (!beside(fl, s, step.to, e.at)) { blow(g, e, f, true); if (!able(f)) held = true; }
         if (held) break;
         f.stride -= step.cost * slow; // How far, for how hard they are to hit: not how slow the going was, nor a ladder.
-        f.moved += fl.squares[f.at]!.level === fl.squares[step.to]!.level ? metres(fl, f.at, step.to) : 0; f.at = step.to;
+        f.moved += fl.squares[f.at]!.level === fl.squares[step.to]!.level ? metres(fl, f.at, step.to) : 0; behind = f.at; f.at = step.to;
         if (!mine.has(f.at)) last = f.at;
         const fresh = look(g);
         challenge(g, f, on);
@@ -765,7 +769,7 @@ function carryOut(g: Ground, o: Order): string | null {
       // Nobody ends on a friend's square: back to the last free one.
       if (!f.down && mine.has(f.at)) { f.at = last; look(g); }
       // Brought up short (by an enemy they hadn't seen, say): what was left of the walk is gone.
-      if (f.at === from) f.stride = 0; else f.blows = 0;
+      if (f.at === from) f.stride = 0; else { f.blows = 0; const body = fighter(g, f.drags ?? null); if (body) body.at = behind === f.at ? from : behind; }
       break;
     }
     // Up on a grav belt, and down again: a Minor Action each.
@@ -911,7 +915,7 @@ function carryOut(g: Ground, o: Order): string | null {
       if (!coverNear(fl, f.at)) return "Nothing to hide behind.";
       if (locked.length) return "Locked in close combat.";
       if (!small(f)) return NO_SMALL;
-      f.hidden = true; if (f.stance === "standing") f.stance = "crouched";
+      f.hidden = true;
       look(g);
       break;
     }
@@ -958,6 +962,19 @@ function carryOut(g: Ground, o: Order): string | null {
       look(g);
       break;
     }
+    // Somebody lying there taken hold of, to be got out of sight (house rule 36).
+    case "haul": {
+      const t = fighter(g, o.who);
+      if (!t?.down || t.down === "gone") return "Nobody to drag.";
+      if (f.bears || f.drags) return "Their hands are full.";
+      if (inAir(fl, f.at) || (t.at !== f.at && !beside(fl, s, f.at, t.at)) || s.fighters.some((x) => x.drags === t.id || x.bears === t.id)) return "Not beside them.";
+      if (locked.length) return "Locked in close combat.";
+      if (!small(f)) return NO_SMALL;
+      delete f.hidden; f.stride = 0; f.drags = t.id;
+      say(g, `${f.name} takes hold of ${t.name}.`, [f]);
+      break;
+    }
+    case "loose": { if (!f.drags) return "They aren't dragging anybody."; delete f.drags; break; }
     case "drop": { const t = borne(g, f); if (!t) return "They aren't carrying anybody."; delete f.bears; say(g, `${f.name} puts ${t.name} down.`, [f]); break; }
     case "aid": {
       const t = fighter(g, o.who), kit = f.kit.medikit;

@@ -450,5 +450,5 @@ export function baseAccess(g: GameState, w: World, kind: BaseKind, crew: readonl
   if (vet) return { ok: true, by: `${vet.name}, ex-${kind === "naval" ? (served(vet, ["marine"]) && !served(vet, ["navy"]) ? "Marines" : "Navy") : "Scouts"}` };
   const m = marqueNow(g);
   if (m && m.issuer === authorityOf(w).id) return { ok: true, by: `our letter of marque from ${m.name}` };
-  return { ok: false, why: `Restricted: only for those who served in the ${kind === "naval" ? "Navy or the Marines" : "Scouts"}, a ship in good standing with them (ten jobs for one of their contacts), or one holding ${possessive(authorityOf(w).name)} letter of marque` };
+  return { ok: false, why: `Restricted: only for those who served in the ${kind === "naval" ? "Navy or the Marines" : "Scouts"}, a ship in good standing with them (ten jobs for one of their contacts, or twenty among them all), or one holding ${possessive(authorityOf(w).name)} letter of marque` };
 }

@@ -18,6 +18,12 @@ function speaker(): { ctx: AudioContext; out: GainNode } | null {
   } catch { return null; }
 }
 
+/**
+ * Have the computer's sound ready before it is wanted: opened cold for the first noise, it stops the window for a second
+ * or more. Asking what there is to play to wakes it meanwhile, and nothing waits for the answer.
+ */
+export function soundReady(): void { if (!ctx && readSettings().volume > 0) void navigator.mediaDevices?.enumerateDevices().catch(() => undefined); }
+
 /** Up at once to `loud`, and away to nothing by `for` seconds. */
 function fading(c: AudioContext, loud: number, at: number, lasts: number, rise: number): GainNode {
   const g = c.createGain();

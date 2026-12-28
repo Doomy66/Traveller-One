@@ -208,6 +208,8 @@ export function think(g: Ground): Order {
   // Somebody who can be told is told before anything else; whoever has hold of them has to be got off first.
   if (s.calm && f.team === 1 && f.big && !f.grip && reached(g, f).length) return { do: "call" };
   if (f.busy && !f.grip) return { do: "done" };
+  // Left to themselves, they fight: no body dragged about.
+  if (f.drags) return { do: "loose" };
   if (f.spinning) return f.big || f.small ? { do: "steady" } : { do: "done" };
   // Those who can fight before those stunned, who are to be taken prisoner while it lasts.
   const inSight = s.fighters.filter((t) => t.team !== f.team && !t.down && known[t.id]?.now && !!line(field, s, f.at, t.at)), dazed = inSight.filter((t) => t.stunned || (wanted(s, t) && !ourOwn(s).some((x) => able(x) && (x.at === t.at || beside(field, s, x.at, t.at)))));

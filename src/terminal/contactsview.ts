@@ -21,9 +21,11 @@ import { jobLevel } from "../shared/ground/strength";
 import { chance as chance2D } from "../shared/skills";
 import { moraleDM } from "../shared/payroll";
 import { workHer } from "./contacts";
-import { HONOUR_AT, honourOf, type Service } from "../shared/honours";
+import { HONOUR_AT, jobsIn, levelIn, TOGETHER, type Service } from "../shared/honours";
+import { authorityOf, polityName } from "../shared/polity";
+import type { Universe } from "../shared/universe";
 import { honourTitle } from "../shared/law";
-import { regularsHere, callBlock, spentThisMonth, regularDM, regularPay, reportOutlook, reportMission, callOn, escortLost, heroCallDM } from "../shared/missionplay";
+import { regularsHere, callBlock, spentThisMonth, regularDM, regularPay, reportOutlook, reportMission, callOn, escortLost, heroCallDM, type Regular } from "../shared/missionplay";
 import { baseMark, missionViews } from "./missionview";
 import { herKm } from "../shared/pursuit";
 import { show, switchTo, written } from "./shell";
@@ -52,12 +54,12 @@ function missionsOf(d: Dealings) {
 
 const box = (legend: string, html: string, note = "") => `<fieldset class="group"><legend>${legend}${note ? ` <span class="m">${note}</span>` : ""}</legend>${html}</fieldset>`;
 
-/** A naval or scout regular's jobs toward our next honour with the service (honours.ts): " 13 jobs; 15 for Friend of the Navy." */
-function honourText(r: { station?: string; service?: "scout"; done: number }): string {
-  const service = servesIn(r);
-  if (!service) return "";
-  const level = honourOf(r.done), next = HONOUR_AT[level];
-  return next ? ` ${plural(r.done, "job")}; ${next} for ${honourTitle(service, level + 1)}.` : ` ${r.done} jobs: ${honourTitle(service, level)}.`;
+/** A naval or scout regular's jobs, and all their service's contacts' there, toward our next honour with it (honours.ts): " 4 of 10 jobs, or 13 of 20 for all our Navy contacts in the Sword Worlds, for Friend of the Navy." */
+function honourText(g: GameState, u: Universe, r: Regular): string {
+  const service = servesIn(r), w = u.byHex.get(r.at);
+  if (!service || !w) return "";
+  const { id } = authorityOf(w), level = levelIn(g, u, id, service), next = HONOUR_AT[level];
+  return next ? ` ${r.done} of ${next} jobs, or ${jobsIn(g, u, id, service).all} of ${next * TOGETHER} for all our ${service === "naval" ? "Navy" : "Scout"} contacts in ${esc(polityName(id, u))}, for ${honourTitle(service, level + 1)}.` : ` ${plural(r.done, "job")}: ${honourTitle(service, level)}.`;
 }
 
 /** Asking round the startown for work and rumours (patrons.ts): Carouse or Streetwise, Average (8+), 1D hours. */
@@ -78,7 +80,7 @@ function askHtml(d: Dealings): string {
   const regsHtml = regs.length ? `<h3>Regulars</h3>${regs.map((r) => { const why = callBlock(g, r, u), hero = heroCallDM(g, r, u);
     // Nothing more from them this month (called on already, or nothing to give): the whole entry greys out (the user's).
     return `<p${spentThisMonth(g, r, u) ? ` class="spent"` : ""}><button type="button" class="small" data-callon="${esc(r.id)}" ${why ? `disabled title="${esc(why)}"` : ""}>Call on ${esc(r.who)}${baseMark(r, r.done)} · 1D hours</button>
-      <span class="m">${esc(r.title)}: ${plural(r.done, "mission")} done for them since ${r.since}. No check: work on 1D 4+${r.done > 1 ? ` (DM+${regularDM(r)} for the missions done)` : ""}${hero ? ` (DM+${hero}, a hero here)` : ""}${r.done >= 3 ? `, at ${regularPay(r.done)} times the pay` : ""}, else news on 1D 4+. Once a month, or again at once after a job done for them.${honourText(r)}</span></p>`; }).join("")}` : "";
+      <span class="m">${esc(r.title)}: ${plural(r.done, "mission")} done for them since ${r.since}. No check: work on 1D 4+${r.done > 1 ? ` (DM+${regularDM(r)} for the missions done)` : ""}${hero ? ` (DM+${hero}, a hero here)` : ""}${r.done >= 3 ? `, at ${regularPay(r.done)} times the pay` : ""}, else news on 1D 4+. Once a month, or again at once after a job done for them.${honourText(g, u, r)}</span></p>`; }).join("")}` : "";
   return `${last ? `<p class="m">Last time: ${esc(last.replace(/^\S+ /, ""))}</p>` : ""}
     ${station === "naval" ? standingText("naval", "Naval Intelligence gives bigger jobs to ships it trusts", "an officer") + (scoutsAtNaval(u, here) ? standingText("scout", "The scouts here work out of the naval base, and a contact may be one of theirs instead", "a surveyor") : "") : station === "scout" ? standingText("scout", "The news comes in through a scout base, and the Scout Service gives bigger jobs to ships it trusts", "a surveyor") : ""}
     <p><button type="button" class="act" id="ask-round" ${nobodyToAsk(g, here) ? `disabled title="Nobody lives on ${esc(here.name)}: there is nobody to ask"` : asking ? `disabled title="Already asking round"` : ""}>Ask round for work and rumours · 1D hours</button>

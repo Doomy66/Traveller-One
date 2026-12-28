@@ -87,14 +87,14 @@ export function missionViews(c: MissionContext) {
     }
     return out.filter(([name]) => !!name).sort((a, b) => b[0].length - a[0].length);
   };
-  /** Text about a mission, escaped, every system it names a link to Astrogation (green when on the route). */
+  /** Text about a mission, escaped, every system it names a link to Astrogation (green when on the route); a world or moon numbered for its system ("Zircon-2b") too. */
   const linked = (p: Patron, text: string) => {
     // Each name swapped for a marker first (longest first), so no link is made inside another.
     const mark = String.fromCharCode(1), links: string[] = [];
     let t = esc(text);
     for (const [name, at] of systemsNamed(p)) {
       const n = esc(name).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      t = t.replace(new RegExp(`(?<![\\w${mark}-])${n}(?![\\w${mark}-])`, "g"), () => { links.push(place(at, name)); return `${mark}${links.length - 1}${mark}`; });
+      t = t.replace(new RegExp(`(?<![\\w${mark}-])${n}(-\\d+[a-z]?)?(?![\\w${mark}-])`, "g"), (_, body: string | undefined) => { links.push(place(at, `${name}${body ?? ""}`)); return `${mark}${links.length - 1}${mark}`; });
     }
     return t.replace(new RegExp(`${mark}(\\d+)${mark}`, "g"), (_, k: string) => links[Number(k)]!);
   };

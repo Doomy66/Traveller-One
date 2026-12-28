@@ -475,6 +475,7 @@ canvas.rangeplot { width: 100%; height: 100%; display: block; background: radial
 /* Sensors: what can be done with the ship picked, at the top of the right-hand panel and kept in view as it scrolls. */
 .ship-acts { position: sticky; top: -18px; z-index: 2; margin: 0 -20px 16px; padding: 14px 20px 12px; background: var(--panel); border-bottom: 1px solid var(--line); }
 @media (max-height: 760px) { .ship-acts { position: static; } }
+.act-grid + .act-grid { margin-top: 14px; }
 .act-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .act-grid .act { margin: 0; padding: 7px 8px; }
 .ship-acts p { margin: 8px 0 0; font-size: 12px; }
@@ -744,6 +745,8 @@ table.books tr.fold.open .caret::before, :is(table.books, table.kit-crew) tr.sec
 .ground-log .cl { grid-template-columns: 34px 1fr; }
 .ground-team, .ground-goers { list-style: none; margin: 4px 0 10px; padding: 0; font-size: 13px; }
 .ground-team li, .ground-goers li { padding: 2px 0; }
+.ground-team .tick { background: none; border: 0; padding: 0 6px 0 0; color: inherit; font-size: 16px; line-height: 1; cursor: pointer; }
+.ground-team .swap { float: right; padding: 0 7px; }
 .ground-team li.on { color: var(--accent); }
 .ground-team li.gone { opacity: 0.55; }
 .ground-team li.acted { opacity: 0.6; }
@@ -760,6 +763,7 @@ table.books tr.fold.open .caret::before, :is(table.books, table.kit-crew) tr.sec
 .ground-key[hidden] { display: none; }
 .ground-key li { display: flex; align-items: center; gap: 9px; min-height: 20px; }
 .ground-key i { flex: 0 0 18px; font-style: normal; box-sizing: border-box; }
+.ground-key .disc.low { height: 10px; margin: 4px 0; border-radius: 5px; line-height: 10px; transform: none; }
 .ground-key .disc { height: 18px; border-radius: 50%; color: #02060c; font-weight: 700; font-size: 9px; line-height: 18px; text-align: center; transform: scale(0.85); }
 .ground-key img { flex: 0 0 18px; width: 18px; height: 18px; border-radius: 2px; }
 .ground-key .sq { height: 14px; border: 1px solid rgba(143, 180, 204, 0.35); }

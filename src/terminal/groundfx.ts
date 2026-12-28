@@ -12,7 +12,7 @@ import { line, metres } from "../shared/ground/sight";
 export interface Shown extends Fx { start: number; lasts: number; ours: boolean; /** Whoever fired is out of our sight: only the last of it is seen. */ unseen: boolean; reach: number[] }
 
 /** Somebody to draw: where, in what colour and with what on them; `ring` for whose turn it is or the target, `hollow` where one was last seen, `blip` somebody the ship's sensors show, whom nobody of ours can see; `gone` out of the fight. */
-export interface Mark { f: Fighter; at: number; fill: string; text: string; ring?: string; hollow?: true; blip?: true; gone?: true; small?: boolean; /** What ours is called, and the colour they wear, to tell them apart by; the chance of hitting an enemy. */ name?: string; band?: string; odds?: string }
+export interface Mark { f: Fighter; at: number; fill: string; text: string; ring?: string; hollow?: true; blip?: true; gone?: true; low?: boolean; /** What ours is called, and the colour they wear, to tell them apart by; the chance of hitting an enemy. */ name?: string; band?: string; odds?: string }
 /** Somebody the ship's sensors show, in either view and in the key: a diamond with a dot in it, `r` from the middle to each point. */
 export function drawBlip(c: CanvasRenderingContext2D, x: number, y: number, r: number, colour: string): void {
   c.save();

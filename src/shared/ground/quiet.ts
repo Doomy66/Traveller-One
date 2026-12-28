@@ -35,6 +35,8 @@ export interface Quiet {
   saw?: string[];
   /** We came out to strike at everybody in sight, not to take one down. */
   bold?: true;
+  /** We went in fighting, not creeping: turns go on, whether they know of us or not. */
+  openly?: true;
 }
 
 /** Metres in six seconds: ours, somebody dragging a body, and a sentry. A shout carries so far, and a scuffle so far with no shut door between. */
@@ -124,18 +126,20 @@ function patrol(g: Ground): void {
 /** Nobody of theirs is left who doesn't know: who had seen us, and the time it took, kept for afterwards. */
 function allKnow(s: Fight): void { s.knew = { saw: s.calm!.saw ?? [], tick: Math.max(0, s.calm!.tick - s.round) }; delete s.calm; }
 /** Turns begin: `knows`, those of theirs who have noticed; none, and it is we who strike first, `lead` before the rest, an ambush (Core p73). */
-function begin(g: Ground, knows: readonly string[], lead?: string): void {
+function begin(g: Ground, knows: readonly string[], lead?: string, ambush = !knows.length): void {
   const { s } = g, q = s.quiet;
   if (!q) return;
   delete s.quiet; delete s.ambush;
   for (const f of s.fighters) delete f.drags;
   s.calm = { ...q, unaware: s.fighters.filter((f) => f.team === 1 && !f.down && !knows.includes(f.id)).map((f) => f.id), saw: [...new Set([...(q.saw ?? []), ...knows])] };
-  if (!knows.length) s.ambush = 0;
+  if (ambush) s.ambush = 0;
   if (!s.calm.unaware!.length) allKnow(s);
   opened(g, lead);
 }
 /** We strike first at whoever is in sight, in turns. */
 export function strikeFirst(g: Ground): void { tellUs(g, "We strike first."); begin(g, []); if (g.s.calm) g.s.calm.bold = true; }
+/** No creeping up: turns from where we stand, with nobody of theirs to strike at yet, so no ambush. They notice us as they see or hear us. */
+export function goOpenly(g: Ground): void { tellUs(g, "We go in fighting. They don't know of us yet."); begin(g, [], undefined, false); if (g.s.calm) g.s.calm.bold = g.s.calm.openly = true; }
 /** Whether anybody of theirs still living knows it was us; and whether the place as a whole does. */
 export const roused = (s: Fight): boolean => !s.quiet && !s.calm && s.round > 0;
 export const seenBy = (s: Fight): boolean => (roused(s) && s.fighters.some((f) => f.team === 1 && f.down !== "dead" && (!f.down || !s.knew || s.knew.saw.includes(f.id)))) || !!(s.quiet ?? s.calm)?.saw?.some((id) => s.fighters.some((f) => f.id === id && f.down !== "dead"));
@@ -152,23 +156,7 @@ export function allHome(g: Ground): boolean {
 }
 /** Whether any of ours got away who had been in there: not somebody who only waited outside. */
 export const anyBack = (s: Fight): boolean => s.fighters.some((f) => f.team === 0 && f.down === "gone" && !f.outside);
-/** Why somebody can't go back out to wait, or null: unseen, by the way in, and not the last of us in there (the user's, 27 December 2026: the clumsy ones left at the door were in every fight). */
-export function cantWait(g: Ground, f: Fighter): string | null {
-  const { s, field } = g;
-  if (!s.quiet || s.placing || s.exits[0] === null || f.team !== 0 || f.down || f.id === s.ward) return "Not now.";
-  if (inAir(field, f.at)) return "Come down first.";
-  if (s.fetch?.by === f.id) return "They have what we came for.";
-  if (!ourOwn(s).some((x) => x !== f && able(x))) return "Somebody has to go in.";
-  return byTheWay(g).has(f.at) ? null : "Back to the way in first.";
-}
-/** Out of it, for as long as nobody knows of us: once the alarm is given, they stay where they are. */
-export function waitOutside(g: Ground, f: Fighter): string | null {
-  const no = cantWait(g, f);
-  if (no) return no;
-  delete f.drags; delete f.bears; f.down = "gone"; f.outside = true;
-  return null;
-}
-/** Back in by the way we came. */
+/** In by the way we came: somebody left outside, in a game saved when some could be (28 December 2026). */
 export function comeIn(g: Ground, f: Fighter): string | null {
   const { s, field } = g;
   if (!s.quiet || !f.outside || s.exits[0] === null) return "Not now.";
@@ -177,6 +165,8 @@ export function comeIn(g: Ground, f: Fighter): string | null {
   delete f.down; delete f.outside; f.at = spot; look(g, [0]);
   return null;
 }
+/** How easily somebody goes unseen: the DM they have to it. */
+export const stealthDM = (g: Ground, f: Fighter): number => Math.max(-9, totalDM(stealthDMs(g, f)));
 /** We could slip away now with nobody after us; and with nothing done that anybody would find. */
 export const unseen = (s: Fight): boolean => !!s.quiet && s.over === undefined;
 export const untouched = (s: Fight): boolean => unseen(s) && !s.placing && !s.round && !gotIt(s);
@@ -208,6 +198,7 @@ export const hushed = (c: Carried | undefined): boolean => { const w = weaponOf(
 /** Nobody of theirs who knew is left to do anything about it: those only stunned are tied up, if one of ours can get to them in time. */
 function settled(g: Ground): boolean {
   const { s, field } = g, left = s.fighters.filter((f) => f.team === 1 && !f.down && !unaware(s, f));
+  if (s.calm!.openly) return false;
   for (const e of left) {
     if (!e.stunned) return false;
     const ways = waysFrom(field, s, e.at, { through: true, most: WALK * e.stunned }).cost;
@@ -276,9 +267,9 @@ function tried(g: Ground, t: Takedown): number {
   }
   return n / TRIALS;
 }
-/** Everything ours could do now to those in sight, the likeliest first: for each of them the best blow, the best quiet shot and the best hold. `who`: only one of ours. */
-export function takedowns(g: Ground, who: string | null = null): Takedown[] {
-  const { field, s } = g, out: Takedown[] = [], ours = ourOwn(s).filter((f) => able(f) && (!who || f.id === who));
+/** Everything ours could do now to those in sight, the likeliest first: for each of them the best blow, the best quiet shot and the best hold. `who`: only these of ours. */
+export function takedowns(g: Ground, who: readonly string[] | null = null): Takedown[] {
+  const { field, s } = g, out: Takedown[] = [], ours = ourOwn(s).filter((f) => able(f) && (!who || who.includes(f.id)));
   if (!s.quiet) return out;
   for (const e of s.fighters) {
     if (e.team !== 1 || e.down || !s.known[0][e.id]?.now) continue;

@@ -658,8 +658,10 @@ Kept as they are: our own loot can be handed in for the reward (8b); the 5% salv
 A house rule: the books give only the Companion's hint (p118: medals, a priority docking slot, dinner with a navy
 captain). The rules are in src/shared/honours.ts, whose header is the design. A naval or scout regular
 (missionplay.ts Regular, station "naval" or "scout") with 10, 20 and 30 jobs (the user's, 18 December 2026; first 15, 25 and 35) done raises our level 1 to 3 with that
-service in the polity of their world; the two services are counted apart, by the best contact (levelIn), and renown
-is the better of the two (bestIn).
+service in the polity of their world, and so do 20, 40 and 60 for all that service's contacts there together (the
+user's, 28 December 2026), whichever comes first. The two ways bring a level's reward once between them; another contact
+who reaches it alone still brings their own favour, as before (honoursDue). Only contacts we still have count. The two
+services are counted apart (levelIn), and renown is the better of the two (bestIn).
 
 - Whose standing it is (polity.ts, 24 December 2026, the user's): an authority is worked out from what the map calls a
   world's allegiance, "Power, part", kept on each world as World.holder from its own sector, never from the code. On the
@@ -1209,6 +1211,7 @@ The user's picks 1b 2a 3b 4b 5a 6a 7a. What is at a world besides its starport a
 The user's: use the moons, owners, peoples and reserves the remarks give, and bring in what PlanetHex's import drops (survey.ts, EDITION 3). PlanetHex's TODO.md asks it to hold all of this itself, and to make it up for a sector generated from a seed; survey.ts can go then.
 
 - Main worlds that are moons (Remarks Sa, and Lk close in; moonworld.ts): Regina, Dinom, Inchin and Orcrist in the Marches. PlanetHex gives a main world an orbit of its own, so the system's nearest gas giant is brought to it and the main world goes round that, past the giant's other moons (Sa) or inside them (Lk, 1.5 giant-diameters). Its light, climate and key are as they were. The giant's jump shadow has to be cleared as well: at 6 G, 5.6 hours out from Regina and 1.6 from Jewell. A system with no gas giant keeps its main world as a planet.
+- Ruins found, and jobs on foot out in the wilds, are marked and named on the Planet map, on its panel and in its list of worlds (sitejobs.ts placesOut; the user's report, 28 December 2026: "scanned the planet, no ruin"). A click on the mark marks the landing for it. Ruins that a running job is about are listed once, as the job's: they were there twice, to be emptied twice, and the scan now names them as the job's.
 - The giant hangs in the sky of any moon we are at, as wide as it looks from there and lit from where the sun is; pale by day through air (bridge/giantsky.ts). Where in the sky is a house rule on looks. The bridge waits for every texture before it opens, so a new one must be drawn once as it is made.
 - Owners (Remarks O:): shown both ways. An independent world that another owns answers to its owner's law (polity.ts); one inside a power still answers to the power. Rebels are at an owned world two times in three where one is in reach, and one unlawful job in three is against the governor.
 - Peoples (Remarks, survey.ts nativesIn): shown, and a patron is one of them as often as their share of the world; the patron table's Alien (61) always is, where there are any. Aslan and Vargr have Char-Gen's names, the rest a sound of their own by people. The crew are still only human, Aslan or Vargr, as Char-Gen has no others.

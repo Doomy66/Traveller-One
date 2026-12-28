@@ -1,7 +1,7 @@
 /**
  * The law, a letter of marque and the prizes taken, for Admin and Comms.
  */
-import { cr, signed, esc, andList, possessive, plural } from "../shared/text";
+import { cap, cr, signed, esc, andList, possessive, plural } from "../shared/text";
 import { running } from "../shared/missionplay";
 import { type GameState } from "../shared/game";
 import { parsecs, type Universe, type World } from "../shared/universe";
@@ -10,7 +10,7 @@ import { marqueHere, marqueHand, standingDM, STANDING_DM, STANDING_MAX, powerNam
 import { S } from "./session";
 import { polityName, partOfMore, realmName } from "../shared/polity";
 import { authorityOf, nameDM, nameText, lawIds, lawNow, piracySeverity, violenceOf, circumstanceOf, beatenFalls, heavierShips, letGo, PRI_TOP, quarterText, honourTitle } from "../shared/law";
-import { honourOf, levelIn, favoursIn, freeFuelAtBase, baseOpenTo, priorityDocking, freeBerthing, freeYard, heroAt, friendlyTransponder, scoutIntelIn, jobTime, escortDue, type Service } from "../shared/honours";
+import { HONOUR_AT, jobsIn, levelIn, TOGETHER, favoursIn, freeFuelAtBase, baseOpenTo, priorityDocking, freeBerthing, freeYard, heroAt, friendlyTransponder, scoutIntelIn, jobTime, escortDue, type Service } from "../shared/honours";
 import { favourCallsOn, setFavourCalls, noticesIn, wipeNotices, navyBarIn, liftNavyBar } from "../shared/favours";
 import { chance as chance2D } from "../shared/skills";
 import { atMarket, canTrade, saleValue } from "../shared/trade/market";
@@ -82,15 +82,21 @@ function honoursSection(g: GameState, u: Universe): string {
   const regs = (g.ship.regulars ?? []).filter((r) => servesIn(r));
   // A world of each polity we have a contact in, for the privileges (honours.ts works them out at a world).
   const worldOf = new Map<string, World>();
-  for (const r of regs) { const w = u.byHex.get(r.at); if (w && honourOf(r.done)) worldOf.set(authorityOf(w).id, w); }
+  for (const r of regs) { const w = u.byHex.get(r.at); if (w && levelIn(g, u, authorityOf(w).id, servesIn(r)!)) worldOf.set(authorityOf(w).id, w); }
   const ids = [...new Set([...worldOf.keys(), ...Object.keys(g.ship.favours ?? {})])];
-  if (!ids.length) return "";
+  // How far along we are where neither service honours us yet, and with the one that doesn't where the other does.
+  const jobs = (id: string, s: Service): string => { const j = jobsIn(g, u, id, s), at = HONOUR_AT[levelIn(g, u, id, s)]; return at ? `${j.most} of ${at} jobs for one contact, or ${j.all} of ${at * TOGETHER} for them all` : ""; };
+  const begun = [...new Set(regs.flatMap((r) => { const w = u.byHex.get(r.at); return w ? [`${authorityOf(w).id}|${servesIn(r)!}`] : []; }))].map((k) => k.split("|") as [string, Service])
+    .filter(([id, s]) => jobsIn(g, u, id, s).all && !levelIn(g, u, id, s)).sort((x, y) => jobsIn(g, u, y[0], y[1]).all - jobsIn(g, u, x[0], x[1]).all);
+  const toward = begun.length ? `<h4>Toward a first honour</h4><ul>${begun.map(([id, s]) => `<li>${esc(cap(polityName(id, u)))}, ${s === "naval" ? "the Navy" : "the Scouts"}: ${jobs(id, s)}</li>`).join("")}</ul>` : "";
+  if (!ids.length && !toward) return "";
   const svc = (s: Service) => (s === "naval" ? "Navy" : "Scout");
   const blocks = ids.map((id) => {
     const w = worldOf.get(id), name = polityName(id, u), n = favoursIn(g, id);
     const lv = { naval: levelIn(g, u, id, "naval"), scout: levelIn(g, u, id, "scout") }, best = Math.max(lv.naval, lv.scout);
+    const toNext = (s: Service) => { const j = jobs(id, s); return j ? `; ${j}, to the next` : ""; };
     const rows: string[] = [], row = (k: string, v: string) => rows.push(`<dt>${k}</dt><dd>${v}</dd>`);
-    for (const s of ["naval", "scout"] as const) if (lv[s]) row(svc(s), `<span class="gain">${honourTitle(s, lv[s])}</span> <span class="m">level ${lv[s]}</span>`);
+    for (const s of ["naval", "scout"] as const) if (lv[s]) row(svc(s), `<span class="gain">${honourTitle(s, lv[s])}</span> <span class="m">level ${lv[s]}${toNext(s)}</span>`);
     if (best && partOfMore(id, u)) row("Elsewhere", `<span class="m">a level less in the rest of ${esc(realmName(id, u))}: ${(["naval", "scout"] as const).filter((s) => lv[s]).map((s) => (lv[s] > 1 ? honourTitle(s, lv[s] - 1) : `nothing yet from the ${s === "naval" ? "Navy" : "Scouts"}`)).join(", ")}</span>`);
     if (best) row("Renown", `+${best} <span class="m">in our favour on ${esc(possessive(name))} police, customs and court rolls</span>`);
     const notices = noticesIn(g, id), bar = navyBarIn(g, u, id), dn = esc(name);
@@ -120,7 +126,7 @@ function honoursSection(g: GameState, u: Universe): string {
     return `<h4>${esc(name.replace(/^the /, "The "))}</h4><dl>${rows.join("")}</dl>`;
   }).join("");
   const on = favourCallsOn(g);
-  return `<h3>Honours</h3>${blocks}
+  return `<h3>Honours</h3>${blocks}${toward}
     <p>Standing order: <b>${on ? "call in a favour" : "keep our favours"}</b> when a search, a police boarding or a Navy inspection is about to start where we hold one, with goods aboard it would find.
       <button type="button" class="small" id="law-favourcalls">${on ? "Keep them instead" : "Call them in"}</button></p>`;
 }

@@ -65,6 +65,21 @@ function lookAtCamera(fig: Figure): void {
   for (const n of [fig.root, ...fig.root.getDescendants(false)]) (n as B.TransformNode).computeWorldMatrix?.(true);
 }
 
+/**
+ * What the canvas shows, as an image URL. Asked for and waited for, not read straight off the canvas: that stops the
+ * window until the graphics card has caught up, a second or more for each of a crew's first pictures.
+ */
+async function picture(engine: B.Engine): Promise<string> {
+  const gl = engine._gl, raw = new Uint8Array(W * H * 4), c = document.createElement("canvas"), x = c.getContext("2d", { willReadFrequently: true })!;
+  await engine._readPixelsAsync(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, raw);
+  c.width = W; c.height = H;
+  // Read from the bottom row up.
+  const out = x.createImageData(W, H);
+  for (let y = 0; y < H; y++) out.data.set(raw.subarray(y * W * 4, (y + 1) * W * 4), (H - 1 - y) * W * 4);
+  x.putImageData(out, 0, 0);
+  return c.toDataURL("image/jpeg", 0.9);
+}
+
 /** A crew member's portrait, as an image URL (rendered the first time it is asked for). */
 export function portraitOf(p: Person): Promise<string> {
   const key = `${personKey(p)}|${p.post}`;
@@ -103,7 +118,7 @@ export function portraitOf(p: Person): Promise<string> {
     s.cam.setTarget(new B.Vector3(eye.x, centre, eye.z + 0.02));
     await s.scene.whenReadyAsync();
     s.scene.render();
-    const url = (s.engine.getRenderingCanvas() as HTMLCanvasElement).toDataURL("image/jpeg", 0.9);
+    const url = await picture(s.engine);
     fig.dispose();
     return url;
   });

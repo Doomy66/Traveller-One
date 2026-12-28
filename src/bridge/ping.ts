@@ -1,6 +1,8 @@
 import { type GameState } from "../shared/game";
 import { fastForwarding } from "../shared/fastforward";
-import { tone } from "../ui/sound";
+import { soundReady, tone } from "../ui/sound";
+
+if (typeof window !== "undefined") soundReady();
 
 /**
  * The game's first sound (the user's, 23 November 2026): a ping when something on the HUD needs the captain. It

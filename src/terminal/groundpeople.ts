@@ -128,7 +128,7 @@ export class Actor {
     const down = f.down !== undefined && f.down !== "yielded";
     // Felled flat on their front, they stay on it.
     const front = down && this.lie > 0.5;
-    this.want = { low: f.down === "yielded" || f.stance === "crouched" || f.stunned ? 1 : 0, lie: front || (!down && f.stance === "prone") ? 1 : 0, fall: (down && !front) || (asleep && !f.down) ? 1 : 0, aim: alert && !f.down && !f.stunned ? 1 : 0 };
+    this.want = { low: f.down === "yielded" || (f.hidden && f.stance !== "prone") || f.stunned ? 1 : 0, lie: front || (!down && f.stance === "prone") ? 1 : 0, fall: (down && !front) || (asleep && !f.down) ? 1 : 0, aim: alert && !f.down && !f.stunned ? 1 : 0 };
     const w = weaponOf(f.hand >= 0 ? f.kit.arms[f.hand]?.weapon : undefined), id = (f.down && !this.beast) || !w.range && this.beast ? "unarmed" : w.id;
     if (id !== this.gunId) {
       const lost = this.gun && !this.beast && (f.down || !f.kit.arms.some((a) => a.weapon === this.gunId));

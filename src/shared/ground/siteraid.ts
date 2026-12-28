@@ -245,6 +245,12 @@ export function siteResult(site: SiteJob, s: Fight): { ours: boolean; got: boole
   return { ours, got: s.fetch?.lost ? false : mark ? !!s.mark!.done || (ours && mark.down !== "gone") : (unseen(s) && !hold && !!s.fetch?.by) || ours || !!s.fetch?.out };
 }
 
+/** What we come away with, once it is over (siteOver): what was in there, the record of the other chamber, and the arms of those who are down. */
+export function bringing(q: Site, b: Built, s: Fight): string[] {
+  const { ours, got } = siteResult(q.site, s), arms = ours ? counted(leftBehind(s)) : {}, seen = !!q.p && q.site.does === "explore" && (ours || (anyBack(s) && otherSeen(q, b, s)));
+  return [...(got && ["explore", "steal", "recover"].includes(q.site.does) ? [q.site.what!] : []), ...(seen ? [`the record of ${b.goals[1 - q.site.room]!.name}`] : []), ...(Object.keys(arms).length ? [`arms for the locker (${listed(arms)})`] : [])];
+}
+
 /** What became of those who held a place that is ours: the dead, those taken, who are left for whoever sent us, and those who got away. */
 function fate(theirs: readonly Fighter[], them: string, who = "whoever sent us"): string {
   const n = (k: string) => theirs.filter((f) => f.down === k).length, dead = n("dead"), gone = n("gone"), held = theirs.length - dead - gone, all = (k: number) => (k === theirs.length ? "all " : "");

@@ -4,8 +4,7 @@
  */
 import { npcSpecies } from "@chargen/engine/npc";
 import { randomName } from "@chargen/rules/names";
-import { flavourFor, worldNameFor } from "@planethex/gen/settle";
-import { dice } from "./seeded";
+import { dice, pickOf } from "./seeded";
 import type { People } from "./survey";
 import { remarksOf, type Universe, type World } from "./universe";
 
@@ -34,6 +33,14 @@ export function peoplesAt(u: Universe, w: World): Peoples | null {
 const HUMAN = /^(Daryen|Zhodani|Jonkeereen|Luriani|Geonee|Suerrat|Syleans|Floriani|Dynchia|Yileans|Nexxies|Murians|Zhurphani)$/;
 /** One of a people: "Droyne", "Dolphin", "Aslan". */
 export const oneOf = (name: string): string => (/[^su']s$/.test(name) ? name.slice(0, -1) : name);
+const STARTS = ["k", "t", "ss", "zh", "r", "v", "m", "n", "th", "g", "kr", "l", "sh", "p", "d", "ts", "h", "b", "y", "w"], VOWELS = ["a", "e", "i", "o", "u", "aa", "ee", "ou", "ai", "ue"], ENDS = ["k", "r", "n", "sh", "l", "ss", "m", "t", "x"];
+/** A name in the sound of a people's own speech (house rule: the books name few of them): each people has its own few of these sounds. */
+function spokenName(seed: string, people: string): string {
+  const speech = dice(people, "speech"), some = (all: readonly string[], n: number) => { const left = [...all]; return Array.from({ length: n }, () => left.splice(Math.floor(speech.random() * left.length), 1)[0]!); };
+  const starts = some(STARTS, 7), vowels = some(VOWELS, 4), ends = some(ENDS, 3), d = dice(seed, "name");
+  const said = Array.from({ length: d.d6() <= 4 ? 2 : 3 }, () => pickOf(d, starts) + pickOf(d, vowels)).join("") + (d.d6() <= 4 ? pickOf(d, ends) : "");
+  return said.charAt(0).toUpperCase() + said.slice(1);
+}
 /** Somebody of the world's own peoples met there, by their share of it, or for certain (`sure`) if there are any; null for a plain human. */
 export function nativeMet(w: World, seed: string, sure = false): { called: string; name?: string } | null {
   const here = (w.peoples ?? []).filter((p) => !p.gone && (!sure || !HUMAN.test(p.name)));
@@ -44,9 +51,9 @@ export function nativeMet(w: World, seed: string, sure = false): { called: strin
   if (!p) return null;
   const called = p.name === "native" ? `${w.name} native` : oneOf(p.name);
   if (HUMAN.test(p.name)) return { called };
-  // Aslan and Vargr as Char-Gen names them; the rest in the sound of their own speech, the same for all of a people.
+  // Aslan and Vargr as Char-Gen names them.
   const known = p.name.toLowerCase();
-  return { called, name: known === "aslan" || known === "vargr" ? randomName(() => d.random(), known) : worldNameFor(`${seed}:native`, flavourFor(`${p.name}:speech`)) };
+  return { called, name: known === "aslan" || known === "vargr" ? randomName(() => d.random(), known) : spokenName(`${seed}:native`, p.name) };
 }
 
 /** One of them, as Char-Gen names the species. */

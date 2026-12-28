@@ -128,8 +128,8 @@ function patch(ctx: CanvasRenderingContext2D, size: number, mesh: B.AbstractMesh
     });
     if (poly.length < 3) continue;
     poly.forEach((p, k) => (k ? ctx.lineTo(p[0]!, p[1]!) : ctx.moveTo(p[0]!, p[1]!)));
-    ctx.closePath();
   }
+  // A fill shuts each piece by itself. Shutting them one by one takes longer for each already there: seconds, for a body's.
   ctx.fill();
 }
 

@@ -291,9 +291,15 @@ export function siteMission(u: Universe, g: GameState, here: World, d: Dice, doe
 /** A place to go into on foot: a job's, with whose it is, or ruins we found ourselves (ruins.ts). */
 export interface Site { id: string; site: SiteJob; p?: Patron }
 const ofJob = (p: Patron): Site[] => (p.mission.site ? [{ id: p.id, site: p.mission.site, p }] : []);
-/** The jobs of this kind taken, with it still to do, in this system; and the ruins found in it that still have something in them. */
-export const sitesHere = (g: GameState): Site[] =>
-  [...(g.ship.patrons ?? []).filter((p) => !!p.taken && !p.done).flatMap(ofJob), ...(g.ship.ruins ?? [])].filter((q) => q.site.at === g.at && !q.site.got);
+/** The jobs of this kind under way in this system, and the ruins found in it: once, as the job's, those that a job is about. */
+const placesHere = (g: GameState): Site[] => {
+  const jobs = (g.ship.patrons ?? []).filter((p) => !!p.taken && !p.done).flatMap(ofJob);
+  return [...jobs, ...(g.ship.ruins ?? []).filter((r) => !jobs.some((q) => q.site.place === "ruins" && q.site.seed === r.site.seed))].filter((q) => q.site.at === g.at);
+};
+/** Those of them with it still to do, or with something still in them. */
+export const sitesHere = (g: GameState): Site[] => placesHere(g).filter((q) => !q.site.got);
+/** Those out in the wilds of a body here, done or not: marked on its map. */
+export const placesOut = (g: GameState, body: string): Site[] => placesHere(g).filter((q) => q.site.from === "wild" && q.site.body === body);
 export const siteById = (g: GameState, id: string): Site | undefined => (g.ship.patrons ?? []).filter((p) => p.id === id).flatMap(ofJob)[0] ?? (g.ship.ruins ?? []).find((r) => r.id === id);
 /** One of them changed. */
 export const withSite = (g: GameState, id: string, f: (s: SiteJob) => SiteJob): GameState => (g.ship.ruins?.some((r) => r.id === id) ? { ...g, ship: { ...g.ship, ruins: g.ship.ruins.map((r) => (r.id === id ? { ...r, site: f(r.site) } : r)) } }

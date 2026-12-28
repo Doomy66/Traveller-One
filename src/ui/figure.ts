@@ -458,7 +458,8 @@ export class Figures {
           lc.moveTo(uv[a * 2]! * size, uv[a * 2 + 1]! * size);
           lc.lineTo(uv[b * 2]! * size, uv[b * 2 + 1]! * size);
           lc.lineTo(uv[c * 2]! * size, uv[c * 2 + 1]! * size);
-          lc.closePath();
+          // Not closePath: it takes longer for each triangle already there (coverall.ts patch).
+          lc.lineTo(uv[a * 2]! * size, uv[a * 2 + 1]! * size);
         }
         lc.fill();
         lc.stroke();

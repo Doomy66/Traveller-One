@@ -4,8 +4,10 @@
  * cover over it; beside it, what PlanetHex makes of the world from its seed and profile: a description, its profile
  * digit by digit, and its physical details. The main world adds its starport, trade codes, bases and allegiance.
  */
+import { placesOut, type Site, type SiteJob } from "../shared/sitejobs";
+import { RUIN_MARK } from "../shared/ruins";
 import { kmText } from "../shared/distance";
-import { esc, signed, plural } from "../shared/text";
+import { cap, esc, plural, possessive, signed } from "../shared/text";
 import { SHIP } from "../shared/ship";
 import { ehexDigit } from "../shared/skills";
 import { planetDetail, compactNumber } from "@planethex/gen/detail";
@@ -190,7 +192,9 @@ const REVEAL_MS = 750;
  * stretching a picture, in tiles the surface worker draws one at a time, nearest the middle first, and that are kept.
  */
 export function drawPlanetMap(root: HTMLElement, g: GameState, system: StarSystem, bodies: readonly Body[], pick: string | null = null, notes: readonly Note[] = [],
-  landing: { mark?: { x: number; y: number } | null; onPick?: (x: number, y: number, base?: boolean) => void; base?: boolean;
+  landing: { mark?: { x: number; y: number } | null; onPick?: (x: number, y: number, base?: boolean, near?: string) => void; base?: boolean;
+    /** Ruins found on it, and jobs on foot out in its wilds (sitejobs.ts placesOut). */
+    places?: readonly Site[];
     /** Landed on this body (the user's, 28 November 2026): where, or "port" for its starport, where the map finds that. */
     ship?: { x: number; y: number } | "port" | null } = {}): void {
   const box = root.querySelector<HTMLElement>(".planet-map");
@@ -355,6 +359,17 @@ export function drawPlanetMap(root: HTMLElement, g: GameState, system: StarSyste
         outlined("Corsair base", x + s * 1.6, y + s * 0.5);
       }
     }
+    // Ruins, and the places of jobs on foot out in the wilds: their mark and name.
+    for (const { site } of landing.places ?? []) {
+      if (site.x === undefined || site.y === undefined) continue;
+      const [x, y] = to(site.x, site.y), m = placeMark(site);
+      ctx.fillStyle = m.ink;
+      ctx.font = `700 ${Math.round(20 * dpr())}px Segoe UI, sans-serif`;
+      outlined(m.glyph, x - ctx.measureText(m.glyph).width / 2, y + 7 * dpr());
+      ctx.font = `600 ${Math.round(12 * dpr())}px Segoe UI, sans-serif`;
+      // Below the landing site's own name, when that is marked on it.
+      outlined(cap(site.name), x + 17 * dpr(), y + (landing.mark?.x === site.x && landing.mark?.y === site.y ? 11 : 4) * dpr());
+    }
     // The landing site marked for the pilot (landing.ts): a ring with cross hairs and its name.
     if (landing.mark) {
       const [x, y] = to(landing.mark.x, landing.mark.y), r = 9 * dpr();
@@ -488,7 +503,10 @@ export function drawPlanetMap(root: HTMLElement, g: GameState, system: StarSyste
       // On a found corsair base's diamond (within a dozen pixels): its landing field, not the ground beside it.
       const pad = foundBases.has(seed) ? (baseOf(seed) ?? []).find(([bx, by]) => Math.hypot(bx - nx, by - ny) * v.px / dpr() <= 12) : undefined;
       if (pad) pickWait = setTimeout(() => pick(pad[0], pad[1], true), 280);
-      else if (nx >= 0 && ny >= 0 && nx <= NET_W && ny <= NET_H) pickWait = setTimeout(() => pick(nx, ny), 280);
+      // And so on ruins or a job's place: the ground the ship sets down on for it.
+      const out = pad ? undefined : landing.places?.find(({ site: s }) => s.x !== undefined && s.y !== undefined && Math.hypot(s.x - nx, s.y - ny) * v.px / dpr() <= 12)?.site;
+      if (out) pickWait = setTimeout(() => pick(out.x!, out.y!, false, out.name), 280);
+      else if (!pad && nx >= 0 && ny >= 0 && nx <= NET_W && ny <= NET_H) pickWait = setTimeout(() => pick(nx, ny), 280);
     }
     drag = null;
   });
@@ -566,13 +584,22 @@ function scanButton(s: ScanView, label: string): string {
       : far ? ` <span class="m">Out of sensor range: get within ${SCAN_RANGE_KM.toLocaleString("en-GB")} km.</span>` : ""}</p>`;
 }
 
+/** How a place out in the wilds is marked on the maps: ruins by their own mark, duller once they are empty; a job's by a square. */
+const placeMark = (s: SiteJob): { glyph: string; ink: string } => ({ glyph: s.place === "ruins" ? RUIN_MARK.glyph : "▣", ink: s.got ? RUIN_MARK.spent : RUIN_MARK.ink });
+/** One of them on the side panel: whose job or when found, and its place on the map. */
+function placeHtml({ site: s, p, ...r }: Site & { date?: string }): string {
+  const m = placeMark(s), at = s.x !== undefined && s.y !== undefined ? ` class="goto" data-at="${s.x.toFixed(5)},${s.y.toFixed(5)}" title="Show on the map"` : "";
+  return `<h3>${s.place === "ruins" ? "Ruins" : "Job on foot"}</h3><dl><dt${at}><span style="color:${m.ink}">${m.glyph}</span> ${esc(cap(s.name))}</dt><dd>${p ? `${possessive(esc(p.who))} job` : `found ${esc(r.date ?? "")}`}</dd></dl>
+    <p class="note">${s.got ? (s.place === "ruins" ? `Empty: we had what was in them on ${esc(s.got)}.` : `Done on ${esc(s.got)}.`) : `Out in the wilds. Piloting has a landing near ${s.place === "ruins" ? "them" : "it"}, and going in.`}</p>`;
+}
+
 /** The landing site on the side panel: the one marked on this body, if any; a reading under way; why the ship can't land on it. */
 export interface LandingView {
   mark: LandingMark | null; reading: boolean; cannot: string | null;
   /** A hidden corsair base found on this body: when, and where on the map (null until the worker has placed it). */
   base?: { date: string; at: [number, number][] | null } | null;
-  /** Ruins found on it (shared/ruins.ts). */
-  ruins?: import("../shared/ruins").Ruin | null;
+  /** Ruins found on it, and jobs on foot out in its wilds (sitejobs.ts placesOut). */
+  places?: readonly Site[];
   /** Why the sensors can't search round the mark for a safe site now (null: they can), and their DM. */
   search?: string | null;
   searchDM?: number;
@@ -584,8 +611,8 @@ export interface LandingView {
 function landingHtml(b: Body, l: LandingView): string {
   // A corsair base found here: where, and marking its landing field for the pilot.
   const at = l.base?.at?.[0];
-  const ruins = l.ruins ? `<h3>Ruins</h3><dl><dt>Found</dt><dd>${esc(l.ruins.date)}</dd></dl><p class="note">${l.ruins.site.got ? `Empty: we had what was in them on ${esc(l.ruins.site.got)}.` : "Out in the wilds. Piloting has a landing near them, and going in."}</p>` : "";
-  const base = ruins + (l.base ? `<h3>Corsair base</h3>
+  const places = (l.places ?? []).map(placeHtml).join("");
+  const base = places + (l.base ? `<h3>Corsair base</h3>
     <dl><dt${at ? ` class="goto" data-at="${at[0].toFixed(5)},${at[1].toFixed(5)}" title="Show on the map"` : ""}><span class="poi-key" style="background:${BASE_COLOUR}"></span>Corsair base</dt><dd>hidden; found ${esc(l.base.date)}</dd></dl>
     <p class="m">Enough to refuel and maintain corsair ships (CRB p259), and where their raids are staged from. Its landing field is a prepared pad: Routine (6+), as at a starport.</p>
     ${at && !l.mark?.base ? `<p><button type="button" id="mark-base" class="small">Mark it for landing</button></p>` : ""}` : "");
@@ -667,6 +694,6 @@ export function bodiesHtml(g: GameState, bodies: readonly Body[], shown: Body): 
   };
   return `<h3 class="top">The system's worlds</h3><ol class="bodies">${list.map((b) => {
     const port = portOf(b);
-    return `<li data-body="${esc(b.key)}" class="${b === shown ? "on" : ""}">${esc(b.name)} <span class="m">${kind(b)}${port ? `, port ${port}` : ""}${b === here ? " · the ship is here" : ""}</span>${scanned(b)}</li>`;
+    return `<li data-body="${esc(b.key)}" class="${b === shown ? "on" : ""}">${esc(b.name)} <span class="m">${kind(b)}${port ? `, port ${port}` : ""}${b === here ? " · the ship is here" : ""}</span>${scanned(b)}${placesOut(g, b.key).map(({ site: s }) => ` <span style="color:${placeMark(s).ink}" title="${esc(cap(s.name))}">${placeMark(s).glyph}</span>`).join("")}</li>`;
   }).join("")}</ol>`;
 }

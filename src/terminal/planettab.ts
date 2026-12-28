@@ -15,6 +15,8 @@ import { heightOver, ourState, systemAtStart } from "../shared/whereabouts";
 import { savedWorldOf, type Universe, type World } from "../shared/universe";
 import { planetHere, planetHtml, planetShown, probeSpot, drawPlanetMap, notesOf, showScans, showFoundBases, placesOf, baseOf, planetSideHtml, bodiesHtml, type ScanView, type LandingView } from "./planetview";
 import { hiddenBaseBody } from "../shared/corsair";
+import { placesOut } from "../shared/sitejobs";
+import { findLanding } from "./raidview";
 import { cannotLandOn, wildRiskOn } from "../shared/course";
 import { lawBarsWild } from "../shared/refuel";
 import { ORBIT_KM } from "../shared/travel";
@@ -80,16 +82,20 @@ export function planetSheet(d: Desk): void {
   // A click on the map reads the ground there and marks it for the pilot.
   const m = g.ship.mark, marked = m && m.at === here.at && m.body === shown.key ? { x: m.x, y: m.y } : null;
   const hb = hiddenBaseBody(here, bodies);
+  // Ruins found, and jobs on foot out in the wilds: where they are is read off the ground once, and kept.
+  const out = placesOut(g, shown.key), unread = out.find((q) => q.site.x === undefined);
+  if (unread) void findLanding(unread, shown, system).then((found) => { if (found) d.redraw(); });
   drawPlanetMap(sheet, g, system, bodies, pickHere(g), notesOf(shown.seed ? savedWorldOf(u, here, shown.seed) : undefined), {
     mark: marked,
     base: hb?.key === shown.key,
+    places: out,
     // Landed on it: at the spot marked (landing.ts) or at its starport; at the water's edge or on the ice, nowhere kept.
     ship: !g.ship.trip && g.ship.loc.mode === "landed" && planetHere(g, bodies) === shown ? (g.ship.loc.spot ?? (g.ship.loc.site ? null : "port")) : null,
-    onPick: cannotLandOn(shown) ? undefined : (x, y, onBase) => {
+    onPick: cannotLandOn(shown) ? undefined : (x, y, onBase, near) => {
       // A click on a found base's diamond marks its landing field (planetview.ts).
       if (onBase) { markBase(here.at, shown, x, y); d.redraw(); return; }
       if (lawBarsWild(shown)) return;
-      markSpot(x, y);
+      markSpot(x, y, near);
     },
   });
 }
@@ -112,7 +118,7 @@ function viewsOf(d: Desk, g: GameState, system: StarSystem, bodies: Body[], show
   const landing: LandingView = {
     mark: m && m.at === here.at && m.body === shown.key ? m : null, reading: markReading, cannot: cannotLandOn(shown) ?? lawBarsWild(shown),
     base: foundBase ? { date: foundBase.date, at: shown.seed ? baseOf(shown.seed) : null } : null,
-    ruins: (g.ship.ruins ?? []).find((r) => r.site.at === here.at && r.site.body === shown.key) ?? null,
+    places: placesOut(g, shown.key),
     // The search round the mark (landing.ts): made flying over the world, from orbit or lower, not from the ground.
     search: searchStop(g, km),
     searchDM: totalDM(searchDMs(g, S.crew, m?.searches).dms),
