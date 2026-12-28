@@ -12,6 +12,8 @@ import { periodOf } from "./calendar";
 import { freeFuelBy, honouredHere } from "./honoured";
 import { fuelOptions, type FuelOption } from "./refuel";
 import { surchargeAt } from "./mortgage";
+import { installationAt } from "./installations";
+import { exiledFrom } from "./ports";
 import type { Body } from "./bodies";
 
 /** The services where the ship is. */
@@ -22,6 +24,8 @@ export interface Services {
   fx: PortEffects | null;
   /** A shipyard, for the annual overhaul and the parts it makes. */
   yard: boolean;
+  /** A maintenance facility at the port (installations.ts): the overhaul in half the time, and every repair, whatever the port's class. */
+  facility: boolean;
   /** Repairs: everything, the hull only, or none. */
   fixes: "full" | "hull" | null;
   /** Spare parts bought and sold: at a port, a corsair base, or docked at a naval or scout base (the user's, 17 December 2026). */
@@ -37,11 +41,12 @@ export function servicesHere(g: GameState, u: Universe, here: World): Services {
   // The port's feature and this period's event (ports.ts): dearer or cheaper stores and yard work, a missing service.
   const fx = atPort && !atBase ? portEffects(here, periodOf(g.date), portAt(u, g, here)) : null;
   const yard = atPort && hasShipyard(here.profile.starport) && fx?.lacks !== "shipyard";
+  const facility = atPort && !exiledFrom(g, here) && !!installationAt(here, "maintenance") && portAt(u, g, here) === here.at;
   // Repairs (Core p257): A to C everything, D the hull only; a corsair base maintains its ships (corsair.ts): everything.
   // A port short of repairs (ports.ts): the hull only, or at class D none.
   const classFixes = atPort ? repairsAt(here.profile.starport) : null;
-  const fixes = atBase ? "full" : fx?.lacks === "repairs" ? (classFixes === "full" ? "hull" : null) : classFixes;
-  return { atPort, atBase, fx, yard, fixes, spares: atPort || atBase || (!g.ship.trip && !g.ship.jump && atBaseStation(g.ship.loc)),
+  const fixes = atBase || facility ? "full" : fx?.lacks === "repairs" ? (classFixes === "full" ? "hull" : null) : classFixes;
+  return { atPort, atBase, fx, yard, facility, fixes, spares: atPort || atBase || (!g.ship.trip && !g.ship.jump && atBaseStation(g.ship.loc)),
     freeFuel: g.ship.trip || g.ship.jump || atBase ? null : freeFuelBy(g, u, here), freeYard: atBase ? null : honouredHere(g) };
 }
 

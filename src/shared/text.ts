@@ -21,6 +21,8 @@ export const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1)
 export const andList = (xs: readonly string[]): string => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`);
 
 /** "the Imperium's", "the Sword Worlds'". */
+/** With its article: "a Vargr", "an Ebokin". */
+export const anA = (s: string): string => `${/^[aeiou]/i.test(s) ? "an" : "a"} ${s}`;
 export const possessive = (s: string) => (s.endsWith("s") ? `${s}'` : `${s}'s`);
 
 /** A party of people in words: by name, or the first and how many more once there are too many to read (over four). */

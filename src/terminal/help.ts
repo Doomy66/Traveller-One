@@ -96,6 +96,8 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         straight from its starport; once landed, the
         pumping is started at Piloting or Engineering. Both give unrefined fuel. A ship exiled from a world's port can do
         this there too.</li>
+        <li><b>Army bases</b> stand away from the starport. If someone aboard served in an army or the Marines, or we are in good standing there with the Navy or the Scouts, the Kit page sells their surplus arms and armour at three quarters of the price,
+        of a better Tech Level than most ports, while we are at the starport. A <b>maintenance facility</b> does every repair, and the overhaul in a week.</li>
         <li><b>Naval and scout bases</b> are stations of their own, further out than the highport: red on the map for
         the navy, amber for the scouts. Docking needs someone aboard who served in the Navy or the Marines (naval) or
         the Scouts (scout), good standing with the service there, or a letter of marque from the power. A Warning or an extradition request keeps us out. A base has refined fuel and spare parts at the starport's price, and
@@ -181,7 +183,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         unrefined. A fuel processor, if the ship has one, refines what is in the tanks. With the tanks dry the power plant
         stops: no drive and no guns until there is fuel aboard, and Piloting can send an SOS, or, where this system's port can put things right, pay for a tow.</li>
         <li><b>Maintenance</b> falls due every four weeks; skip it and things start to break. A yearly overhaul at a
-        class A or B shipyard keeps the ship in the yard for two weeks. Late, the first four weeks are free; each
+        class A or B shipyard keeps the ship in the yard for two weeks, or for one at a maintenance facility, whatever the port's class. Late, the first four weeks are free; each
         four weeks after adds 1 to the Poor Maintenance roll. It doesn't mend faults: Shipyard repairs does.</li>
         <li><b>Faults</b> show here, each with who would repair it and their chances. The engineers use spare parts
         from the hold, or a starport's yard does the work for a price (class A to C everything, D the hull only). Buy
@@ -363,10 +365,12 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         of it. For <b>sabotage</b>, get somebody into the room with nobody there to stop them: the charge is set, and everybody gets out. To <b>defend</b> a place, <b>Take post</b> moves the game on to when the attack comes, up to six days, but in time for the job to count. Put
         everybody where you want them, then <b>Let them come</b>. If a round ends with some of theirs in the room, and none of ours in it with them who can still fight, it is lost: ours anywhere else don't count. A witness is no fighter, but can be moved, and must live. A strong attack comes in two waves, by
         different ways where there are enough. Lose, and they go with what they came for: our people come home if any are still on their feet.</li>
+        <li><b>Marked places:</b> some jobs are at a research station, a prison or an army base the charts mark (Astrogation's key has their signs). Research stations are out of the way: on a moon or an empty world, in a belt, or round a gas giant. Getting somebody out of a prison is a crime. On a <b>reserve</b> nobody may land away from the port, unless they have a job on foot there.</li>
+        <li><b>What the charts say:</b> a world's panel at Astrogation shows who owns it and what it owns, the peoples who live there, and the survey's figures for its importance, economy, culture and nobles. Some main worlds, Regina among them, are moons of a gas giant: the giant's jump shadow has to be cleared as well, so it is a longer way out.</li>
         <li><b>Ruins:</b> about one system in ten has ruins on one of its worlds or moons. A scan with Effect 4+ finds them, and rumours tell which world to scan, though not all are true. Found ones are marked <b>Π</b> on the maps and stay so.
         Land out near them from Piloting, then <b>Choose who goes</b>. Animals live in them where there is air and water, robots guard them where there isn't, and now and then there are looters, or nobody. How many, and what kind, is matched to our crew when we first go in and stays so.
         Animals bite, can't open doors and don't tell each other about us, and run once they are badly hurt; one with no way out turns and fights. Robots can't be stunned, and signal each other. What we bring out is a <b>relic</b>, kept at the top of Comms' Market:
-        the Scouts buy them at their bases, and collectors on worlds of Tech Level 12 or more. Harder ruins hold dearer ones. Once it is out there is no more to find there. No two ruins are alike, and the ship's sensors show nothing of what is underground.</li>
+        the Scouts buy them at their bases, and collectors on worlds of Tech Level 12 or more. Harder ruins hold dearer ones. Once it is out there is no more to find there. A system the charts mark with a site of the <b>Ancients</b> always has ruins, and what is in them is worth three times as much. No two ruins are alike, and the ship's sensors show nothing of what is underground.</li>
         <li><b>Search and rescue:</b> fly to the search area (shaded on Piloting; arriving, the map zooms in on it) and Search it from Piloting's panel, which fast-forwards the hours it takes:
         each sweep is an Average (8+) Electronics (sensors) check of 1D hours, covering a patch, or two on Effect 4+.
         Another ship may come to search too: a rival, shown in purple and labelled "rival", not in the mission's
@@ -709,8 +713,8 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         prize crew are aboard her. Looting a prize takes 1D hours.
         <b>Last fight</b> keeps the most recent fight's log.</li>
         <li><b>Combat training</b> sets up a practice fight of your choosing, and shows how ready the ship is to
-        fight. Nothing that happens in it counts. <b>On foot</b> fights it out on a ship's deck, or in one of nineteen other places
-        (laboratories, a mall, homes, offices, a secret base, an estate, a compound, ruins, a space station, and highports and downports of each class), seen from above: pick the
+        fight. Nothing that happens in it counts. <b>On foot</b> fights it out on a ship's deck, or in one of twenty-two other places
+        (laboratories, a mall, homes, offices, a secret base, an estate, a compound, a prison, ruins, research stations, a space station, and highports and downports of each class), seen from above: pick the
         place, what you are after, who the enemy are and who of ours goes. Click a square to walk there or an enemy to
         make them the target, and use the buttons for the rest. You see only what your people can see, and the plan fills in as they see it: click a door, or the first square past it, to look beyond. Somebody in a doorway, or beside it along the wall, can open or shut the door: from beside it, most of the room beyond can't see them. Your own ship is all known from the start. <b>Key</b> says what the symbols are.
         <b>3D view</b> shows the same fight in 3D, with everybody as themselves: drag to move over the deck, right-drag (or Shift and drag) to turn, and the wheel zooms. <b>Wall height</b> lowers the walls to see over them, or raises them. <b>From above</b> goes back, and it opens next time as you left it.

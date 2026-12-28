@@ -15,6 +15,7 @@ import { systemNow, systemAtStart } from "./whereabouts";
 import { pilotCheck, WILD_LANDING, LANDING, UNHURRIED, DOCKING, pilotDMs } from "./piloting";
 import { wildLanding, onWater, riskText, wildRisk } from "./landing";
 import { lawBarsWild } from "./refuel";
+import { landsFor } from "./sitejobs";
 import { d6 } from "./rules";
 import { parseUwp } from "@planethex/planet";
 import { travelLabel } from "@planethex/gen/travel";
@@ -75,7 +76,8 @@ export function courseBlock(g: GameState, crew: readonly CrewMember[], to: Locat
   const toll = to.spot?.base && !to.spot.raid && !baseEmpty(g, here.at) ? corsairToll(g) : 0;
   if (toll > g.ship.credits) return `The corsairs dislike us, and want a ${cr(toll)} toll to land: the account has ${cr(g.ship.credits)}`;
   // The law on landing in the wilds (refuel.ts lawBarsWild), but for a corsair base's own field.
-  if (to.mode === "landed" && to.site && !to.spot?.base) { const barred = lawBarsWild(bodyAt(to, bodies)); if (barred) return barred; }
+  // And a job on foot we have taken there: its patron sees to it (sitejobs.ts landsFor).
+  if (to.mode === "landed" && to.site && !to.spot?.base && !landsFor(g, here.at, to)) { const barred = lawBarsWild(bodyAt(to, bodies)); if (barred) return barred; }
   const toPort = isPort(to, bodies);
   // Safe conduct to a base of the job's own (missions.ts safeConductAt) still lets us in there (the user's, 18 December 2026).
   if (toPort && exiledFrom(g, here) && !(atBaseStation(to) && safeConductAt(g, here.at, to.body))) return `Exiled from ${here.name}: its traffic control turns the ship away`;

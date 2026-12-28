@@ -12,20 +12,30 @@ import { parseSectorDoc, sectorOf, type SectorDoc } from "@planethex/sector";
 import { parseSubsectorDoc, savedSystem, subsectorOf, type SubsectorDoc } from "@planethex/subsector";
 import { newSystemDoc, savedWorld, systemOf } from "@planethex/system";
 import type { Planet } from "@planethex/planet";
-import { namesOf, type StarSystem, type SystemNames } from "@planethex/gen/system";
+import { namesOf, type SystemNames } from "@planethex/gen/system";
 import { pbgOf, type Route, type SubsectorWorld } from "@planethex/gen/subsector";
 import { starsFor, starsLabel } from "@planethex/gen/star";
 import { hexDistance, parseSectorHex, subsectorLetter } from "@planethex/location";
 import type { BorderPath, ChartedMap } from "@planethex/charted-map";
 import { fetchCatalogue, fetchMetadata, fetchSectorTable, MILIEU, TRAVELLER_MAP, type CataloguedSector } from "@planethex/io/travellermap";
 import { importSector } from "@planethex/io/charted";
+import { fetchPeoples, nativesIn, ownerIn, readSurvey, remarkList, type MapLabel, type People, type SectorSurvey, type Survey } from "./survey";
+import { withMainMoon, type MoonSystem } from "./moonworld";
 import { flavourFor, worldNameFor, ZHODANI } from "@planethex/gen/settle";
 import type { chooseSector } from "../ui/firstrun";
 import { dayOf } from "./calendar";
 import { UNIVERSE_REV_KEY, GALAXY_REV_KEY } from "./keys";
 
 /** A world, with what its own sector calls its allegiance (polity.ts): the codes mean different things in different sectors. */
-export type World = SubsectorWorld & { holder?: string };
+export type World = SubsectorWorld & {
+  holder?: string;
+  /** Its published remarks (remarksOf), but for its trade codes: those that say what is there (installations.ts), or what it is. */
+  remarks?: readonly string[];
+  /** The world that owns it, where the map says (survey.ts ownerIn); without a name, one not on our charts. */
+  owner?: { at: string; name?: string; allegiance?: string; holder?: string };
+  /** The peoples there besides plain humans, and what else the survey says of it. */
+  peoples?: readonly People[]; survey?: Survey;
+};
 
 export interface Universe {
   /** The sector's or subsector's name. */
@@ -47,6 +57,9 @@ export interface Universe {
   subsectorDocs: ReadonlyMap<string, SubsectorDoc>;
   /** The worlds the published map leaves unnamed, named here by PlanetHex (nameUnnamed), by `at`. */
   namedHere: ReadonlySet<string>;
+  /** The published map's own words and shaded regions (survey.ts), their hexes as the worlds' are. */
+  labels: readonly (MapLabel & { hex: World["hex"] })[];
+  regions: readonly { name: string; hexes: readonly World["hex"][] }[];
   /**
    * The whole galaxy (several sectors from travellermap.com, fetched as the ship travels): every sector loaded, the home
    * one first. The home sector's worlds are as in a one-sector universe; the others' are told apart by their sector
@@ -81,7 +94,8 @@ export function loadUniverse(say: (text: string) => void = () => {}, choose?: ty
 async function read(say: (text: string) => void, choose?: typeof chooseSector): Promise<{ path: string; text: string }> {
   // A file loaded on the Settings tab (or fetched on a first run) comes first.
   const stored = await storedUniverse().catch(() => null);
-  if (stored) return stored;
+  // Read again after: this window or the other may have made it afresh.
+  if (stored) { await upgradeSectors(say).catch(() => {}); return (await storedUniverse()) ?? stored; }
   // Then the default file on disk, where there is one.
   const local = await defaultFile().catch(() => null);
   if (local) return local;
@@ -197,15 +211,18 @@ export async function universeFrom(text: string, path: string): Promise<Universe
 
 export function fromText(text: string, path: string): Universe {
   const level = (JSON.parse(text) as { level?: unknown }).level;
-  if (level === "sector") return fromSector(parseSectorDoc(text), path);
+  if (level === "sector") return fromSector(parseSectorDoc(text), path, surveyOf(text));
   if (level === "subsector") return fromSubsector(parseSubsectorDoc(text), path);
   throw new Error(`${path} is a PlanetHex ${String(level)}, not a sector or subsector.`);
 }
 
-function fromSector(doc: SectorDoc, path: string): Universe {
+/** What the published map says beyond PlanetHex's document of a sector (survey.ts), as kept in its text; nothing for one from before, or of the player's own. */
+const surveyOf = (text: string): SectorSurvey | undefined => (JSON.parse(text) as { survey?: SectorSurvey }).survey;
+
+function fromSector(doc: SectorDoc, path: string, survey?: SectorSurvey): Universe {
   const sector = sectorOf(doc);
   const docs = new Map(doc.subsectors.map((s) => [s.letter.toUpperCase(), s.doc]));
-  return build(doc.name, path, doc.date, sector.worlds, sector.routes, doc.charted, docs);
+  return build(doc.name, path, doc.date, sector.worlds, sector.routes, doc.charted, docs, survey);
 }
 
 function fromSubsector(doc: SubsectorDoc, path: string): Universe {
@@ -215,19 +232,20 @@ function fromSubsector(doc: SubsectorDoc, path: string): Universe {
 
 function build(
   name: string, path: string, date: string, worlds0: readonly World[], routes: readonly Route[],
-  charted: ChartedMap | undefined, docs: Map<string, SubsectorDoc>,
+  charted: ChartedMap | undefined, docs: Map<string, SubsectorDoc>, survey?: SectorSurvey, abbr?: string,
 ): Universe {
   const subsectorNames = new Map<string, string>();
   for (const [letter, d] of docs) subsectorNames.set(letter, d.name.trim() || `Subsector ${letter}`);
   const named = nameUnnamed(worlds0, name);
   const allegianceNames = new Map((charted?.allegiances ?? []).map((a) => [a.code, a.name]));
-  const worlds = named.worlds.map((w) => held(w, allegianceNames));
+  const worlds = heldAll(named.worlds, allegianceNames, docs, survey, (hex, sector) => (sector && sector !== abbr ? `${sector} ${hex}` : hex));
   return {
     name,
     path,
     date,
     worlds,
     namedHere: new Set(named.named),
+    ...wordsOn(survey, 0, 0),
     byHex: new Map(worlds.map((w) => [w.at, w])),
     routes,
     borders: charted?.borders ?? [],
@@ -237,8 +255,28 @@ function build(
   };
 }
 
-/** A world with its holder's name, as its own sector gives it. */
-const held = (w: World, names: ReadonlyMap<string, string>): World => { const holder = names.get(w.allegiance); return holder ? { ...w, holder } : w; };
+/** The published remarks we go by as they stand: a research station, a prison, a site of the Ancients; a gas giant's moon, far out or close in; a reserve. */
+const TOLD = /^(Rs[A-Z]?|Px|An|Sa|Lk|Re)$/;
+/** A sector's worlds as it gives them: each with its holder's name, what is there, who owns it and who lives on it. `keyOf`: a hex, of this sector or another, as a world's `at`. */
+function heldAll(worlds: readonly World[], names: ReadonlyMap<string, string>, docs: ReadonlyMap<string, SubsectorDoc>, survey: SectorSurvey | undefined, keyOf: (hex: string, sector?: string) => string): World[] {
+  const byHex = new Map(worlds.map((w) => [w.at, w]));
+  return worlds.map((w) => {
+    const holder = names.get(w.allegiance), hex = parseSectorHex(w.at), said = remarksIn(hex ? docs.get(subsectorLetter(hex)) : undefined, w.at), told = said.filter((r) => TOLD.test(r));
+    const by = ownerIn(said), lord = by && !by.sector ? byHex.get(by.hex) : undefined, called = lord && names.get(lord.allegiance), peoples = nativesIn(said, survey?.peoples ?? {}), found = survey?.worlds[w.at];
+    return { ...w, ...(holder ? { holder } : {}), ...(told.length ? { remarks: told } : {}), ...(peoples.length ? { peoples } : {}), ...(found ? { survey: found } : {}),
+      ...(by && lord !== w ? { owner: { at: keyOf(by.hex, by.sector), ...(lord ? { name: lord.name, allegiance: lord.allegiance, ...(called ? { holder: called } : {}) } : {}) } } : {}) };
+  });
+}
+/** The map's words and regions, moved to where their sector lies. */
+function wordsOn(survey: SectorSurvey | undefined, dx: number, dy: number): Pick<Universe, "labels" | "regions"> {
+  const moved = (at: string) => { const h = parseSectorHex(at); return h ? [{ col: h.col + dx, row: h.row + dy }] : []; };
+  return { labels: (survey?.labels ?? []).flatMap((l) => moved(l.at).map((hex) => ({ ...l, hex }))), regions: (survey?.regions ?? []).map((r) => ({ name: r.name, hexes: r.hexes.flatMap(moved) })) };
+}
+/** The remarks published for a hex, from its note in the document it is in ("Published remarks: ..."; io/charted.ts). */
+function remarksIn(doc: SubsectorDoc | undefined, at: string): string[] {
+  const m = /Published remarks:\s*(.*)/.exec(doc?.overrides.find((o) => o.at === at)?.note ?? "");
+  return m ? remarkList(m[1]!) : [];
+}
 
 /**
  * Names for the worlds travellermap.com publishes without one (most of Foreven in 1105: "???????-?" and no name, which
@@ -300,7 +338,7 @@ export function subsectorChoices(u: Universe): { key: string; label: string }[] 
 export const inHomeSector = (u: Universe, w: World) => !u.galaxy?.sectorOf.has(w.at);
 
 export interface SystemView {
-  system: StarSystem;
+  system: MoonSystem;
   names: SystemNames;
 }
 
@@ -339,7 +377,7 @@ export function builtSystem(u: Universe, w: World, date: string, hour = 0): Syst
   // PlanetHex places every body by the date (whole days from its epoch); the
   // game's hour is added as a fraction of a day so bodies move with the clock.
   const built = systemOf(sys);
-  const system = { ...built, atDay: dayOf(date) + hour / 24 };
+  const system = withMainMoon({ ...built, atDay: dayOf(date) + hour / 24 }, w.remarks);
   return { system, names: namesOf(system, w.name) };
 }
 
@@ -359,9 +397,7 @@ export function savedWorldOf(u: Universe, w: World, seed: string): Planet | unde
  * in its hex's note in the sector document ("Published remarks: ..."; io/charted.ts). None for a generated world.
  */
 export function remarksOf(u: Universe, w: World): string[] {
-  const local = localAt(u, w), note = docFor(u, w)?.overrides.find((o) => o.at === local)?.note ?? "";
-  const m = /Published remarks:\s*(.*)/.exec(note);
-  return m ? m[1]!.trim().split(/\s+/) : [];
+  return remarksIn(docFor(u, w), localAt(u, w));
 }
 
 /**
@@ -384,6 +420,15 @@ interface GalaxyDoc { level: "galaxy"; version: 1; home: string; sectors: string
 const sectorKey = (abbr: string) => `sector:${abbr}`;
 /** Beside a sector the player has put a PlanetHex file of their own in place of: the file's name (replaceSector). */
 const ownKey = (abbr: string) => `own:${abbr}`;
+/** Beside a sector fetched: the edition of it kept (EDITION). */
+const madeKey = (abbr: string) => `made:${abbr}`;
+/**
+ * What the game keeps of a published sector, by number: raised whenever it comes to need something more of one, so that those
+ * kept from before are fetched again as the game opens (upgradeSectors; the user's, 28 December 2026). 2: the base letters, for army
+ * bases and naval depots among others. 3: the rest of what the map says of a world (survey.ts).
+ */
+const EDITION = 3;
+const editionOf = (text: string, made?: number): number => made ?? (text.includes('"survey":{') ? 3 : text.includes('"publishedBases"') ? 2 : 1);
 const CATALOGUE_KEY = "catalogue", CHARTED_KEY = "charted";
 
 /** travellermap.com's official sectors, fetched once and kept. */
@@ -425,6 +470,11 @@ async function chartedSpace(): Promise<ChartedSector[]> {
   return out;
 }
 
+/** A sector just fetched, kept with its edition. */
+async function keepSector(abbr: string, text: string): Promise<void> {
+  await tx("readwrite", (s) => s.put(text, sectorKey(abbr)));
+  await tx("readwrite", (s) => s.put(EDITION, madeKey(abbr)));
+}
 /** A sector kept from travellermap.com, or undefined. */
 const keptSector = (abbr: string) => tx("readonly", (s) => s.get(sectorKey(abbr)) as IDBRequest<string | undefined>).catch(() => undefined);
 
@@ -437,7 +487,7 @@ async function sectorText(sector: ChartedSector, say: (text: string) => void): P
   if (kept) return kept;
   say(`Fetching ${sector.name} from travellermap.com…`);
   const text = await fetchSectorAgain(sector);
-  await tx("readwrite", (s) => s.put(text, sectorKey(sector.abbreviation)));
+  await keepSector(sector.abbreviation, text);
   return text;
 }
 
@@ -451,7 +501,7 @@ async function universeFromGalaxy(text: string, path: string): Promise<Universe>
   const doc = parseSectorDoc(kept), docs = new Map(doc.subsectors.map((s) => [s.letter.toUpperCase(), s.doc]));
   const sec = sectorOf(doc);
   const home: GalaxySector = { abbr: g.home, name: doc.name || homeAt.name, x: homeAt.x, y: homeAt.y, dx: 0, dy: 0, home: true, subsectorNames: namesOf16(docs) };
-  const u0 = build(home.name, path, doc.date, [...sec.worlds], [...sec.routes], doc.charted, docs);
+  const u0 = build(home.name, path, doc.date, [...sec.worlds], [...sec.routes], doc.charted, docs, surveyOf(kept), g.home);
   const u: Universe = { ...u0, allegianceNames: new Map(u0.allegianceNames), galaxy: { sectors: [home], sectorOf: new Map(), docOf: new Map(), localOf: new Map() } };
   await joinSectors(u, g.sectors.filter((a) => a !== g.home), list);
   return u;
@@ -486,7 +536,7 @@ async function joinSectors(u: Universe, abbrs: readonly string[], list?: readonl
     try {
       const at = all.find((s) => s.abbreviation === abbr), kept = await keptSector(abbr);
       if (!at || !kept) continue;
-      const doc = parseSectorDoc(kept), docs = new Map(doc.subsectors.map((s) => [s.letter.toUpperCase(), s.doc]));
+      const doc = parseSectorDoc(kept), docs = new Map(doc.subsectors.map((s) => [s.letter.toUpperCase(), s.doc])), survey = surveyOf(kept);
       const gs: GalaxySector = {
         abbr, name: doc.name || at.name, x: at.x, y: at.y, dx: (at.x - home.x) * 32, dy: (at.y - home.y) * 40, home: false, subsectorNames: namesOf16(docs),
       };
@@ -494,8 +544,11 @@ async function joinSectors(u: Universe, abbrs: readonly string[], list?: readonl
       const sec = sectorOf(doc);
       const named = nameUnnamed(sec.worlds, gs.name), names = new Map((doc.charted?.allegiances ?? []).map((a) => [a.code, a.name]));
       for (const at of named.named) (u.namedHere as Set<string>).add(keyOf(at));
-      for (const w of named.worlds) {
-        const key = keyOf(w.at), moved: World = { ...held(w, names), at: key, hex: { col: w.hex.col + gs.dx, row: w.hex.row + gs.dy } };
+      const words = wordsOn(survey, gs.dx, gs.dy);
+      (u.labels as Universe["labels"][number][]).push(...words.labels);
+      (u.regions as Universe["regions"][number][]).push(...words.regions);
+      for (const w of heldAll(named.worlds, names, docs, survey, (hex, sector) => (sector === home.abbr ? hex : `${sector ?? abbr} ${hex}`))) {
+        const key = keyOf(w.at), moved: World = { ...w, at: key, hex: { col: w.hex.col + gs.dx, row: w.hex.row + gs.dy } };
         worlds.push(moved);
         byHex.set(key, moved);
         bySector.set(key, gs);
@@ -616,10 +669,59 @@ export async function joinKeptSectors(u: Universe): Promise<string[]> {
 }
 
 /** A sector fetched from travellermap.com, made into a sector document (sectorText keeps it): its text. */
-async function fetchSectorAgain(sector: ChartedSector): Promise<string> {
-  const [table, meta] = await Promise.all([fetchSectorTable(sector.abbreviation), fetchMetadata(sector.abbreviation)]);
+export async function fetchSectorAgain(sector: ChartedSector): Promise<string> {
+  // The answers as they came as well, for what PlanetHex doesn't read of them (survey.ts).
+  const came: Record<"table" | "meta", string> = { table: "", meta: "" };
+  const keeping = (what: keyof typeof came) => async (url: string) => { const r = await fetch(url); came[what] = await r.clone().text(); return r; };
+  const [table, meta, peoples] = await Promise.all([fetchSectorTable(sector.abbreviation, keeping("table")), fetchMetadata(sector.abbreviation, keeping("meta")), fetchPeoples()]);
+  if (!table.rows.length) throw new Error(`travellermap.com gave no worlds for ${sector.name}`);
   const { doc } = importSector(table.rows, { origin: "travellermap", sector: sector.name, abbreviation: sector.abbreviation, x: sector.x, y: sector.y, milieu: MILIEU }, meta);
-  return JSON.stringify(doc);
+  return JSON.stringify({ ...doc, survey: readSurvey(came.table, JSON.parse(came.meta), peoples) });
+}
+
+/** The sector of travellermap.com's that the universe is, where it is one alone, imported from there and not a file of the player's own. */
+function importedAlone(stored: { path: string; text: string } | null): string | undefined {
+  if (!stored?.path.endsWith("(travellermap.com)")) return undefined;
+  const doc = JSON.parse(stored.text) as { level?: unknown; source?: { abbreviation?: unknown } };
+  return doc.level === "sector" && typeof doc.source?.abbreviation === "string" ? doc.source.abbreviation : undefined;
+}
+
+/** How long a sector may take to come before the map site is given up on for now, ms; and how many are asked for at once. */
+const SECTOR_WAIT = 12_000, AT_ONCE = 4;
+/**
+ * Every sector kept from before today's edition (EDITION) fetched again as the game opens, in place: the same worlds, with what was
+ * missing. Those of the player's own are left alone. One the site doesn't give stays as it was, to be tried again the next time.
+ * One window does it, and the other waits for it.
+ */
+async function upgradeSectors(say: (text: string) => void): Promise<void> {
+  const work = async (): Promise<void> => {
+    const keys = (await tx("readonly", (s) => s.getAllKeys())).map(String), old: string[] = [];
+    for (const k of keys) {
+      const abbr = k.startsWith("sector:") ? k.slice("sector:".length) : "";
+      if (!abbr || keys.includes(ownKey(abbr))) continue;
+      const made = await tx("readonly", (s) => s.get(madeKey(abbr)) as IDBRequest<number | undefined>);
+      if ((made ?? 0) >= EDITION) continue;
+      const text = await keptSector(abbr);
+      if (text && editionOf(text, made) < EDITION) old.push(abbr);
+      else if (text) await tx("readwrite", (s) => s.put(EDITION, madeKey(abbr)));
+    }
+    const stored = await storedUniverse() as { path: string; text: string; made?: number } | null, alone = importedAlone(stored), single = alone && editionOf(stored!.text, stored!.made) < EDITION ? alone : undefined;
+    if (!old.length && !single) return;
+    say("Bringing the star charts up to date from travellermap.com…");
+    const soon = <T>(p: Promise<T>): Promise<T> => Promise.race([p, new Promise<never>((_, no) => setTimeout(() => no(new Error("no answer")), SECTOR_WAIT))]);
+    const list = await soon(chartedSpace()), want = list.filter((s) => old.includes(s.abbreviation) || s.abbreviation === single), total = want.length;
+    let done = 0, lost = false;
+    const next = async (): Promise<void> => {
+      for (let s = want.shift(); s && !lost; s = want.shift()) try {
+        const { abbreviation: abbr } = s, text = await soon(fetchSectorAgain(s));
+        if (old.includes(abbr)) await keepSector(abbr, text);
+        if (abbr === single) await tx("readwrite", (x) => x.put({ path: stored!.path, text, made: EDITION }, FILE));
+        say(`Bringing the star charts up to date from travellermap.com: ${s.name}, ${++done} of ${total}…`);
+      } catch { lost = true; }
+    };
+    await Promise.all(Array.from({ length: AT_ONCE }, next));
+  };
+  if (navigator.locks) await navigator.locks.request("traveller1.sectors", work); else await work();
 }
 
 /**
@@ -653,7 +755,7 @@ export async function refreshFetchedSectors(say: (text: string) => void = () => 
       if (!done.includes(at.name)) done.push(at.name);
     }
   }
-  for (const [key, text] of fresh) await tx("readwrite", (s) => s.put(text, key));
+  for (const [key, text] of fresh) await keepSector(key.slice("sector:".length), text);
   // A sector of the player's own (replaceSector) is travellermap.com's again.
   for (const key of keys) await tx("readwrite", (s) => s.delete(`own:${key.slice("sector:".length)}`));
   if (single) await tx("readwrite", (s) => s.put(single, FILE));
@@ -702,6 +804,7 @@ export async function replaceSector(abbr: string, path: string, text: string): P
   if (!stored || galaxy?.level !== "galaxy") throw new Error("Only in the whole galaxy: import a sector from travellermap.com with Whole galaxy ticked");
   await tx("readwrite", (s) => s.put(text, sectorKey(abbr)));
   await tx("readwrite", (s) => s.put({ path }, ownKey(abbr)));
+  await tx("readwrite", (s) => s.delete(madeKey(abbr)));
   if (!galaxy.sectors.includes(abbr)) await tx("readwrite", (s) => s.put({ path: stored.path, text: JSON.stringify({ ...galaxy, sectors: [...galaxy.sectors, abbr] }) }, FILE));
   localStorage.setItem(UNIVERSE_REV_KEY, String(Date.now()));
   return at.name;
@@ -716,7 +819,7 @@ export async function replaceSector(abbr: string, path: string, text: string): P
 export async function forgetFetchedSectors(): Promise<number> {
   const keys = await tx("readonly", (s) => s.getAllKeys());
   // A sector of the player's own (replaceSector) goes with them: travellermap.com's comes back when it is fetched.
-  const fetched = keys.filter((k) => typeof k === "string" && (k.startsWith("sector:") || k.startsWith("own:") || k === CATALOGUE_KEY || k === CHARTED_KEY));
+  const fetched = keys.filter((k) => typeof k === "string" && (k.startsWith("sector:") || k.startsWith("own:") || k.startsWith("made:") || k === CATALOGUE_KEY || k === CHARTED_KEY));
   for (const k of fetched) await tx("readwrite", (s) => s.delete(k));
   const stored = await storedUniverse();
   if (stored && (JSON.parse(stored.text) as { level?: unknown }).level === "galaxy") await tx("readwrite", (s) => s.delete(FILE));

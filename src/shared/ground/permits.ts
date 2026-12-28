@@ -5,7 +5,9 @@
  * Law Level when we buy or sell arms there, and so much onto the Tech Level at its starports, up to the polity's
  * average. The service's own base sells at what its service is supplied at, or its system's Tech Level if that is higher.
  */
-import { hasScoutBase, stationHere, type BaseKind } from "../bases";
+import { atStarport, hasScoutBase, served, stationHere, type BaseKind } from "../bases";
+import type { CrewMember } from "../crew";
+import { installationAt } from "../installations";
 import type { GameState } from "../game";
 import { levelAt, vouchedBy, type Service } from "../honours";
 import { authorityOf, powerOf, samePower } from "../polity";
@@ -60,4 +62,17 @@ export function termsAt(g: GameState, u: Universe, w: World): { tl: number; law:
   if (!p || (base && !by)) return null;
   const tl = worldTL(w.uwp), average = polityTL(u, w).average;
   return { tl: by ? Math.max(tl, baseTL(u, w, by)) : Math.max(tl, Math.min(average, tl + p.worth)), law: Math.max(0, w.profile.law - p.worth), by: p.service, base };
+}
+
+/** The careers an army base's stores are open to. */
+const SOLDIERS: readonly string[] = ["army", "marine"];
+/**
+ * An army base's surplus (installations.ts; the user's, 28 December 2026), sold where the ship is at the starport of a world with
+ * one: to anyone with somebody aboard who served in an army or the Marines, or in good standing there with the Navy or the
+ * Scouts. The army is supplied a step below the Navy, as the Scouts are, and its word counts as the Navy's does, a level at the least.
+ */
+export function armyTerms(g: GameState, u: Universe, w: World, crew: readonly CrewMember[]): { tl: number; law: number } | null {
+  if (g.ship.trip || g.ship.jump || !atStarport(g.ship.loc) || !installationAt(w, "army")) return null;
+  const p = permitAt(g, u, w);
+  return p || crew.some((c) => !c.dead && served(c, SOLDIERS)) ? { tl: polityTL(u, w).top - 1, law: Math.max(0, w.profile.law - Math.max(A_LEVEL.naval, p?.worth ?? 0)) } : null;
 }

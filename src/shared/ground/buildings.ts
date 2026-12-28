@@ -107,6 +107,49 @@ export function modules(seed: number): Built {
   });
 }
 
+/**
+ * Laboratories in orbit, as at a research station in a belt (sitejobs.ts; the user's, 28 December 2026): a spine with the docks and the
+ * living quarters along it, the work that isn't safe in pods of its own out past airlocks, who runs it over that and the machinery under it.
+ */
+export function labRing(seed: number): Built {
+  return tried("labring", seed, (s) => {
+    const dock: Want = ["dock", 7, 4, 5], lab: Want = ["lab", 8, 5, 7], cabin: Want = ["bed:a cabin", 5, 4, 5];
+    const sides: Want[][] = [[dock, lab, cabin], [dock, ["mess", 7, 5, 6], cabin]];
+    for (const r of s.shuffled<Want>([["medical", 6, 4, 6], ["server", 7, 5, 6], ["store", 6, 4, 6], lab, ["workshop", 7, 4, 6], ["lab:the cold room", 6, 4, 6], cabin]).slice(0, s.int(4, 7))) [...sides].sort((a, b) => long(a) - long(b))[0]!.push(r);
+    const len = Math.max(...sides.map(long)) + s.int(0, 3), rooms = sides.flatMap((list, k) => along(s, 0, [list[0]!, ...s.shuffled(list.slice(1))], 0, k ? 3 : 0, len, { side: k ? 1 : -1 }));
+    s.paint(0, "hall:the spine", 0, 0, len, 3);
+    // The main laboratory past the end of it, on a cross passage with a lock at each end; and more pods off the same.
+    const w = s.int(12, 15), h = s.int(8, 11), x = len + 6;
+    s.paint(0, "hall:the ring", len, -7, 3, 17).paint(0, "lab:the main laboratory", x, 1 - (h >> 1), w, h).paint(0, "lock", len + 3, -1, 3, 2).paint(0, "lock'", len + 3, 2, 3, 2);
+    const pods = s.shuffled(["vault:the containment room", "lab:the clean room", "lab:the test chamber"]);
+    [-1, 1].slice(0, s.int(1, 2)).forEach((side, k) => { const y = side < 0 ? -7 : 8; s.paint(0, "lock", len - 1 - 2 + 6, y, 3, 2); const ph = s.int(5, 6); s.paint(0, pods[k]!, x, side < 0 ? Math.min(-ph - (h >> 1), -7 - (ph >> 1)) : Math.max(h - (h >> 1) + 2, 8 - (ph >> 1)), s.int(7, 10), ph); });
+    const up: [number, number] = [s.int(2, 5), 1], down: [number, number] = [len + 1, s.pick([-5, 7])];
+    s.stairs(0, ...up, 1, "lift").stairs(0, ...down, 2, "lift");
+    wing(s, 1, [["control", 9, 6, 8], ["security", 6, 4, 6], ["office:the director's office", 7, 4, 6], ...(s.random() < 0.5 ? [["lounge", 8, 4, 6] as Want] : [])], up, "one");
+    wing(s, 2, [["power", 11, 6, 9], ["workshop:life support", 9, 5, 8], ["store", 7, 5, 6], ...(s.random() < 0.5 ? [["warehouse", 9, 5, 8] as Want] : [])], down, s.pick(["one", "tee"] as const), "hall:the lower deck");
+    const ways = rooms.filter((r) => /^dock/.test(r.part)).map((r): [number, number, number] => [0, r.x + (r.w >> 1), r.y + (r.h >> 1)]);
+    return s.make("An orbital research station", ["The main deck", "The command deck", "The lower deck"], "hall-hall~ hall-dock! hall-lock! lock-lab! lock-vault! hall-bed hall-mess+ hall-medical hall-server hall-store hall-lab! hall-workshop hall-warehouse+ hall-lounge+ hall-control! hall-office hall-security hall-power!", { ways, goals: ["lab:the main laboratory", "security"], up: [1], aboard: true });
+  });
+}
+
+/** A prison in the wilds: a block of cells and those who mind it, in a wall with a gate and a way out at the side. */
+export function gaol(seed: number): Built {
+  return tried("prison", seed, (s) => {
+    const cells = s.int(3, 5), len = cells * 4 + 5, W = Math.max(46, len + 24), H = s.int(40, 46), w = W - 10, h = H - 10, gate = s.int(12, W - 16), side = s.int(9, H - 13), left = s.random() < 0.5, had: Rect[] = [];
+    s.paint(0, "rocks", 0, 0, W, H).paint(0, "dust:the exercise yard", 5, 5, w, h).paint(0, "dust:the track", gate, 4 + h, 4, H - 4 - h).fence(0, WALLING, 5, 5, w, h, [gate, 4 + h, 4, 1], [left ? 5 : 4 + w, side, 1, 2]);
+    const placed = (rw: number, rh: number, must: boolean) => { const r = roomFor(s, had, { x: 7, y: 7, w: w - 4, h: h - 4 }, rw, rh, 2, (q) => q.y + rh > h - 1 && q.x < gate + 5 && q.x + rw > gate - 1); if (!r && must) throw new Error("no room in the yard"); return r; };
+    // The cells down both sides of a passage, whoever we want at the far end of it from the guard room.
+    const { x, y } = placed(len, 11, true)!, far = s.random() < 0.5;
+    s.paint(0, "hall:the cell block", x, y, len, 11).row(0, "brig:a cell", cells, x + (far ? 5 : 0), y, 4, 4).row(0, "brig:a cell", cells, x + (far ? 5 : 0), y + 7, 4, 4).paint(0, "brig:the solitary cell", far ? x + len - 4 : x, y, 4, 4).paint(0, "security:the guard room", far ? x : x + len - 5, y, 5, 7);
+    const huts: [part: string, a: number, b: number, must: boolean][] = [["control:the governor's office", 9, 7, true], ["bed:the guards' quarters", 12, 7, true], ["armoury", 6, 5, true], ["power:the generator", 7, 6, true],
+      ...s.shuffled([["mess", 10, 8, false], ["workshop:the prison workshop", 10, 7, false], ["medical", 6, 5, false], ["garage", 9, 7, false], ["store", 7, 6, false], ["kitchen", 6, 6, false]] as [string, number, number, boolean][]).slice(0, s.int(3, 5))];
+    for (const [part, a, b, must] of huts) { const turned = s.random() < 0.5, r = placed(turned ? b : a, turned ? a : b, must); if (r) s.paint(0, part, r.x, r.y, r.w, r.h); }
+    s.put(0, PARAPET, gate - 4, 1 + h, 3, 1).put(0, PARAPET, gate + 5, 1 + h, 3, 1);
+    for (const px of [6, 3 + w]) for (const py of [6, 3 + h]) s.put(0, PILLAR, px, py);
+    return s.make("A prison", ["The prison"], "dust-hall+ hall-brig! hall-security dust-control dust-bed dust-armoury! dust-power dust-mess dust-workshop dust-medical dust-garage+ dust-store dust-kitchen", { ways: [[0, gate + 1, H - 2], [0, left ? 2 : W - 3, side], [0, left ? W - 3 : 2, s.int(4, H - 5)]], goals: ["brig:the solitary cell", "control:the governor's office"], sky: true });
+  });
+}
+
 /** Two to four floors of offices on one passage or a ring of them. */
 export function officeBlock(seed: number): Built {
   return tried("offices", seed, (s) => {

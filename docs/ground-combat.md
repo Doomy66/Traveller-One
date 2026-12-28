@@ -204,6 +204,8 @@ Core Rulebook 2022 unless said.
 65. **Two ways in** (the user's, 28 December 2026: "Buildings tend to have 2 entrances. Front and back or side"). Every building with more than one room has a second door, at the back if there is a kitchen, a passage or a store there, or at a side
     (layout.ts `back`). Sheds and huts of one room under 45 squares have one; bigger ones have two as often as not, and always from 100. None is put into an armoury, a power plant, cells, a vault or a guard room. The secret base, the ruins and the corsair bases keep their one way
     down, and what is in orbit has its docks.
+66. **Army surplus** (the user's, 28 December 2026). At the starport of a world with an army base, anyone who served in an army or the Marines, or in good standing there with the Navy or the Scouts, can buy arms and armour from it at three quarters of the price,
+    as navy-surplus weapons are (Core p259 has no figure). It is supplied at a Tech Level below the Navy's, and lets go what is banned up to 3 Law Levels lower than the world allows, or more with better standing.
 
 An armoury holds a cutlass, a club, a snub pistol, a laser pistol (a stunner below its Tech Level), and cloth armour (a jack
 below that). Each marine aboard can have a gauss rifle too, or an accelerator rifle below TL12 (High Guard p58). A ton of it serves 25 of the
@@ -239,19 +241,22 @@ Each armour has its own look (terminal/groundarmour.ts, 27 December 2026): plate
 
 The user's, 25 December 2026, for naval raids and the like. Each is turned about and furnished afresh each time, and two rooms worth
 taking. They are laid out in src/shared/ground/places.ts, with the builder the corsair bases use (build.ts). All of them are laid out afresh by the seed too (the user's, 27 and 28 December 2026: "They all need some variations"): how many levels, which rooms, how big, and how
-the passages run. buildings.ts has the offices, secret base, compound and space station; town.ts the laboratories, malls (straight, or with shops along the way in), homes (a street of four to six houses of three kinds, or a block of flats) and estates (a house and its outbuildings);
+the passages run. buildings.ts has the offices, secret base, compound, prison, space station and orbital research station; town.ts the laboratories, malls (straight, or with shops along the way in), homes (a street of four to six houses of three kinds, or a block of flats) and estates (a house and its outbuildings);
 ports.ts the ports: a highport with its bays along the concourse or either side of a pier, a downport with its tower over the terminal or out on the apron, and its pads, works and town wherever they fall. One in four has the plan in places.ts, the only one until then; a fight under way since before keeps the plan it began on.
 A corsair base keeps the Companion's rooms, but their sizes, the entry block, how many cabins and quarters there are, and which end of the hall the guests are at now go by its seed (baseground.ts). Won as often as before, at every grade.
 
 | Place | Levels | Worth taking |
 | --- | --- | --- |
 | Science labs | 2 | The main laboratory underground, the security office |
+| Research station, out in the wilds: laboratories as above, among rocks | 2 | The same |
+| Orbital research station: a spine of docks, cabins and laboratories, with the dangerous work in pods past airlocks | 3 | The main laboratory, the security office |
 | Shopping mall | 2 | The security office, the jeweller's |
 | Residential area: a street of houses, or flats | 2 or 3 | The safe house, a living room |
 | Offices | 3 | The director's office, the computer room |
 | Secret base: a weather station among rocks | 3 | The control room, the power plant |
 | Rich estate | 3 | The study, the vault in the cellar |
 | Compound: huts in a walled yard | 1 | The command post, the armoury |
+| Prison: a cell block and its huts in a walled yard | 1 | The solitary cell, the governor's office |
 | Ruins, above and below ground: no two alike (below) | 2 to 4 | Two rooms deep down, named as they come |
 | Space station | 3 | The control room, the power plant |
 | Highport, class A to D | 3 | Traffic control, the power plant |
@@ -260,8 +265,8 @@ A corsair base keeps the Companion's rooms, but their sizes, the entry block, ho
 
 - The better the port, the more berths, shops and yards. None is to scale: High Guard (p69) gives a class A port 100,000 tons of docking.
 - The station and the highports use High Guard's rules for fighting aboard ship. The rest are open ground and buildings, by Core's.
-- Grav belts work at the secret base, the compound, the ruins and the E and X landing grounds. The others have upper floors where the sky would be.
-- Jobs use the labs, the mall, the houses, the offices, the secret base, the estate, the compound, the ruins and the station (below). The ports are for practice only.
+- Grav belts work at the secret base, the compound, the prison, the ruins and the E and X landing grounds. The others have upper floors where the sky would be.
+- Jobs use the labs, the mall, the houses, the offices, the secret base, the estate, the compound, the prison, the ruins, the research stations and the space station (below), and defences the class C to E ports as well. The other ports are for practice only.
 
 ## Jobs on foot
 
@@ -270,9 +275,9 @@ get to the place and has a **Choose who goes** button. From there it is fought a
 
 | Job | From | Places | Begun from | A crime? |
 | --- | --- | --- | --- | --- |
-| Raid | The Navy (rows 10, 14 and 20 of its table) | Secret base, compound, labs, space station | A landing out near it; the station, from orbit | Not in the Navy's own space, against rebels, gunrunners and smugglers. In another power's space, yes, to that power, unless our letter of marque covers it |
-| Steal something | A patron who rolls 15, or half the time 14 or 21 | Estate, offices, mall, labs | The starport | Yes. An official's job brings a pardon |
-| Free a captive | A patron who rolls 24 or 64, a third of the time | Houses, estate, compound | The starport; the compound, a landing out near it | No |
+| Raid | The Navy (rows 10, 14 and 20 of its table) | Secret base, compound, labs, space station; an army base | A landing out near it; the station, from orbit | Not in the Navy's own space, against rebels, gunrunners and smugglers. In another power's space, yes, to that power, unless our letter of marque covers it |
+| Steal something | A patron who rolls 15, or half the time 14 or 21 | Estate, offices, mall, labs, research station | The starport; a research station, a landing or orbit | Yes. An official's job brings a pardon |
+| Free a captive | A patron who rolls 24 or 64, a third of the time | Houses, estate, compound; a prison | The starport; the compound and the prison, a landing out near it | No; out of a prison, yes, and nobody official asks it |
 | Explore a ruin | A patron who rolls 54; the Scouts at 12, half the time | Ruins | A landing out near them | No |
 | Recover stolen goods | A patron who rolls 21, a quarter of the time, or 23, a third | Estate, offices, labs, houses; compound, secret base, ruins; station | The starport; a landing; orbit | No |
 | Assassinate somebody | A patron who rolls 11, half the time | Outlaws at a compound, secret base, station or houses; private people at an estate, offices, labs or houses | As the place | Outlaws, no; private people, murder. An official only ever wants outlaws |
@@ -301,6 +306,20 @@ get to the place and has a **Choose who goes** button. From there it is fought a
   The four kinds of mercenary work, tested the same way with those crews going in unseen or taking post first, are won about nine times in ten at each grade. The attackers in a defence are 1.5, 1.2, 1.4 and 1.3 times what would hold the place (sitejobs.ts `ATTACKERS`).
 
 
+### Places the map marks
+
+The user's, 28 December 2026 (installations.ts). Where a job is for laboratories, a base or a captive and one of these is within two jumps, it is at that place two times in three:
+
+- **Research stations** (Remarks Rs): theft, sabotage, killing and defence. They are "in odd places" (the user's), not on the main world: a moon, an empty planet, a belt or round a gas giant, by the seed, with nobody living there
+  if there is such a place. Seven are where the Traveller Wiki says: Vreibefger, Froin, Judice, Vanejen and Saarinen on the main world, Yori on a gas giant's moon, 627-301 round a gas giant. One in three of the rest, and any where a ship can't land, is in orbit.
+- **Prisons** (Remarks Px): somebody to be got out, which is a crime.
+- **Army and defence bases** (Bases M, and ports that roll one): the Navy has another power's raided, and rebels come for the arms in one. They are laid out as compounds, or as a station at a belt. Where the Law Level keeps ships to the port there are no jobs at them.
+
+- **Reserves** (Remarks Re): poaching from the wardens' post, a crime, and keeping poachers off it. Laid out as a compound; wardens and poachers are what they are at any grade.
+- **Worlds another owns** (Remarks O:): the governor's house or offices for an unlawful job, and rebels who want the world free.
+
+Well guarded, installations and governors are held by soldiers, not hired gunmen. Four of ours with skill 1, shotguns and cloth win 80% of "guarded" jobs at the new places, beside 86% at labs and 89% at compounds.
+
 ## Ruins we find ourselves
 
 The user's picks 1a to 7a, 27 December 2026 (src/shared/ruins.ts, ground/dwellers.ts, ground/breeds.ts, terminal/relicsview.ts, groundbeasts.ts).
@@ -321,6 +340,7 @@ The user's picks 1a to 7a, 27 December 2026 (src/shared/ruins.ts, ground/dweller
   Those a patron sends us to are made the same way.
 - **Afterwards** they are empty, and stay on the maps. No patron offers ruins we know of, have been sent to or have emptied. Nobody hears of it, since there is no law out there.
 - **In 3D** they are simple shapes (the user asked for a worm: Alversen's nightmare, Companion p95).
+- **The Ancients.** Every system the map marks with a site of theirs (Remarks An) has ruins, on the main world if a ship may land there, else on another. What is in them is worth three times what other ruins hold (house rule; the user's, 28 December 2026).
 
 ## Boarding
 

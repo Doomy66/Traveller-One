@@ -189,6 +189,8 @@ export function overhaulWarning(m: MaintState): string | null {
  * weeks is Classic Traveller's figure (house rule).
  */
 export const OVERHAUL_HOURS = 14 * 24;
+/** How long it takes here: half that at a maintenance facility, which is set up for it (Companion p139; house rule on how much, the user's, 28 December 2026). */
+export const overhaulHours = (g: GameState, u: Universe): number => (servicesHere(g, u, hereOf(u, g)).facility ? OVERHAUL_HOURS / 2 : OVERHAUL_HOURS);
 
 /** What the overhaul costs here: the maintenance owed, or a period's (its maintenance free where the yard's rate is 0). */
 export const overhaulCost = (g: GameState, surcharge = 1): number => Math.round((maintState(g).owed || upkeepCost(g) - maintenanceCost(g) * (1 - yardRate(g))) * surcharge);
@@ -197,13 +199,14 @@ export const overhaulCost = (g: GameState, surcharge = 1): number => Math.round(
 export function overhaul(g: GameState, u: Universe, surcharge = 1): GameState | string {
   const court = courtFirst(g);
   if (court) return court;
-  if (!servicesHere(g, u, hereOf(u, g)).yard) return "The overhaul needs a shipyard, at a class A or B starport";
+  const { yard, facility } = servicesHere(g, u, hereOf(u, g));
+  if (!yard && !facility) return "The overhaul needs a shipyard, at a class A or B starport, or a maintenance facility";
   const m = maintState(g), cost = overhaulCost(g, surcharge);
   if (g.ship.credits < cost) return `It costs ${cr(cost)}, and the account has ${cr(g.ship.credits)}`;
   // Two weeks in the yard: a task like any other, so the ship stays put and the HUD can fast-forward it.
   return addTask({ ...g, ship: { ...g.ship, credits: g.ship.credits - cost, books: booked(g.ship, "yard", -cost), lastOverhaul: g.date,
     maintDue: addDays(g.ship.maintDue, Math.max(1, m.months) * PERIOD_DAYS), upkeepArrears: undefined, maintRolled: 0 } },
-    { kind: "overhaul", label: "Annual overhaul", hours: OVERHAUL_HOURS, log: `${logDate(g)} The annual overhaul at the shipyard is done${honouredHere(g) ? `, the yard's work ${honourText(honouredHere(g)!)}` : ""}.` });
+    { kind: "overhaul", label: "Annual overhaul", hours: overhaulHours(g, u), log: `${logDate(g)} The annual overhaul at the ${facility ? "maintenance facility" : "shipyard"} is done${honouredHere(g) ? `, the yard's work ${honourText(honouredHere(g)!)}` : ""}.` });
 }
 
 /** How far ahead of the annual overhaul the captain is told, stopping the clock (overhaulNotice). */
@@ -226,7 +229,7 @@ export function overhaulNotice(g: GameState): GameState | null {
   // The last of the times to tell that has come, even if it came while in Jump Space; an older save has only the day it was due.
   const d = m.overhaulDays, n = OVERHAUL_AGAIN.filter((x) => d <= x).length, [due, had] = (g.ship.overhaulNoticed ?? "").split("|");
   if (!n || d < -OVERHAUL_NOTICE_DAYS || (due === m.overhaulDue && Number(had ?? 1) >= n)) return null;
-  const line = `The annual overhaul ${d > 0 ? `falls due in ${plural(d, "day")}, on ${m.overhaulDue}` : d === 0 ? "falls due today" : `fell due ${plural(-d, "day")} ago, on ${m.overhaulDue}`}: two weeks at a shipyard (class A or B). Each period late adds 1 to the Poor Maintenance roll: things break, and a leak can empty tanks that are nearly dry.`;
+  const line = `The annual overhaul ${d > 0 ? `falls due in ${plural(d, "day")}, on ${m.overhaulDue}` : d === 0 ? "falls due today" : `fell due ${plural(-d, "day")} ago, on ${m.overhaulDue}`}: two weeks at a shipyard (class A or B), or one at a maintenance facility. Each period late adds 1 to the Poor Maintenance roll: things break, and a leak can empty tanks that are nearly dry.`;
   return withHud({ ...g, ship: { ...g.ship, overhaulNoticed: `${m.overhaulDue}|${n}`, log: logged(g, line) } }, [{ alert: line }]);
 }
 

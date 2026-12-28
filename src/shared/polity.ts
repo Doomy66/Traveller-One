@@ -42,9 +42,10 @@ const standsAlone = (code: string, name: string): boolean =>
 /** A part the map describes and doesn't name. */
 const NAMELESS = /dominates|split control|unknown|small facility/i;
 
-function idOf(w: World): string {
+function idOf(w: { at: string; allegiance?: string; holder?: string; owner?: World["owner"] }): string {
   const code = w.allegiance ?? "", name = (w.holder ?? "").replace(/\u00ad/g, "-").trim().replace(/^the /i, "");
-  if (standsAlone(code, name)) return `@${w.at}`;
+  // An independent world that another owns answers to its owner, or to whoever that answers to.
+  if (standsAlone(code, name)) return w.owner?.name ? idOf(w.owner) : `@${w.at}`;
   const great = GREAT.find((p) => (name && code.length < 4 ? p.called.test(name) : p.code.test(code) || p.called.test(name)));
   if (great) return great.id;
   if (!name) return /^As/.test(code) ? `${HIERATE}@${w.at}` : code;
@@ -60,7 +61,7 @@ const known = new WeakMap<World, Authority>();
 /** Whose law holds at a world: a power, a part of one, or an independent world its own. */
 export function authorityOf(w: World): Authority {
   let a = known.get(w);
-  if (!a) { const id = idOf(w); known.set(w, (a = { id, name: nameOf(id, w.name) })); }
+  if (!a) { const id = idOf(w); known.set(w, (a = { id, name: nameOf(id, w.owner?.name && id === `@${w.owner.at}` ? w.owner.name : w.name) })); }
   return a;
 }
 

@@ -308,6 +308,15 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
     }).catch((err) => console.warn("[outside] look", err));
   };
 
+  let giantOver: string | null = null;
+  /** The giant the world shown goes round, put in its sky (space.ts setGiant); none for a world with a sky of its own. */
+  const showGiant = (b: Body) => {
+    const p = b.kind === "moon" && b.parent?.kind === "giant" ? b.parent : null, key = p ? `${p.key}|${b.key}|${shownAt}` : null;
+    if (key === giantOver) return;
+    giantOver = key;
+    const c = p?.orbit.content;
+    space.setGiant(p && c?.kind === "giant" ? { name: p.name, large: c.large, across: 2 * Math.atan(p.diameterKm / 2 / (b.orbitKm ?? p.diameterKm * 5)) } : null);
+  };
   let shownAt = "";
   let landedShown = false, landedKey = "";
   /** The look the landed view shows (its ground's place on the world, for the sun). */
@@ -648,6 +657,8 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
     // Closing on the place she lands at, the world's clock catches up with the time now, so its sun stands where the
     // ground's will (space.ts setLanding: the place is brought onto the nose whichever way the world has turned).
     space.setTime(t && fall !== null ? (fallDown ? hoursNow - (1 - catchUp) * fall * fallHours(t) : hoursNow + fall * fallHours(t)) : hoursNow);
+    // A gas giant's moon: the giant in its sky, as wide as it looks from there.
+    showGiant(v.body);
     // Landed: the sun where the world's own day puts it over the ground.
     if (isLanded && landedLook) space.setLandedSun(sunOver(landedLook, hoursNow));
     // Skimming a gas giant: the dive, the clouds and the climb out (skim.ts). Last, after the world is placed for the

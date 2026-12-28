@@ -30,7 +30,7 @@
  */
 import { now } from "./gameclock";
 import { patronOf, withPatron } from "./byid";
-import { signed, possessive, cr } from "./text";
+import { anA, signed, possessive, cr } from "./text";
 import { type GameState } from "./game";
 import { ruinWord } from "./ruins";
 import { rumourLine } from "./hudlines";
@@ -53,6 +53,8 @@ import { kmBetween } from "./distance";
 import { bestHand, type Hand } from "./skills";
 import type { CrewMember } from "./crew";
 import type { Grade } from "./sitejobs";
+import { isReserve } from "./installations";
+import { nativeMet } from "./peoples";
 import type { Regular } from "./missionplay";
 import { heroAt, jobTime, levelAt, type Service } from "./honours";
 import { newMission, navalMission, stillAbout, reportedAt, FIRST, LAST, corsairMission, officialOf, targetAt, goalsPay, type NavalJob, type Goal, type Rescue, type TargetShip, type AntiPiracy, type Offerer, type NewMission } from "./missions";
@@ -402,8 +404,10 @@ function rolledPatron(u: Universe, g: GameState, here: World, seed: string, scou
   regular: { roll: number; who: string; title: string } | undefined, level: Grade | undefined): Patron | null {
   const d = dice(seed, "patron");
   const roll = regular ? regular.roll : scoutBase ? 0 : d66(d);
-  const title = regular?.title ?? (scoutBase ? "Scout Service surveyor" : titleOf(roll, here));
-  const who = regular?.who ?? strangerAt(g, d, seed);
+  // One of the peoples of the world, as many as it has of them (survey.ts nativesIn); the table's Alien always, where it has any.
+  const native = regular || scoutBase ? null : nativeMet(here, seed, roll === 61), plain = scoutBase ? "Scout Service surveyor" : titleOf(roll, here);
+  const title = regular?.title ?? (native ? (roll === 61 ? native.called : `${plain}, ${anA(native.called)}`) : plain);
+  const human = regular?.who ?? strangerAt(g, d, seed), who = native?.name ?? human;
   // An official has no work for a ship their government holds a Warning on (the user's pick 21.3a, 15 December 2026:
   // a Naval Officer offered work at Zamine the day we were convicted of piracy there).
   const off0 = officialOf(roll, here, scoutBase ? "scout" : undefined);
@@ -443,7 +447,9 @@ function transportMission(u: Universe, g: GameState, here: World, d: Dice, m: { 
   const dests = u.worlds.filter((w) => w !== here && inReach.has(w) && (m.kind === "survey" || tradesWithUs(g, w)));
   if (!dests.length) return null;
   const routed = onRoute(u, g, d, here, route, (w) => w !== here && (m.kind === "survey" || tradesWithUs(g, w)));
-  const to = routed?.w ?? pickOf(d, dests), pc = Math.max(1, parsecs(here, to));
+  // A survey is of a reserve one time in three, where there is one in reach: looked at from orbit, it does no harm.
+  const reserves = m.kind === "survey" ? dests.filter(isReserve) : [], apart = reserves.length ? dice(`${here.seed}|${g.date}`, "reserve") : null;
+  const to = routed?.w ?? (apart && apart.d6() <= 2 ? pickOf(apart, reserves) : pickOf(d, dests)), pc = Math.max(1, parsecs(here, to));
   const rate = routed?.rate ?? FREIGHT_RATE[Math.min(6, pc)]!;
   const k = m.kind;
   // Rewards high (the user's word): several times freight for goods, thousands to tens of thousands for the rest.
@@ -792,7 +798,7 @@ export function serviceLetDown(g0: GameState, p: Patron): { g: GameState; line: 
  * cargo, a data packet or a person taken off her, the ship hijacked or destroyed). Hunting a pirate is no crime (her
  * ship isn't lawful). A pardon offered doesn't change what it is: the attack is reported all the same until it's given.
  */
-export function crimeOf(m: Mission): "smuggling" | "murder" | "piracy" | "theft" | "raid" | "sabotage" | null {
+export function crimeOf(m: Mission): "smuggling" | "murder" | "piracy" | import("./law").FootCrime | null {
   if (m.site) return m.site.crime ?? null;
   if (m.kind === "secret") return "smuggling";
   if (m.kind !== "target" || !m.target || m.target.goal === "pirate") return null;

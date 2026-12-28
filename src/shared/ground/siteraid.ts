@@ -177,7 +177,7 @@ const HELP = "help";
  * always somebody, and a base or a compound has people out; ruins, a station in orbit and a lightly held place have nobody near.
  */
 export const helpFor = (s: Pick<SiteJob, "from" | "place" | "breed" | "grade" | "does">): string | null =>
-  s.breed || s.does === "defend" || !s.grade ? null : s.from === "port" ? "a second party" : s.place === "secret" || s.place === "compound" ? "a patrol" : null;
+  s.breed || s.does === "defend" || !s.grade ? null : s.from === "port" ? "a second party" : s.place === "secret" || s.place === "compound" || s.place === "prison" || s.place === "outpost" ? "a patrol" : null;
 
 /** Why it can't be begun now, or null: where the ship is, or no room aboard for whoever is to be brought out. */
 export function siteStop(g: GameState, crew: readonly CrewMember[], q: Site, bodies: readonly Body[]): string | null {

@@ -11,10 +11,11 @@
  * out, the scout base at 11 radii and the naval base at 18, in restricted
  * space well clear of the port (house rule, Companion p139).
  */
-import { type StarSystem, type SystemNames, type Orbit, type Moon, positionAu, ordinalOf, worldName, beltName, worldIn, worldSettings, moonKey } from "@planethex/gen/system";
+import { type SystemNames, type Orbit, type Moon, positionAu, ordinalOf, worldName, beltName, worldIn, worldSettings, moonKey } from "@planethex/gen/system";
 import { AU_KM, jumpShadowKm } from "@planethex/gen/jump";
 import { planetDetail } from "@planethex/gen/detail";
 import { unitOf } from "./seeded";
+import { CLOSE_DIAMETERS, moonDiameters, type MoonSystem } from "./moonworld";
 
 export type BodyKind = "world" | "giant" | "belt" | "moon" | "highport" | "naval" | "scout";
 
@@ -34,6 +35,8 @@ export interface Body {
   diameterKm: number;
   /** The main world (or the main belt). */
   main: boolean;
+  /** A reserve (the map's remark Re): nobody may land away from its port (refuel.ts lawBarsWild). Set by bases.ts bodiesFor. */
+  reserve?: true;
   /** For worlds and moons: PlanetHex's seed and profile. */
   seed?: string;
   uwp?: string;
@@ -71,7 +74,7 @@ export interface StationOf { kind: "naval" | "scout"; title: string }
 const STATION_RADII = { naval: 18, scout: 11 } as const;
 const STATION_KM = { naval: 60_000, scout: 35_000 } as const;
 
-export function bodiesOf(system: StarSystem, names: SystemNames, highport = false, bases: readonly StationOf[] = []): Body[] {
+export function bodiesOf(system: MoonSystem, names: SystemNames, highport = false, bases: readonly StationOf[] = []): Body[] {
   const planets: Body[] = system.orbits
     .filter((o) => o.content.kind !== "empty")
     .map((o) => {
@@ -92,30 +95,35 @@ export function bodiesOf(system: StarSystem, names: SystemNames, highport = fals
       };
     });
 
-  const extras: Body[] = [];
+  // A giant's moon: Io is 421,700 km out from Jupiter, about three Jupiter-diameters, and goes round in 1.77 days.
+  const roundGiant = (giant: Body, orbitKm: number, seed: string) => {
+    const periodDays = 1.77 * Math.pow(orbitKm / (giant.diameterKm * 3), 1.5), a = unitOf(`${seed}:where`) * Math.PI * 2 + (system.atDay / periodDays) * Math.PI * 2;
+    return { parent: giant, orbitKm, x: giant.x + (Math.cos(a) * orbitKm) / AU_KM, y: giant.y + (Math.sin(a) * orbitKm) / AU_KM };
+  };
+  const extras: Body[] = [], main = planets.find((b) => b.main), lord = system.mainRound && planets.find((b) => b.orbit.index === system.mainRound!.orbit);
+  // The main world a moon itself (moonworld.ts), past the giant's others or inside them.
+  if (main && lord?.orbit.content.kind === "giant") {
+    const seed = system.mainWorld.seed;
+    Object.assign(main, { kind: "moon" }, roundGiant(lord, lord.diameterKm * (system.mainRound!.close ? CLOSE_DIAMETERS : moonDiameters(lord.orbit.content.moons.length, unitOf(`${seed}:orbit`))), seed));
+  }
   for (const giant of planets) {
     const c = giant.orbit.content;
     if (c.kind !== "giant") continue;
     c.moons.forEach((moon, k) => {
       const spread = unitOf(`${moon.seed}:orbit`);
-      const orbitKm = giant.diameterKm * (2 + 2.2 * k + 1.2 * spread);
-      // Io is 421,700 km out from Jupiter, about three Jupiter-diameters, and goes round in 1.77 days.
-      const periodDays = 1.77 * Math.pow(orbitKm / (giant.diameterKm * 3), 1.5);
-      const a = unitOf(`${moon.seed}:where`) * Math.PI * 2 + (system.atDay / periodDays) * Math.PI * 2;
+      const orbitKm = giant.diameterKm * moonDiameters(k, spread);
       const d = planetDetail(moon.seed, moon.uwp, worldSettings(system, giant.orbit.index)).diameterKm ?? 0;
       const letter = String.fromCharCode(97 + k);
       extras.push({
-        key: `${giant.key}m${moon.index}`, kind: "moon", orbit: giant.orbit, parent: giant, orbitKm, moon,
+        key: `${giant.key}m${moon.index}`, kind: "moon", orbit: giant.orbit, ...roundGiant(giant, orbitKm, moon.seed), moon,
         seed: moon.seed, uwp: moon.uwp, main: false,
         name: names.moons.get(moonKey(giant.orbit.index, moon.index)) ?? `${giant.name}${letter}`,
-        x: giant.x + (Math.cos(a) * orbitKm) / AU_KM, y: giant.y + (Math.sin(a) * orbitKm) / AU_KM,
         diameterKm: d, shadowKm: d > 0 ? jumpShadowKm(d) : 0,
       });
     });
   }
 
-  const main = planets.find((b) => b.main);
-  if (highport && main && main.kind === "world") {
+  if (highport && main && main.kind !== "belt") {
     const m = system.mainWorld;
     const detail = planetDetail(m.seed, m.uwp, worldSettings(system));
     const orbitKm = (main.diameterKm / 2) * 6.6;
@@ -127,9 +135,9 @@ export function bodiesOf(system: StarSystem, names: SystemNames, highport = fals
     });
   }
   // The bases' stations: further out than the highport, each on its own bearing, going round slower the further out.
-  if (main && (main.kind === "world" || main.kind === "belt")) {
+  if (main) {
     const m = system.mainWorld;
-    const rotation = main.kind === "world" ? planetDetail(m.seed, m.uwp, worldSettings(system)).rotationHours : 24;
+    const rotation = main.kind !== "belt" ? planetDetail(m.seed, m.uwp, worldSettings(system)).rotationHours : 24;
     for (const b of bases) {
       const orbitKm = main.diameterKm > 0 ? (main.diameterKm / 2) * STATION_RADII[b.kind] : STATION_KM[b.kind];
       const periodHours = Math.max(1, Math.abs(rotation)) * Math.pow(STATION_RADII[b.kind] / 6.6, 1.5);

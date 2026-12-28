@@ -10,7 +10,8 @@
  *   nor a corsair base.
  *
  * The book's effects are applied where the game has the thing they touch. House readings where it is unclear:
- * - Feature 7 (an installation) is held back for now (the user's): no feature. Nor is a major trade nexus at class D
+ * - Feature 7 (an installation) is 1D: 1-2 an army base, 3-4 a defence base, 5-6 a maintenance facility; the others in the
+ *   book's list are on the map already (installations.ts, which has what each is for). No major trade nexus at class D
  *   or E, nor a missing capability at E (it has none to lack), nor no downport where there is no highport (the book:
  *   "subject to Referee interpretation or veto").
  * - Which specialist port (feature 6) is 1D: industrial, passenger, makeshift, military, private, launch facility.
@@ -37,6 +38,8 @@ import { starportOf } from "./starport";
 import { hashOf, dice } from "./seeded";
 
 export type Specialist = "industrial" | "passenger" | "makeshift" | "military" | "private" | "launch";
+/** What a port's feature 7 can be. */
+export type PortInstallation = "army" | "defence" | "maintenance";
 export type Lacks = "shipyard" | "refined" | "repairs" | "fuel";
 
 export interface PortFeature {
@@ -47,6 +50,7 @@ export interface PortFeature {
   specialist?: Specialist;
   freeport?: "corporate" | "independent";
   lacks?: Lacks;
+  installation?: PortInstallation;
   /** A corporate freeport's mark-up on stores, %. */
   pct?: number;
   nexus?: boolean;
@@ -98,7 +102,11 @@ export function portFeature(w: World): PortFeature | null {
       const s = SPECIALIST[specialist];
       return { roll, name: s.name.replace(/^an? /, "").replace(/^./, (c) => c.toUpperCase()), text: s.text, specialist };
     }
-    case 7: return null; // An installation: held back for now (the user's; see the To do list).
+    case 7: {
+      const k = d.d6(), installation: PortInstallation = k <= 2 && !w.publishedBases?.includes("M") ? "army" : k <= 4 ? "defence" : "maintenance";
+      const text = { army: "the army has a base on this world, away from the starport", defence: "a base for the system's defence craft and missiles, away from the starport", maintenance: "a maintenance facility beside the port: the annual overhaul in one week, not two, and every repair" }[installation];
+      return { roll, name: { army: "An army base", defence: "A defence base", maintenance: "A maintenance facility" }[installation], text, installation };
+    }
     case 8: {
       if (d.d6() <= 3) {
         const pct = d.d6() <= 3 ? 10 : 20;

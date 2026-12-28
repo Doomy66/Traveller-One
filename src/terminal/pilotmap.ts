@@ -16,9 +16,12 @@ import { DERELICT_COLOUR, contactColour } from "./contacts";
 import { contactAt, contactsIn, type Contact } from "../shared/traffic";
 import { scannedClosely } from "../shared/corsair";
 import { BASE_MARK } from "../shared/bases";
-import { RUIN_MARK } from "../shared/ruins";
+import { ruinKnown, RUIN_MARK } from "../shared/ruins";
+import { ancientSite, INSTALLATION_MARK, installationsAt, isReserve } from "../shared/installations";
+import type { Universe, World } from "../shared/universe";
+import { NOBLES } from "../shared/survey";
 import { bodyByKey, type Body } from "../shared/bodies";
-import { esc } from "../shared/text";
+import { esc, signed } from "../shared/text";
 import { trackEnd, trackState, type Vec } from "../shared/track";
 import { whenOf, later, now } from "../shared/gameclock";
 import { pickOnMap, type SystemViewOptions } from "./systemview";
@@ -35,6 +38,28 @@ export const knownMarks = (at: string, bodies: readonly Body[]): Pick<SystemView
   corsairs: () => new Set((S.game!.ship.corsairs ?? []).filter((c) => c.at === at).map((c) => c.body)),
   ruins: () => new Map((S.game!.ship.ruins ?? []).filter((r) => r.site.at === at).map((r) => [r.site.body, !!r.site.got])),
 });
+
+/** What else is at a world (shared/installations.ts), a row for each; and that the Ancients left something in the system, until it is found. */
+export function installationRows(w: World): string {
+  return (isReserve(w) ? `<dt>Reserve</dt><dd>set aside <span class="m">nobody may land away from its port</span></dd>` : "") + installationsAt(w).map((x) => { const m = INSTALLATION_MARK[x.kind]; return `<dt>${esc(m.name)}</dt><dd><span style="color:${m.ink}">${m.glyph}</span> ${x.kind === "research" && !x.name.startsWith("the ") ? `${esc(x.name)}: ` : ""}<span class="m">${esc(m.text)}</span></dd>`; }).join("")
+    + (ancientSite(w) && !ruinKnown(S.game!, w.at) ? `<dt>Ancients</dt><dd><span style="color:${RUIN_MARK.ink}">${RUIN_MARK.glyph}</span> <span class="m">the charts have a site of theirs in the system: a detailed scan of the right world finds it</span></dd>` : "");
+}
+
+const HEX = "0123456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+/** How a survey's figure stands among those there are, in a word. */
+const among = (x: string, most: number, words: readonly string[]): string => words[Math.min(words.length - 1, Math.floor((Math.max(0, HEX.indexOf(x)) / (most + 1)) * words.length))]!;
+/** What the charts say of a world besides (shared/survey.ts): whose it is and what it owns, who lives there, and the survey's figures. */
+export function chartRows(u: Universe, w: World): string {
+  const row = (name: string, text: string, m = "") => `<dt>${name}</dt><dd>${esc(text)}${m ? ` <span class="m">${esc(m)}</span>` : ""}</dd>`;
+  const lord = w.owner && (w.owner.name ?? u.byHex.get(w.owner.at)?.name ?? `a world off our charts, ${w.owner.at}`), owns = u.worlds.filter((x) => x.owner?.at === w.at).map((x) => x.name), s = w.survey, ex = s?.economy, cx = s?.culture;
+  const folk = (w.peoples ?? []).map((p) => (p.gone ? `${p.name}, who died out here` : `${p.name === "native" ? "a native race" : p.name}${p.home ? " (their home world)" : ""}${p.share >= 1 ? "" : p.share < 0.1 ? ", a few" : `, ${Math.round(p.share * 100)}%`}`));
+  const ix = s?.importance;
+  return (lord ? row("Owned by", lord, "its governor answers to them") : "") + (owns.length ? row("Owns", owns.join(", ")) : "") + (folk.length ? row("Peoples", folk.join("; ")) : "")
+    + (ix !== undefined ? row("Importance", signed(ix), ix >= 4 ? "important" : ix <= 0 ? "unimportant" : "ordinary") : "")
+    + (ex ? row("Economy", ex, `resources ${among(ex[0]!, 18, ["few", "some", "good", "rich"])}, infrastructure ${among(ex[2]!, 17, ["poor", "fair", "good", "excellent"])}, ${Number(ex.slice(3)) > 0 ? "efficient" : "inefficient"}`) : "")
+    + (cx && cx !== "0000" ? row("Culture", cx, `${among(cx[0]!, 16, ["all alike", "much alike", "mixed", "of every kind"])}, ${among(cx[1]!, 15, ["hostile to strangers", "wary of strangers", "open to strangers", "welcoming"])}, ${among(cx[2]!, 10, ["ordinary ways", "odd ways", "strange ways"])}`) : "")
+    + (s?.nobles ? row("Nobles", [...s.nobles].map((n) => NOBLES[n]).join(", ")) : "") + (s?.worlds ? row("Worlds", String(s.worlds), "in the system, by the survey") : "");
+}
 
 /** And the ruins (shared/ruins.ts): "" if none. */
 export function ruinRow(at: string, bodies: readonly Body[], here: boolean): string {

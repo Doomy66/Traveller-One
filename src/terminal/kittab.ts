@@ -2,7 +2,7 @@
 import { ownCash } from "../shared/funds";
 import { bestStat, skillChips, skillStatOf, type CrewMember, type Outfit, type SkillChip } from "../shared/crew";
 import type { GameState } from "../shared/game";
-import { armouryTons, bannedAt, buyKit, carried, givable, loserOf, importedAt, buyOwn, issue, served, outfitOf, priceAt, saleAt, sellKit, sellOwn, shopAt, withOne, type Issue, type Issued, type Source } from "../shared/ground/locker";
+import { armouryTons, armySells, bannedAt, buyKit, carried, givable, loserOf, importedAt, buyOwn, issue, served, outfitOf, priceAt, saleAt, sellKit, sellOwn, shopAt, withOne, type Issue, type Issued, type Source } from "../shared/ground/locker";
 import { ARMS, counted, GUNS, KIND_NAMES, LASER_SIGHT, listed, loadName, lockerItem, magOf, owned, SUPPRESSOR, suppressible, THINGS, type Kind, type Thing } from "../shared/ground/things";
 import { ABOARD_DM, ARMOURY_CREW_A_TON, ARMOURY_MARINES_A_TON, armoury, armouryStock, armourOf, bulkDM, canCarry, COMBAT_DRUGS, diceText, GRAV_BELT, inArmour, MEDIKIT, suitDM, weaponOf, weightOf, type Kit } from "../shared/ground/kit";
 import { builtIn, SECTIONS, sectionOf, skillWith, usedWith, wears } from "../shared/ground/people";
@@ -126,7 +126,7 @@ const loadOf = (m: CrewMember, kit: Kit) => { const has = weightOf(kit), can = c
 const shown = (living: readonly CrewMember[]): CrewMember | undefined => living.find((m) => m.name === who) ?? [...living].sort((a, b) => sectionOf(a) - sectionOf(b))[0];
 
 export function kitHtml(g: GameState, here: World | null): string {
-  const iss = issued(g), shop = shopAt(g, here, S.universe), tons = armouryTons(), living = S.crew.filter((m) => !m.dead), one = living.find((m) => m.name === buyer);
+  const iss = issued(g), shop = shopAt(g, here, S.universe, S.crew), tons = armouryTons(), living = S.crew.filter((m) => !m.dead), one = living.find((m) => m.name === buyer);
   if (!one) buyer = "";
   who = shown(living)?.name ?? "";
   const row = (m: CrewMember): string => {
@@ -152,7 +152,7 @@ export function kitHtml(g: GameState, here: World | null): string {
   const line = (id: string, name: string, tl: string, text: string) => {
     const p = priceAt(shop, id), s = saleAt(shop, id), n = count(id), left = free(id), out = assigned(id);
     const buy = (k: number) => actButton({ label: k === 1 ? "Buy" : `Buy ${k}`, data: `data-kit-buy="${id}" data-n="${k}"`, why: p.why ?? (p.cost * k > money ? `${one ? `${one.name} has` : "The account holds"} ${cr(money)}` : null), title: cr(p.cost * k) }, true, true);
-    return `<tr><td>${esc(name)}<span class="m">${esc(text)}</span></td><td data-kit-skill="${esc(id)}">${reader ? skillCell(reader, id, iss.of.get(reader)!.kit.armour) : ""}</td><td class="num">${tl}</td><td class="num">${cr(p.cost)}${bannedAt(shop, id) && !shop.why ? ` <span class="bad" title="Banned here at Law Level ${lockerItem(id)!.ban} and up">banned</span>` : ""}${importedAt(shop, id) > 1 && !p.why ? ` <span class="m" title="${esc(here!.name)} makes nothing over TL${shop.makes}: brought in, at ${importedAt(shop, id)} times the price">imported ×${importedAt(shop, id)}</span>` : ""}</td>
+    return `<tr><td>${esc(name)}<span class="m">${esc(text)}</span></td><td data-kit-skill="${esc(id)}">${reader ? skillCell(reader, id, iss.of.get(reader)!.kit.armour) : ""}</td><td class="num">${tl}</td><td class="num">${cr(p.cost)}${armySells(shop, id) ? ` <span class="gain" title="From the army base here, at three quarters of the price">surplus</span>` : bannedAt(shop, id) && !shop.why ? ` <span class="bad" title="Banned here at Law Level ${lockerItem(id)!.ban} and up">banned</span>` : ""}${importedAt(shop, id) > 1 && !p.why && !armySells(shop, id) ? ` <span class="m" title="${esc(here!.name)} makes nothing over TL${shop.makes}: brought in, at ${importedAt(shop, id)} times the price">imported ×${importedAt(shop, id)}</span>` : ""}</td>
       <td class="num">${n || ""}</td><td class="num" data-kit-out="${esc(id)}"${n && holders(id) ? ` title="${esc(holders(id))}"` : ""}>${n ? out : ""}</td>
       <td class="num"><div class="crew-acts">${n ? actButton({ label: "Sell", data: `data-kit-sell="${id}"`, why: s.why ?? (left ? null : "Every one is in the kit you chose for somebody"), title: cr(s.each) }, true, true) : ""}${buy(1)}${one || several < 2 ? "" : buy(several)}</div></td></tr>`;
   };
@@ -171,7 +171,7 @@ export function kitHtml(g: GameState, here: World | null): string {
     ${tons ? armouryHtml(tons, iss) : ""}
     <h3>${one ? `${esc(one.name)}'s own kit` : "The ship's locker"}</h3>
     <label class="row">Buying for <select data-kit-buyer><option value="">The ship's locker (${cr(g.ship.credits)} in the account)</option>${living.map((m) => `<option value="${esc(m.name)}"${m === one ? " selected" : ""}>${esc(m.name)} (${cr(ownCash(g, m))} of their own)</option>`).join("")}</select>${one ? ` ${BACK}` : ""}</label>
-    <p class="note">${shop.why ? esc(shop.why) : `${esc(shop.name)}: Tech Level ${shop.tl}, ${shop.base ? "no law" : `Law Level ${shop.law}`}${shop.by && shop.own ? ` on the ${shop.by === "naval" ? "Navy's" : "Scouts'"} good word (${esc(here!.name)} itself is Tech Level ${shop.own.tl}, Law Level ${shop.own.law})` : ""}${shop.black ? ", and we have a black market contact, who asks double for what is banned" : ""}. What is sold fetches half its price.`}
+    <p class="note">${shop.why ? esc(shop.why) : `${esc(shop.name)}: Tech Level ${shop.tl}, ${shop.base ? "no law" : `Law Level ${shop.law}`}${shop.by && shop.own ? ` on the ${shop.by === "naval" ? "Navy's" : "Scouts'"} good word (${esc(here!.name)} itself is Tech Level ${shop.own.tl}, Law Level ${shop.own.law})` : ""}${shop.black ? ", and we have a black market contact, who asks double for what is banned" : ""}. What is sold fetches half its price.${shop.army ? ` The army base sells us surplus arms and armour at three quarters of the price: up to Tech Level ${shop.army.tl}, and nothing banned at Law Level ${shop.army.law}.` : ""}`}
       ${one ? `What ${esc(one.name)} buys is theirs: it goes with them if they leave, and to the ship's locker if they die.` : "What the ship buys stays aboard, for whoever you give it to."}</p>
     <label class="row"><input type="checkbox" data-kit-handy${handy ? " checked" : ""}> Only what is for sale here or ${one ? "theirs" : "aboard"}</label>
     ${kinds || `<p class="note">Nothing for sale here, and nothing ${one ? "of theirs" : "aboard"}.</p>`}`;
@@ -240,7 +240,7 @@ export function wireKit(b: HTMLElement, side: HTMLElement, g: GameState, here: W
   panel.addEventListener("click", (e) => {
     const el = e.target as HTMLElement, btn = el.closest("button"), d = btn?.dataset;
     if (btn && !btn.disabled && d) {
-      const now = S.game!, shop = shopAt(now, here, S.universe), one = buyer ? S.crew.find((m) => m.name === buyer && !m.dead) : undefined;
+      const now = S.game!, shop = shopAt(now, here, S.universe, S.crew), one = buyer ? S.crew.find((m) => m.name === buyer && !m.dead) : undefined;
       if (d.kitBuy) { if (written(one ? buyOwn(now, S.crew, one, shop, d.kitBuy, Number(d.n)) : buyKit(now, shop, d.kitBuy, Number(d.n)))) show("admin"); return; }
       if (d.kitSell) { if (written(one ? sellOwn(now, S.crew, one, shop, d.kitSell) : sellKit(now, shop, S.crew, d.kitSell))) show("admin"); return; }
       if (d.kitShip !== undefined) { buyer = ""; show("admin"); return; }

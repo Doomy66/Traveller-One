@@ -7,7 +7,7 @@
  * is given its own copy, so whatever is used in one is back when it ends (the user's, 25 December 2026).
  */
 import { booked } from "../books";
-import { atBaseStation, atStarport } from "../bases";
+import { atBaseStation, atStarport, SURPLUS_PRICE } from "../bases";
 import { atCorsairBase } from "../corsair";
 import { rolesOf, type CrewMember, type Outfit } from "../crew";
 import { ownCash } from "../funds";
@@ -24,9 +24,9 @@ import { dealing } from "../trade/contraband";
 import { canTrade } from "../trade/market";
 import type { Universe, World } from "../universe";
 import { ABOARD_DM, armoury, ARMOURS, bulkDM, ARMOURY_CREW_A_TON, ARMOURY_MARINES_A_TON, armouryStock, armourOf, canCarry, CLOTH, COMBAT_DRUGS, GRAV_BELT, inArmour, loaded, MEDIKIT, weaponOf, WEAPONS, weightOf, type Kit, type Weapon } from "./kit";
-import { termsAt } from "./permits";
+import { armyTerms, termsAt } from "./permits";
 import { builtIn, hits, pickWorth, sectionOf, skillWith, wears } from "./people";
-import { added, counted, GUNS, LASER_SIGHT, lockerItem, magOf, NEVER, owned, recordOf, SUPPRESSOR, suppressible, thingCalled, THINGS, type Kind } from "./things";
+import { added, ARMS, counted, GUNS, LASER_SIGHT, lockerItem, magOf, NEVER, owned, recordOf, SUPPRESSOR, suppressible, thingCalled, THINGS, type Kind } from "./things";
 
 // ---- What a ship starts with ----
 
@@ -224,7 +224,13 @@ export function carried(x: Issued): Record<string, number> {
 
 export interface Shop { /** Why nothing is for sale here, or null. */ why: string | null; name: string; tl: number; law: number; /** A black market open to us, which sells what is banned. */ black: boolean; base: boolean;
   /** The service whose good word sets the Tech and Law Levels (permits.ts), and what the world's own are. */ by?: Service; own?: { tl: number; law: number };
-  /** At a starport that sells more than its world makes: the best the world does make, over which goods are brought in (importedAt). */ makes?: number }
+  /** At a starport that sells more than its world makes: the best the world does make, over which goods are brought in (importedAt). */ makes?: number;
+  /** An army base here with its surplus open to us (permits.ts): up to what Tech and Law Levels. */ army?: { tl: number; law: number } }
+/** What an army base asks for surplus arms and armour, times the price: as a naval base does for ships' weapons (bases.ts). */
+export const ARMY_PRICE = SURPLUS_PRICE;
+const SURPLUS: ReadonlySet<string> = new Set([...THINGS.values()].filter((t) => ARMS.includes(t.kind) || t.kind === "grenades" || t.kind === "armour").map((t) => t.id));
+/** Whether a thing is among an army base's surplus: arms and armour, up to what it is supplied at and may let go. */
+export function armySells(s: Shop, id: string): boolean { const t = lockerItem(id)!; return !!s.army && !s.why && SURPLUS.has(id) && t.tl <= s.army.tl && t.ban > s.army.law; }
 /** What the black market asks for a banned thing, times its price (house rule: the book prices contraband by the ton, not by the piece). */
 export const BLACK_PRICE = 2;
 /**
@@ -241,11 +247,12 @@ export function importedAt(s: Shop, id: string): number {
  * Whether arms can be had where the ship is: at a starport's shops, a corsair base's, which has no law, or a naval or
  * scout base's where its service knows us. `u`: the charts, for what our standing with the services is worth.
  */
-export function shopAt(g: GameState, w: World | null, u: Universe | null = null): Shop {
+export function shopAt(g: GameState, w: World | null, u: Universe | null = null, crew: readonly CrewMember[] = []): Shop {
   const base = atCorsairBase(g), terms = w && u && !base ? termsAt(g, u, w) : null, station = atBaseStation(g.ship.loc) ? g.ship.loc.body : null;
   if (w && station && terms?.base) return { why: null, name: `The ${station} base`, tl: terms.tl, law: terms.law, black: false, base: false, by: terms.by, own: { tl: worldTL(w.uwp), law: w.profile.law } };
   if (!w || (!base && !atStarport(g.ship.loc)) || (!base && !canTrade(w))) return { why: station ? `The base sells arms only to those in good standing with the ${(w && u ? servicesAt(g, u, w, station) : [station]).map((s) => (s === "naval" ? "Navy" : "Scouts")).join(" or the ")}: ten jobs done for one of their contacts. Otherwise dock at the highport or land at the starport.` : "Only at a starport, docked or landed, or at a corsair base.", name: w?.name ?? "", tl: 0, law: 0, black: false, base };
-  const out = { why: null, name: base ? "The corsair base" : w.name, tl: terms?.tl ?? worldTL(w.uwp), law: base ? 0 : terms?.law ?? w.profile.law, black: !base && dealing(g, w), base, ...(terms ? { by: terms.by, own: { tl: worldTL(w.uwp), law: w.profile.law }, makes: worldTL(w.uwp) } : {}) };
+  const army = u && !base ? armyTerms(g, u, w, crew) : null;
+  const out = { why: null, name: base ? "The corsair base" : w.name, tl: terms?.tl ?? worldTL(w.uwp), law: base ? 0 : terms?.law ?? w.profile.law, black: !base && dealing(g, w), base, ...(terms ? { by: terms.by, own: { tl: worldTL(w.uwp), law: w.profile.law }, makes: worldTL(w.uwp) } : {}), ...(army ? { army } : {}) };
   return !base && exiledFrom(g, w) ? { ...out, why: `Exiled from ${w.name}.` } : out;
 }
 /** Whether a thing is banned at a shop's world. */
@@ -253,8 +260,11 @@ export const bannedAt = (s: Shop, id: string): boolean => (lockerItem(id)?.ban ?
 /** The price of one here, and why it can't be bought. */
 export function priceAt(s: Shop, id: string): { cost: number; why: string | null } {
   const t = lockerItem(id)!, banned = bannedAt(s, id);
+  if (armySells(s, id)) return { cost: Math.round(t.cost * ARMY_PRICE), why: null };
   return { cost: Math.round(t.cost * (banned ? BLACK_PRICE : 1) * importedAt(s, id)), why: s.why ?? (t.tl > s.tl ? `Made at TL${t.tl}; ${s.name} is TL${s.tl}` : banned && !s.black ? `Banned at Law Level ${t.ban} and up: only a black market here would sell it` : null) };
 }
+/** Where it came from, for the log. */
+const fromWhom = (s: Shop, id: string): string => (armySells(s, id) ? " from army surplus" : bannedAt(s, id) ? " on the black market" : "");
 /** Buy some for the ship's locker. */
 export function buyKit(g: GameState, s: Shop, id: string, n = 1): GameState | string {
   if (!lockerItem(id) || !(n >= 1)) return "That isn't sold.";
@@ -262,7 +272,7 @@ export function buyKit(g: GameState, s: Shop, id: string, n = 1): GameState | st
   if (p.why) return `${p.why}.`;
   if (cost > g.ship.credits) return `That is ${cr(cost)}, and the account holds ${cr(g.ship.credits)}.`;
   return { ...g, ship: { ...g.ship, credits: g.ship.credits - cost, books: booked(g.ship, "arms", -cost), locker: { ...g.ship.locker, [id]: (g.ship.locker?.[id] ?? 0) + n },
-    log: logged(g, `Bought ${n > 1 ? `${n} × ` : ""}${lockerItem(id)!.name} for the ship's locker${bannedAt(s, id) ? " on the black market" : ""}: ${cr(cost)}.`) } };
+    log: logged(g, `Bought ${n > 1 ? `${n} × ` : ""}${lockerItem(id)!.name} for the ship's locker${fromWhom(s, id)}: ${cr(cost)}.`) } };
 }
 /** What one of the ship's fetches: half its price (Core p97). A banned thing only goes to a black market. */
 export const saleAt = (s: Shop, id: string): { each: number; why: string | null } => ({ each: Math.floor(lockerItem(id)!.cost / 2), why: s.why ?? (bannedAt(s, id) && !s.black ? "Banned here: only a black market would take it" : null) });
@@ -284,7 +294,7 @@ export function buyOwn(g: GameState, crew: readonly CrewMember[], m: CrewMember,
   if (p.why) return `${p.why}.`;
   if (cost > has) return `That is ${cr(cost)}, and ${m.name} has ${cr(has)} of their own.`;
   return { crew: withOwn(crew, m, [...m.benefits.possessions, ...Array.from({ length: n }, () => recordOf(id))], m.benefits.cash - cost),
-    g: { ...g, ship: { ...g.ship, log: logged(g, `${m.name} bought ${n > 1 ? `${n} × ` : ""}${lockerItem(id)!.name} with their own money${bannedAt(s, id) ? " on the black market" : ""}: ${cr(cost)}.`) } } };
+    g: { ...g, ship: { ...g.ship, log: logged(g, `${m.name} bought ${n > 1 ? `${n} × ` : ""}${lockerItem(id)!.name} with their own money${fromWhom(s, id)}: ${cr(cost)}.`) } } };
 }
 /** Somebody sells one of their own things, for half its price, into their own cash. */
 export function sellOwn(g: GameState, crew: readonly CrewMember[], m: CrewMember, s: Shop, id: string): { g: GameState; crew: CrewMember[] } | string {

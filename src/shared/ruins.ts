@@ -8,6 +8,7 @@ import type { Body } from "./bodies";
 import { booked } from "./books";
 import { chartedBodies, hasGround } from "./corsair";
 import type { GameState } from "./game";
+import { ancientSite } from "./installations";
 import { lawBarsWild } from "./refuel";
 import { dice, hashByChar, mixedUnit, pickOf, type Dice } from "./seeded";
 import { loggedInOrder } from "./shiplog";
@@ -25,20 +26,21 @@ export interface Relic { id: string; what: string; from: string; worth: number }
 /** Their mark on the maps: two stones and a lintel, and its colour, duller once there is nothing left in them. */
 export const RUIN_MARK = { glyph: "Π", ink: "#e8bd74", spent: "#8d7d60" } as const;
 
-/** One system in so many has ruins; a few of those have nowhere a ship may land for them. */
+/** One system in so many has ruins, and every one the map marks with a site of the Ancients (the user's, 28 December 2026); a few of those have nowhere a ship may land for them. */
 const ONE_IN = 10;
-const ruinsAt = (w: World): boolean => mixedUnit(`${w.seed}|ruins`) < 1 / ONE_IN;
-/** The body they are on, or null: one with ground, whose law lets a ship set down in the wilds. */
+const ruinsAt = (w: World): boolean => ancientSite(w) || mixedUnit(`${w.seed}|ruins`) < 1 / ONE_IN;
+/** The body they are on, or null: one with ground, whose law lets a ship set down in the wilds; the Ancients' on the main world, if it is one of those. */
 export function ruinBody(w: World, bodies: readonly Body[]): Body | null {
-  const fit = ruinsAt(w) ? bodies.filter((b) => hasGround(b) && !lawBarsWild(b)) : [];
+  const fit = ruinsAt(w) ? bodies.filter((b) => hasGround(b) && !lawBarsWild(b)) : [], main = ancientSite(w) ? fit.find((b) => b.main) : undefined;
+  if (main) return main;
   return fit[Math.floor(mixedUnit(`${w.seed}|ruins|where`) * fit.length)] ?? null;
 }
 const idOf = (w: World): string => `ruins|${w.at}`;
 export const ruinKnown = (g: GameState, at: string): boolean => (g.ship.ruins ?? []).some((r) => r.site.at === at);
 /** The ruins on a body, as found. */
 export function ruinFound(g: GameState, w: World, b: Body, date: string): Ruin {
-  const seed = hashByChar(`${b.seed}|ruins`), d = dice(String(seed), "ruins");
-  return { id: idOf(w), date, site: { does: "explore", place: "ruins", seed, name: "the ruins", at: w.at, atName: w.name, body: b.key, bodyName: b.name, from: "wild", room: d.d6() <= 3 ? 0 : 1, what: pickOf(d, FINDS), foe: "toughs", called: "", them: "", n: 0, skill: 0, ...(g.ship.emptied?.includes(seed) ? { got: date } : {}) } };
+  const seed = hashByChar(`${b.seed}|ruins`), d = dice(String(seed), "ruins"), old = ancientSite(w);
+  return { id: idOf(w), date, site: { does: "explore", place: "ruins", seed, name: old ? "the Ancient site" : "the ruins", at: w.at, atName: w.name, body: b.key, bodyName: b.name, from: "wild", room: d.d6() <= 3 ? 0 : 1, what: pickOf(d, old ? ANCIENT_FINDS : FINDS), ...(old ? { ancient: true as const } : {}), foe: "toughs", called: "", them: "", n: 0, skill: 0, ...(g.ship.emptied?.includes(seed) ? { got: date } : {}) } };
 }
 /** Ruins that scans made closely enough have shown already, from before there were any to find: added to those we know of. */
 function ruinsShown(g: GameState, w: World, bodies: readonly Body[]): Ruin | null {
@@ -59,8 +61,10 @@ export function ruinsFromScans(g: GameState, u: Universe): GameState | null {
 
 // ---- What is brought out ----
 
-/** What it will fetch: 3D x Cr10,000, by how hard it was to come by, as a job to fetch one pays (sitejobs.ts). */
-export const relicOf = (q: Site): Relic => ({ id: q.id, what: q.site.what!, from: `${q.site.name} on ${q.site.bodyName}`, worth: Math.round((dice(String(q.site.seed), "relic").roll(3) * 10_000 * (GRADES[q.site.n ? q.site.grade ?? 0 : 0]!.pay)) / 100) * 100 });
+/** What the Ancients left, and what it is worth beside anybody else's. */
+const ANCIENT_FINDS = ["an Ancient device, still warm", "an Ancient machine part", "a plate of Ancient metal", "an Ancient seal"], ANCIENT_WORTH = 3;
+/** What it will fetch: 3D x Cr10,000, by how hard it was to come by, as a job to fetch one pays (sitejobs.ts); three times that for the Ancients'. */
+export const relicOf = (q: Site): Relic => ({ id: q.id, what: q.site.what!, from: `${q.site.name} on ${q.site.bodyName}`, worth: Math.round((dice(String(q.site.seed), "relic").roll(3) * 10_000 * (GRADES[q.site.n ? q.site.grade ?? 0 : 0]!.pay) * (q.site.ancient ? ANCIENT_WORTH : 1)) / 100) * 100 });
 /** The least Tech Level of a world with anybody to buy one: its collectors, and its universities. */
 export const RELIC_TL = 12;
 /** Who would buy one where we are, or null: the Scouts at their base, or somebody on a world with the Tech Level for it. */

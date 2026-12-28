@@ -252,9 +252,15 @@ export function mountSystemView(
     const dot = b.kind === "giant" ? 7 : b.main ? 5 : isStation(b) ? 3.5 : b.kind === "moon" ? 2.5 : 3.5;
     return Math.max(dot, (b.diameterKm / 2 / AU_KM) * view.scale);
   };
-  /** A moon or the highport is shown once its orbit is clear of its planet's dot on screen. */
-  const visible = (b: Body) =>
-    !b.parent || ((b.orbitKm ?? 0) / AU_KM) * view.scale > sizeOf(b.parent) + 6;
+  /** A moon or the highport is shown once its orbit is clear of its planet's dot on screen; a main world that is a moon always is (spot). */
+  const clearOfParent = (b: Body) => !b.parent || ((b.orbitKm ?? 0) / AU_KM) * view.scale > sizeOf(b.parent) + 6;
+  const visible = (b: Body) => b.main || clearOfParent(b);
+  /** Where a body is drawn: a main world too near its giant to tell apart, just beside it. */
+  const spot = (b: Body): [number, number] => {
+    if (clearOfParent(b)) return project(b.x, b.y);
+    const [x, y] = project(b.parent!.x, b.parent!.y), beside = sizeOf(b.parent!) + sizeOf(b) + 6;
+    return [x + beside * 0.8, y - beside * 0.6];
+  };
 
   /** Which body's name wins a contested spot on the map: lower goes first. */
   const labelRank = (b: Body) =>
@@ -350,7 +356,7 @@ export function mountSystemView(
 
     // Moons' and the highport's orbits round their planets, once they can be told apart.
     for (const b of bodies) {
-      if (!b.parent || !visible(b)) continue;
+      if (!b.parent || !clearOfParent(b)) continue;
       ring(b.parent.x, b.parent.y, (b.orbitKm ?? 0) / AU_KM);
       ctx.strokeStyle = b.kind === "highport" ? "rgba(255,255,255,0.18)" : b.kind === "naval" ? "rgba(255,138,107,0.2)" : b.kind === "scout" ? "rgba(255,201,107,0.2)" : "rgba(196,204,216,0.18)";
       ctx.stroke();
@@ -375,7 +381,7 @@ export function mountSystemView(
     for (const b of bodies) {
       if (b.kind === "belt" && !b.main) continue; // the dotted ring is the belt
       if (!visible(b)) continue;
-      const [x, y] = project(b.x, b.y);
+      const [x, y] = spot(b);
       if (x < -400 || y < -400 || x > w + 400 || y > h + 400) continue;
       const size = sizeOf(b);
       ctx.fillStyle = b.main ? COLOUR.main : COLOUR[b.kind];
@@ -695,7 +701,7 @@ export function mountSystemView(
     let best: Body | null = null, bd = 18;
     for (const b of bodies) {
       if (!visible(b) || (b.kind === "belt" && !b.main)) continue;
-      const [x, y] = project(b.x, b.y);
+      const [x, y] = spot(b);
       const d = Math.hypot(x - mx, y - my);
       if (d < bd) { bd = d; best = b; }
     }
@@ -794,7 +800,7 @@ export function mountSystemView(
       let best: { id: string; d: number } | null = null;
       for (const c of drawnContacts) { const d = Math.hypot(c.x - mx, c.y - my); if (d < 10 && (!best || d < best.d)) best = { id: c.id, d }; }
       const body = nearest(e);
-      const bodyD = body ? Math.hypot(project(body.x, body.y)[0] - mx, project(body.x, body.y)[1] - my) : Infinity;
+      const bodyD = body ? Math.hypot(spot(body)[0] - mx, spot(body)[1] - my) : Infinity;
       // A body wins a near tie: ships gather round worlds, and the world must stay clickable.
       if (best && best.d + 4 < bodyD) {
         picked = best.id; selected = null;

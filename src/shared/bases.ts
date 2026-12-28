@@ -5,7 +5,7 @@
  * Which a world has comes from its published Bases column where PlanetHex kept it (a world's publishedBases:
  * N and K naval, D a naval depot, R and T Aslan clan and Tlaukhu bases, S scout, V exploration, W a way station),
  * else from the naval and scout PlanetHex draws (N, S, A for both). A military base (M) is a ground facility for
- * troops (Core p259) and a corsair base (C) is corsair.ts's, so neither is a station here.
+ * troops (Core p259; installations.ts) and a corsair base (C) is corsair.ts's, so neither is a station here.
  *
  * Core p259: a naval base is a supply depot, refuelling station, repair yard or fortress, guarded by armed vessels
  * and fixed defences; p260: a scout base gives refined fuel and supplies to scout ships and is a good place for
@@ -19,6 +19,7 @@ import type { Location } from "./travel";
 import { PORT_FORCE_DM, authorityOf, lawless } from "./law";
 import { corsairsLike } from "./corsairstanding";
 import { bodiesOf, type Body } from "./bodies";
+import { garrisonAt, isReserve } from "./installations";
 import { starportOf } from "./starport";
 import type { StarSystem, SystemNames } from "@planethex/gen/system";
 import { rng, twoDice } from "./seeded";
@@ -101,7 +102,8 @@ export const SERVICE: Record<BaseKind, string[]> = { naval: ["navy", "marine"], 
 
 /** Everything in a world's system the ship can go to: its bodies, the highport if it has one, and its bases' stations. */
 export function bodiesFor(system: StarSystem, names: SystemNames, w: World): Body[] {
-  return bodiesOf(system, names, starportOf(w.uwp, w.seed).highport, basesAt(w));
+  const bodies = bodiesOf(system, names, starportOf(w.uwp, w.seed).highport, basesAt(w));
+  return isReserve(w) ? bodies.map((b) => (b.main ? Object.assign(b, { reserve: true as const }) : b)) : bodies;
 }
 
 /**
@@ -131,12 +133,12 @@ export const SURPLUS_PRICE = 0.75;
 
 /**
  * Port Enforcement DMs for the bases in the system (Companion p141): a naval or military base present +4, a naval
- * depot +8. A military base (M) counts from the published letters, as it is no station here.
+ * depot +8. An army or a defence base (installations.ts) is a military one.
  */
 export function baseSecurityDM(w: World): number {
   const published = w.publishedBases ?? "";
   if (published.includes("D")) return 8;
-  return hasNavalBase(w) || published.includes("M") ? 4 : 0;
+  return hasNavalBase(w) || garrisonAt(w) ? 4 : 0;
 }
 
 /**

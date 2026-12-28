@@ -62,9 +62,10 @@ export const portFuelReachable = (uwp: string, seed: string): boolean => hullAir
 
 /**
  * Why a world's law bars landing away from its port, or null: at Law Level 6+ its authorities keep ships to the port, for
- * fuel or anything else (house rule, the user's, 23 December 2026). A corsair base's field answers to no law (course.ts).
+ * fuel or anything else (house rule, the user's, 23 December 2026), and on a reserve at any (28 December 2026). A corsair base's field answers to no law (course.ts).
  */
 export function lawBarsWild(b: Body): string | null {
+  if (b.reserve) return `${b.name} is a reserve: nobody may land there away from its port`;
   const law = b.uwp ? digit(b.uwp, 6) : 0;
   return law >= 6 ? `${possessive(b.name)} Law Level is ${law}: its authorities keep ships to the port` : null;
 }

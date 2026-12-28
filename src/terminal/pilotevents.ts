@@ -133,7 +133,7 @@ export function eventsHtml(c: Chart, q: Courses): string {
     const s = p.site, b = bodyByKey(bodies, s.body), why = siteStop(g, S.crew, p, bodies), out = siteLanding(s), there = !why;
     if (!b) return "";
     if (s.from === "wild" && !out) void findLanding(p, b, system);
-    const way = there || g.ship.raid || trip ? "" : s.from === "orbit" ? go({ mode: "orbit", body: b.key }, `Go into orbit round ${esc(b.name)}`)
+    const way = there || g.ship.raid || trip ? "" : s.from === "orbit" ? go({ mode: "orbit", body: b.key }, `Go ${s.belt ? "to" : "into orbit round"} ${esc(b.name)}`)
       : s.from === "wild" ? (out ? go(out, `Land ${s.searched?.safe ? "at the safe site the sensors found" : "out"} near ${esc(s.name)} (${TARGET_NAME[out.spot!.target]}${s.searched?.safe ? "" : `: ${wildRiskOn(g, S.crew, S.universe!, b.key, out.spot!.target)}`})`) + siteSearch(p.id, s) : `<p class="note">Looking for somewhere near it to set down.</p>`)
       : `${canLand(b) ? go({ mode: "landed", body: b.key }, `Land at ${esc(b.name)} starport`) : ""}${highport ? go({ mode: "docked", body: "highport" }, `Dock at ${esc(highport.name)}`) : ""}`;
     return `<h3 class="mission-head">${p.p ? `${esc(p.p.mission.text)}: ${esc(s.name)}` : `Ruins on ${esc(b.name)}`}</h3>

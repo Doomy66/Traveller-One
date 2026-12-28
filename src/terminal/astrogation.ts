@@ -1,6 +1,7 @@
 /**
  * Astrogation: the star map, the course, and plotting and making the jump.
  */
+import { chartRows, installationRows } from "./pilotmap";
 import { now } from "../shared/gameclock";
 import { openOffers } from "../shared/patrons";
 import { viewAndSide } from "./html";
@@ -61,6 +62,7 @@ function worldInfo(u: Universe, w: World): string {
       <dt>Stars</dt><dd>${starsLabel(w.stars)}</dd>
       <dt>Gas giants</dt><dd>${w.pbg.gasGiants}</dd>
       ${w.bases ? `<dt>Bases</dt><dd>${w.bases}</dd>` : ""}
+      ${installationRows(w)}${chartRows(u, w)}
     </dl>`;
 }
 

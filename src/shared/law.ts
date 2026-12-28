@@ -210,10 +210,10 @@ export interface ExtraditionRequest { at: string; where: string; level: number; 
 
 /** An attack on the record with one authority. */
 /** A crime done on foot (sitejobs.ts), and what a court calls each: not piracy, which is done to ships. */
-export type FootCrime = "theft" | "raid" | "murder" | "sabotage";
+export type FootCrime = "theft" | "raid" | "murder" | "sabotage" | "jailbreak" | "poaching";
 /** The deed itself, as it is told; anything done with the ship is an attack. */
-const DEED: Record<FootCrime, string> = { theft: "break-in", raid: "raid", murder: "killing", sabotage: "sabotage" };
-export const CRIME_NAME: Record<FootCrime, string> = { theft: "robbery", raid: "an armed raid", murder: "murder", sabotage: "sabotage" };
+const DEED: Record<FootCrime, string> = { theft: "break-in", raid: "raid", murder: "killing", sabotage: "sabotage", jailbreak: "breakout", poaching: "poaching" };
+export const CRIME_NAME: Record<FootCrime, string> = { theft: "robbery", raid: "an armed raid", murder: "murder", sabotage: "sabotage", jailbreak: "breaking a prisoner out", poaching: "poaching" };
 export interface Offence {
   /** Done on foot: which crime. None for an attack on a ship, or on a record from before it was kept. */
   crime?: FootCrime;

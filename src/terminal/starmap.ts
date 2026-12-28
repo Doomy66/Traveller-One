@@ -16,6 +16,7 @@ import { plotCourse, plotFuelledCourse, type FuelPlan } from "../shared/route";
 import { allLanes } from "../shared/lanes";
 import { politiesOf } from "./polities";
 import { basesAt, BASE_MARK } from "../shared/bases";
+import { ancientSite, INSTALLATION_MARK, installationsAt, type InstallationKind } from "../shared/installations";
 import { hashOf } from "../shared/seeded";
 import { worldTL } from "../shared/software";
 import { PORT_INK } from "./inks";
@@ -255,6 +256,7 @@ function mapKey(): HTMLElement {
         ${row(`<svg width="20" height="16" viewBox="0 0 20 16" aria-hidden="true"><circle cx="12" cy="7" r="2" fill="#fff1c8"/><text x="1" y="15" font-size="8" fill="${BASE_INK.scout}">▲</text></svg>`, "Triangle, bottom left: scout base")}
         ${row(`<svg width="20" height="16" viewBox="0 0 20 16" aria-hidden="true"><text x="10" y="12" font-size="11" text-anchor="middle" fill="${CORSAIR_INK}">◆</text></svg>`, "Known corsair base")}
         ${row(`<svg width="20" height="16" viewBox="0 0 20 16" aria-hidden="true"><text x="10" y="13" font-size="12" font-weight="700" text-anchor="middle" fill="${RUIN_MARK.ink}">${RUIN_MARK.glyph}</text></svg>`, "Ruins we have found; dull once empty")}
+        ${[["army", "Army or defence base"], ["maintenance", "Maintenance facility"], ["research", "Research station"], ["prison", "Prison"]].map(([k, said]) => row(`<svg width="20" height="16" viewBox="0 0 20 16" aria-hidden="true"><text x="10" y="12" font-size="11" text-anchor="middle" fill="${INSTALLATION_MARK[k as InstallationKind].ink}">${INSTALLATION_MARK[k as InstallationKind].glyph}</text></svg>`, said!)).join("")}
         ${row(`<svg width="20" height="16" viewBox="0 0 20 16" aria-hidden="true"><circle cx="7" cy="6" r="2" fill="#fff1c8"/><text x="14" y="15" font-size="9" text-anchor="middle" fill="${WANTED_INK}">⚠</text></svg>`, "Wanted or extradition")}
         ${row(swatch("ring", "rgba(255,190,80,0.9)"), "Amber zone")}
         ${row(swatch("ring", "rgba(255,80,80,0.95)"), "Red zone")}
@@ -596,7 +598,10 @@ export function mountStarMap(host: HTMLElement, u: Universe, start: World, opts:
           c.fillText("◆", after, ty);
           after += c.measureText("◆").width + fs * 0.2;
         }
-        if (ruins.has(world.at)) { c.fillStyle = ruins.get(world.at) ? RUIN_MARK.spent : RUIN_MARK.ink; c.font = `700 ${fs}px Segoe UI, sans-serif`; c.fillText(RUIN_MARK.glyph, after, ty); }
+        if (ruins.has(world.at)) { c.fillStyle = ruins.get(world.at) ? RUIN_MARK.spent : RUIN_MARK.ink; c.font = `700 ${fs}px Segoe UI, sans-serif`; c.fillText(RUIN_MARK.glyph, after, ty); after += c.measureText(RUIN_MARK.glyph).width + fs * 0.2; }
+        // What else is there (installations.ts), an army and a defence base with the one mark between them.
+        c.font = `${fs}px Segoe UI Symbol, Segoe UI, sans-serif`;
+        for (const m of new Set(installationsAt(world).map((x) => INSTALLATION_MARK[x.kind].glyph))) { c.fillStyle = Object.values(INSTALLATION_MARK).find((x) => x.glyph === m)!.ink; c.fillText(m, after, ty); after += c.measureText(m).width + fs * 0.2; }
         c.globalAlpha = 1;
       }
     }
@@ -652,7 +657,7 @@ export function mountStarMap(host: HTMLElement, u: Universe, start: World, opts:
       const holder = s.holder ?? u.allegianceNames.get(s.allegiance) ?? (s.allegiance && !s.allegiance.startsWith("Na") ? s.allegiance : "Non-aligned");
       // And its bases by name: "Regina · Naval Base, Scout Base".
       const why = opts.wanted?.()(s);
-      const named = [...basesAt(s).map((b) => b.title), ...((opts.corsairs?.() ?? []).some((b) => b.at === s.at) ? ["a corsair base (found)"] : []), ...(opts.ruins?.() ?? []).filter((r) => r.at === s.at).map((r) => `ruins (${r.got ? "empty" : "found"})`), ...(why ? [why] : [])].join(", ");
+      const named = [...basesAt(s).map((b) => b.title), ...installationsAt(s).map((x) => (x.kind === "research" ? x.name.replace(/^the .*/, "research station") : INSTALLATION_MARK[x.kind].name.toLowerCase())), ...(ancientSite(s) ? ["a site of the Ancients"] : []), ...((opts.corsairs?.() ?? []).some((b) => b.at === s.at) ? ["a corsair base (found)"] : []), ...(opts.ruins?.() ?? []).filter((r) => r.at === s.at).map((r) => `ruins (${r.got ? "empty" : "found"})`), ...(why ? [why] : [])].join(", ");
       const text = (view === "political" ? `${s.name} (${holder})` : s.name) + (named ? ` · ${named}` : "");
       ctx.fillStyle = "#ffffff";
       ctx.fillText(text, x, y - 14);

@@ -1,5 +1,6 @@
 import { scattered } from "../shared/seeded";
 import { buildStars, STARS_M } from "./stars";
+import { buildGiantSky, type GiantSeen } from "./giantsky";
 import { easeBetween } from "../shared/easing";
 import * as B from "@babylonjs/core";
 import { starColour, type WorldLook } from "./world";
@@ -24,6 +25,8 @@ export interface Space {
   setWorld(look: WorldLook): void;
   /** How big the body looks for how near it is: 1 in orbit, falling away with distance. */
   setNear(share: number): void;
+  /** The gas giant in the sky of the moon shown (giantsky.ts), or null. */
+  setGiant(g: GiantSeen | null): void;
   /** Turn the world to the game clock, in hours since the epoch. */
   setTime(hours: number): void;
   /** Light the downport on the face of the world towards the ship. */
@@ -126,6 +129,7 @@ export async function buildSpace(scene: B.Scene): Promise<Space> {
 
   const { mesh: sunDisc, tint: tintSun } = buildSunDisc(scene, sunDir);
   const world = buildPlanet(scene);
+  const giantSky = buildGiantSky(scene);
   // Everything far away turns together when the ship turns. Each is turned
   // itself rather than hung off a parent: the sky and stars are drawn at
   // "infinite distance", pinned round the camera, and a parent spoils that
@@ -142,6 +146,7 @@ export async function buildSpace(scene: B.Scene): Promise<Space> {
     const k = farOut ? LANDED_STARS_M / STARS_M : 1;
     sunDisc.position.copyFrom(B.Vector3.TransformCoordinates(sunDiscBase, B.Matrix.RotationY(theta)).scale(k));
     sunDisc.scaling.setAll(k);
+    hangGiant();
     applyLandedSun();
   };
   let shadowsAllowed = true;
@@ -168,6 +173,14 @@ export async function buildSpace(scene: B.Scene): Promise<Space> {
     sunDisc.position.copyFrom(toSun.scale(LANDED_STARS_M));
     sunDisc.scaling.setAll(LANDED_STARS_M / STARS_M);
     sunDisc.setEnabled(!inJump && landedSun.toSun.y > -0.03);
+    hangGiant();
+  };
+  /** The gas giant overhead, where the world shown is its moon: ahead and high in space, turning with the ship; on the ground, over the nose, pale by day behind air. */
+  const hangGiant = () => {
+    if (inJump) { giantSky.hide(); return; }
+    if (!landedSun) { giantSky.hang(B.Vector3.TransformNormal(GIANT_DIR, B.Matrix.RotationY(heading)), farOut ? LANDED_STARS_M : STARS_M, B.Vector3.TransformNormal(sunDir, B.Matrix.RotationY(heading)).scale(-1), false, 1); return; }
+    const tipped = (v: B.Vector3) => (landedTip ? B.Vector3.TransformNormal(v, B.Matrix.RotationX(landedTip)) : v), air = !!landedLook && landedLook.atmosphere > 1;
+    giantSky.hang(tipped(GIANT_LANDED), LANDED_STARS_M, tipped(landedSun.toSun), air, air ? 1 - 0.4 * landedSun.day : 1);
   };
   const turnSun = (theta: number) => {
     if (landedSun) { lastTheta = theta; applyLandedSun(); return; }
@@ -259,6 +272,7 @@ export async function buildSpace(scene: B.Scene): Promise<Space> {
   const landed = buildLanded(scene, addOutside, sunOutside);
   // The landed view's haze is scene fog: nothing in space is to be fogged.
   for (const m of [sky, sunDisc, stars]) m.applyFog = false;
+  addOutside(giantSky.mesh);
   for (const m of landed.meshes) addOutside(m);
   // Nearest first: the room and everything in it, then what is close outside, the world, the
   // stars, and the sky last of all, so nothing hidden behind something nearer is shaded.
@@ -321,10 +335,12 @@ export async function buildSpace(scene: B.Scene): Promise<Space> {
       if (on === inJump) return;
       inJump = on;
       for (const m of [sky, sunDisc, stars]) m.setEnabled(!on);
+      hangGiant();
       sunOutside.setEnabled(!on);
       sunWorld.setEnabled(!on);
       sun.setEnabled(!on && interiorSun);
     },
+    setGiant(g) { giantSky.show(g); hangGiant(); },
     setInteriorSun(on) { interiorSun = on; sun.setEnabled(on && !inJump); },
     setSky(seed, near) {
       skyPainter.paint(seed, near);
@@ -371,6 +387,8 @@ export const SKY_REACH = 14500;
  * PULLED_TO_M), and beyond the world's far side as it swells, and short of the eye's reach (20,000). Nearer, they
  * stood in front of them: the stars were seen through the world coming in to land (the user's, 13 December 2026).
  */
+/** Where a moon's gas giant hangs, from the eye: in space, and on the ground (house rule on looks). */
+const GIANT_DIR = new B.Vector3(-0.14, 0.15, 0.98).normalize(), GIANT_LANDED = new B.Vector3(-0.2, 0.19, 0.96).normalize();
 const LANDED_STARS_M = 19_000, LANDED_SKY_M = 19_600;
 /** How far a giant's pole leans towards the ship, radians (buildPlanet, turn). */
 const GIANT_LEAN = (22 * Math.PI) / 180;

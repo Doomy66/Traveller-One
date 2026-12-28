@@ -6,7 +6,7 @@
  */
 import { rng } from "../seeded";
 import { CRATES, HULL, shipSize } from "./build";
-import { hiddenBase, modules, officeBlock, walledYard } from "./buildings";
+import { gaol, hiddenBase, labRing, modules, officeBlock, walledYard } from "./buildings";
 import { dungeon } from "./dungeons";
 import { landing, orbital, PORT, type PortClass } from "./ports";
 import { arcade, homesOf, labBlock, mansion } from "./town";
@@ -166,10 +166,10 @@ const varied = (drawn: Lay, make: Lay): Lay => (seed, tons) => { const old = rng
  * `drawn`, the one plan it had before 27 December 2026; and `then`, if it wasn't that or `make`, what it had the day after.
  */
 export const PLACES: readonly { id: string; name: string; group: string; make: Lay; drawn?: Lay; then?: Lay }[] = [
-  { id: "labs", name: "Science labs", group: "On a world", make: varied(labs, labBlock), then: labs }, { id: "mall", name: "Shopping mall", group: "On a world", make: varied((seed) => mall(seed, "hall-mess hall-security shop-store store-lounge"), arcade), then: (seed) => mall(seed) },
+  { id: "labs", name: "Science labs", group: "On a world", make: varied(labs, (seed) => labBlock(seed)), then: labs }, { id: "outpost", name: "Research station", group: "On a world", make: (seed) => labBlock(seed, true) }, { id: "mall", name: "Shopping mall", group: "On a world", make: varied((seed) => mall(seed, "hall-mess hall-security shop-store store-lounge"), arcade), then: (seed) => mall(seed) },
   { id: "homes", name: "Residential area", group: "On a world", make: varied(homes, homesOf), then: homes }, { id: "offices", name: "Offices", group: "On a world", drawn: offices, make: varied(offices, officeBlock) },
-  { id: "secret", name: "Secret base", group: "On a world", drawn: secret, make: varied(secret, hiddenBase) }, { id: "estate", name: "Rich estate", group: "On a world", make: varied(estate, mansion), then: estate }, { id: "compound", name: "Compound", group: "On a world", drawn: compound, make: varied(compound, walledYard) }, { id: "ruins", name: "Ruins", group: "On a world", make: (seed) => dungeon(seed) },
-  { id: "station", name: "Space station", group: "Ports and stations", drawn: station, make: varied(station, modules) },
+  { id: "secret", name: "Secret base", group: "On a world", drawn: secret, make: varied(secret, hiddenBase) }, { id: "estate", name: "Rich estate", group: "On a world", make: varied(estate, mansion), then: estate }, { id: "compound", name: "Compound", group: "On a world", drawn: compound, make: varied(compound, walledYard) }, { id: "prison", name: "Prison", group: "On a world", make: gaol }, { id: "ruins", name: "Ruins", group: "On a world", make: (seed) => dungeon(seed) },
+  { id: "station", name: "Space station", group: "Ports and stations", drawn: station, make: varied(station, modules) }, { id: "labring", name: "Orbital research station", group: "Ports and stations", make: labRing },
   ...CLASSES.map((c) => { const then: Lay = (seed) => highport(c, seed); return { id: `highport${c}`, name: `Highport, class ${c}`, group: "Ports and stations", make: varied(then, (seed) => orbital(c, seed)), then }; }),
   ...([...CLASSES, "E", "X"] as const).map((c) => { const then: Lay = (seed, tons) => downport(c, seed, tons); return { id: `downport${c}`, name: c === "X" ? "No port, class X" : `Downport, class ${c}`, group: "Ports and stations", make: varied(then, (seed, tons) => landing(c, seed, tons)), then }; }),
 ];

@@ -13,15 +13,16 @@ function filled(s: Site, must: readonly Want[], more: readonly Want[], len: numb
 }
 const times = (n: number, w: Want): Want[] => Array.from({ length: n }, () => w);
 
-/** Laboratories on a passage, two or a ring of them, in their own grounds, with the one that matters under them. */
-export function labBlock(seed: number): Built {
-  return tried("labs", seed, (s) => {
+/** Laboratories on a passage, two or a ring of them, in their own grounds, with the one that matters under them; or `wild`, a research station among the rocks. */
+export function labBlock(seed: number, wild = false): Built {
+  const ground = wild ? "rocks" : "lawn";
+  return tried(wild ? "outpost" : "labs", seed, (s) => {
     const lab: Want = ["lab", 8, 6, 8], main = wing(s, 0, some(s, [["lobby", 11, 6, 7], ["security", 5, 5, 6], lab, lab, ["office", 5, 5, 6], ["mess", 7, 5, 7]], [lab, ["server", 7, 5, 6], ["lab:the clean room", 7, 5, 6], ["office", 5, 5, 6], ["store", 5, 5, 6], ["workshop", 8, 6, 7]], 2), [0, 0], s.pick(KINDS));
     s.stairs(0, ...main.end);
     wing(s, 1, some(s, [["lab:the main laboratory", 12, 9, 12], ["vault:the containment room", 7, 5, 6], ["power", 9, 6, 8], ["store", 6, 4, 5]], [["office:the director's office", 7, 4, 5], lab, ["lab:the cold room", 6, 5, 6], ["server", 7, 5, 6]], 1), main.end, s.pick(["one", "one", "tee"] as const));
-    const front = main.rooms.find((r) => r.part === "lobby")!, ground = s.second(0, 1, main.end).round(0, "lawn", 7);
-    if (!s.beside(0, front, "lawn")) throw new Error("the lobby is shut in");
-    return s.make("Science labs", ["Ground floor", "Underground"], "lawn-lobby+ lobby-hall+ hall-lab hall-office hall-security lobby-security hall-mess+ hall-server hall-vault! hall-power hall-store hall-workshop lab-office lab-store", { ways: gates(s, ground, front), goals: ["lab:the main laboratory", "security"] });
+    const front = main.rooms.find((r) => r.part === "lobby")!, land = s.second(0, 1, main.end).round(0, ground, 7);
+    if (!s.beside(0, front, ground)) throw new Error("the lobby is shut in");
+    return s.make(wild ? "A research station" : "Science labs", ["Ground floor", "Underground"], `${ground}-lobby+ lobby-hall+ hall-lab hall-office hall-security lobby-security hall-mess+ hall-server hall-vault! hall-power hall-store hall-workshop lab-office lab-store`, { ways: gates(s, land, front), goals: ["lab:the main laboratory", "security"] });
   });
 }
 
