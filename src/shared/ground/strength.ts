@@ -8,14 +8,14 @@ import { SHIP } from "../ship";
 import type { Grade } from "../sitejobs";
 import { armouryTons, issue } from "./locker";
 import { armourOf, CLOTH, weaponOf, type Kit } from "./kit";
-import { skillWith } from "./people";
+import { builtIn, skillWith } from "./people";
 import { canGo } from "./practice";
 
 /** The most who are counted: a party's worth. */
 const PARTY = 8;
 /** One of them: 1 is skill 0 with a rifle and no armour. The best of what they carry, with the armour to stay on their feet. */
-export function worthOf(m: Pick<CrewMember, "skills">, kit: Kit): number {
-  const arms = kit.arms.map((c) => { const w = weaponOf(c.weapon), d = w.damage, hurt = d ? (d.destructive ? 35 * d.n : d.n * 3.5 + d.plus) + Math.min(w.traits.ap ?? 0, CLOTH) : 0, l = skillWith(m, c.weapon); return (hurt / 10.5) * (l < 0 ? 0.3 : 1 + l * 0.6) * (w.range ? 1 : 0.6); });
+export function worthOf(m: Parameters<typeof builtIn>[0], kit: Kit): number {
+  const claws = builtIn(m, kit.armour), arms = [...kit.arms.map((c) => c.weapon), ...(claws ? [claws] : [])].map((id) => { const w = weaponOf(id), d = w.damage, hurt = d ? (d.destructive ? 35 * d.n : d.n * 3.5 + d.plus) + Math.min(w.traits.ap ?? 0, CLOTH) : 0, l = skillWith(m, id); return (hurt / 10.5) * (l < 0 ? 0.3 : 1 + l * 0.6) * (w.range ? 1 : 0.6); });
   return Math.sqrt(Math.max(0.1, ...arms) * (1 + (armourOf(kit.armour)?.protection ?? 0) / 5));
 }
 /** A party's strength: numbers count for more than each of them alone, as they do in a fight. */

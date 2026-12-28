@@ -28,7 +28,7 @@ import { DESIGNS, SENSOR_DM, countermeasuresOf, jumpOf, thrustOf } from "../ship
 import { pirateName, powerShipName } from "../shipnames";
 import { DUTY_POSTS, ENGINEERS, PILOTS, sensorPost, type CrewMember } from "../crew";
 import { rolesOf } from "../looks";
-import { handOf as handAt, skillOf } from "../skills";
+import { handOf as handAt, skillNow } from "../skills";
 import { currentPhys, unconscious, type Hit, type Phys } from "../injury";
 import { Band } from "../distance";
 
@@ -589,7 +589,7 @@ export function mountGunners(crew: readonly CrewMember[]): CrewMember[] {
 
 /** One captain (Core p164): the crew's captain if there is one, else the best at Tactics and Leadership together; the rest after, best first. */
 function commandOrder(crew: readonly CrewMember[]): CrewMember[] {
-  const command = (m: CrewMember) => Math.max(-3, skillOf(m, "Tactics", "naval")) + Math.max(-3, skillOf(m, "Leadership"));
+  const command = (m: CrewMember) => Math.max(-3, skillNow(m, "Tactics", "naval")) + Math.max(-3, skillNow(m, "Leadership"));
   const captain = crew.find((m) => rolesOf(m).includes("captain"));
   return [...(captain ? [captain] : []), ...[...crew].filter((m) => m !== captain).sort((a, b) => command(b) - command(a))];
 }
@@ -600,7 +600,7 @@ function boarderHand(m: CrewMember): Hand {
   return g.dm >= me.dm ? g : me;
 }
 
-const canFight = (m: CrewMember) => skillOf(m, "Gun Combat") >= 0 || skillOf(m, "Melee") >= 0;
+const canFight = (m: CrewMember) => skillNow(m, "Gun Combat") >= 0 || skillNow(m, "Melee") >= 0;
 
 /**
  * The player's crew at their duties: the best of a duty's post holders does it (else the best aboard); who sits at

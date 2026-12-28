@@ -27,7 +27,7 @@ import { rng } from "../shared/seeded";
 import type { StarSystem } from "@planethex/gen/system";
 import { probeSpot } from "./planetview";
 import { peoplesAt } from "../shared/peoples";
-import { skillOf, totalDM } from "../shared/skills";
+import { skillNow, totalDM } from "../shared/skills";
 import { hereOf, systemNow } from "../shared/whereabouts";
 import { page } from "./boardview";
 import { cameThrough } from "./fightview";
@@ -203,7 +203,7 @@ function choose(p: Going): void {
   if (!choosing!.going) {
     // The best fighters who can go out there, somebody left aboard.
     const fitted = raiders(g, S.crew, null, p.airless, p.aboard).kits, suited = p.airless ? people.filter((m) => armourOf(fitted.get(m)?.armour)?.sealed) : people;
-    const trained = suited.filter((m) => skillOf(m, "Gun Combat") >= 0 || skillOf(m, "Melee") >= 0);
+    const trained = suited.filter((m) => skillNow(m, "Gun Combat") >= 0 || skillNow(m, "Melee") >= 0);
     choosing!.going = new Set((trained.length ? trained : suited).slice(0, Math.min(PARTY, S.crew.filter((m) => !m.dead && !m.away).length - 1)).map((m) => m.name));
   }
   const draw = () => {

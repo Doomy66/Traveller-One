@@ -7,7 +7,7 @@ import { autoKits, canGo, FOES, objectivesOf, ourPlace, placeBuilt, placeNamed, 
 import { armourOf, weaponOf, type Kit } from "../shared/ground/kit";
 import { PLACES } from "../shared/ground/places";
 import { camerasFor, scanFor } from "../shared/ground/shipscan";
-import { skillOf } from "../shared/skills";
+import { skillNow } from "../shared/skills";
 import type { CrewMember } from "../shared/crew";
 import { S } from "./session";
 import { beginGround } from "./groundview";
@@ -58,7 +58,7 @@ export function groundSetupHtml(): string {
     <p>${actButton({ label: "Start the practice", data: `data-gs-go`, why: !where.place ? "No floor plan to fight on" : !going.length ? "Nobody is going" : null })}</p>`;
 }
 /** The crew to pick from, each with a tick if they are going, their skills, and what they carry. */
-export const goersHtml = (all: readonly CrewMember[], going: readonly CrewMember[], carrying: (m: CrewMember) => string): string => `<ul class="ground-goers">${all.map((m) => { const has = carrying(m); return `<li><label><input type="checkbox" data-gs-who="${esc(m.name)}"${going.includes(m) ? " checked" : ""}> ${esc(m.name)}</label> <span class="m">${esc(m.postName)} · Gun Combat ${lv(skillOf(m, "Gun Combat"))}, Melee ${lv(skillOf(m, "Melee"))}${has ? ` · ${esc(has)}` : ""}</span></li>`; }).join("")}</ul>
+export const goersHtml = (all: readonly CrewMember[], going: readonly CrewMember[], carrying: (m: CrewMember) => string): string => `<ul class="ground-goers">${all.map((m) => { const has = carrying(m); return `<li><label><input type="checkbox" data-gs-who="${esc(m.name)}"${going.includes(m) ? " checked" : ""}> ${esc(m.name)}</label> <span class="m">${esc(m.postName)} · Gun Combat ${lv(skillNow(m, "Gun Combat"))}, Melee ${lv(skillNow(m, "Melee"))}${has ? ` · ${esc(has)}` : ""}</span></li>`; }).join("")}</ul>
       <p class="m">${going.length} going.</p>`;
 const lv = (n: number): string => (n < 0 ? "none" : String(n));
 

@@ -12,7 +12,8 @@ import { charDM, hurtPhys, physDown, type Phys } from "../injury";
 import { mulberry32 } from "../seeded";
 import { ourDice } from "../rolling";
 import { chance, skillOf, untrainedDM, totalDM, type Skilled, type Stat } from "../skills";
-import { ABOARD_DM, armourOf, bulkDM, canCarry, inArmour, MEDIKIT, suitDM, UNARMED, weaponOf, weightOf, type Dice, type Kit, type Weapon } from "./kit";
+import { servedBy } from "../jacks";
+import { ABOARD_DM, ARC_CLAWS, ARC_ROUNDS, armourOf, bulkDM, canCarry, inArmour, MEDIKIT, SPENT_CLAWS, suitDM, UNARMED, weaponOf, weightOf, type Dice, type Kit, type Weapon } from "./kit";
 import { loadName } from "./things";
 import { breedOf, isAnimal, isRobot, paceOf } from "./breeds";
 import { above, inAir, METRES, under, type Field } from "./field";
@@ -34,6 +35,10 @@ export interface Fighter extends Skilled {
   who?: Person;
   /** The skill an implant of theirs serves (skills.ts augmentedSkill). */
   implant?: string;
+  /** The Expert programs in their jack for skills they have, by skill: DM+1 with each (jacks.ts). */
+  helped?: Readonly<Record<string, number>>;
+  /** The weapon they have with nothing in their hands, better than fists: claws, implanted or their own (people.ts builtIn). `arc`: the rounds its arc-field has been used in, and the last of them. */
+  built?: string; arc?: { n: number; round: number };
   /** Unhurt; `hurt` is what wounds have taken off, `stun` what stunning has taken off END. */
   chars: Record<Stat, number>; hurt: Record<Phys, number>; stun: number;
   /** The wounds they came in with, in `hurt` too: first aid here is for the rest. */
@@ -227,7 +232,13 @@ export const unaware = (s: Fight, f: Fighter): boolean => f.team === 1 && !!s.ca
 /** An attack on somebody who has no idea of it goes where their armour doesn't cover (Companion p55, DM-2), unless they are sealed in. */
 const gap = (s: Fight, t: Fighter): boolean => { const a = armourOf(t.kit.armour); return unaware(s, t) && !!a?.protection && !a.sealed; };
 const GAP = (s: Fight, t: Fighter): DMs[number] => ({ label: "where their armour doesn't cover", dm: gap(s, t) ? -2 : 0 });
-export const inHand = (f: Fighter): Weapon => weaponOf(f.kit.arms[f.hand]?.weapon);
+/** What they hit with when there is nothing in their hands: claws, if they have them, or fists. */
+export const bareOf = (f: Fighter): Weapon => weaponOf(f.built);
+export const inHand = (f: Fighter): Weapon => { const c = f.kit.arms[f.hand]; return c ? weaponOf(c.weapon) : bareOf(f); };
+/** What they can use on somebody they have hold of (Core p78): what is in their hand, if one hand is enough for it, or their claws. */
+export const upClose = (f: Fighter): Weapon => { const w = inHand(f); return w.oneHanded ? w : bareOf(f); };
+/** A round with an arc-field alight (kit.ts ARC_CLAWS). */
+const alight = (s: Fight, f: Fighter, w: Weapon): void => { if (w.id === ARC_CLAWS && f.arc?.round !== s.round) f.arc = { n: (f.arc?.n ?? 0) + 1, round: s.round }; };
 
 const best = (f: Fighter, ...ks: Stat[]): Stat => ks.reduce((a, b) => (statDM(f, b) > statDM(f, a) ? b : a));
 /** The characteristics a skill goes with in a fight on foot, whichever is best for them; none for one it never rolls. */
@@ -239,7 +250,7 @@ export const skillDMs = (f: Fighter, skill: string, spec?: string): DMs => {
   // An animal's or a robot's is the whole of its DM (Core p84), but for its senses and its colouring.
   if (b) return [{ label: skill, dm: levelOf(f, skill, skill === "Melee" ? "natural" : spec) }, { label: "keen senses", dm: b.keen && skill === "Recon" ? 1 : 0 }, { label: "camouflage", dm: b.camouflaged && skill === "Stealth" ? 2 : 0 }];
   const k = best(f, ...(statsAfoot(skill, spec) ?? ["DEX"]));
-  return [{ label: spec ? `${skill} (${spec})` : skill, dm: levelOf(f, skill, spec) }, { label: k, dm: statDM(f, k) }, ...(f.implant === skill && skillOf(f, skill, spec) >= 0 ? [{ label: "Skill Augmentation", dm: 1 }] : [])];
+  return [{ label: spec ? `${skill} (${spec})` : skill, dm: levelOf(f, skill, spec) }, { label: k, dm: statDM(f, k) }, ...(f.implant === skill && skillOf(f, skill, spec) >= 0 ? [{ label: "Skill Augmentation", dm: 1 }] : []), ...(f.helped && servedBy(f.helped, skill, spec) ? [{ label: `Expert/${servedBy(f.helped, skill, spec)}`, dm: 1 }] : [])];
 };
 /** Their skill with a weapon. */
 export const weaponDMs = (f: Fighter, w: Weapon): DMs => skillDMs(f, w.skill, w.spec || undefined);
@@ -610,12 +621,12 @@ function blast(g: Ground, at: number, w: Weapon, effect: number, by: Fighter, pl
   }
 }
 
-/** A blow struck: with what's in hand, or a long gun swung as a club (Core p76). `free`: at somebody moving away, DM+2. */
-export const blowWith = (f: Fighter): Weapon => { const w = inHand(f); return f.bears && !w.oneHanded ? UNARMED : w.range === 0 && !w.thrown ? w : w.oneHanded ? UNARMED : { ...weaponOf("club"), name: `${w.name} as a club` }; };
+/** A blow struck: with what's in hand, or a long gun swung as a club (Core p76), or claws, which are quicker than either gun. `free`: at somebody moving away, DM+2. */
+export const blowWith = (f: Fighter): Weapon => { const w = inHand(f); return f.bears && !w.oneHanded ? bareOf(f) : w.range === 0 && !w.thrown ? w : w.oneHanded || f.built ? bareOf(f) : { ...weaponOf("club"), name: `${w.name} as a club` }; };
 function blow(g: Ground, f: Fighter, t: Fighter, free = false): void {
   const w = blowWith(f), guard = react(g, t, f, w, "blow");
   // Striking out, they are no longer hiding, and have lost their aim.
-  delete f.hidden; delete f.aim;
+  delete f.hidden; delete f.aim; alight(g.s, f, w);
   if (!steady(g, f, w)) return;
   const r = check(g.s, f.name, `${w.name} at ${t.name}`, [...blowDMs(g, f, w, t), { label: "moving away", dm: free ? 2 : 0 }, ...guard, ...spare(g, f)]);
   if (++f.blows > physNow(f).END) f.fatigued = true;
@@ -851,11 +862,11 @@ function carryOut(g: Ground, o: Order): string | null {
       if (won === 0) { say(g, `${f.name} and ${t.name} struggle, neither getting the better of it.`, [f, t], roll); break; }
       // The winner chooses; the other side's choice is the plainest one, to hurt.
       const [w, l, then] = won > 0 ? [f, t, o.then] : [t, f, "hurt" as Hold];
-      const text = `${w.name} gets the better of ${l.name}`, hand = l.kit.arms[l.hand], small1 = inHand(w), held = w.kit.arms[w.hand], eff = Math.abs(won);
+      const text = `${w.name} gets the better of ${l.name}`, hand = l.kit.arms[l.hand], small1 = upClose(w), held = w.kit.arms[w.hand], eff = Math.abs(won);
       if (then === "prone") { l.stance = "prone"; say(g, `${text} and puts them on the floor.`, [w, l], roll); }
       else if (then === "disarm" && hand && !l.breed) { l.kit.arms.splice(l.hand, 1); l.hand = -1; if (eff >= 6) w.kit.arms.push({ ...hand, of: hand.of ?? l.team }); else if ((hand.of ?? l.team) === 1) (s.dropped ??= []).push(hand.weapon); say(g, `${text} and ${eff >= 6 ? "takes" : "knocks away"} their ${weaponOf(hand.weapon).name.toLowerCase()}.`, [w, l], roll); }
       else if (then === "throw") { letGo(g, w); l.stance = "prone"; hurtBy(g, l, Math.max(0, die(s) - dulled(s, l)), `${text} and throws them`, [w, l], roll); }
-      else if (then === "weapon" && small1.oneHanded && small1 !== UNARMED && small1.damage && !(small1.magazine && !held?.shots)) { if (small1.magazine) held!.shots--; wound(g, l, { damage: small1.damage, plus: small1.range ? 0 : statDM(w, "STR"), effect: 0, ap: small1.traits.ap, laser: small1.laser, stun: small1.traits.stun, ...(small1.range ? { fx: shotFx(w, l.at, small1, "single", true) } : {}) }, w.name, roll, [w, l]); if (small1.range) heard(g, w); }
+      else if (then === "weapon" && small1.oneHanded && small1 !== UNARMED && small1.damage && !(small1.magazine && !held?.shots)) { if (small1.magazine) held!.shots--; alight(s, w, small1); wound(g, l, { damage: small1.damage, plus: small1.range ? 0 : statDM(w, "STR"), effect: 0, ap: small1.traits.ap, laser: small1.laser, stun: small1.traits.stun, ...(small1.range ? { fx: shotFx(w, l.at, small1, "single", true) } : {}) }, w.name, roll, [w, l]); if (small1.range) heard(g, w); }
       else if (then === "escape") { letGo(g, w); w.small = Math.max(w.small, w === f ? 1 : 0); w.stride += w === f ? 0 : 0; say(g, `${w.name} breaks free of ${l.name}.`, [w, l], roll); }
       else if (then === "hold") say(g, `${text} and holds on.`, [w, l], roll);
       else hurtBy(g, l, Math.max(0, 2 + eff - dulled(s, l)), text, [w, l], roll);
@@ -1060,6 +1071,7 @@ function next(g: Ground): void {
       // Not armed yet, but with a voice.
       if (f.busy && f.busy > 1 && s.calm && f.team === 1) { f.busy--; f.big = true; f.small = 0; s.now = id; continue; }
       if (f.busy) { delete f.ghost; if (!--f.busy) { delete f.busy; f.hand = f.kit.arms.length ? 0 : -1; say(g, `${f.name} is armed.`, [f]); } continue; }
+      if (f.arc && f.arc.n >= ARC_ROUNDS && f.built === ARC_CLAWS) { f.built = SPENT_CLAWS; say(g, `${f.name}'s claws have used up their arc-field.`, [f]); }
       f.tired = 0; reacted(s, f); f.moved = 0; f.stride = 0; delete f.waited;
       if (f.forgo) { delete f.forgo; delete f.ghost; f.tired = 0; say(g, `${f.name} is still down behind cover.`, [f]); continue; }
       f.big = true; f.small = 1; s.now = id;

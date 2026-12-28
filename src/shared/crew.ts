@@ -104,6 +104,8 @@ export interface CrewMember {
   medals?: Medal[];
   /** What they go out with on foot, once the player has chosen it; without it, what suits them (ground/locker.ts). */
   outfit?: Outfit;
+  /** The Expert programs they own that the player set running in their jack, by skill (jacks.ts); without it, the first that fit. */
+  programs?: string[];
   /** What has been taken from Char-Gen files read for them, by going, so that each purchase and sale there is taken once (chargen-back.ts). */
   charGen?: DealtThere[];
 }
@@ -495,7 +497,7 @@ function keptFrom(m: CrewMember, f0: CrewMember): CrewMember {
     ...(m.posts ? { posts: m.posts } : {}), ...(m.seat ? { seat: m.seat } : {}), ...(m.away ? { away: m.away } : {}),
     ...(m.refusing ? { refusing: m.refusing } : {}), ...(m.dead ? { dead: m.dead } : {}),
     ...(m.joined ? { joined: m.joined } : {}), ...(m.contract ? { contract: m.contract } : {}), ...(m.putBy ? { putBy: m.putBy } : {}), ...(m.termsAboard ? { termsAboard: m.termsAboard } : {}),
-    ...(m.medals?.length ? { medals: m.medals } : {}), ...(m.outfit ? { outfit: m.outfit } : {}),
+    ...(m.medals?.length ? { medals: m.medals } : {}), ...(m.outfit ? { outfit: m.outfit } : {}), ...(m.programs ? { programs: m.programs } : {}),
     ...(m.charGen ? { charGen: m.charGen } : {}),
     benefits: m.benefits, lookKey: m.lookKey ?? `${m.name}|${m.upp}|${m.age}`,
     ...(m.post ? {} : { level: m.level, salary: m.salary }),

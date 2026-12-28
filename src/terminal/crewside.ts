@@ -10,7 +10,8 @@ import { bestStat, shareCount, shipEquity, statScore, postStat, standardRoles, r
 import { S } from "./session";
 import { memberKey, sharesLeft, SHARE_CR, holdingOf, ownCash, worth } from "../shared/funds";
 import { readSettings } from "../shared/settings";
-import { augmentedSkill, bookStats, canAct, outCold, type Stat } from "../shared/skills";
+import { headOf, partsOf, runningIn, servedBy } from "../shared/jacks";
+import { augmentedSkill, bookStats, canAct, outCold, skillOf, type Stat } from "../shared/skills";
 import { show, showMessage } from "./shell";
 import { portraitOf } from "./portrait";
 import { saveCharacter, editInCharGen } from "./chargen";
@@ -73,14 +74,17 @@ function holdingText(g: GameState, m: CrewMember): string {
 export function skillTip(m: CrewMember, c: SkillChip, postId: string, boost?: Partial<Record<string, number>>, stats?: readonly Stat[]): string {
   const own = stats && bestStat(m, stats), ss = own ? { stat: own } : skillStatOf(m, c.name, c.spec, c.post, postId), st = ss?.stat;
   if (!st) return /^Jack/.test(c.name) ? "Never rolled on its own: it softens the penalty for untrained checks" : "No usual characteristic: the check decides";
-  const imp = c.level >= 0 && augmentedSkill(m as CrewMember) === c.name ? 1 : 0, score = statScore(m, st), d = m.dm[st] ?? 0, sum = c.level + d + imp;
-  return `${st}${score !== null ? ` ${score}` : ""}${boost?.[st] ? ` +${boost[st]}` : ""}, DM ${signed(d)}: ${c.text.replace(/ -?\d+$/, "")}${imp ? ", Skill Augmentation +1" : ""} ${signed(sum)} in all${ss && "fallback" in ss ? " (the role's characteristic: the book gives the skill none)" : ""}`;
+  const imp = c.level >= 0 && augmentedSkill(m as CrewMember) === c.name ? 1 : 0, ex = servedBy(runningIn(m), c.name, c.spec), score = statScore(m, st), d = m.dm[st] ?? 0, sum = c.level + d + imp + (ex ? 1 : 0);
+  return `${st}${score !== null ? ` ${score}` : ""}${boost?.[st] ? ` +${boost[st]}` : ""}, DM ${signed(d)}: ${c.text.replace(/ -?\d+$/, "")}${imp ? ", Skill Augmentation +1" : ""}${ex ? `, Expert/${ex} +1` : ""} ${signed(sum)} in all${ss && "fallback" in ss ? " (the role's characteristic: the book gives the skill none)" : ""}`;
 }
+/** The skills the programs in their jack lend them (jacks.ts), as chips after their own. */
+export const lentHtml = (m: CrewMember): string => Object.entries(runningIn(m)).filter(([k]) => { const x = partsOf(k); return skillOf(m, x.name, x.spec) < 0; })
+  .map(([k, l]) => `<span class="chip" title="Not theirs: an Expert program running in their ${esc(headOf(m).jack!.name)}">${esc(k)} ${l - 1} <span class="dm">Expert/${l}</span></span>`).join("");
 /** Skills as chips, the post's own first and marked, with the characteristic DM that goes with them. */
 export function skillsHtml(m: CrewMember, postId: string): string {
   const stat = postStat(m, postId);
   return `<p class="chips">${skillChips(m, postId).map((c) =>
-    `<span class="chip${c.post ? " post" : ""}" title="${esc(skillTip(m, c, postId))}">${esc(c.text)}${c.post && stat ? ` <span class="dm">${stat}</span>` : ""}</span>`).join("")}</p>`;
+    `<span class="chip${c.post ? " post" : ""}" title="${esc(skillTip(m, c, postId))}">${esc(c.text)}${c.post && stat ? ` <span class="dm">${stat}</span>` : ""}</span>`).join("")}${lentHtml(m)}</p>`;
 }
 
 /** A crew member's record; the skills highlighted are those of the role they were picked in (else their main one). */

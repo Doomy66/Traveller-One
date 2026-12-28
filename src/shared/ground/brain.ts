@@ -6,7 +6,7 @@
  * has lost their nerve gets out of sight, runs or gives up.
  */
 import { chance, skillOf, totalDM } from "../skills";
-import { cantBear, twoHanded, strideOf, able, act, barred, blowDMs, breathless, blowWith, byFetch, comeDown, fighter, inBlast, inHand, lockedWith, ownCaught, roundsFor, shotDMs, statDM, steadyOdds, unaware, type Aim, type Fighter, type Ground, type Mode, type Order, type Plan, type Team } from "./fight";
+import { bareOf, cantBear, twoHanded, strideOf, able, act, barred, blowDMs, breathless, blowWith, byFetch, comeDown, fighter, inBlast, inHand, lockedWith, ownCaught, roundsFor, shotDMs, statDM, steadyOdds, unaware, upClose, type Aim, type Fighter, type Ground, type Mode, type Order, type Plan, type Team } from "./fight";
 import { hushed, play, reached } from "./quiet";
 import { isAnimal } from "./breeds";
 import { armourOf, MEDIKIT, weaponOf, type Weapon } from "./kit";
@@ -221,13 +221,14 @@ export function think(g: Ground): Order {
     const to = foes.length ? hideaway(g, f, 30) : null, o = to !== null && to !== f.at ? toward(g, f, to) : null;
     return o ?? (foes.length && f.stance !== "prone" && f.small ? { do: "stance", stance: "prone" } : { do: "done" });
   }
-  if (f.grip) return f.big ? { do: "grapple", at: f.grip, then: s.calm && f.team === 1 ? "escape" : s.calm && s.calm.unaware?.length ? "hurt" : w.oneHanded && w.damage && through(w, fighter(g, f.grip)!) > 4 ? "weapon" : "hurt" } : { do: "done" };
+  if (f.grip) return f.big ? { do: "grapple", at: f.grip, then: s.calm && f.team === 1 ? "escape" : s.calm && s.calm.unaware?.length ? "hurt" : upClose(f).damage && through(upClose(f), fighter(g, f.grip)!) > 4 ? "weapon" : "hurt" } : { do: "done" };
   if (locked.length) {
     if (!f.big) return { do: "done" };
     const t = locked.slice().sort((a, b) => through(w, b) - through(w, a))[0]!;
     // The best thing for it that they carry: a pistol fired, or a blow with a blade.
-    const each = f.kit.arms.map((c, i) => { const x = weaponOf(c.weapon); return { i, v: x.range ? (x.oneHanded && hasShots(f, i) ? worth(g, { ...f, hand: i }, t, x) : 0) : strikes(g, f, x) * through(x, t, statDM(f, "STR")) }; }).sort((a, b) => b.v - a.v)[0];
-    if (each && each.i !== f.hand && f.small > 0 && each.v > strikes(g, f, blowWith(f)) * through(blowWith(f), t, statDM(f, "STR")) + 0.5) return { do: "ready", arm: each.i };
+    const each = f.kit.arms.map((c, i) => { const x = weaponOf(c.weapon); return { i, v: x.range ? (x.oneHanded && hasShots(f, i) ? worth(g, { ...f, hand: i }, t, x) : 0) : strikes(g, f, x) * through(x, t, statDM(f, "STR")) }; })
+      .concat(f.built ? [{ i: -1, v: strikes(g, f, bareOf(f)) * through(bareOf(f), t, statDM(f, "STR")) }] : []).sort((a, b) => b.v - a.v)[0];
+    if (each && each.i !== f.hand && (f.small > 0 || each.i < 0) && each.v > strikes(g, f, blowWith(f)) * through(blowWith(f), t, statDM(f, "STR")) + 0.5) return { do: "ready", arm: each.i };
     // Nothing they have gets through the armour: a hold does (Core p78).
     if (!each || each.v < 0.5) return { do: "grapple", at: t.id, then: "hurt" };
     return w.range && w.oneHanded && hasShots(f, f.hand) ? { do: "shoot", at: t.id } : { do: "strike", at: t.id };

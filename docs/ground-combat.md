@@ -185,6 +185,15 @@ Core Rulebook 2022 unless said.
 57. **Gravity in a carry** (the user's, 27 December 2026). Whoever is being carried, with their armour and kit, weighs what the gravity makes of them: a third as much on Mars, a third more at 1.35 G. What people wear and carry themselves is counted as the book has it, whatever the world.
 58. **Waiting outside** (the user's, 27 December 2026). While nobody knows of us, anyone by the way in can go back out and wait there, but not the last of us. They are in no fight, see nothing and carry nothing. They can come back in until the alarm goes; after that they stay out. **Everybody back** walks everyone to the way in.
 59. **When the attack comes**, holding a place, is within 1D days of our taking post, and in time for the job to be done by its due date if we got there by then (the user's, 27 December 2026: arriving with a day left, six in ten defences were won too late to be paid).
+60. **Weapons that are part of somebody** (the user's, 28 December 2026). Razor claws, a cyber-claw, an implanted dagger or stunstick (Central Supply Catalogue pp54-57), an Aslan's
+    dewclaw and a Vargr's bite (Core) are what they hit with in place of fists, by the best of them for that person. Implants are nobody's kit but theirs: the ship can't buy one,
+    and none goes in the locker or is shared out. They take no action to use, whatever gun is in hand, and can't be knocked away. The book doesn't say whether claws go through a glove, so
+    implants work in any armour; a dewclaw or a bite is no use in a sealed suit. Advanced razor claws have the book's ten rounds of arc-field a day, counted afresh for each fight, and then are basic ones.
+    Implanted pistols aren't in: they would want loading.
+61. **Expert programs in a jack** (the user's, 28 December 2026; jacks.ts). A wafer jack runs its owner's Expert programs for checks made with INT or EDU; a neural jack, or a wafer jack and a neural
+    link, for physical skills too, at Expert/1 only (Central Supply Catalogue pp60, 70). Without the skill they have it at the program's level less one; with it, DM+1. Core lets anybody use one, and the
+    Catalogue wants an Intellect program as well for somebody without the skill: Core's way is taken. It runs Bandwidth 2 at once, 3 at TL15. Which run is chosen on the Kit page and can't be changed in a
+    fight. What a program lends counts for what they can do, in a fight or a check, and never for the posts they can hold, their pay or their training. It doesn't add to the ship's own Expert software: the better counts.
 
 An armoury holds a cutlass, a club, a snub pistol, a laser pistol (a stunner below its Tech Level), and cloth armour (a jack
 below that). Each marine aboard can have a gauss rifle too, or an accelerator rifle below TL12 (High Guard p58). A ton of it serves 25 of the

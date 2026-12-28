@@ -3,8 +3,9 @@
  * Dmg 3D-3, Mag 15 (Cr10)"), into numbers a fight can use. The Core Rulebook's kit, and the Central Supply Catalogue's advanced blades (docs/ground-combat.md).
  */
 import { ITEMS, type Item } from "@chargen/rules/equipment";
+import { SPECIES } from "@chargen/rules/species";
 import { charDM } from "../injury";
-import { skillOf, type Skilled } from "../skills";
+import { skillNow, type Skilled } from "../skills";
 import { readSettings } from "../settings";
 import { BREEDS } from "./breeds";
 
@@ -110,7 +111,21 @@ export const biteId = (breed: string): string => `bite:${breed}`;
 export const hideId = (breed: string): string => `hide:${breed}`;
 const BITES: ReadonlyMap<string, Weapon> = new Map(Object.values(BREEDS).flatMap((b): [string, Weapon][] => (b.bite ? [[biteId(b.id), { ...UNARMED, id: biteId(b.id), name: b.bite.name, spec: "natural", damage: { n: b.bite.dice, plus: 0 } }]] : [])));
 const HIDES: ReadonlyMap<string, Armour> = new Map(Object.values(BREEDS).map((b): [string, Armour] => [hideId(b.id), { id: hideId(b.id), name: b.temper ? "its hide" : "its casing", tl: 0, cost: 0, kg: 0, protection: b.armour, rad: 0, sealed: true, cramped: 0, powered: false }]));
-export const weaponOf = (id: string | undefined): Weapon => WEAPONS.get(id ?? "") ?? BITES.get(id ?? "") ?? UNARMED;
+/** What a people are born with (Core pp45, 50), by its species in Char-Gen: an Aslan's dewclaw, a Vargr's bite. */
+export const naturalId = (species: string): string => `natural:${species}`;
+/** The claws whose arc-field runs down after so many rounds of a day, and what they are then (Central Supply Catalogue p56). */
+export const ARC_CLAWS = "razor-claws-advanced", SPENT_CLAWS = "razor-claws-basic", ARC_ROUNDS = 10;
+/**
+ * Weapons that are part of somebody (the user's, 28 December 2026): implanted (Central Supply Catalogue pp54-57), and what
+ * they were born with. Never kit: not on sale to the ship, in her locker or shared out, and nobody can knock one away.
+ * The implants that are guns aren't here: they want loading.
+ */
+export const BUILT_IN: ReadonlyMap<string, Weapon> = new Map([
+  ...ITEMS.filter((i) => i.category === "augment" && i.skill).flatMap((i): Weapon[] => { const w = readWeapon(i); return w ? [i.id === ARC_CLAWS ? { ...w, traits: { ...w.traits, parriedBy: 14 } } : w] : []; }),
+  ...(["dagger", "stunstick"] as const).map((of): Weapon => { const i = ITEMS.find((x) => x.id === `weapon-implant-${of}`)!; return { ...WEAPONS.get(of)!, id: i.id, name: i.name, tl: i.tl, kg: 0 }; }),
+  ...SPECIES.flatMap((s): Weapon[] => (s.natural ? [{ ...UNARMED, id: naturalId(s.id), name: s.natural.name, spec: "natural", damage: readDice(s.natural.damage) }] : [])),
+].map((w) => [w.id, w]));
+export const weaponOf = (id: string | undefined): Weapon => WEAPONS.get(id ?? "") ?? BUILT_IN.get(id ?? "") ?? BITES.get(id ?? "") ?? UNARMED;
 export const armourOf = (id: string | undefined): Armour | undefined => ARMOURS.get(id ?? "") ?? HIDES.get(id ?? "");
 
 /** First aid's DM with a medikit (Core p114), by its id, or undefined for anything else. */
@@ -127,7 +142,7 @@ export function inArmour<P extends { STR: number; DEX: number }>(p: P, armour: s
 /** Cloth armour's Protection at TL10 (Core p99): what most people worth shooting at have on. */
 export const CLOTH = 8;
 /** The DM to everything somebody does in armour they haven't the Vacc Suit skill for (Core p100): what they are short by, or -3 with none at all. */
-export const suitDM = (m: Skilled, armour: string | undefined): number => { const needs = armourOf(armour)?.needs, has = skillOf(m, "Vacc Suit"); return needs === undefined ? 0 : has < 0 ? -3 : Math.min(0, has - needs); };
+export const suitDM = (m: Skilled, armour: string | undefined): number => { const needs = armourOf(armour)?.needs, has = skillNow(m, "Vacc Suit"); return needs === undefined ? 0 : has < 0 ? -3 : Math.min(0, has - needs); };
 /** The DM for using a Bulky or Very Bulky weapon at a STR (Core p79). */
 export const bulkDM = (w: Weapon, STR: number): number => (w.traits.bulky && STR < 9 ? Math.min(0, charDM(STR) - 1) : w.traits.veryBulky && STR < 12 ? Math.min(0, charDM(STR) - 2) : 0);
 
@@ -140,7 +155,7 @@ export function weightOf(k: Kit): number {
 /** What somebody can carry without penalty, in kg (Core p98): STR and END, and their levels in Athletics (strength or endurance). Over it is DM-2 to all they do with their bodies. Twice as much, or no limit, by the player's setting (the user's, 26 December 2026). */
 export const canCarry = (chars: { STR: number; END: number }, m: Skilled): number => CARRYING[readSettings().carrying] * bookCarry(chars, m);
 const CARRYING = { book: 1, double: 2, ignore: Infinity } as const;
-const bookCarry = (chars: { STR: number; END: number }, m: Skilled): number => Math.max(1, chars.STR + chars.END + Math.max(0, skillOf(m, "Athletics", "strength"), skillOf(m, "Athletics", "endurance")));
+const bookCarry = (chars: { STR: number; END: number }, m: Skilled): number => Math.max(1, chars.STR + chars.END + Math.max(0, skillNow(m, "Athletics", "strength"), skillNow(m, "Athletics", "endurance")));
 
 /**
  * What a ship's armoury holds (High Guard p58; the user's, 25 December 2026): a basic weapon for every melee and gun

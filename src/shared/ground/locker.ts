@@ -19,7 +19,7 @@ import { exiledFrom } from "../ports";
 import { fitOf } from "../refit";
 import { readShipChoice, SHIP } from "../ship";
 import { logged } from "../shiplog";
-import { chance, skillOf } from "../skills";
+import { chance, skillNow } from "../skills";
 import { worldTL } from "../software";
 import { cr } from "../text";
 import { dealing } from "../trade/contraband";
@@ -27,7 +27,7 @@ import { canTrade } from "../trade/market";
 import type { Universe, World } from "../universe";
 import { ABOARD_DM, armoury, ARMOURS, bulkDM, ARMOURY_CREW_A_TON, ARMOURY_MARINES_A_TON, armouryStock, armourOf, canCarry, CLOTH, COMBAT_DRUGS, GRAV_BELT, inArmour, loaded, MEDIKIT, weaponOf, WEAPONS, weightOf, type Kit, type Weapon } from "./kit";
 import { termsAt } from "./permits";
-import { hits, pickWorth, sectionOf, skillWith, wears } from "./people";
+import { builtIn, hits, pickWorth, sectionOf, skillWith, wears } from "./people";
 import { added, counted, GUNS, LASER_SIGHT, lockerItem, magOf, NEVER, owned, recordOf, SUPPRESSOR, suppressible, thingCalled, THINGS, type Kind } from "./things";
 
 // ---- What a ship starts with ----
@@ -62,7 +62,7 @@ export function startingLocker(crew: number, passengers: number, tl: number, bud
 /** Her locker stocked, once in a game: added to whatever has been bought for it already. */
 export function stocked(g: GameState, crew: readonly CrewMember[], told: boolean): GameState {
   const living = crew.filter((m) => !m.dead), n = Math.max(living.length, SHIP.crew.reduce((t, c) => t + c.count, 0)), berths = Math.max(0, SHIP.staterooms - Math.ceil(n / (SHIP.doubleOccupancy ? 2 : 1)));
-  const energy = living.filter((m) => skillWith(m, "laser-pistol-tl9") > skillWith(m, "autopistol")).length, unskilled = living.filter((m) => skillOf(m, "Gun Combat") < 0).length, budget = Math.round(SHIP.cost * 1000);
+  const energy = living.filter((m) => skillWith(m, "laser-pistol-tl9") > skillWith(m, "autopistol")).length, unskilled = living.filter((m) => skillNow(m, "Gun Combat") < 0).length, budget = Math.round(SHIP.cost * 1000);
   return { ...g, ship: { ...g.ship, locker: added(g.ship.locker, startingLocker(n, berths, SHIP.tl, budget, energy, unskilled)), repaired: [...(g.ship.repaired ?? []), STOCKED],
     ...(told ? { log: logged(g, `The ship's locker has been stocked: what her licence calls for, and ${cr(budget)} of kit for the crew (Admin, Kit).`) } : {}) } };
 }
@@ -119,7 +119,8 @@ function best(m: CrewMember, mine: readonly string[], has: (id: string) => boole
   };
   // A better blade isn't drawn before the gun for what it is made of, only for how well they use it; and in the open, anybody who can shoot has the gun in hand.
   const first = (id: string) => (weaponOf(id).range ? worth(id) + (!aboard && skillWith(m, id) >= 0 ? 100 : 0) : Math.min(worth(id), skillWith(m, id) * 3.5 + hits("broadsword")));
-  const of = (...k: Kind[]) => [...THINGS.values()].filter((t) => k.includes(t.kind)).map((t) => t.id), suits = of("armour").filter((id) => wears(m, id)), armour = (airless ? pick(suits.filter((id) => armourOf(id)!.sealed), (id) => armourOf(id)!.protection) : undefined) ?? pick(suits, (id) => armourOf(id)!.protection), blade = pick(of("blades").filter((id) => skillWith(m, id) >= 0), worth);
+  const of = (...k: Kind[]) => [...THINGS.values()].filter((t) => k.includes(t.kind)).map((t) => t.id), suits = of("armour").filter((id) => wears(m, id)), armour = (airless ? pick(suits.filter((id) => armourOf(id)!.sealed), (id) => armourOf(id)!.protection) : undefined) ?? pick(suits, (id) => armourOf(id)!.protection), claws = builtIn(m, armour), blade = pick(of("blades").filter((id) => skillWith(m, id) >= 0 && (!claws || worth(id) > worth(claws))), worth);
+  // Nobody takes a blade that is no better than their own claws.
   // Blades and clubs only for those trained with them (the user's, 27 December 2026); somebody trained with no gun has a stunner, or none: nothing that could kill a friend. Those who can shoot leave the stunners to them.
   const gun = pick(of(...GUNS).filter((id) => skillWith(m, id) >= 0 && !weaponOf(id).traits.stun), shot, 0.0001) ?? pick(of("small").filter((id) => weaponOf(id).traits.stun), shot, 0.0001);
   const both = [gun, blade].filter((x): x is string => !!x).sort((a, b) => first(b) - first(a) || (weaponOf(b).range ? 1 : -1));
@@ -167,9 +168,9 @@ export function issue(locker: Readonly<Record<string, number>> | undefined, crew
   // Somebody away with a prize takes what the rest have left.
   const loose = { ...free }, value = new Map(living.map((m) => [m, pickWorth(m) + (party.includes(m) ? 1000 : 0) - (m.away ? 5000 : 0)]));
   // A medikit put by for everybody with Medic 1 or better, the best medics first (the user's, 27 December 2026); with nobody that good, for the best there is. First of all, so that they are armed to carry it.
-  const medics = party.filter((m) => !m.dead && !m.outfit).sort((a, b) => skillOf(b, "Medic") - skillOf(a, "Medic")), some = party.some((m) => of.get(m)?.kit.medikit), packs = new Map<CrewMember, string>();
+  const medics = party.filter((m) => !m.dead && !m.outfit).sort((a, b) => skillNow(b, "Medic") - skillNow(a, "Medic")), some = party.some((m) => of.get(m)?.kit.medikit), packs = new Map<CrewMember, string>();
   for (const [i, medic] of medics.entries()) {
-    if (skillOf(medic, "Medic") < 1 && (some || i)) break;
+    if (skillNow(medic, "Medic") < 1 && (some || i)) break;
     const mine = owned(medic), pack = Object.keys(MEDIKIT).filter((id) => mine.includes(id) || (free[id] ?? 0) > 0).sort((a, b) => MEDIKIT[b]! - MEDIKIT[a]!)[0];
     if (!pack) continue;
     packs.set(medic, pack);
@@ -182,7 +183,7 @@ export function issue(locker: Readonly<Record<string, number>> | undefined, crew
     give(m, best(m, mine, (id) => mine.includes(id) || !!basic.get(m)?.includes(id) || (free[id] ?? 0) > 0, { ...(pack ? { medikit: pack } : {}), grenades: (stock[STUN] ?? 0) > 0 && basic.has(m) ? { [STUN]: 1 } : {} }, airless && party.includes(m), aboard), true);
   }
   // Grav belts to those left to be fitted out who can fly one and carry it, by section and the best at it first, their own or the locker's.
-  for (const m of party.filter((x) => of.get(x)?.auto && skillOf(x, "Flyer", "grav") >= 0).sort((a, b) => sectionOf(a) - sectionOf(b) || skillOf(b, "Flyer", "grav") - skillOf(a, "Flyer", "grav"))) {
+  for (const m of party.filter((x) => of.get(x)?.auto && skillNow(x, "Flyer", "grav") >= 0).sort((a, b) => sectionOf(a) - sectionOf(b) || skillNow(b, "Flyer", "grav") - skillNow(a, "Flyer", "grav"))) {
     const x = of.get(m)!, own = owned(m).includes(GRAV_BELT);
     if ((!own && !(free[GRAV_BELT] ?? 0)) || weightOf({ ...x.kit, belt: true }) > canCarry(inArmour(physOf(m), x.kit.armour), m)) continue;
     x.kit.belt = true; x.from[GRAV_BELT] = own ? "own" : "locker";
