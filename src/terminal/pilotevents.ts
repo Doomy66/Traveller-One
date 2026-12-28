@@ -1,26 +1,26 @@
 /**
  * What waits on the captain at Piloting: encounters, courts, searches, and being stranded.
  */
-import { ruinKnown, ruinsShown } from "../shared/ruins";
 import { isBerthed } from "../shared/travel";
 import { cameOf } from "../shared/shiplog";
-import { cap, esc, possessive, cr, plural, signed } from "../shared/text";
+import { cap, esc, possessive, cr, plural } from "../shared/text";
 import type { GameState } from "../shared/game";
 import { areaRel } from "../shared/missions";
 import { scoutWorkHere, workBlock, startWork } from "../shared/scoutjobs";
 import { siteById, siteLanding, sitesHere, type SiteJob } from "../shared/sitejobs";
 import { siteStop } from "../shared/ground/siteraid";
-import { searchSite, searchStop, TARGET_NAME } from "../shared/landing";
-import { atSensors } from "../shared/scan";
+import { searchDMs, searchSite, searchStop, searchText, TARGET_NAME } from "../shared/landing";
 import { bodyByKey } from "../shared/bodies";
+import { totalDM } from "../shared/skills";
+import { triesAttack } from "../shared/law";
 import { findLanding, planSite } from "./raidview";
 import { running, areaCentre, inSearchArea, sweepBlock, uncovered, startSweep, takeBeaten, lootBeaten } from "../shared/missionplay";
 import { S } from "./session";
 import { V } from "./view";
 import { show, showMessage, switchTo, current, did, written } from "./shell";
-import { hereOf, ourState } from "../shared/whereabouts";
+import { heightOver, hereOf } from "../shared/whereabouts";
 import { sosHud, strandedWhy, sosTerms, plantHoursLeft, sendForTow, sendSos, towTerms } from "../shared/sos";
-import { restartTrip } from "../shared/course";
+import { restartTrip, wildRiskOn } from "../shared/course";
 import { sentenceText, serve, quash } from "../shared/trade/contraband";
 import { courtAuth } from "../shared/favours";
 import { favoursIn } from "../shared/honours";
@@ -96,10 +96,10 @@ export function eventsHtml(c: Chart, q: Courses): string {
   // Caught with contraband (contraband.ts): the court's sentence, a choice where it gives one.
   const ct = g.ship.court;
   const courtHtml = ct ? `<div class="event court"><p class="world"><b>Before ${possessive(esc(ct.where))} court</b></p>
-    <p>${ct.id.endsWith("|piracy") ? `${esc(ct.how)}, for ${esc(ct.what)}. ${esc(cap(ct.crime ?? "piracy"))}: ${esc(ct.roll)}.` : `${esc(ct.how)} and found ${esc(ct.what)}, now seized. Smuggling: ${esc(ct.roll)}.`}</p>
+    <p>${triesAttack(ct) ? `${esc(ct.how)}, for ${esc(ct.what)}. ${esc(cap(ct.crime ?? "piracy"))}: ${esc(ct.roll)}.` : `${esc(ct.how)} and found ${esc(ct.what)}, now seized. Smuggling: ${esc(ct.roll)}.`}</p>
     <p>${ct.options.length > 1 ? "The court lets us choose:" : "The sentence:"}</p>
     ${ct.options.map((s, i) => `<button type="button" class="${s.k === "fine" || s.k === "dismissed" || s.k === "exile" || s.k === "prison" ? "act" : "small danger"}" data-icon="⚖️" data-serve="${i}" ${trip ? "disabled title=\"Heard once the ship has stopped\"" : ""}>${esc(sentenceText(s, ct.where))}</button>`).join(" ")}
-    ${ct.id.endsWith("|piracy") && ct.options.every((s) => s.k !== "dismissed") ? `<p class="note">Whichever it is, serving it settles this crime: it comes off the record, with the Warning over it${ct.options.some((s) => s.k === "exile") ? ". Exile is for good" : ""}.</p>` : ""}
+    ${triesAttack(ct) && ct.options.every((s) => s.k !== "dismissed") ? `<p class="note">Whichever it is, serving it settles this crime: it comes off the record, with the Warning over it${ct.options.some((s) => s.k === "exile") ? ". Exile is for good" : ""}.</p>` : ""}
     ${ct.options.some((s) => s.k === "fine" && s.cr > g.ship.credits) ? `<p class="note">A fine the account can't cover leaves it overdrawn.</p>` : ""}${quashHtml(g, u, !!trip)}</div>` : "";
   // A search and rescue's area here (missionplay.ts): go there, and search it as Lie in wait is offered at Sensors.
   const searchHtml = running(g).filter((p) => p.mission.rescue?.at === g.at && !p.mission.rescue.found).map((p) => {
@@ -122,22 +122,19 @@ export function eventsHtml(c: Chart, q: Courses): string {
       <div class="acts"><button type="button" class="act" data-scoutwork="${esc(p.id)}" ${why ? `disabled title="${esc(why)}"` : ""}>${beacon ? "Service the beacon · 1D hours" : `Keep watch · ${m.watch} days`}</button></div>
       <p class="note">${beacon ? "Average (8+) Electronics or Mechanic, EDU, by the best aboard; a failure costs the hours, and it can be tried again." : `Report the watch at a ${p.station ?? "scout"} base afterwards.`}</p>`;
   }).join("");
-  // Jobs done on foot here (sitejobs.ts): how to get there, and going in.
-  // Ruins that a scan from before there were any to find would have shown are found by it now.
-  const shown = ruinsShown(g, here, bodies);
-  if (shown) queueMicrotask(() => { const now = S.game; if (now && now.at === g.at && !ruinKnown(now, g.at)) writeGame({ ...now, ship: { ...now.ship, ruins: [...(now.ship.ruins ?? []), shown] } }); });
   // A safe place to set down near it, looked for first (landing.ts searchSite).
   const siteSearch = (id: string, s: SiteJob): string => {
     if (s.searched?.safe) return `<p class="note">Safe site found ${esc(s.searched.safe)} off.</p>`;
-    const b = bodyByKey(bodies, s.body)!, c = ourState(g, system, bodies, b.key).p, why = searchStop(g, Math.max(0, Math.hypot(c[0], c[1]) - b.diameterKm / 2)), dm = atSensors(g, S.crew, ["INT"]).dms.reduce((t, x) => t + x.dm, 0) - 2 * (s.searched?.times ?? 0);
-    return `<p><button type="button" class="small" data-site-search="${esc(id)}" ${why ? `disabled title="${esc(why)}"` : ""}>Search for a safe site</button> <span class="m">${s.searched?.none ? `Last time, ${esc(s.searched.none)}. ` : ""}${why ? `${esc(why)}.` : `Difficult (10+) Electronics (sensors), DM${signed(dm)}, 2D × 10 minutes: found, the landing is Routine (6+). A bad landing in the wilds can hurt the crew.`}</span></p>`;
+    const why = searchStop(g, heightOver(g, system, bodies, bodyByKey(bodies, s.body)!)), dm = totalDM(searchDMs(g, S.crew, s.searched?.times).dms);
+    return `<p><button type="button" class="small" data-site-search="${esc(id)}" ${why ? `disabled title="${esc(why)}"` : ""}>Search for a safe site</button> <span class="m">${s.searched?.none ? `Last time, ${esc(s.searched.none)}. ` : ""}${why ? `${esc(why)}.` : `${searchText(dm)}: found, the landing is Routine (6+), and nobody is hurt by a bad one.`}</span></p>`;
   };
+  // Jobs done on foot here (sitejobs.ts): how to get there, and going in.
   const siteHtml = sitesHere(g).map((p) => {
     const s = p.site, b = bodyByKey(bodies, s.body), why = siteStop(g, S.crew, p, bodies), out = siteLanding(s), there = !why;
     if (!b) return "";
     if (s.from === "wild" && !out) void findLanding(p, b, system);
     const way = there || g.ship.raid || trip ? "" : s.from === "orbit" ? go({ mode: "orbit", body: b.key }, `Go into orbit round ${esc(b.name)}`)
-      : s.from === "wild" ? (out ? go(out, `Land ${s.searched?.safe ? "at the safe site the sensors found" : "out"} near ${esc(s.name)} (${TARGET_NAME[out.spot!.target]})`) + siteSearch(p.id, s) : `<p class="note">Looking for somewhere near it to set down.</p>`)
+      : s.from === "wild" ? (out ? go(out, `Land ${s.searched?.safe ? "at the safe site the sensors found" : "out"} near ${esc(s.name)} (${TARGET_NAME[out.spot!.target]}${s.searched?.safe ? "" : `: ${wildRiskOn(g, S.crew, S.universe!, b.key, out.spot!.target)}`})`) + siteSearch(p.id, s) : `<p class="note">Looking for somewhere near it to set down.</p>`)
       : `${canLand(b) ? go({ mode: "landed", body: b.key }, `Land at ${esc(b.name)} starport`) : ""}${highport ? go({ mode: "docked", body: "highport" }, `Dock at ${esc(highport.name)}`) : ""}`;
     return `<h3 class="mission-head">${p.p ? `${esc(p.p.mission.text)}: ${esc(s.name)}` : `Ruins on ${esc(b.name)}`}</h3>
       <p class="m">${p.p ? `${possessive(esc(p.p.who))} job, on foot` : "Found by our own scan. Go in on foot for what is in there"}${s.from === "orbit" ? ", from alongside it in orbit" : s.from === "wild" ? `, out in the wilds of ${esc(b.name)}` : `, from ${possessive(esc(b.name))} starport`}.</p>
@@ -152,7 +149,7 @@ function quashHtml(g: GameState, u: Chart["u"], underWay: boolean): string {
   const ct = g.ship.court, auth = ct ? courtAuth(ct, u) : null, n = auth ? favoursIn(g, auth) : 0;
   if (!ct || !n) return "";
   return `<p><button type="button" class="act" id="ev-quash" ${underWay ? `disabled title="Heard once the ship has stopped"` : ""}>Call in an Admiral's favour (${n} held)</button>
-    <span class="m">the case quashed: no sentence${ct.id.endsWith("|piracy") ? ", and the attack it tried struck off the record" : ""}</span></p>`;
+    <span class="m">the case quashed: no sentence${triesAttack(ct) ? ", and the attack it tried struck off the record" : ""}</span></p>`;
 }
 
 /** Their buttons, and the SOS's. */

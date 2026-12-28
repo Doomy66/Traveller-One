@@ -8,10 +8,13 @@ import { SHIP } from "../ship";
 import type { Grade } from "../sitejobs";
 import { armouryTons, issue } from "./locker";
 import { armourOf, CLOTH, weaponOf, type Kit } from "./kit";
-import { builtIn, skillWith } from "./people";
+import { builtIn, skillWith, trained } from "./people";
 import { canGo } from "./practice";
 
-/** The most who are counted: a party's worth. */
+/**
+ * The most who are counted: a party's worth. Few ships have as many who can fight, so only those who can are counted (trained):
+ * the user's, 28 December 2026, a ship without marines may have four.
+ */
 const PARTY = 8;
 /** One of them: 1 is skill 0 with a rifle and no armour. The best of what they carry, with the armour to stay on their feet. */
 export function worthOf(m: Parameters<typeof builtIn>[0], kit: Kit): number {
@@ -25,7 +28,7 @@ const FROM: readonly number[] = [0, 12, 40, 85];
 export const levelFor = (strength: number): Grade => FROM.reduce<Grade>((a, x, i) => (strength >= x ? (i as Grade) : a), 0);
 /** The grade of job our people are a match for now. Somebody has to stay with the ship. */
 export function jobLevel(g: GameState, crew: readonly CrewMember[]): Grade {
-  const fit = canGo(crew), had = issue(g.ship.locker, crew, SHIP.tl, armouryTons(), fit).of, aboard = crew.filter((m) => !m.dead && !m.away).length;
-  const each = fit.map((m) => worthOf(m, had.get(m)!.kit)).sort((a, b) => b - a);
+  const able = canGo(crew).filter(trained), had = issue(g.ship.locker, crew, SHIP.tl, armouryTons(), able).of, aboard = crew.filter((m) => !m.dead && !m.away).length;
+  const each = able.map((m) => worthOf(m, had.get(m)!.kit)).sort((a, b) => b - a);
   return levelFor(strengthOf(each.slice(0, Math.max(1, aboard - 1))));
 }

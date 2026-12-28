@@ -29,7 +29,7 @@
  *   never a trap; one let down (late, or the cargo lost) closes that power's naval bases to the ship for 84 days.
  */
 import { now } from "./gameclock";
-import { patronOf } from "./byid";
+import { patronOf, withPatron } from "./byid";
 import { signed, possessive, cr } from "./text";
 import { type GameState } from "./game";
 import { ruinWord } from "./ruins";
@@ -773,6 +773,9 @@ export function letDown(g: GameState, p: Patron): { g: GameState; line: string }
   return p.navy || servesIn(p) === "scout" ? serviceLetDown(g, p) : { g, line: "" };
 }
 
+/** A job of theirs that has failed: over, and them let down. */
+export const failJob = (g: GameState, p: Patron, change: (x: Patron) => Patron = (x) => x): { g: GameState; line: string } => letDown(withPatron(g, p.id, (x) => change({ ...x, done: "failed", until: addDays(g.date, 28) })), p);
+
 /** Their other jobs still open, once a contact has dropped us: done, they make them no regular again (playtest, 18 December 2026). */
 export const markDropped = (ps: readonly Patron[], p: Patron): Patron[] => ps.map((x) => (x.id !== p.id && x.who === p.who && x.at === p.at && x.taken && !x.done ? { ...x, dropped: true as const } : x));
 
@@ -979,6 +982,9 @@ export function lapseOffers(g: GameState): GameState {
   const list = g.ship.patrons ?? [], kept = list.filter((p) => p.taken || p.done);
   return kept.length === list.length ? g : withPatrons(g, kept);
 }
+
+/** Work offered and not answered yet, that lapses as we jump. */
+export const openOffers = (g: GameState): Patron[] => patronsNow(g).filter((p) => !p.taken && !p.done);
 
 /** Turn the job down: the patron goes, and the log says so (N1's playtest, 18 December 2026: nothing did). */
 export function declineJob(g: GameState, id: string): GameState {

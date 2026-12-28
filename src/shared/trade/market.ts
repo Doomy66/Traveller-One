@@ -553,13 +553,14 @@ export function nearestPaying(within: (jumps: number) => Prospect[], max: number
 export const holdRoom = (g: GameState): number => Math.max(0, Math.floor(SHIP.cargoCapacity - cargoTons(g)));
 
 /**
- * Cargo taken aboard from another ship, in the order given, as much as the hold will carry: each lot made by `lot`
+ * Cargo taken aboard from another ship, the dearest first, as much as the hold will carry: each lot made by `lot`
  * (with its tons), the rest of each left where it was. With the words for what was taken ("12 t of Wood").
  */
 export function fillHold<C extends { d66: number; name: string; tons: number }>(g: GameState, cargo: readonly C[], lot: (c: C, tons: number) => Lot): { hold: Lot[]; took: string[]; rest: C[]; room: number } {
   const room = holdRoom(g), hold = [...g.ship.hold], took: string[] = [], rest: C[] = [];
   let left = room;
-  for (const c of cargo) {
+  const worth = (c: C) => GOODS.find((x) => x.d66 === c.d66)?.base ?? 0;
+  for (const c of [...cargo].sort((a, b) => worth(b) - worth(a))) {
     const tons = tenths(Math.min(c.tons, left));
     if (c.tons - tons > 0) rest.push({ ...c, tons: tenths(c.tons - tons) });
     if (tons <= 0) continue;

@@ -12,10 +12,10 @@ import { setPaused } from "../shared/gameclock";
 import { writeGame } from "../shared/store";
 import { above, inAir, under, WALL, type Field, type Thing } from "../shared/ground/field";
 import { isAnimal, isRobot } from "../shared/ground/breeds";
-import { able, bareOf, barred, bearing, blowDMs, blowWith, borne, byFetch, cantBear, strideOf, twoHanded, carryOn, fighter, frontOf, firstAidDMs, giveUp, hasActed, inBlast, inCloud, inHand, initiative, leadDMs, lockedWith, look, overOrUnder, physNow, roundsFor, shotDMs, spareDMs, steadyOdds, throwDMs, turnOrder, unaware, upClose, type Fighter, type Ground, type Hold, type Mode, type Nerve, type Order, gotIt, letCome } from "../shared/ground/fight";
+import { able, bareOf, barred, bearing, blowDMs, blowWith, borne, byFetch, cantBear, strideOf, twoHanded, carryOn, fighter, frontOf, firstAidDMs, giveUp, hasActed, inBlast, inCloud, inHand, initiative, leadDMs, lockedWith, look, overOrUnder, physNow, roundsFor, shotDMs, spareDMs, steadyOdds, throwDMs, turnOrder, unaware, upClose, type Fighter, type Ground, type Hold, type Mode, type Nerve, type Order, gotIt, halfDown, ourOwn, letCome } from "../shared/ground/fight";
 import { ORDERS, playOut, stroll, think, toward } from "../shared/ground/brain";
 import { unasked } from "../shared/rolling";
-import { allHome, cantWait, comeIn, creep, waitOutside, drag as dragOff, hushed, play, stealthDMs, strikeFirst, takeDown, takedowns, toDrag, witnesses, type Takedown } from "../shared/ground/quiet";
+import { allHome, cantWait, comeIn, creep, doorOn, shownBy, waitOutside, drag as dragOff, hushed, play, stealthDMs, strikeFirst, takeDown, takedowns, toDrag, witnesses, type Takedown } from "../shared/ground/quiet";
 import { doneBy, drawBlip, drawFx, drawScar, drawTrace, edgesOn, lifted, scarsOf, staged, type Mark, type Scar, type Shown, type Trace } from "./groundfx";
 import { BANDS } from "./groundpeople";
 import { floorOf } from "./groundthings";
@@ -52,7 +52,7 @@ interface View {
   /** The shots and blasts being drawn. */
   fx: Shown[];
   /** What they have done to the place, until it is over; and the square pointed at, and what going there would be. */
-  scars: Scar[]; hover: number; trace: Trace | null; hint: string;
+  scars: Scar[]; hover: number; trace: Trace | null; hint: string; /** Those of ours a shut door on the way pointed at would show, once open. */ shows: { f: Fighter; share: number }[];
   /** The squares our side knows: seen, laid out by the ship's sensors, or the ship is ours; the rooms they are in; and the squares there is no setting out for yet. */
   known: Set<number>; rooms: Set<number>; dark: ReadonlySet<number>;
   /** The doors standing open, as our side last saw them. */
@@ -82,7 +82,7 @@ export function dropGround(): void { if (V?.real) { clearTimeout(V.timer); V = n
 export function beginGround(g: Ground, title: string, aim: string, home: boolean, again: () => void | Promise<void>, real: Real | null = null): void {
   const held = V?.held ?? false;
   if (V) clearTimeout(V.timer);
-  V = { g, title, aim, pick: null, throwing: null, who: null, heading: null, auto: !!g.s.back && !g.s.quiet && g.s.over === undefined, eye: null, ajar: { ...(g.s.ajar ?? g.s.open) }, since: 0, level: 0, zoom: 1, dx: 0, dy: 0, held, note: "", timer: 0, due: 0, turn: "", orders: 0, fx: [], scars: [], hover: -1, trace: null, hint: "", known: new Set(), rooms: new Set(), dark: new Set(), again, real };
+  V = { g, title, aim, pick: null, throwing: null, who: null, heading: null, auto: !!g.s.back && !g.s.quiet && g.s.over === undefined, eye: null, ajar: { ...(g.s.ajar ?? g.s.open) }, since: 0, level: 0, zoom: 1, dx: 0, dy: 0, held, note: "", timer: 0, due: 0, turn: "", orders: 0, fx: [], scars: [], hover: -1, shows: [], trace: null, hint: "", known: new Set(), rooms: new Set(), dark: new Set(), again, real };
   chart(home ? g.field.squares.map((q) => q.i) : [...(g.s.mapped ?? []), ...charted(g)]);
   chart();
   // Picked up again unnoticed (a reload): on the level ours are on.
@@ -291,7 +291,7 @@ function onward(): void {
   if (who[0]) { V.level = levelAt(who[0].at); V.eye = who[0].id; }
   if (now === null) { panels(); draw(); soon(onward, Math.max(280, three()?.busy() ?? 0)); return; }
   V.heading = null;
-  V.note = now === "seen" ? s.log.slice(lines).find((l) => l.known[0] && / has seen | finds /.test(l.text))?.text ?? "Somebody of theirs knows we are here." : now === "sighted" ? "Somebody comes into sight. They haven't seen us." : now === "won" ? "Nobody is there to stop us." : now === "got" ? (s.fetch!.charge ? "The charge is set, and nobody knows it. Back to the way in." : `We have ${s.fetch!.what}, and nobody knows it. Back to the way in.`) : "";
+  V.note = now === "seen" ? s.log.slice(lines).find((l) => l.known[0] && / has seen | finds /.test(l.text))?.text ?? "Somebody of theirs knows we are here." : now === "sighted" ? "Somebody comes into sight. They haven't seen us." : now === "won" ? "Nobody is there to stop us." : now === "got" ? (s.fetch!.charge ? "The charge is set, and nobody knows it. Back to the way in." : s.fetch!.who ? `${s.fetch!.what} is with us, and nobody knows it. Back to the way in, all of us.` : `We have ${s.fetch!.what}, and nobody knows it. Back to the way in.`) : "";
   if (now === "seen" || now === "won") { after(); return; }
   V.real?.keep(); panels(); draw();
 }
@@ -328,7 +328,7 @@ function button(what: string): void {
     else if (verb === "take") { const t = downs()[Number(arg)]; if (t) quietly(t); return; }
     else if (verb === "drag") { const f = fighter(V.g, arg ?? null); if (f) { dragOff(V.g, f); V.who = f.drags ? f.id : null; V.level = levelAt(f.at); V.eye = f.id; V.note = f.drags ? `Click where to drag ${fighter(V.g, f.drags)!.name}, at half speed.` : ""; } }
     else if (verb === "back") { if (s.placing && !confirm("Leave them to it? They come without us, and the job has failed.")) return; clearTimeout(V.timer); V.real?.done(); return; }
-    else if (verb === "come") { clearTimeout(V.timer); V.heading = null; V.who = null; letCome(V.g); after(); return; }
+    else if (verb === "come") { const no = nobodyThere(); if (no && !confirm(`${no} Let them come all the same?`)) return; clearTimeout(V.timer); V.heading = null; V.who = null; letCome(V.g); after(); return; }
     else if (verb === "stop") { clearTimeout(V.timer); V.heading = null; }
     else if (verb === "home") { V.who = null; if (s.exits[0] !== null) sneak(s.exits[0]); return; }
     else if (verb === "outside" || verb === "in") {
@@ -369,8 +369,8 @@ function nextTarget(): void {
 /** What they would hit them with: the gun in their hand, if it can be used on them, or a blow. */
 function hitWith(f: Fighter, t: Fighter): Weapon { const w = inHand(f), locked = lockedWith(V!.g, f); return w.range && w.damage && (!locked.length || (w.oneHanded && locked.includes(t))) ? w : blowWith(f); }
 /** The DMs of whoever's turn it is to hit somebody with what is in their hand, or null if they can't be got at now. */
-function hitDMs(f: Fighter, t: Fighter): readonly { label: string; dm: number }[] | null {
-  const { g } = V!, w = hitWith(f, t);
+function hitDMs(f: Fighter, t: Fighter, w = hitWith(f, t)): readonly { label: string; dm: number }[] | null {
+  const { g } = V!;
   if (w.range) { const d = shotDMs(g, f, t, w); return typeof d === "string" ? null : [...d.dms, ...spareDMs(g, f)]; }
   return beside(g.field, g.s, f.at, t.at) ? [...blowDMs(g, f, w, t), ...spareDMs(g, f)] : null;
 }
@@ -387,11 +387,18 @@ window.addEventListener("keydown", (e) => {
   const found = does.map((d) => side?.querySelector<HTMLButtonElement>(`button[data-gr="${d}"]`)).filter((b): b is HTMLButtonElement => !!b), b = found.find((x) => !x.disabled) ?? found[0];
   if (b && !b.disabled) button(b.dataset.gr!); else { V.note = b?.title ? `${b.title}.` : does[0] === "shoot|single" ? "Nobody to shoot at." : "Not now."; words(); }
 });
+/** What there is nobody of ours to hold, or to look after, as those who want it are let come; null if somebody is there. */
+function nobodyThere(): string | null {
+  const { field, s } = V!.g, ward = fighter(V!.g, s.ward), room = s.goal?.room ?? (ward ? field.squares[under(field, ward.at)]!.room : undefined);
+  if (room === undefined || ourOwn(s).some((f) => able(f) && field.squares[under(field, f.at)]!.room === room)) return null;
+  const { name } = field.rooms[room]!;
+  return s.goal ? `None of ours is in ${name}, the room they are coming for. If a round ends with them in it and nobody of ours there, it is lost.` : `None of ours is with ${ward!.name}, in ${name}.`;
+}
 /** How it stands, asked before ours are left to fight for themselves (the user's, 27 December 2026): both sides, what we came for, and what ours will do. */
 function handOver(): string {
-  const { g, real } = V!, s = g.s, ours = s.fighters.filter((f) => f.team === 0 && f.id !== s.ward), theirs = s.fighters.filter((f) => f.team === 1 && s.known[0][f.id]), n = (l: readonly Fighter[], k: string) => l.filter((f) => f.down === k).length;
+  const { g, real } = V!, s = g.s, ours = ourOwn(s), theirs = s.fighters.filter((f) => f.team === 1 && s.known[0][f.id]), n = (l: readonly Fighter[], k: string) => l.filter((f) => f.down === k).length;
   const list = (...parts: [number, string][]) => parts.filter(([x]) => x).map(([x, w]) => `${x} ${w}`).join(", ") || "none", on = ours.filter((f) => !f.down), hurt = on.filter((f) => f.hurt.STR + f.hurt.DEX + f.hurt.END > 0).length;
-  const back = s.fallBack && ours.filter((f) => f.down && f.down !== "gone").length * 2 >= ours.length, left = n(ours, "out");
+  const back = halfDown(s), left = n(ours, "out");
   return [
     `Leave them to it? Round ${s.round}.`,
     `Ours: ${list([on.length, `on their feet${hurt ? ` (${hurt} of them hurt)` : ""}`], [left, "unconscious"], [n(ours, "yielded"), "taken"], [n(ours, "dead"), "dead"], [n(ours, "gone"), "away"])}.\nTheirs, that we have seen: ${list([theirs.filter((f) => !f.down).length, "on their feet"], [n(theirs, "out"), "unconscious"], [n(theirs, "yielded"), "taken"], [n(theirs, "dead"), "dead"], [n(theirs, "gone"), "got away"])}.`,
@@ -723,12 +730,15 @@ function marks(lit: ReadonlySet<number>): Mark[] {
   for (const t of s.fighters) if (t.down && t.down !== "gone" && (t.team === 0 || s.known[0][t.id] || over)) out.push({ f: t, at: t.team === 0 || over ? t.at : s.known[0][t.id]!.at, fill: t.team === 0 ? C.ours : C.theirs, text: "\u00d7", gone: true });
   for (const t of s.fighters) {
     if (t.down) continue;
-    const c = s.known[0][t.id], ring = t.id === s.now && t.team === 0 ? C.turn : t.id === V!.pick ? C.target : undefined, how = { f: t, text: badge(t), small: t.stance !== "standing", ...(ring ? { ring } : {}) };
+    const c = s.known[0][t.id], ring = t.id === s.now && t.team === 0 ? C.turn : t.id === V!.pick || V!.shows.some((x) => x.f === t) ? C.target : undefined, how = { f: t, text: badge(t), small: t.stance !== "standing", ...(ring ? { ring } : {}) };
     if (t.team === 0) out.push({ ...how, at: t.at, fill: t.stunned ? "#7a93a5" : C.ours, name: t.name.split(/\s+/)[0]!, ...(bandOf(t) ? { band: bandOf(t)! } : {}) });
-    else if (c?.now || over) { const d = c?.now && turn ? hitDMs(turn, t) : null; out.push({ ...how, at: t.at, fill: t.stunned ? "#a5807a" : C.theirs, ...(d ? { odds: odds(d, steadyOdds(V!.g, turn!, hitWith(turn!, t))) } : {}), ...(!over && (t.stunned || dozing(t)) ? { name: t.stunned ? "Stunned" : dozing(t)! } : {}) }); }
+    else if (c?.now || over) { const w = c?.now && turn && hitWith(turn, t), d = w ? hitDMs(turn!, t, w) : null; out.push({ ...how, at: t.at, fill: t.stunned ? "#a5807a" : C.theirs, ...(d ? { odds: odds(d, steadyOdds(V!.g, turn!, w as Weapon)) } : {}), ...(!over && (t.stunned || dozing(t)) ? { name: t.stunned ? "Stunned" : dozing(t)! } : {}) }); }
     else if (told.has(t)) out.push({ ...how, at: t.at, fill: C.theirs, text: "", hollow: true, blip: true, ...(s.scan!.minds === "each" && dozing(t) === "Asleep" ? { name: "Asleep" } : {}) });
     else if (c && !lit.has(c.at)) out.push({ ...how, at: c.at, fill: C.theirs, text: "?", hollow: true });
   }
+  // Whoever is held there, until we get to them.
+  const held = s.fetch?.by || s.fetch?.lost ? undefined : s.fetch?.who;
+  if (held && !s.fighters.includes(held) && V!.known.has(held.at)) out.push({ f: held, at: held.at, fill: C.ours, text: "!", hollow: true, name: held.name });
   return out;
 }
 /** The floor of the level: what is in sight, what they are after, shots heard, and how far whoever's turn it is can walk. */
@@ -818,7 +828,7 @@ function draw(): void {
     if (o.blip) { /* drawn */ } else if (o.hollow) { ctx.setLineDash([3, 3]); ctx.strokeStyle = o.fill; ctx.lineWidth = 1.5; ctx.stroke(); ctx.setLineDash([]); } else { ctx.globalAlpha = o.gone ? 0.35 : 1; ctx.fillStyle = o.fill; ctx.fill(); ctx.globalAlpha = 1; }
     if (o.ring) { ctx.strokeStyle = o.ring; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, r + 3, 0, 7); ctx.stroke(); }
     ctx.fillStyle = o.hollow ? o.fill : "#02060c"; ctx.font = `700 ${Math.max(7, r * (o.text.length > 2 ? 0.75 : 0.95))}px Segoe UI, sans-serif`; ctx.fillText(o.text, x, y + 0.5);
-    const said = o.f.team === 1 ? o.name : o.f.stunned && !o.gone ? "Stunned" : undefined;
+    const said = o.f.team === 1 || o.hollow ? o.name : o.f.stunned && !o.gone ? "Stunned" : undefined;
     if (said) { ctx.font = "600 11px Segoe UI, sans-serif"; ctx.lineWidth = 3; ctx.strokeStyle = "rgba(2, 6, 12, 0.9)"; ctx.fillStyle = "#cfe6f5"; ctx.strokeText(said, x, y + r + 8); ctx.fillText(said, x, y + r + 8); }
     if (o.odds) { ctx.font = "700 11px Segoe UI, sans-serif"; ctx.lineWidth = 3; ctx.strokeStyle = "rgba(2, 6, 12, 0.9)"; ctx.fillStyle = "#ffe2a8"; ctx.strokeText(o.odds, x, y - r - 8); ctx.fillText(o.odds, x, y - r - 8); }
   }
@@ -854,11 +864,19 @@ function markedAt(x: Fighter): number | undefined {
 /** What going to the square pointed at would be for whoever's turn it is: the way, the actions, and who could see them there. */
 function plan(): void {
   const v = V!, f = ordered(), { field, s } = v.g, i = v.hover, q = i >= 0 ? field.squares[i] : undefined;
-  v.trace = null; v.hint = "";
+  v.trace = null; v.hint = ""; v.shows = [];
   if (f && q && v.throwing && !s.quiet) {
     const w = weaponOf(v.throwing), far = metres(field, f.at, i) > w.range * 4, caught = s.fighters.filter((x) => !x.down && (x.team === 0 || s.known[0][x.id]?.now) && inBlast(v.g, i, x.at, w)), of = (t: 0 | 1) => caught.filter((x) => x.team === t).map(badge).join(", ");
     v.hint = !line(field, s, f.at, i) ? "No line of sight there." : far ? "Too far to throw." : `${odds([...throwDMs(v.g, f, w, i), ...spareDMs(v.g, f)], steadyOdds(v.g, f, w))} to land it there.${of(1) ? ` In reach of it: ${of(1)}.` : ""}${of(0) ? ` Ours in reach of it: ${of(0)}!` : ""}`;
     return;
+  }
+  if (q && s.quiet && !s.placing && v.heading === null && !v.dark.has(i)) {
+    // Who would be seen from beyond a shut door on the way, once it is open.
+    const by = fighter(v.g, v.who) ?? s.fighters.filter((x) => x.team === 0 && !x.down && x.id !== s.ward).sort((a, b) => metres(field, a.at, i) - metres(field, b.at, i))[0], d = by && !inAir(field, by.at) ? doorOn(v.g, by, i, v.dark) : null;
+    if (by && d) {
+      v.shows = shownBy(v.g, by, d);
+      v.hint = v.shows.length ? `There is a shut door on the way. If ${badge(by)} opens it as we stand, somebody in the room behind could see ${v.shows.map((x) => `${badge(x.f)} from ${x.share > 0.995 ? "all" : `${Math.max(1, Math.round(x.share * 100))}%`} of it`).join(", ")}.` : "There is a shut door on the way. As we stand, opening it would show nobody.";
+    }
   }
   if (!f || !q || s.quiet || f.grip || f.spinning || i === under(field, f.at) || (q.thing?.solid && !inAir(field, f.at)) || s.fighters.some((x) => !x.down && markedAt(x) === i)) return;
   if (v.dark.has(i)) { v.hint = UNSEEN; return; }

@@ -462,7 +462,7 @@ function rescueMission(u: Universe, g: GameState, here: World, d: Dice, want: Wa
   const jumps = jobSystems(u, g, here, 2).get(w) ?? 2;
   const days = jobDays(21, jumps, 14, true);
   const whose = whole ? "Her crew and the ship herself are what matter" : want === "crew" ? "Her crew are what matter" : want === "cargo" ? "Her cargo is what matters" : "The ship herself is what matters";
-  const brief = `The ${kind} ${name} went missing on ${lost} in the ${w.name} system, last heard ${where}. ${whose}. ${rival ? "Others may be looking for her too. " : ""}Search the area (Piloting) once there.`;
+  const brief = `The ${kind} ${name} went missing on ${lost} in the ${w.name} system, last heard ${where}. ${whose}. ${rival ? "Others may be looking for her too. " : ""}Search the area (Piloting) once there.${want === "vessel" || whole ? " If she can't move under her own power she has to be mended where she lies, so have spare parts aboard: up to a ton for each thing broken." : ""}`;
   const text = whole ? "Rescue a lost ship and her crew" : want === "crew" ? "Find a lost crew" : want === "cargo" ? "Find a lost cargo" : "Salvage a lost ship";
   return { kind: "rescue", text, to: w.at, toName: w.name, days, pay: 0, goals, brief, rescue };
 }

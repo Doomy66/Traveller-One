@@ -5,11 +5,11 @@
  * lowest level or, now and then, one of the two a level up.
  */
 import { CRAG, CRATES } from "./build";
-import { COFFIN, CONTAINER, PILLAR, RUBBLE, Site, STATUE, WALLING, type Built } from "./layout";
-import { waysFrom } from "./sight";
+import { SIDES } from "./field";
+import { apart, COFFIN, CONTAINER, PILLAR, RUBBLE, Site, STATUE, tried, WALLING, type Built, type Rect } from "./layout";
+import { reachedFrom } from "./sight";
 
 type Spot = readonly [x: number, y: number];
-interface Rect { x: number; y: number; w: number; h: number; /** What it is, where its level says; else a chamber or the like. */ part?: string }
 /** Every level's size underground; the ground over it is a little bigger. */
 const W = 44, H = 34;
 
@@ -25,11 +25,12 @@ class Dig {
   }
   /** Nothing dug there yet. */
   free(r: Rect, margin = 0): boolean { for (let i = r.x - margin; i < r.x + r.w + margin; i++) for (let j = r.y - margin; j < r.y + r.h + margin; j++) if (this.cut.has(`${i},${j}`)) return false; return r.x >= 0 && r.y >= 0 && r.x + r.w <= W && r.y + r.h <= H; }
-  int(least: number, most: number): number { return least + Math.floor(this.s.random() * (most - least + 1)); }
+  int(least: number, most: number): number { return this.s.int(least, most); }
 }
 const middle = (r: Rect): Spot => [r.x + (r.w >> 1), r.y + (r.h >> 1)];
-const apart = (a: Rect, b: Rect, margin: number): boolean => a.x + a.w + margin <= b.x || b.x + b.w + margin <= a.x || a.y + a.h + margin <= b.y || b.y + b.h + margin <= a.y;
 const far = (a: Spot, b: Spot): number => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]);
+/** Those of some size, the farthest from any of these places first. */
+const byFar = (from: readonly Spot[], all: readonly Rect[]): Rect[] => { const off = (r: Rect) => Math.min(...from.map((p) => far(p, middle(r)))); return all.filter((r) => r.w >= 4 && r.h >= 4).sort((a, b) => off(b) - off(a)); };
 /** Rooms here and there, clear of each other and of what is there. */
 function scatter(d: Dig, n: number, [w0, w1]: Spot, [h0, h1]: Spot, had: readonly Rect[] = []): Rect[] {
   const out: Rect[] = [];
@@ -78,7 +79,7 @@ function caves(d: Dig): Rect[] {
   for (let x = 0; x < W; x++) for (let y = 0; y < H; y++) {
     if (rock.has(`${x},${y}`) || done.has(`${x},${y}`)) continue;
     const all = [`${x},${y}`]; done.add(all[0]!);
-    for (const at of all) { const [a, b] = at.split(",").map(Number) as [number, number]; for (const [i, j] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) { const k = `${a + i},${b + j}`; if (a + i >= 0 && b + j >= 0 && a + i < W && b + j < H && !rock.has(k) && !done.has(k)) { done.add(k); all.push(k); } } }
+    for (const at of all) { const [a, b] = at.split(",").map(Number) as [number, number]; for (const [i, j] of SIDES) { const k = `${a + i},${b + j}`; if (a + i >= 0 && b + j >= 0 && a + i < W && b + j < H && !rock.has(k) && !done.has(k)) { done.add(k); all.push(k); } } }
     if (all.length > best.length) best = all;
   }
   if (best.length < 200) throw new Error("no cave to speak of");
@@ -138,7 +139,7 @@ function broken(s: Site, x: number, y: number, w: number, h: number): void {
   for (let i = x; i < x + w; i++) for (let j = y; j < y + h; j++) if (i === x || j === y || i === x + w - 1 || j === y + h - 1) { const u = s.random(); if (u < 0.55) s.put(0, WALLING, i, j, 1, 1, i === x || i === x + w - 1 ? 1 : 0); else if (u < 0.75) s.put(0, RUBBLE, i, j); }
 }
 /** Each lays out the ground (48 by 38) and says where its stairs go down. */
-const TOPS: readonly ((s: Site, ground: string) => Spot[])[] = [
+const TOPS: readonly ((s: Site) => Spot[])[] = [
   // A standing circle, and a fallen house or two.
   (s) => { for (let k = 0; k < 14; k++) { const a = (k / 14) * Math.PI * 2; if (s.random() < 0.85) s.put(0, PILLAR, 23 + Math.round(Math.cos(a) * 8), 16 + Math.round(Math.sin(a) * 8)); } s.put(0, STATUE, 23, 13); broken(s, 5, 24, 9, 7); broken(s, 35, 6, 8, 8); return [[23, 16], s.random() < 0.5 ? [9, 27] : [39, 10]]; },
   // A temple mount with its door still in it.
@@ -159,41 +160,39 @@ const NAMES = ["the guard room", "the well room", "the cistern", "the store pits
   "the drowned stair", "the gallery of faces", "the counting room", "the cold room", "the looted room", "the room of mirrors", "the anteroom", "the long room"];
 const TOMBS = ["the tomb", "the sealed tomb", "the burial chamber", "the founders' tomb", "the priests' tomb"], VAULTS = ["the treasury", "the strongroom", "the reliquary", "the archive", "the vault"];
 
-function dug(seed: number, green: boolean, go: number): Built {
-  const s = new Site(go ? `dungeon${go}` : "dungeon", seed), pick = <T,>(l: readonly T[]): T => l[Math.floor(s.random() * l.length)]!, ground = green ? "overgrown" : "barren";
+/** Ruins by their seed. `green`: things grow there. */
+export const dungeon = (seed: number, green = true): Built => tried("dungeon", seed, (s) => dug(s, green));
+function dug(s: Site, green: boolean): Built {
+  const ground = green ? "overgrown" : "barren";
   s.paint(0, ground, 0, 0, 48, 38);
-  let from = pick(TOPS)(s, ground), last: unknown = null;
+  let from = s.pick(TOPS)(s), last: unknown = null;
   for (const [x, y] of from) s.stairs(0, x, y);
   const u = s.random(), depth = u < 0.3 ? 1 : u < 0.8 ? 2 : 3, levels: { l: number; from: readonly Spot[]; all: Rect[]; stairs: Spot[] }[] = [];
   for (let l = 1; l <= depth; l++) {
-    const kind = pick(LEVELS.filter((k) => k !== last)), d = new Dig(s, l, from), all = kind(d), big = all.filter((r) => r.w >= 4 && r.h >= 4), stairs: Spot[] = [];
+    const kind = s.pick(LEVELS.filter((k) => k !== last)), d = new Dig(s, l, from), all = kind(d), stairs: Spot[] = [];
     last = kind;
     // Down again, away from where we came in: by one way or two.
     if (l < depth) {
-      const away = [...big].sort((a, b) => Math.min(...from.map((p) => far(p, middle(b)))) - Math.min(...from.map((p) => far(p, middle(a)))));
+      const away = byFar(from, all);
       for (const r of [away[Math.floor(s.random() * Math.min(3, away.length))]!, ...(s.random() < 0.65 ? [away[3 + Math.floor(s.random() * 3)]] : [])]) if (r) { const [x, y] = middle(r), p: Spot = [Math.max(1, Math.min(W - 2, x)), Math.max(1, Math.min(H - 2, y))]; if (!stairs.some((o) => far(o, p) < 6)) stairs.push(p); }
       for (const [x, y] of stairs) s.stairs(l, x, y);
     }
     levels.push({ l, from, all, stairs }); from = stairs;
   }
   // The two worth having: the farthest from the stairs, on the lowest level, or one of them a level up.
-  const worth = (v: (typeof levels)[number]) => v.all.filter((r) => r.w >= 4 && r.h >= 4 && !r.part && ![...v.from, ...v.stairs].some(([x, y]) => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h)).sort((a, b) => Math.min(...v.from.map((p) => far(p, middle(b)))) - Math.min(...v.from.map((p) => far(p, middle(a)))));
+  const worth = (v: (typeof levels)[number]) => byFar(v.from, v.all).filter((r) => !r.part && ![...v.from, ...v.stairs].some(([x, y]) => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h));
   const low = levels.at(-1)!, over = depth > 1 && s.random() < 0.4 ? levels.at(-2)! : low, tomb = worth(low)[0], vault = worth(over).find((r) => r !== tomb);
   if (!tomb || !vault) throw new Error("nowhere for what is in it");
-  s.put(low.l, COFFIN, middle(tomb)[0], middle(tomb)[1]); tomb.part = `tomb:${pick(TOMBS)}`; vault.part = `vault:${pick(VAULTS)}`;
+  s.put(low.l, COFFIN, middle(tomb)[0], middle(tomb)[1]); tomb.part = `tomb:${s.pick(TOMBS)}`; vault.part = `vault:${s.pick(VAULTS)}`;
   const names = [...NAMES];
   for (const { l, all } of levels) all.forEach((r) => { s.paint(l, r.part ?? `${r.w * r.h >= 48 && s.random() < 0.4 ? "temple" : "chamber"}:${names.splice(Math.floor(s.random() * names.length), 1)[0] ?? "a chamber"}`, r.x, r.y, r.w, r.h); });
   const b = s.make("Ruins", ["On the surface", ...["Underground", "Deeper down", "Deepest of all"].slice(0, depth)],
     `${ground}-temple+ ${ground}-chamber ${ground}-crypt ${ground}-cave~ passage-passage~ passage-cave~ cave-cave~ passage-chamber passage-crypt~ passage-temple+ passage-tomb passage-vault! cave-chamber cave-temple+ cave-tomb cave-vault! temple-chamber temple-crypt~ temple-tomb+ temple-vault! chamber-tomb chamber-vault`,
-    { ways: [[0, 24, 35], [0, 2, 20], [0, 45, 18]], goals: ["tomb", "vault"], sky: true });
+    { oneWay: true, ways: [[0, 24, 35], [0, 2, 20], [0, 45, 18]], goals: ["tomb", "vault"], sky: true });
   // All of it to be got to, or it is dug again.
-  const got = waysFrom(b.field, { open: {}, locked: {} }, b.ways[0]!, { through: true }).cost;
-  if (b.ways.some((i) => !got.has(i)) || b.field.squares.some((q) => !q.thing?.solid && !b.field.rooms[q.room]!.open && !got.has(q.i))) throw new Error("part of it cut off");
+  const got = reachedFrom(b.field, b.ways[0]!);
+  if (b.field.squares.some((q) => !q.thing?.solid && !b.field.rooms[q.room]!.open && !got.has(q.i))) throw new Error("part of it cut off");
   return b;
-}
-/** Ruins by their seed. `green`: things grow there. */
-export function dungeon(seed: number, green = true): Built {
-  for (let go = 0; ; go++) try { return dug(seed, green, go); } catch (e) { if (go > 30) throw e; }
 }
 /** The one plan all ruins had before 27 December 2026: kept for a fight that was under way in one when its game was saved. */
 export function oldRuins(seed: number): Built {
@@ -203,5 +202,5 @@ export function oldRuins(seed: number): Built {
   for (const x of [17, 20, 27, 30]) for (const y of [10, 13, 16, 19]) if (s.random() < 0.8) s.put(0, PILLAR, x, y);
   s.put(0, STATUE, 23, 9, 2, 1).stairs(0, 24, 12).stairs(0, 7, 28).put(0, STATUE, 24, 28);
   s.paint(1, "passage", 6, 11, 34, 3).paint(1, "passage:a fallen passage", 6, 14, 3, 16).paint(1, "temple:the pillared hall", 16, 14, 17, 12).paint(1, "chamber", 10, 3, 9, 8).paint(1, "chamber'", 19, 3, 8, 8).paint(1, "chamber", 33, 3, 9, 8).paint(1, "chamber:the flooded room", 9, 24, 7, 7).paint(1, "tomb", 19, 26, 11, 8).paint(1, "vault:the treasury", 33, 17, 8, 8);
-  return s.make("Ruins", ["On the surface", "Underground"], "passage-passage~ passage-temple+ passage-chamber temple-tomb+ temple-vault temple-chamber passage-vault", { ways: [[0, 24, 35], [0, 2, 20], [0, 45, 18]], goals: ["tomb", "vault"], sky: true });
+  return s.make("Ruins", ["On the surface", "Underground"], "passage-passage~ passage-temple+ passage-chamber temple-tomb+ temple-vault temple-chamber passage-vault", { oneWay: true, ways: [[0, 24, 35], [0, 2, 20], [0, 45, 18]], goals: ["tomb", "vault"], sky: true });
 }

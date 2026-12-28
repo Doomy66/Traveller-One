@@ -68,12 +68,15 @@ export function lockerItem(id: string): { name: string; cost: number; tl: number
 
 /** A thing's plain name in a record: Char-Gen calls a power pack a magazine too, and reads these. */
 const inRecord = (id: string): string => lockerItem(id)!.name.replace(/ power pack$/, " magazine");
-const BY_NAME = [...THINGS.keys()].flatMap((id) => [id, ...(THINGS.get(id)!.mag !== undefined ? [magOf(id)] : [])]).map((id) => ({ id, name: inRecord(id).toLowerCase() })).sort((a, b) => b.name.length - a.name.length);
+const BY_NAME = [...THINGS.keys()].flatMap((id) => [id, ...(THINGS.get(id)!.mag !== undefined ? [magOf(id)] : [])]).map((id) => ({ id, name: inRecord(id) })).sort((a, b) => b.name.length - a.name.length);
+/** Whether a line of somebody's record is a thing of this name: by itself, or with what it does after it. */
+export const isCalled = (text: string, name: string): boolean => { const t = text.toLowerCase(), n = name.toLowerCase(); return t === n || t.startsWith(`${n} (`); };
 /** The thing a line of somebody's record is ("Cutlass (Range Melee, Dmg 3D)"), as crew.ts keeps possessions, by item. */
 export function thingCalled(text: string): string | undefined {
-  const plain = text.toLowerCase();
-  return BY_NAME.find((x) => plain === x.name || plain.startsWith(`${x.name} (`))?.id;
+  if (!called.has(text)) called.set(text, BY_NAME.find((x) => isCalled(text, x.name))?.id);
+  return called.get(text);
 }
+const called = new Map<string, string | undefined>();
 /** The line for one in somebody's record. */
 export const recordOf = (id: string): string => { const t = THINGS.get(id); return t?.stats ? `${t.name} (${t.stats})` : inRecord(id); };
 /** What somebody owns of use on foot, by item: what they mustered out with and what they have bought. */

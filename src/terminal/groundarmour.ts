@@ -58,8 +58,8 @@ const HELMS = {
 } satisfies Record<string, readonly Part[]>;
 
 /** How a kind of armour is worn: the suit under it, how much it adds to their build and height, its plates, what is fixed to it, and its helmet (each about so wide, for the band over it). */
-export interface Worn { suit: string; stout: number; tall?: number; plates?: (b: Body) => Plate[]; fixed?: readonly Fixed[]; helm?: { parts: readonly Part[]; key: string; size: number }; /** How far a sleeve plate stands off, for the band round it. */ sleeve?: number }
-const suitHelm = { parts: HELMS.suit, key: "helm-suit", size: 1.02 };
+export interface Worn { suit: string; stout: number; tall?: number; plates?: (b: Body) => Plate[]; fixed?: readonly Fixed[]; helm?: { parts: readonly Part[]; key: string; size: number; /** How far back the band over it goes. */ back: number }; /** How far a sleeve plate stands off, for the band round it. */ sleeve?: number }
+const suitHelm = { parts: HELMS.suit, key: "helm-suit", size: 1.02, back: 0 };
 const WORN: readonly [RegExp, Worn][] = [
   [/^jack/, { suit: "#463122", stout: 1.02, plates: (b) => [vest(b, "#6b4a2d", 0.012, 0.05, 0.17), ...both((s) => [shoulder(b, s, 0.012, "#6b4a2d", 0.75)])] }],
   [/^mesh/, { suit: "#4d555d", stout: 1.02, plates: (b) => [vest(b, "#646d75", 0.008, 0.2, 0.17)] }],
@@ -68,11 +68,11 @@ const WORN: readonly [RegExp, Worn][] = [
   [/^reflec/, { suit: "#a9b3ba", stout: 1.01 }],
   [/^ablat/, { suit: "#50575e", stout: 1.02, plates: (b) => [cuirass(b, "#949ca3", 0.028, true), cuirass(b, "#949ca3", 0.028, false), ...both((s) => [shoulder(b, s, 0.022, "#949ca3", 0.4), limb(b, `thigh_${s}`, `calf_${s}`, 0.15, 0.8, 0.018, "#949ca3", true), limb(b, `calf_${s}`, `foot_${s}`, 0.15, 0.85, 0.016, "#949ca3", true)])] }],
   [/softsuit/, { suit: "#a8832f", stout: 1.05, helm: suitHelm }],
-  [/^vacc-suit/, { suit: "#83898f", stout: 1.1, helm: suitHelm, sleeve: 0, fixed: AIR("#9aa1a7", "#c8752a"), plates: (b) => both((s) => [limb(b, `lowerarm_${s}`, `hand_${s}`, 0.78, 1.02, 0.018, "#5d656c"), limb(b, `calf_${s}`, `foot_${s}`, 0.55, 1, 0.02, "#5d656c"), knee(b, s, 0.018, "#5d656c")]) }],
+  [/^vacc-suit/, { suit: "#83898f", stout: 1.1, helm: suitHelm, fixed: AIR("#9aa1a7", "#c8752a"), plates: (b) => both((s) => [limb(b, `lowerarm_${s}`, `hand_${s}`, 0.78, 1.02, 0.018, "#5d656c"), limb(b, `calf_${s}`, `foot_${s}`, 0.55, 1, 0.02, "#5d656c"), knee(b, s, 0.018, "#5d656c")]) }],
   [/^hostile/, { suit: "#6d6a5f", stout: 1.16, helm: suitHelm, sleeve: 0.02, fixed: AIR("#8b8676", "#c8752a", 0.17), plates: (b) => [vest(b, "#8b8676", 0.024, 0.2, 0.16), ...both((s) => [shoulder(b, s, 0.028, "#c8752a", 0.42), limb(b, `lowerarm_${s}`, `hand_${s}`, 0.25, 1, 0.022, "#8b8676"), limb(b, `thigh_${s}`, `calf_${s}`, 0.2, 0.78, 0.022, "#8b8676", true), limb(b, `calf_${s}`, `foot_${s}`, 0.3, 1, 0.026, "#8b8676"), knee(b, s, 0.035, "#c8752a")])] }],
-  [/^combat-armour/, { suit: "#2e332b", stout: 1.05, sleeve: 0.012, helm: { parts: HELMS.combat, key: "helm-combat", size: 1 }, fixed: [POUCHES("#343a2c"), { key: "pack-combat", bone: "spine_03", at: [0, 0, 0], parts: [[0, 0, -0.2, 0.26, 0.3, 0.09, "#3c4434"], [0, 0.12, -0.205, 0.2, 0.05, 0.1, DARK]] }],
+  [/^combat-armour/, { suit: "#2e332b", stout: 1.05, sleeve: 0.012, helm: { parts: HELMS.combat, key: "helm-combat", size: 1, back: 0.045 }, fixed: [POUCHES("#343a2c"), { key: "pack-combat", bone: "spine_03", at: [0, 0, 0], parts: [[0, 0, -0.2, 0.26, 0.3, 0.09, "#3c4434"], [0, 0.12, -0.205, 0.2, 0.05, 0.1, DARK]] }],
     plates: (b) => [vest(b, "#3c4434", 0.018, 0.3, 0.16), cuirass(b, "#56604a", 0.042, true), cuirass(b, "#56604a", 0.036, false), ...both((s) => [shoulder(b, s, 0.034, "#56604a", 0.4), limb(b, `lowerarm_${s}`, `hand_${s}`, 0.2, 0.9, 0.018, "#56604a"), limb(b, `thigh_${s}`, `calf_${s}`, 0.18, 0.8, 0.022, "#56604a", true), limb(b, `calf_${s}`, `foot_${s}`, 0.22, 0.95, 0.02, "#56604a"), knee(b, s, 0.036, "#3c4434")])] }],
-  [/^battle-dress/, { suit: "#1d2126", stout: 1.18, tall: 1.06, sleeve: 0.035, helm: { parts: HELMS.battle, key: "helm-battle", size: 1.15 },
+  [/^battle-dress/, { suit: "#1d2126", stout: 1.18, tall: 1.06, sleeve: 0.035, helm: { parts: HELMS.battle, key: "helm-battle", size: 1.15, back: 0.045 },
     fixed: [{ key: "pack-battle", bone: "spine_03", at: [0, 0.03, 0], parts: [[0, 0, -0.27, 0.4, 0.46, 0.2, "#2a3037"], [0, 0.2, -0.27, 0.44, 0.08, 0.23, "#454e58"], [-0.11, -0.02, -0.385, 0.1, 0.3, 0.06, "#454e58"], [0.11, -0.02, -0.385, 0.1, 0.3, 0.06, "#454e58"], [-0.11, -0.12, -0.42, 0.06, 0.05, 0.02, "#ff8a3c"], [0.11, -0.12, -0.42, 0.06, 0.05, 0.02, "#ff8a3c"]] }],
     plates: (b) => [vest(b, "#2a3037", 0.04, 0.1, 0.17), cuirass(b, "#454e58", 0.085, true), cuirass(b, "#454e58", 0.06, false), ...both((s) => [shoulder(b, s, 0.075, "#454e58", 0.5), limb(b, `upperarm_${s}`, `lowerarm_${s}`, 0.5, 0.88, 0.032, "#2a3037"), limb(b, `lowerarm_${s}`, `hand_${s}`, 0.12, 1, 0.045, "#454e58"),
       limb(b, `thigh_${s}`, `calf_${s}`, 0.2, 0.84, 0.045, "#454e58"), limb(b, `calf_${s}`, `foot_${s}`, 0.18, 1.02, 0.05, "#454e58"), knee(b, s, 0.07, "#2a3037")])] }],

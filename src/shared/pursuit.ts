@@ -6,7 +6,7 @@ import { derelictById } from "./byid";
 import { findContactId, findOf, isShadow, missionShipId, missionShipOf } from "./contactid";
 import { kmText, VERY_LONG_KM, kmBetween } from "./distance";
 import { spanD } from "./rules";
-import { type Path, type Trip, pathTrip, pathState, escortState, nearestBody, positionOf, LOCAL_KM, shipAt, clearKept, isBerthed } from "./travel";
+import { type Path, type Trip, pathTrip, pathState, escortState, nearestBody, LOCAL_KM, shipAt, clearKept, isBerthed } from "./travel";
 import { spot, stopHere, systemNow, hereOf, ourState, contactNow } from "./whereabouts";
 import { type Target, type Chase, closeHours, CLOSE_KM, undockedTarget, trackOf, intercept, nervousHail, keepingStation } from "./chase";
 import { type Vec, trackEnd, trackState } from "./track";
@@ -14,7 +14,7 @@ import { gameNow } from "./clock";
 import { type GameState } from "./game";
 import type { Universe } from "./universe";
 import { BESIDE_KM, TOO_FAR, rivalOf, rescuePlea, rivalWords, nobodyAboard } from "./missionplay";
-import { type Contact, isGone, jumpedOut, contactsIn, contactPosition } from "./traffic";
+import { type Contact, isGone, jumpedOut, contactAt, contactsIn } from "./traffic";
 import type { PendingEvent, Derelict } from "./encounters";
 import { AU_KM } from "@planethex/gen/jump";
 import type { CrewMember } from "./crew";
@@ -276,7 +276,7 @@ function setsOut(g: GameState, crew: readonly CrewMember[], u: Universe, tg: Tar
   }
   if (!("from" in c.place) || (!tg.docked && c.place.to.mode !== "clear")) return null;
   const leaves = tg.docked ? "undocks from the highport" : "leaves orbit";
-  const moved = undockedTarget(g, tg, c, trackOf(c, system, bodies, at, (x, h) => contactPosition(x, (l) => positionOf(l, system, bodies), h)));
+  const moved = undockedTarget(g, tg, c, trackOf(c, system, bodies, at, (x, h) => contactAt(g, x, system, bodies, h)));
   if (!g.ship.chase) return told(moved, `${who} ${leaves}, ${c.mission}.`);
   const chased = chaseTarget(moved, u);
   if (typeof chased === "string") {
@@ -291,7 +291,7 @@ function setsOut(g: GameState, crew: readonly CrewMember[], u: Universe, tg: Tar
 function targetShip(g: GameState, c: Contact, system: StarSystem, bodies: Body[], hr: number): GameState {
   const runs = isShadow(c.id) && !c.track, frame = shipFrame(g, system, bodies);
   const track = runs ? shadowRuns(now(g), system, bodies, hr, frame, ourState(g, system, bodies, frame))
-    : trackOf(c, system, bodies, hr, (x, h) => contactPosition(x, (l) => positionOf(l, system, bodies), h));
+    : trackOf(c, system, bodies, hr, (x, h) => contactAt(g, x, system, bodies, h));
   const tg: Target = { id: c.id, at: g.at, name: c.name, kind: c.kind, tons: c.tons, transponder: c.transponder, mission: c.mission, track, ...(c.fleet ? { fleet: c.fleet } : {}), ...(c.danger !== undefined ? { danger: c.danger } : {}),
     ...(c.derelict ? { derelict: c.derelict } : {}), ...(c.design ? { design: c.design } : {}),
     ...(!("from" in c.place) && c.place.mode === "docked" && !c.track ? { docked: true } : {}) };
@@ -343,7 +343,7 @@ export function herKm(g: GameState, u: Universe, p: Patron): number | undefined 
   const c = contactsIn(u, hereOf(u, g), bodies, now(g)).find((x) => x.id === missionShipId(p.id, "lost"));
   if (!c) return undefined;
   const us = shipAt(g, system, bodies);
-  return kmBetween(us, contactPosition(c, (l) => positionOf(l, system, bodies), hr));
+  return kmBetween(us, contactAt(g, c, system, bodies, hr));
 }
 
 /** A lost ship found on a search, too far off to work on: targeted and intercepted in one (missionplay.ts besideBlock). */

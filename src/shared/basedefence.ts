@@ -6,6 +6,9 @@
  * - the corsairs hate us (corsairstanding.ts) and we have found it (the user's, 24 December 2026); or
  * - we attack anyone in its system (a prize taken without a shot counts): it draws the Navy down on them.
  *
+ * After a raid on the base that killed any of its people, by somebody they can put a name to, they come to kill us: there is
+ * no giving in to them (the user's, 28 December 2026: they robbed us as if nothing had happened).
+ *
  * They take 1D hours to come, and they don't size us up first (combat/game.ts sizedUp): it is their home. Until we jump
  * out the base won't have us at its landing field.
  */
@@ -18,7 +21,7 @@ import { running } from "./missionplay";
 import { spanD } from "./rules";
 import { hashByChar, mulberry32 } from "./seeded";
 import type { World } from "./universe";
-import type { PirateDanger } from "./combat/foes";
+import { REVENGE_TEMPER, type PirateDanger, type Temper } from "./combat/foes";
 
 const found = (g: GameState, at: string) => (g.ship.corsairs ?? []).some((c) => c.at === at) && !baseEmpty(g, at);
 
@@ -39,7 +42,7 @@ export function rouseBase(g: GameState, w: World): GameState {
 }
 
 /** What the base's ships do as time passes: set out for a ship with a job against them or one they hate, and reach us. `fight` is how it starts; without it, only the state has moved on. Null: nothing. */
-export function springBase(g: GameState, w: World): { g: GameState; fight?: { cause: string; seed: number; danger: PirateDanger; atH: number } } | null {
+export function springBase(g: GameState, w: World): { g: GameState; fight?: { cause: string; seed: number; danger: PirateDanger; atH: number; temper?: Temper; hail?: string } } | null {
   const r = g.ship.baseRoused, job = jobAgainst(g, w.at);
   if (!r) {
     const out = job || hatedAt(g, w.at) ? rouseBase(g, w) : g;
@@ -48,5 +51,6 @@ export function springBase(g: GameState, w: World): { g: GameState; fight?: { ca
   if (r.met || clockHours(now(g)) < r.due) return null;
   // An unfound base isn't given away: they are only pirates.
   return { g: { ...g, ship: { ...g.ship, baseRoused: { ...r, met: true } } },
-    fight: { cause: (g.ship.corsairs ?? []).some((c) => c.at === w.at) ? "The corsair base's ships, come out for us" : "Pirates, after us for that attack", atH: r.due, seed: Math.round(r.due * 100) % 100_000, danger: job?.mission.anti?.flagship ? 2 : 1 } };
+    fight: { cause: (g.ship.corsairs ?? []).some((c) => c.at === w.at) ? (r.blood ? "The corsair base's ships, out for the blood of those we killed" : "The corsair base's ships, come out for us") : "Pirates, after us for that attack", atH: r.due, seed: Math.round(r.due * 100) % 100_000, danger: job?.mission.anti?.flagship ? 2 : 1,
+      ...(r.blood ? { temper: REVENGE_TEMPER, hail: "You killed our people. There is nothing you can hand over that will pay for that." } : {}) } };
 }

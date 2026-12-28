@@ -15,8 +15,8 @@ import { type GameState } from "./game";
 import { systemOfWorld, type Universe, type World } from "./universe";
 import { dayOf, addDays, clockHours } from "./calendar";
 import { type Body } from "./bodies";
-import { contactPosition, contactsIn, type Contact } from "./traffic";
-import { positionOf, heldInShadow, shipPlace } from "./travel";
+import { contactAt, contactsIn, type Contact } from "./traffic";
+import { heldInShadow, shipPlace } from "./travel";
 import type { CrewMember } from "./crew";
 import { hereOf, systemNow } from "./whereabouts";
 import { travelLabel } from "@planethex/gen/travel";
@@ -43,7 +43,7 @@ export function lurk(g: GameState, u: Universe, w: World, maxHours: number,
     const bodies = bodiesFor(system, names, w), me = ours(bodies, system);
     // (Whoever follows us keeps out of range: shadow.ts.)
     return contactsIn(u, w, bodies, gAt).filter((c) => !isShadow(c.id)).map((c) => {
-      const p = contactPosition(c, (l) => positionOf(l, system, bodies), abs);
+      const p = contactAt(gAt, c, system, bodies, abs);
       return { c, km: kmBetween(p, me) };
     });
   };

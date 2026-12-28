@@ -5,9 +5,7 @@
 import * as B from "@babylonjs/core";
 import type { Breed } from "../shared/ground/breeds";
 import type { Models, Part } from "./groundthings";
-
-/** A colour, darker or lighter. */
-const shade = (hex: string, k: number): string => `#${[1, 3, 5].map((i) => Math.min(255, Math.round(parseInt(hex.slice(i, i + 2), 16) * k)).toString(16).padStart(2, "0")).join("")}`;
+import { shade } from "../ui/coverall";
 
 function animalParts(b: Breed): Part[] {
   const { long: l, high: h, colour } = b.look, dark = shade(colour, 0.6), pale = shade(colour, 1.25), out: Part[] = [];

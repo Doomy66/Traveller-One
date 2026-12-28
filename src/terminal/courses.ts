@@ -15,7 +15,7 @@ import { portOf, bodyByKey, type Body } from "../shared/bodies";
 import { bodyAt, shipPlace, tripPosition, progress, samePlace, changeCourse, tripHours, positionOf, clearFrom, clearSpot, clearOf, roundRing, type Location, isPort } from "../shared/travel";
 import { hullAir } from "../shared/ship";
 import { escortJob } from "../shared/escort";
-import { courseBlock, cannotLandOn } from "../shared/course";
+import { courseBlock, cannotLandOn, wildRiskOn } from "../shared/course";
 import { fuelLacks, navyWantedAt, wantedAt } from "../shared/trade/contraband";
 import { travelLabel } from "@planethex/gen/travel";
 import { TARGET_NAME, onWater, type LandingTarget, townKm } from "../shared/landing";
@@ -116,7 +116,7 @@ export function coursesFrom(c: Chart) {
       .map((c) => go({ mode: "landed", body: c.body, site: "spot", spot: { x: c.x!, y: c.y!, target: 6, base: true } }, `Land at ${theirs} on ${esc(c.name)} (${TARGET_NAME[6]}${toll})`)).join("");
     if (!m || m.at !== here.at || !bodyByKey(bodies, m.body)) return bases;
     return bases + go({ mode: "landed", body: m.body, site: "spot", spot: { x: m.x, y: m.y, target: m.target, ...(m.base ? { base: true } : {}) } },
-      `Land at ${m.base ? theirs : m.site ? "the safe site the sensors found" : "the marked site"} on ${esc(m.name)} (${TARGET_NAME[m.base || m.site ? 6 : m.target]}${m.base ? toll : ""})`);
+      `Land at ${m.base ? theirs : m.site ? "the safe site the sensors found" : "the marked site"} on ${esc(m.name)} (${TARGET_NAME[m.base || m.site ? 6 : m.target]}${m.base ? toll : m.site ? "" : `: ${wildRiskOn(g, S.crew, S.universe!, m.body, m.target)}`})`);
   };
   /** Wild Refuel (refuel.ts): land in the wilds on a world with water and pump it aboard, or melt its ice. */
   const wildHtml = (b: Body): string => {
@@ -126,14 +126,14 @@ export function coursesFrom(c: Chart) {
     const ice = w.kind === "ice", n = ftu();
     return `${go({ mode: "landed", body: b.key, site: ice ? "ice" : "shore" }, `Wild refuelling: land on ${esc(b.name)}${ice ? "'s ice" : ""}`)}
       <p class="note">${ice ? `Land out on ${possessive(esc(b.name))} frozen sea and melt the ice: about ${Math.round(3.5 * n)} t an hour (1D an hour${n > 1 ? ` for each of ${n} transfer units` : ""})`
-        : `Land on dry ground at the shoreline and pump water aboard: about ${6 * n} t an hour (3D3 an hour${n > 1 ? ` for each of ${n} transfer units` : ""})`}, unrefined. Setting down on unprepared ground is an Average (8+) Pilot check, its Effect on the Wilderness Landing table (Companion p92): a bad one tilts the ship, hurts the crew, or crashes her.</p>`;
+        : `Land on dry ground at the shoreline and pump water aboard: about ${6 * n} t an hour (3D3 an hour${n > 1 ? ` for each of ${n} transfer units` : ""})`}, unrefined. Setting down on unprepared ground is an Average (8+) Pilot check, its Effect on the Wilderness Landing table (Companion p92): a bad one tilts the ship, hurts the crew, or crashes her. As we are, ${wildRiskOn(g, S.crew, S.universe!, b.key)}.</p>`;
   };
   const wildOk = (b: Body) => { const w = wildWater(b, system, !(b.main && fuelLacks(g, here) === "fuel")); return !!w && "kind" in w; };
   /** The Wild Refuel button for the quick actions, without its note; nothing once landed there. */
   const wildHere = (b: Body | null | undefined) => {
     if (!b || (loc.mode === "landed" && loc.site && loc.body === b.key)) return "";
     const ice = (wildWater(b, system, !(b.main && fuelLacks(g, here) === "fuel")) as { kind: string }).kind === "ice";
-    return go({ mode: "landed", body: b.key, site: ice ? "ice" : "shore" }, `Wild refuelling: land on ${esc(b.name)}${ice ? "'s ice" : ""} (Average 8+: a bad landing can hurt the crew)`);
+    return go({ mode: "landed", body: b.key, site: ice ? "ice" : "shore" }, `Wild refuelling: land on ${esc(b.name)}${ice ? "'s ice" : ""} (Average 8+: ${wildRiskOn(g, S.crew, S.universe!, b.key)})`);
   };
   const canLand = (b: Body) => {
     if (!portOf(b)) return false;

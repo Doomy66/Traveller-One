@@ -97,13 +97,13 @@ export class Actor {
       m.position.set(at.x + x.at[0], at.y + x.at[1], at.z + x.at[2]); m.scaling.set(wide, 1, wide); m.computeWorldMatrix(true); m.setParent(bones.get(x.bone)!); this.trim.push(m);
     }
     if (worn?.helm) {
-      const head = bones.get("Head")!, at = place("Head"), { parts, key, size } = worn.helm;
+      const head = bones.get("Head")!, at = place("Head"), { parts, key, size, back } = worn.helm;
       this.helmet = this.models.built(key, () => parts, `helmet-${this.f.id}`);
       this.helmet.position.set(at.x, at.y + 0.095, at.z + 0.02);
       if (look.head) this.helmet.scaling.scaleInPlace(1.35);
       this.helmet.computeWorldMatrix(true);
       // The band goes over the top of it, front to back, where it is seen from above.
-      if (this.band) { const over = B.MeshBuilder.CreateSphere(`crest-${this.f.id}`, { diameterX: 0.07, diameterY: 0.335 * size, diameterZ: 0.322 * size, segments: 10 }, this.scene); over.material = this.models.plain(this.band); over.isPickable = false; over.parent = this.helmet; if (key !== "helm-suit") over.position.z = -0.045; this.trim.push(over); }
+      if (this.band) { const over = B.MeshBuilder.CreateSphere(`crest-${this.f.id}`, { diameterX: 0.07, diameterY: 0.335 * size, diameterZ: 0.322 * size, segments: 10 }, this.scene); over.material = this.models.plain(this.band); over.isPickable = false; over.parent = this.helmet; over.position.z = -back; this.trim.push(over); }
       this.helmet.setParent(head);
       // Whatever hair, mane or muzzle would come through it.
       for (const m of fig.meshes) if (m !== this.helmet && (m.isDescendantOf(head) || m.metadata?.animalHead)) m.setEnabled(false);

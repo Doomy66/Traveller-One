@@ -95,6 +95,8 @@ export interface Ship {
   countermeasures: number;
   /** Mining drones (Core p158): sets of five; a mineral detection suite (High Guard p57). For prospecting (prospect.ts). */
   miningDrones: number;
+  /** Tons of armoury. */
+  armoury: number;
   mineralSuite: boolean;
   /** The computer's Processing (bandwidth it can run, Jump Control apart), and the software the design carries. */
   processing: number;
@@ -227,6 +229,7 @@ function shipFrom(text: string, name: string, military?: boolean): Ship {
     sensorDM: SENSOR_DM[design.sensors ?? "basic"] ?? -4,
     countermeasures: countermeasuresOf(design),
     miningDrones: flatCount(design, "miningDrones"),
+    armoury: flatCount(design, "armoury"),
     mineralSuite: (design.systems ?? []).some((x) => "flat" in x && x.flat === "mineralDetectionSuite"),
     processing: s.software.processing,
     software: (design.software ?? []).map((x) => ({ software: x.software, level: x.level ?? 0 })),
@@ -282,13 +285,19 @@ export interface ShipChoice {
   /** Crewed by the Military column (true) or the Commercial (false); absent, as the design says. */
   military?: boolean;
 }
+/** The choice as it was last read, for as long as what is stored is the same: working it out means reading the whole design. */
+let lastRead: { raw: string; choice: ShipChoice } | null = null;
 
 export function readShipChoice(): ShipChoice {
   try {
     const raw = localStorage.getItem(SHIP_KEY);
+    if (raw && raw === lastRead?.raw) return { ...lastRead.choice };
     if (raw) {
       const c = JSON.parse(raw) as Partial<ShipChoice>;
-      if (typeof c.design === "string" && parse(c.design)) return { name: c.name?.trim() || DEFAULT_NAME, design: normal(c.design), ...(typeof c.military === "boolean" ? { military: c.military } : {}) };
+      if (typeof c.design === "string" && parse(c.design)) {
+        lastRead = { raw, choice: { name: c.name?.trim() || DEFAULT_NAME, design: normal(c.design), ...(typeof c.military === "boolean" ? { military: c.military } : {}) } };
+        return { ...lastRead.choice };
+      }
     }
   } catch { /* fall through */ }
   // As the designer saves it, so it matches its entry in DESIGNS.

@@ -119,7 +119,7 @@ Core Rulebook 2022 unless said.
 25. **A base's people** are as strong as we are, near enough, as on a job on foot (the user's, 27 December 2026): the same four grades, one easier or harder now and then, as jobs are (below). They are armed as toughs, pirates,
     soldiers or elite troops, all with radios, and there are two fewer for each of their ships we have beaten. The grade is set when we first raid them, and stays whatever we hire or buy, until others move in.
     Those we kill in a raid that fails are made up after eight weeks.
-26. **A base taken** stands empty for 2D+6 weeks, then others move in. The corsairs think 4 less of us, won or lost, unless we were never seen, left nobody there and didn't take it.
+26. **A base taken** stands empty for 2D+6 weeks, then others move in. The corsairs think 4 less of us, won or lost, unless we were never seen, left nobody there and didn't take it. If any of theirs were killed and they know it was us, the base's ships that come after us come to kill (the user's, 28 December 2026: they robbed us as if nothing had happened): no giving in, and they break off at half their hull.
 27. **Grav belts.** The book gives the speed and the skill, not the height. Whoever goes up is 15 metres up, and sees over everything but what is close behind our ship or the block. There
     is no cover up there, and rocks and crates are none against somebody above. Going up or coming down is a Minor Action. A belt sets down
     whoever passes out in it. Only out of doors, and only ours have them.
@@ -174,7 +174,7 @@ Core Rulebook 2022 unless said.
 52. **A witness** is no fighter and has no part in who holds what. They start indoors, as far from the ways in as may be near by, and can be moved like anybody else. Left to themselves they keep out of sight. Half the attackers go looking for them from the first. If they die it is lost.
 53. **Lying in wait** (the user's, 27 December 2026). Once two of their own are down where they can see them, those holding a place stop coming out one by one. Whoever knows of us waits under cover with the doors in sight: about half in the room we came for, the rest where they are.
     They come after us again if we have what we came for. Animals never do this, nor do attackers in a defence.
-54. **Help after a stand-off** (the user's, 27 December 2026, and only then). If nobody on either side has attacked for 20 rounds, two minutes, and somebody of theirs knows of us, half as many again come in by another way, and all of them come for us. Any shot or blow starts the count again. It happens once. The places are those
+54. **Help after a stand-off** (the user's, 27 December 2026, and only then). If nobody on either side has attacked for 20 rounds, two minutes, and somebody of theirs knows of us, half as many again come in by another way, and all of them come for us. Any shot or blow starts the count again, and so does gaining ground (the user's, 28 December 2026): one of ours in a room none of them has been in, or three metres nearer to what they came for, or to the way out once they have it. It happens once. The places are those
     in a town, the secret base and the compound, from "guarded" up. Ruins, stations, defences and lightly guarded places have nobody near enough.
 55. **Carrying a comrade** (the user's, 27 December 2026). Somebody unconscious can be picked up for a Significant Action from beside them, and put down for nothing. It leaves one hand free: no long guns, reloading, first aid, tying up, grappling or grav belts. What it does goes by weight: 75 kg (ours, the books don't say)
     and all they have on, their armour at its whole weight. Over what somebody can carry is the usual DM-2 to bodily things (Core p98). Over three times it, DM-1 to everything for each STR in kg past that (Field Catalogue p5), and half speed (ours). Worse than DM-12 and they can't be lifted. So nearly everybody
@@ -194,6 +194,16 @@ Core Rulebook 2022 unless said.
     link, for physical skills too, at Expert/1 only (Central Supply Catalogue pp60, 70). Without the skill they have it at the program's level less one; with it, DM+1. Core lets anybody use one, and the
     Catalogue wants an Intellect program as well for somebody without the skill: Core's way is taken. It runs Bandwidth 2 at once, 3 at TL15. Which run is chosen on the Kit page and can't be changed in a
     fight. What a program lends counts for what they can do, in a fight or a check, and never for the posts they can hold, their pay or their training. It doesn't add to the ship's own Expert software: the better counts.
+62. **A captive** (the user's, 28 December 2026: they were only words, and slowed nobody) is held in the room named, with nothing on them but a vacc suit where there is no air. Once one of ours is in there at the end of a round with none of theirs able to
+    stop them, the captive is one of us on the map: a Fighter of their own, moved like anybody else, no good in a fight. The job is done when they are out by the way in, on their feet or over a shoulder (house rule 55). They can be seen and hit. Theirs want them back alive, so they
+    don't aim at them, strike them as they go, or throw a grenade that would reach them; one who gets beside them with none of ours beside them takes them again, and they must be got to again. If they are killed the job has failed. Left to themselves, one of ours stays by the captive, the rest go ahead and keep the way out, and nobody leaves without them.
+    In 60 played by the game, 58 came out alive.
+63. **What a door would show** (the user's, 28 December 2026). While nobody knows of us, pointing at a square past a shut door says which of ours would be in sight from the room behind it once it is open, with whoever opens it at the door and the rest where they stand, and from how much of that room. They are ringed on the map.
+    It says nothing of who is in there.
+64. **Nobody there to hold it** (the user's, 28 December 2026: one defence was lost to an empty room). "Let them come" asks first if none of ours is in the room they are coming for, or with whoever we are looking after.
+65. **Two ways in** (the user's, 28 December 2026: "Buildings tend to have 2 entrances. Front and back or side"). Every building with more than one room has a second door, at the back if there is a kitchen, a passage or a store there, or at a side
+    (layout.ts `back`). Sheds and huts of one room under 45 squares have one; bigger ones have two as often as not, and always from 100. None is put into an armoury, a power plant, cells, a vault or a guard room. The secret base, the ruins and the corsair bases keep their one way
+    down, and what is in orbit has its docks.
 
 An armoury holds a cutlass, a club, a snub pistol, a laser pistol (a stunner below its Tech Level), and cloth armour (a jack
 below that). Each marine aboard can have a gauss rifle too, or an accelerator rifle below TL12 (High Guard p58). A ton of it serves 25 of the
@@ -228,14 +238,16 @@ Each armour has its own look (terminal/groundarmour.ts, 27 December 2026): plate
 ### Places that aren't ships
 
 The user's, 25 December 2026, for naval raids and the like. Each is turned about and furnished afresh each time, and two rooms worth
-taking. They are laid out in src/shared/ground/places.ts, with the builder the corsair bases use (build.ts). Offices, the secret base, the compound and the space station are laid out afresh too, by the seed (buildings.ts; the user's, 27 December 2026, as ruins are): how many levels, which rooms, how big, and how
-the passages run. One in four has the plan in places.ts, the only one until then; a fight under way in one since before keeps it. Won as often as before, at every grade.
+taking. They are laid out in src/shared/ground/places.ts, with the builder the corsair bases use (build.ts). All of them are laid out afresh by the seed too (the user's, 27 and 28 December 2026: "They all need some variations"): how many levels, which rooms, how big, and how
+the passages run. buildings.ts has the offices, secret base, compound and space station; town.ts the laboratories, malls (straight, or with shops along the way in), homes (a street of four to six houses of three kinds, or a block of flats) and estates (a house and its outbuildings);
+ports.ts the ports: a highport with its bays along the concourse or either side of a pier, a downport with its tower over the terminal or out on the apron, and its pads, works and town wherever they fall. One in four has the plan in places.ts, the only one until then; a fight under way since before keeps the plan it began on.
+A corsair base keeps the Companion's rooms, but their sizes, the entry block, how many cabins and quarters there are, and which end of the hall the guests are at now go by its seed (baseground.ts). Won as often as before, at every grade.
 
 | Place | Levels | Worth taking |
 | --- | --- | --- |
 | Science labs | 2 | The main laboratory underground, the security office |
 | Shopping mall | 2 | The security office, the jeweller's |
-| Residential area: six houses on a street | 2 | The safe house, a living room |
+| Residential area: a street of houses, or flats | 2 or 3 | The safe house, a living room |
 | Offices | 3 | The director's office, the computer room |
 | Secret base: a weather station among rocks | 3 | The control room, the power plant |
 | Rich estate | 3 | The study, the vault in the cellar |
@@ -282,9 +294,10 @@ get to the place and has a **Choose who goes** button. From there it is fought a
 | Strongly guarded | 8 to 12 in cloth with assault rifles and laser carbines, or 6 to 8 of another navy's marines in combat armour | 1, sometimes 2 | Double | 7 with skill 2, gauss rifles and TL12 vacc suits |
 | Guarded like a fortress | 10 to 14 elite troops: gauss rifles, combat armour, one of them perhaps in battle dress with a plasma gun | 2, sometimes 3 | Four times | 8 with skill 3 in combat armour, two in battle dress |
 
-  One in five of theirs, and their leader, is a level better. The offer is at our own grade, one easier or one harder. Of six offers to a crew that is a match for the lightly guarded or the guarded: four at our own grade, and one a grade each way where there is one. To a stronger crew: two at our own grade, two one easier, one two easier and one harder (the user's, 27 December 2026: a few suits of combat armour drew hardly anything but fortresses). Our grade is our strength when the offer is made: the best eight who could go, with
+  One in five of theirs, and their leader, is a level better. The offer is at our own grade, one easier or one harder. Of six offers to a crew that is a match for the lightly guarded or the guarded: four at our own grade, and one a grade each way where there is one. To a stronger crew: two at our own grade, two one easier, one two easier and one harder (the user's, 27 December 2026: a few suits of combat armour drew hardly anything but fortresses). Our grade is our strength when the offer is made: those who could go and have some skill with a gun, a blade or a heavy weapon (the user's, 28 December 2026: a ship without marines may have only four; the pilot and the steward were counted too), eight of them at most, with
   one left aboard, by the best of their skill and weapon and their armour. A job keeps its grade whatever we hire or buy afterwards. Another power's bases are only offered from strongly guarded up.
   Tested with both sides played by the game and the guards alerted, those four crews win 100%, 95%, 75% and 73% at their own grade, and about none to one in six a grade above. Corsair bases go by it too (house rule 25).
+  Crews of four, going in unseen for the six kinds of job at the grade they would be offered: skill 0 with pistols win 97%, skill 1 with shotguns 86% or laser carbines 96%, and skill 2 with gauss rifles 97%.
   The four kinds of mercenary work, tested the same way with those crews going in unseen or taking post first, are won about nine times in ten at each grade. The attackers in a defence are 1.5, 1.2, 1.4 and 1.3 times what would hold the place (sitejobs.ts `ATTACKERS`).
 
 

@@ -24,6 +24,7 @@ import type { CrewMember } from "./crew";
 import type { Body } from "./bodies";
 import { addTask } from "./tasks";
 import { logDate } from "./shiplog";
+import { signed } from "./text";
 import { ORBIT_KM } from "./travel";
 
 /** The ground at a spot, as the surface worker reads it (ui/portground.ts spotTerrain). */
@@ -119,6 +120,23 @@ export function wildLanding(result: number, afloat = false): WildLanding {
   return o("a perfect landing", 0, 0, 0);
 }
 
+/** The chances of a landing on unprepared ground at so much of a DM, against its target: that somebody is hurt, and that she crashes. */
+export function wildRisk(dm: number, target: number): { hurt: number; crash: number } {
+  let hurt = 0, crash = 0;
+  // Two rolls of 2D: the Pilot check's, for its Effect, and the table's.
+  for (let a = 2; a <= 12; a++) for (let b = 2; b <= 12; b++) {
+    const ways = (6 - Math.abs(a - 7)) * (6 - Math.abs(b - 7)), w = wildLanding(a + dm - target + b);
+    if (w.hurtDice) hurt += ways;
+    if (w.stuck) crash += ways;
+  }
+  return { hurt: hurt / 1296, crash: crash / 1296 };
+}
+/** The same in words. */
+export function riskText(r: { hurt: number; crash: number }): string {
+  const pc = (x: number) => (x > 0 && x < 0.01 ? "under 1%" : `${Math.round(x * 100)}%`);
+  return r.hurt ? `${pc(r.hurt)} chance of a landing that hurts the crew${r.crash ? `, ${pc(r.crash)} of a crash` : ""}` : "no chance of anybody hurt";
+}
+
 /** Digging a stuck ship free (house rule: the book says only "significant work"): 2D days. */
 export const DIG_DAYS_DICE = 2;
 
@@ -153,15 +171,22 @@ export function digFree(g: GameState): GameState {
 export const searchStop = (g: GameState, km: number): string | null => ((g.ship.busy?.tasks ?? []).some((t) => t.siteSearch) ? "Searching…" : g.ship.trip ? "Under way"
   : g.ship.loc.mode === "landed" ? "Landed: lift off to search from the air" : km > 2 * ORBIT_KM ? "Too far: it is searched from orbit or lower" : null);
 
+/** The DMs of a search for a safe landing site, after so many of the same ground; and who makes it. */
+export function searchDMs(g: GameState, crew: readonly CrewMember[], searches = 0): ReturnType<typeof atSensors> {
+  const { who, dms } = atSensors(g, crew, ["INT"]);
+  return { who, dms: [...dms, { label: "searched before", dm: -2 * searches }] };
+}
+
+/** The search as a screen tells it. */
+export const searchText = (dm: number): string => `Difficult (${SITE_SEARCH}+) Electronics (sensors), DM${signed(dm)}, 2D × 10 minutes`;
+
 /**
  * Search round the mark for a safe landing site (Companion p91): Difficult (10+) Electronics (sensors), INT, 2D x 10
  * minutes, DM-2 a try after the first; its Effect on the Starship Landing table, by the world's Size.
  */
 export function searchSite(g: GameState, crew: readonly CrewMember[], b: Body, mk: Pick<LandingMark, "x" | "y" | "searches">): GameState {
-  const { who, dms } = atSensors(g, crew, ["INT"]);
-  const c = check(`Searching for a landing site (${who})`, SITE_SEARCH, [...dms,
-    { label: "searched before", dm: -2 * (mk.searches ?? 0) },
-  ]);
+  const { who, dms } = searchDMs(g, crew, mk.searches);
+  const c = check(`Searching for a landing site (${who})`, SITE_SEARCH, dms);
   const r = siteFound(d6() + d6() + c.effect, Math.round(b.diameterKm / 1600), d6);
   const line = `${describeCheck(c)}: ${"far" in r ? `a safe landing site ${r.far} from the mark` : r.none}.`;
   return addTask(g, { kind: "siteSearch", label: `Searching ${b.name} for a landing site`, hours: (spanD(2) * 10) / 60, hud: true,

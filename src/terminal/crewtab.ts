@@ -13,7 +13,7 @@ import { hereOf } from "../shared/whereabouts";
 import { readSettings } from "../shared/settings";
 import { atStarport } from "../shared/bases";
 import { atCorsairBase } from "../shared/corsair";
-import { letCrewGo, whyStay } from "../shared/crewlife";
+import { letCrewGo, whyStay, outlook } from "../shared/crewlife";
 import { SHIP } from "../shared/ship";
 import { marinesOnDuty } from "../shared/combat/ships";
 import { rolesOf, seatsFor, roleStation, rollFor, FILL_ORDER, type SeatId } from "../shared/looks";
@@ -276,6 +276,6 @@ const awayText = (m: CrewMember) => (m.away ? ` <span class="soon" title="Away: 
 const woundText = (m: CrewMember) => {
   if (m.dead) return `<span class="m loss">dead since ${esc(m.dead)}: replace them, or remove them at a starport</span>`;
   if (!m.wounds) return "";
-  const c = currentPhys(m), p = physOf(m);
-  return `<span class="m loss">${unconscious(m) ? "unconscious, " : "wounded, "}STR ${c.STR}/${p.STR} DEX ${c.DEX}/${p.DEX} END ${c.END}/${p.END}</span>`;
+  const c = currentPhys(m), p = physOf(m), how = S.game && S.universe ? outlook(S.game, S.crew, S.universe, m) : null;
+  return `<span class="m loss">${unconscious(m) ? "unconscious, " : "wounded, "}STR ${c.STR}/${p.STR} DEX ${c.DEX}/${p.DEX} END ${c.END}/${p.END}</span>${how ? `<span class="m${how.stuck ? " loss" : ""}">${esc(how.text)}</span>` : ""}`;
 };

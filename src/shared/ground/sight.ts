@@ -133,24 +133,52 @@ export function stepsFrom(f: Field, d: Doors, i: number, through = false): Step[
 }
 
 export interface Ways { cost: Map<number, number>; from: Map<number, Step & { via: number }> }
-/** Each square's steps, kept until a door is opened, shut or locked: the way round a big ship is asked for many times a turn. */
-const kept = new WeakMap<Field, { doors: string; steps: [Step[][], Step[][]] }>();
-function keptSteps(f: Field, d: Doors, through: boolean): Step[][] {
+/**
+ * What has been worked out of a place with its doors as they stand, and is asked for many times a turn: each square's steps (with
+ * the shut doors barred, and to be opened), what is seen from it (1 not, 2 seen), and how it does as a post. For the last few
+ * ways the doors have stood, as a walk only thought of opens some of them.
+ */
+interface Kept { steps: [Step[][], Step[][]]; views: Map<number, Uint8Array>; worth: Map<number, number> }
+const kept = new WeakMap<Field, Map<string, Kept>>(), WAYS_KEPT = 4;
+function keptOf(f: Field, d: Doors): Kept {
   const doors = `${Object.keys(d.open).join()}|${Object.keys(d.locked).join()}`;
-  let k = kept.get(f);
-  if (!k || k.doors !== doors) kept.set(f, k = { doors, steps: [[], []] });
-  return k.steps[through ? 1 : 0];
+  let all = kept.get(f), k = all?.get(doors);
+  if (!all) kept.set(f, all = new Map());
+  // The one asked for last goes last, and the one longest unasked for goes.
+  if (k) { all.delete(doors); all.set(doors, k); }
+  else { all.set(doors, k = { steps: [[], []], views: new Map(), worth: new Map() }); if (all.size > WAYS_KEPT) all.delete(all.keys().next().value!); }
+  return k;
 }
-/** The cheapest way to everywhere within `most` metres. `shut`: squares nobody may cross. A door to open counts as a Minor Action's walk. */
-export function waysFrom(f: Field, d: Doors, start: number, o: { most?: number; shut?: ReadonlySet<number>; through?: boolean } = {}): Ways {
+/** What is seen from a square: `line`, for asking about many others from the one. */
+export function viewFrom(f: Field, d: Doors, a: number): (b: number) => boolean {
+  const { views } = keptOf(f, d);
+  let v = views.get(a);
+  if (!v) views.set(a, v = new Uint8Array(f.squares.length));
+  const got = v;
+  return (b) => (got[b] ||= line(f, d, a, b) ? 2 : 1) === 2;
+}
+/** The squares either side of a room's doors that are in it. */
+export const doorwaysOf = (f: Field, room: number): number[] => f.doors.filter((x) => !x.outer).flatMap((x) => x.between.flat()).filter((i) => f.squares[i]!.room === room);
+/** How good each square of a room is to hold it from: with its doors in sight, better from behind something, and not in the way in. */
+export function postWorth(f: Field, d: Doors, ins: readonly number[]): (i: number) => number {
+  const { worth } = keptOf(f, d);
+  return (i) => {
+    let v = worth.get(i);
+    if (v === undefined) worth.set(i, v = ins.reduce((t, x) => t + (x === i || beside(f, d, x, i) ? -3 : line(f, d, x, i) ? 2 + (coverAt(f, d, x, i) ? 2 : 0) : 0), 0) / ins.length);
+    return v;
+  };
+}
+/** The cheapest way to everywhere within `most` metres. `shut`: squares nobody may cross. A door to open counts as a Minor Action's walk. `to`: the one square asked about, which is as far as it looks. */
+export function waysFrom(f: Field, d: Doors, start: number, o: { most?: number; shut?: ReadonlySet<number>; through?: boolean; to?: number } = {}): Ways {
   const cost = new Map([[start, 0]]), from: Ways["from"] = new Map(), done = new Set<number>(), heap: [number, number][] = [[0, start]];
   const push = (e: [number, number]) => { let i = heap.push(e) - 1; while (i && heap[(i - 1) >> 1]![0] > heap[i]![0]) { const p = (i - 1) >> 1; [heap[p], heap[i]] = [heap[i]!, heap[p]!]; i = p; } };
   const pop = () => { const top = heap[0]!, last = heap.pop()!; if (heap.length) { heap[0] = last; for (let i = 0; ;) { const l = 2 * i + 1, r = l + 1; let m = i; if (l < heap.length && heap[l]![0] < heap[m]![0]) m = l; if (r < heap.length && heap[r]![0] < heap[m]![0]) m = r; if (m === i) break; [heap[m], heap[i]] = [heap[i]!, heap[m]!]; i = m; } } return top; };
-  const steps = keptSteps(f, d, !!o.through);
+  const steps = keptOf(f, d).steps[o.through ? 1 : 0];
   while (heap.length) {
     const [c, i] = pop();
     if (done.has(i)) continue;
     done.add(i);
+    if (i === o.to) break;
     for (const s of (steps[i] ??= stepsFrom(f, d, i, o.through))) {
       const n = c + s.cost + (s.door !== undefined ? 6 : 0);
       if (o.shut?.has(s.to) || n > (o.most ?? Infinity) + 1e-9 || n >= (cost.get(s.to) ?? Infinity)) continue;
@@ -158,6 +186,18 @@ export function waysFrom(f: Field, d: Doors, start: number, o: { most?: number; 
     }
   }
   return { cost, from };
+}
+/** The metres on foot from a square to everywhere, with nobody about and any door to be opened: how a place hangs together. */
+export const reachedFrom = (f: Field, start: number, most?: number): Ways["cost"] => waysFrom(f, { open: {}, locked: {} }, start, { through: true, ...(most !== undefined ? { most } : {}) }).cost;
+/** Those squares, the nearest first. */
+export const nearestFirst = (cost: Ways["cost"]): number[] => [...cost].sort((a, b) => a[1] - b[1]).map(([i]) => i);
+/** Squares for people to stand on, each used once: the nearest free ones to a square that will do, and any one in a room. */
+export function posts(field: Field, random: () => number): { near: (i: number, n: number, ok?: (j: number) => boolean) => number[]; somewhere: (room: number) => number | undefined } {
+  const taken = new Set<number>(), free = (j: number) => !field.squares[j]!.thing && !taken.has(j);
+  return {
+    near: (i, n, ok = () => true) => { const out = nearestFirst(reachedFrom(field, i)).filter((j) => free(j) && ok(j)).slice(0, n); for (const j of out) taken.add(j); return out; },
+    somewhere: (room) => { const all = field.rooms[room]!.squares.filter(free), j = all[Math.floor(random() * all.length)]; if (j !== undefined) taken.add(j); return j; },
+  };
 }
 /** The steps of the way to a square, in order. */
 export function wayTo(w: Ways, to: number): Step[] {
@@ -168,7 +208,7 @@ export function wayTo(w: Ways, to: number): Step[] {
 
 /** Every square seen from some, for the fog on the screen. */
 export function seenFrom(f: Field, d: Doors, from: readonly number[]): Set<number> {
-  const out = new Set<number>();
-  for (const s of f.squares) if (from.some((i) => (f.squares[i]!.level === s.level || inAir(f, i)) && line(f, d, i, s.i))) out.add(s.i);
+  const out = new Set<number>(), views = from.map((i) => ({ level: f.squares[i]!.level, up: inAir(f, i), sees: viewFrom(f, d, i) }));
+  for (const s of f.squares) if (views.some((v) => (v.level === s.level || v.up) && v.sees(s.i))) out.add(s.i);
   return out;
 }

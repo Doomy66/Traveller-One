@@ -11,6 +11,7 @@ import { levelFor, postStat, rolesText, HAND_SKILLS, takeRole, asPost, writePool
 import { S } from "./session";
 import { holdingOf, worth, memberKey } from "../shared/funds";
 import { hereOf } from "../shared/whereabouts";
+import { partsOf } from "../shared/jacks";
 import { backAboard, formerHere, whyStay, withFormer, withoutFormer } from "../shared/crewlife";
 import { rolesOf } from "../shared/looks";
 import { contractFrom, contractPaid, contractPay, moraleDM } from "../shared/payroll";
@@ -130,7 +131,7 @@ export async function showApplicants(side: HTMLElement, g: GameState, post: stri
     // port looking for a berth; if they have others, they keep those and only lose this one.
     // The dead (crew.ts dead) go whatever roles they held, and nothing is paid out: that was seen to when they died.
     const keeps = m && !m.dead && rolesOf(m).length > 1;
-    // A stakeholder in the paid-off ship goes only if the account can pay out their shares (funds.ts canLeave).
+    // A stakeholder in the paid-off ship goes only if the account can pay them out, and anybody else only once paid for their three months (crewlife.ts whyStay).
     const stays = m && !m.dead && !keeps ? whyStay(g, m) : null;
     if (stays) { showMessage(stays); return; }
     // One more aboard needs a bed, as a passenger does (playtest, 16 December 2026: 44 staterooms' worth in 40).
@@ -206,10 +207,10 @@ export async function showApplicants(side: HTMLElement, g: GameState, post: stri
     try {
       const asks: HandAsk[] = [], t0 = now(S.game!);
       for (const [who, skill] of handPicked) {
-        const [, name, spec] = /^(.+?)(?: \((.+)\))?$/.exec(skill)!;
+        const { name, spec } = partsOf(skill);
         const salt = [...who].reduce((h, c) => h * 31 + c.charCodeAt(0), 0) % 9973;
         const seed = sineSeed(g.ship.crewSeed + dayOf(t0.date) * 17 + t0.hour + skill.length * 131 + salt);
-        asks.push({ who, skill, pool: await rollLeaning(post, leanFor(name!, spec), seed, peoplesAt(S.universe!, here), 2, hireDM(here.profile.population, here.profile.starport)) });
+        asks.push({ who, skill, pool: await rollLeaning(post, leanFor(name, spec), seed, peoplesAt(S.universe!, here), 2, hireDM(here.profile.population, here.profile.starport)) });
       }
       if (written(lookForHand(S.game!, here, S.crew, asks))) return;
     } catch (err) { showMessage(errText(err)); }

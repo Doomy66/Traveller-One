@@ -162,13 +162,12 @@ export interface FoundBase { at: string; body: string; seed: string; name: strin
   /** How strongly those there now hold it, once we have gone for it: until then it goes by our own strength (ground/raid.ts). */
   grade?: Grade }
 
-/** The body a world's hidden corsair base is on, its system worked out from the charts; null if none (or the charts fail). */
-function baseBodyOf(u: Universe, g: GameState, w: World): Body | null {
-  try {
-    const { system, names } = systemOfWorld(u, w, g.date, g.hour);
-    return hiddenBaseBody(w, bodiesFor(system, names, w));
-  } catch { return null; }
+/** The bodies of a world's system, worked out from the charts; none if they fail. */
+export function chartedBodies(u: Universe, g: GameState, w: World): Body[] {
+  try { const { system, names } = systemOfWorld(u, w, g.date, g.hour); return bodiesFor(system, names, w); } catch { return []; }
 }
+/** The body a world's hidden corsair base is on; null if none. */
+const baseBodyOf = (u: Universe, g: GameState, w: World): Body | null => { const all = chartedBodies(u, g, w); return all.length ? hiddenBaseBody(w, all) : null; };
 
 /**
  * The Scouts' intelligence (honours.ts scoutIntelIn; the user's, 18 December 2026): a hero to the Scouts in a polity is

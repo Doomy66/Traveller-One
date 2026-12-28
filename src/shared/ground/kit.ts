@@ -115,14 +115,17 @@ const HIDES: ReadonlyMap<string, Armour> = new Map(Object.values(BREEDS).map((b)
 export const naturalId = (species: string): string => `natural:${species}`;
 /** The claws whose arc-field runs down after so many rounds of a day, and what they are then (Central Supply Catalogue p56). */
 export const ARC_CLAWS = "razor-claws-advanced", SPENT_CLAWS = "razor-claws-basic", ARC_ROUNDS = 10;
+/** The implants that are weapons. */
+export const IMPLANTED: readonly Weapon[] = [
+  ...ITEMS.filter((i) => i.category === "augment" && i.skill).flatMap((i): Weapon[] => { const w = readWeapon(i); return w ? [i.id === ARC_CLAWS ? { ...w, traits: { ...w.traits, parriedBy: 14 } } : w] : []; }),
+  ...(["dagger", "stunstick"] as const).map((of): Weapon => { const i = ITEMS.find((x) => x.id === `weapon-implant-${of}`)!; return { ...WEAPONS.get(of)!, id: i.id, name: i.name, tl: i.tl, kg: 0 }; }),
+];
 /**
  * Weapons that are part of somebody (the user's, 28 December 2026): implanted (Central Supply Catalogue pp54-57), and what
  * they were born with. Never kit: not on sale to the ship, in her locker or shared out, and nobody can knock one away.
  * The implants that are guns aren't here: they want loading.
  */
-export const BUILT_IN: ReadonlyMap<string, Weapon> = new Map([
-  ...ITEMS.filter((i) => i.category === "augment" && i.skill).flatMap((i): Weapon[] => { const w = readWeapon(i); return w ? [i.id === ARC_CLAWS ? { ...w, traits: { ...w.traits, parriedBy: 14 } } : w] : []; }),
-  ...(["dagger", "stunstick"] as const).map((of): Weapon => { const i = ITEMS.find((x) => x.id === `weapon-implant-${of}`)!; return { ...WEAPONS.get(of)!, id: i.id, name: i.name, tl: i.tl, kg: 0 }; }),
+export const BUILT_IN: ReadonlyMap<string, Weapon> = new Map([...IMPLANTED,
   ...SPECIES.flatMap((s): Weapon[] => (s.natural ? [{ ...UNARMED, id: naturalId(s.id), name: s.natural.name, spec: "natural", damage: readDice(s.natural.damage) }] : [])),
 ].map((w) => [w.id, w]));
 export const weaponOf = (id: string | undefined): Weapon => WEAPONS.get(id ?? "") ?? BUILT_IN.get(id ?? "") ?? BITES.get(id ?? "") ?? UNARMED;

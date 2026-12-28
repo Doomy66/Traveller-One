@@ -208,11 +208,12 @@ export function overhaul(g: GameState, u: Universe, surcharge = 1): GameState | 
 
 /** How far ahead of the annual overhaul the captain is told, stopping the clock (overhaulNotice). */
 export const OVERHAUL_NOTICE_DAYS = PERIOD_DAYS;
-
+/** Told again so many days off, and then on the day it falls due (the user's, 28 December 2026: told once, four weeks ahead, it was forgotten, and a leak a period after it fell due killed twenty). */
+const OVERHAUL_AGAIN: readonly number[] = [OVERHAUL_NOTICE_DAYS, 7, 0];
 
 /**
  * The annual overhaul 28 days off (the user's, 14 December 2026: the playtest's only reminder came with a period's
- * maintenance, which can fall 29 days before it, or on the bridge 14 days before): once a year, on the HUD and in the
+ * maintenance, which can fall 29 days before it, or on the bridge 14 days before), again a week off, and on the day: on the HUD and in the
  * log; the caller stops any fast-forward and the bridge pings. Null if not due yet, already said, or under way.
  * `g` is the stored state: the clock is moved on to now here (maintState, logged), and only once (playtest, 16 December
  * 2026: given now's state as well, the notice came as early as the wait was long, dated ahead).
@@ -222,10 +223,11 @@ export function overhaulNotice(g: GameState): GameState | null {
   // arrival (year-long runs, 15 December 2026); it is said on arrival instead.
   if (!g.ship.lastOverhaul || overhauling(g) || g.ship.jump) return null;
   const m = maintState(g);
-  if (m.overhaulDays > OVERHAUL_NOTICE_DAYS || m.overhaulDays < 0 || g.ship.overhaulNoticed === m.overhaulDue) return null;
-  const d = m.overhaulDays;
-  const line = `The annual overhaul falls due in ${plural(d, "day")}, on ${m.overhaulDue}: two weeks at a shipyard (class A or B). Each period late adds 1 to the Poor Maintenance roll.`;
-  return withHud({ ...g, ship: { ...g.ship, overhaulNoticed: m.overhaulDue, log: logged(g, line) } }, [{ alert: line }]);
+  // The last of the times to tell that has come, even if it came while in Jump Space; an older save has only the day it was due.
+  const d = m.overhaulDays, n = OVERHAUL_AGAIN.filter((x) => d <= x).length, [due, had] = (g.ship.overhaulNoticed ?? "").split("|");
+  if (!n || d < -OVERHAUL_NOTICE_DAYS || (due === m.overhaulDue && Number(had ?? 1) >= n)) return null;
+  const line = `The annual overhaul ${d > 0 ? `falls due in ${plural(d, "day")}, on ${m.overhaulDue}` : d === 0 ? "falls due today" : `fell due ${plural(-d, "day")} ago, on ${m.overhaulDue}`}: two weeks at a shipyard (class A or B). Each period late adds 1 to the Poor Maintenance roll: things break, and a leak can empty tanks that are nearly dry.`;
+  return withHud({ ...g, ship: { ...g.ship, overhaulNoticed: `${m.overhaulDue}|${n}`, log: logged(g, line) } }, [{ alert: line }]);
 }
 
 /** Whether the ship is in the middle of its annual overhaul. */

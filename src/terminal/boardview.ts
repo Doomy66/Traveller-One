@@ -2,7 +2,7 @@
  * A boarding fought out on foot (the user's, 25 December 2026: the whole fight, in place of the quick rule whenever we
  * choose): who goes, then the deck (groundview.ts) in the ship fight's place at Sensors until it is settled.
  */
-import { esc } from "../shared/text";
+import { errText, esc } from "../shared/text";
 import { SHIP } from "../shared/ship";
 import { writeGame } from "../shared/store";
 import type { CombatState } from "../shared/combat/engine";
@@ -100,7 +100,7 @@ function choose(c: CombatState, a: Aboard): void {
     if (b.dataset.footGo === undefined) return;
     b.disabled = true;
     const before = S.game!, failed = (why: string) => { if (choosing) { choosing.note = why; draw(); } };
-    fightOnFoot(before, S.crew, [...choosing.going]).then((r) => { if (typeof r === "string") failed(r); else if (S.game?.ship.combat === before.ship.combat) writeGame({ ...S.game!, ship: { ...S.game!.ship, combat: r.g.ship.combat } }); else show(current); }, (x: unknown) => failed(`It could not be set up: ${x instanceof Error ? x.message : String(x)}`));
+    fightOnFoot(before, S.crew, [...choosing.going]).then((r) => { if (typeof r === "string") failed(r); else if (S.game?.ship.combat === before.ship.combat) writeGame({ ...S.game!, ship: { ...S.game!.ship, combat: r.g.ship.combat } }); else show(current); }, (x: unknown) => failed(`It could not be set up: ${errText(x)}`));
   });
   draw();
 }

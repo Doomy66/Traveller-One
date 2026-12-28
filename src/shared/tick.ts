@@ -10,6 +10,7 @@ import { kmBetween } from "./distance";
 import { noticesLapsed } from "./law";
 import { corsairNews } from "./corsairstanding";
 import { waitTick } from "./waituntil";
+import { ruinsFromScans } from "./ruins";
 import { crewUnsaved, writeCrew, readCrew } from "./crewstore";
 import { parsecs, type Universe } from "./universe";
 import { clockHours } from "./calendar";
@@ -148,6 +149,9 @@ export function fallingDue(P: Play): void {
   if (lapsed) { keep(P, lapsed); return; }
   const corsairs = corsairNews(P.game);
   if (corsairs) { keep(P, corsairs); return; }
+  // Ruins here that a scan from before there were any to find would have shown (ruins.ts).
+  const ruins = P.universe ? ruinsFromScans(P.game, P.universe) : null;
+  if (ruins) { keep(P, ruins); return; }
   const kept = autoPayMaintenance(P.game);
   if (kept) { keep(P, kept); return; }
   const next = rollPoorMaintenance(P.game);

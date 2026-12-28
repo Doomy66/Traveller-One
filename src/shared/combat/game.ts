@@ -789,8 +789,7 @@ export const cargoLeft = (w: CombatShip): { d66: number; name: string; tons: num
  * letter of marque the goods are its issuer's prize goods, and ours; otherwise they are stolen (trade/stolen.ts).
  */
 export function boardAndLoot(g: GameState, them: { name: string; type?: string; design?: string; cargo: readonly { d66: number; name: string; tons: number }[]; purse: number; raid?: number; lost?: number }, marque?: string): { ship: GameState["ship"]; line: string; rest: { d66: number; name: string; tons: number }[]; nothing: boolean } {
-  const worth = (d66: number) => GOODS.find((x) => x.d66 === d66)?.base ?? 0;
-  const { hold, took, rest, room } = fillHold(g, [...them.cargo].sort((a, b) => worth(b.d66) - worth(a.d66)),
+  const { hold, took, rest, room } = fillHold(g, them.cargo,
     (l, tons) => ({ kind: "goods", d66: l.d66, name: l.name, tons, paid: 0, from: g.at, bought: logDate(g), ...(marque ? { marque } : { stolen: true, ...(them.raid !== undefined ? { raid: them.raid } : {}) }) }));
   const carried = tonsOf(them.cargo);
   if (them.purse) took.push(`${cr(them.purse)} from her safe`);

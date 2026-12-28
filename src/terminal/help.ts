@@ -42,7 +42,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         <li>Drag to look round. Click a console, or press <b>1</b> to <b>6</b>, to open that station. <b>Esc</b>
         closes the terminal when it opens over the bridge, and <b>F11</b> goes full screen.</li>
         <li>The notice panel shows where the ship is, the date and time, and what is going on: a trip under way, a
-        fight, an encounter, a bill the account can't cover (with its own Pay button), and the annual overhaul two
+        fight, an encounter, a bill the account can't cover (with its own Pay button), and the annual overhaul four
         weeks before it falls due. "See Sensors" and the like open that station.</li>
         <li>Under it, the crew's checks, with the dice and DMs (Settings can show just the outcome); &#x2715; puts
         one away. Everything is kept in the ship's log (Admin).</li>
@@ -560,7 +560,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         <li><b>Wounds:</b> after a fight or a rough landing, first aid must begin within a minute: the best medic
         takes the worst hurt, and anyone else able helps the rest, so not everyone gets it. The wounded heal day by
         day, faster in a starport's care or the ship's medical bay (three patients a bay, worst hurt first, DM+1 to
-        surgery). The badly hurt need surgery.</li>
+        surgery). The badly hurt need surgery. The crew list says how each is mending, and why if they aren't.</li>
         <li><b>Law:</b> the ship's record with each power, letters of marque, and the corsair bases known (see The
         law).</li>
         <li><b>Ship's log:</b> every entry, newest first, every check with its dice, and the salaries and upkeep paid; the newest 500 are kept with the game and older ones archived, to page back through or search.</li>
@@ -648,7 +648,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         click where to go, with no turns until somebody sees us (their Recon against our Stealth) or we strike. Most of them will
         be unarmed or asleep. Pick one person to go ahead, or everyone. Take the power plant on the lower level and hold it for three rounds, or beat them all, and the base is ours: stolen goods,
         cash, arms for the locker, the bounty on whoever gives up, and sometimes captives to free. Whoever doesn't get back aboard is lost unless we win. Their ships come 1D hours
-        after the alarm, and the corsairs think 4 less of us, won or lost, unless we were never seen and only robbed them. They are about as strong as we are when we first raid them, and the page before you go says how strong. A base we take stands empty for 2D+6 weeks: no market, yard or work there until others move in.
+        after the alarm, to kill us if any of theirs died and they know who did it, and the corsairs think 4 less of us, won or lost, unless we were never seen and only robbed them. They are about as strong as we are when we first raid them, and the page before you go says how strong. A base we take stands empty for 2D+6 weeks: no market, yard or work there until others move in.
         Where there is no air, everyone who goes needs a sealed suit. On a Size 0 world there is no gravity: a blow, a throw, or a gun without the Zero-G trait may miss and set them spinning.</li>
         <li><b>The ship's sensors, for those on foot:</b> as people go in on a raid, a job or a boarding, the best sensor operator left aboard scans the place, once: Electronics (sensors) 6+. What it shows lasts the whole fight. A <b>diamond</b>
         is somebody the sensors show whom nobody of ours can see, where they are now. Any ship's sensors show people out of doors. Improved or Advanced ones also lay out the plan indoors; without that, the map shows only what your people have seen, and fills in as they go. Advanced ones show people through walls: each of them

@@ -3,15 +3,15 @@
  * (groundview.ts) at Sensors until it is settled. Begun from Piloting, down on the base's field (courses.ts) or where the
  * job has the ship go (pilotevents.ts).
  */
-import { cr, cap, esc, signed } from "../shared/text";
+import { cr, cap, errText, esc, signed } from "../shared/text";
 import type { GameState } from "../shared/game";
 import { writeGame } from "../shared/store";
 import type { CrewMember } from "../shared/crew";
 import { armourOf, type Kit } from "../shared/ground/kit";
-import { fighterOf, fightingWorth } from "../shared/ground/people";
+import { fighterOf, fightingWorth, trained } from "../shared/ground/people";
 import { FOES } from "../shared/ground/practice";
 import { beginRaid, begun, cameToNothing, lootSeen, prospect, raidable, raiders, raidNow, raidOver, raidUnderWay, type Prospect } from "../shared/ground/raid";
-import { siteCameToNothing, beginSite, leftUp, siteGround, wardAway, siteOver, siteProspect, siteStop, siteUnderWay, type SiteProspect } from "../shared/ground/siteraid";
+import { siteCameToNothing, beginSite, leftUp, otherSeen, siteGround, siteResult, wardAway, siteOver, siteProspect, siteStop, siteUnderWay, type SiteProspect } from "../shared/ground/siteraid";
 import { scanOffer, siteBand } from "../shared/ground/shipscan";
 import type { RangeBand } from "../shared/distance";
 import { GRADES, howMany, isMany, sitesHere, withSite, type Site, type SiteJob } from "../shared/sitejobs";
@@ -27,7 +27,7 @@ import { rng } from "../shared/seeded";
 import type { StarSystem } from "@planethex/gen/system";
 import { probeSpot } from "./planetview";
 import { peoplesAt } from "../shared/peoples";
-import { skillNow, totalDM } from "../shared/skills";
+import { totalDM } from "../shared/skills";
 import { hereOf, systemNow } from "../shared/whereabouts";
 import { page } from "./boardview";
 import { cameThrough } from "./fightview";
@@ -140,7 +140,7 @@ const siteAim = (s: SiteJob, b: Built, job: boolean): string => {
     : s.does === "sabotage" ? `Get somebody into ${where} with nobody of theirs there to stop them, and the charge is set. Then everybody back to the way in.`
     : s.does === "defend" ? (s.ward ? `${s.grade! >= 2 ? "They come in two waves. " : ""}Keep ${s.what} alive until the ${s.them} have had enough. They are no fighter: keep them out of sight, and ours between them and the doors. If they die, or are taken away from here, the job has failed.` : `${s.grade! >= 2 ? "They come in two waves. " : ""}Hold ${where} until the ${s.them} have had enough. If a round ends with some of them in it, and none of ours in it with them who can still fight, it is lost. Ours anywhere else don't count.`)
     : s.does === "take" ? `Take ${where} and hold it: three rounds in a row that end with some of us in there and none of them in it who can still fight, and the rest give up. They will all come for it. Or beat them all.`
-    : s.does === "rescue" ? `${s.what} is in ${where}. Reach them, ${back} them. If whoever has them falls, another of us must go to them.`
+    : s.does === "rescue" ? `${s.what} is in ${where}. Get to them, and bring them out by the way in. They are no fighter, and have nothing on them: keep them between ours. If they go down they must be carried, if they are taken again they must be got to again, and if they are killed the job has failed.`
     : `${cap(s.what!)} ${isMany(s.what!) ? "are" : "is"} in ${where}. Get there, ${back} ${isMany(s.what!) ? "them" : "it"}. If whoever has ${isMany(s.what!) ? "them" : "it"} falls, another of us must take ${isMany(s.what!) ? "them" : "it"} up.${job && s.does === "explore" ? ` Have a look into ${b.goals[1 - s.room]!.name} as well: a record of it is worth something.` : ""}`;
 };
 /** How the job stands in the middle of it. */
@@ -150,20 +150,23 @@ function siteStands(q: Site, b: Built, s: Fight): string {
     : site.does === "defend" ? `${site.ward ? `${what} is still alive` : `${cap(where)} is still ours`}.${s.waves?.length ? " There are more of them to come." : ""}`
     : site.does === "take" ? `${cap(where)} is still theirs.`
     : site.does === "sabotage" ? (x?.out ? "The charge is set: they have only to get back to the way in." : `The charge isn't set yet, in ${where}.`)
+    : x?.lost ? `${what} is dead: they have only to get back to the way in.`
+    : x?.who && has ? `${what} is with us${has.down ? ", and can't walk: they have to be carried" : ""}, and has to be got back to the way in.`
     : has ? `${has.name} has ${site.what}, and has only to get back to the way in.` : x?.at !== undefined ? `${what} ${are} lying where it was dropped.` : `${what} ${are} still in ${where}.`;
-  return record && site.does === "explore" ? `${now}\n${s.been[0][other.room] !== undefined ? `${cap(other.name)} has been looked into: ${cr(record.pay)} for the record of it.` : `Nobody has looked into ${other.name} yet, worth ${cr(record.pay)}. Left to themselves they won't, and there is no coming back for it.`}` : now;
+  return record && site.does === "explore" ? `${now}\n${otherSeen(q, b, s) ? `${cap(other.name)} has been looked into: ${cr(record.pay)} for the record of it.` : `Nobody has looked into ${other.name} yet, worth ${cr(record.pay)}. Left to themselves they won't, and there is no coming back for it.`}` : now;
 }
 function siteDeck({ q, b, ground }: NonNullable<ReturnType<typeof siteUnderWay>>): void {
   const s = q.site, ship = s.from !== "port";
   onGround(ground, cap(s.name), siteAim(s, b, !!q.p), {
     home: ship ? "Back aboard our ship" : "Back to the starport", slip: s.does === "defend" ? "Leave them to it" : s.from === "port" ? "Slip away" : "Slip back aboard",
     stands: () => siteStands(q, b, ground.s),
-    laden: () => !!q.p && s.does === "explore" && ground.s.been[0][b.goals[1 - s.room]!.room] !== undefined,
+    laden: () => otherSeen(q, b, ground.s),
     off: { label: "Call them back", back: true, ask: "Call them back? They make for the way in. Anyone who can't walk is carried if somebody near can manage the weight; whoever isn't got out is lost." },
     after: () => (s.does === "defend" ? (ground.s.over === 0 ? "They have had enough. It is safe." : `${s.ward && !wardAway(ground.s) ? `${s.what} is dead` : "It is lost"}. ${leftUp(ground.s) ? `The ${s.them} have what they came for, and are gone. We bring our people away.` : "Those who got off are with us; the rest are lost."}`)
-      : s.does === "kill" ? (ground.s.mark!.done || (ground.s.over === 0 && !ground.s.mark!.lost) ? "It is done." : ground.s.mark!.lost ? `${s.what} has got away from us.` : `${s.what} is still alive. Those who got back are with us; the rest are lost.`)
+      : s.does === "kill" ? (siteResult(s, ground.s).got ? "It is done." : ground.s.mark!.lost ? `${s.what} has got away from us.` : `${s.what} is still alive. Those who got back are with us; the rest are lost.`)
       : s.does === "sabotage" ? (ground.s.fetch!.out ? "The charge is set, and goes off behind us." : ground.s.over === 0 ? "There is nobody left to stop us: the charge is set at leisure." : "No charge was set. Those who got back are with us; the rest are lost.")
       : s.does === "take" ? (ground.s.over === 0 ? "It is ours, and the rest give up." : "It is still theirs. Those who got back are with us; the rest are lost.")
+      : s.does === "rescue" ? (siteResult(s, ground.s).got ? `${s.what} is safe with us.` : ground.s.fetch!.lost ? `${s.what} is dead. Those who got back are with us.` : `${s.what} is still in there. Those who got back are with us; the rest are lost.`)
       : ground.s.fetch?.out ? "We have what we came for, and are away." : ground.s.over === 0 ? "There is nobody left to stop us: we have what we came for." : "It is still in there. Those who got back are with us; the rest are lost."),
   });
 }
@@ -174,7 +177,7 @@ interface Going { title: string; /** How far off the ship is, for her sensors. *
 const TRAINED = ["untrained", "few of them trained", "mostly trained", "veterans", "the best there are"];
 const basePlan = (p: Prospect): Going => ({ ...p, band: "Adjacent", outdoors: true, deep: true, aboard: false, title: `Raid the corsair base on ${p.base.name}`, aim: AIM, slip: "Slip off the ship",
   lead: p.ready ? "They know us for an enemy, and they are ready: there is no slipping off the ship." : "They take us for a customer. We can slip off the ship and be on them before they know it: most of them will be unarmed, or asleep.",
-  them: `It looks ${GRADES[p.grade]!.text}. ${cap(howMany(p.n))} corsairs, ${TRAINED[p.skill + 1]}, with ${FOES[p.foe].text}. Their ships come 1D hours after the alarm.`,
+  them: `It looks ${GRADES[p.grade]!.text}. ${cap(howMany(p.n))} corsairs, ${TRAINED[p.skill + 1]}, with ${FOES[p.foe].text}. Their ships come 1D hours after the alarm, and if we have killed any of theirs, and they know it was us, they come to kill us, not to rob us.`,
   loss: "Whoever doesn't get back is lost, unless we take the base. The corsairs won't forget it, unless none of them ever sees us.",
   go: (names) => beginRaid(S.game!, S.crew, p, names, peoplesAt(S.universe!, hereOf(S.universe!, S.game!))), still: () => !!S.game && !!raidable(S.game) });
 /** What is known of whoever is in ruins of our own finding, from outside. Robots and nobody look the same from there. */
@@ -187,7 +190,7 @@ function ruinsThem(q: SiteProspect): string {
 const sitePlan = (q: SiteProspect, bodies: readonly Body[]): Going => {
   const s = q.q.site, id = q.q.id, ruins = !q.q.p, ground = siteGround(s, q);
   return { ...q, band: siteBand(S.game!, s), outdoors: s.from !== "orbit", deep: !!ground.field.deep, aboard: ground.field.aboard, title: cap(s.name), aim: siteAim(s, ground, !ruins), slip: s.does === "defend" ? "Take post" : "Slip in",
-    lead: s.does === "defend" ? "They will come within six days, and in time for the job to count; the game goes on to when they do. We are there first: put everybody where you want them, then let them come. We can't tell which way that will be." : ruins ? (q.ready ? "They have seen us here before, and they are ready for us: there is no slipping in." : `${s.grade === undefined ? "Nobody has ever looked into these. " : ""}We go in quietly, and with luck we are out again before anything in there knows of us.`) : q.ready ? "They have seen us here before, and they are ready for us: there is no slipping in." : `Nobody expects us. We can slip in and be ${s.does === "take" ? "on them" : "out again"} before they know it.`,
+    lead: s.does === "defend" ? "They will come within six days, and in time for the job to count; the game goes on to when they do. We are there first: put everybody where you want them, then let them come. We can't tell which way that will be." : q.ready ? "They have seen us here before, and they are ready for us: there is no slipping in." : ruins ? `${s.grade === undefined ? "Nobody has ever looked into these. " : ""}We go in quietly, and with luck we are out again before anything in there knows of us.` : `Nobody expects us. We can slip in and be ${s.does === "take" ? "on them" : "out again"} before they know it.`,
     them: ruins ? ruinsThem(q) : `${q.n === 1 ? `Only one of the ${s.them} left` : `${cap(howMany(q.n))} ${s.them}`}, ${TRAINED[s.skill + 1]}, with ${FOES[s.foe].text}.`,
     loss: s.does === "defend" ? `If they get what they came for, they go, and those of ours still on their feet bring the rest away. If nobody is on their feet, whoever hasn't got off is lost. There is no second try.` : `Whoever doesn't get back is lost, unless nobody is left to stop us.${ruins ? " What we bring out is ours to sell." : ""}${s.crime ? ` It is a crime${s.enemy ? ` to ${powerName(s.enemy)}` : ""}: once the alarm is given it is reported, and worse for anyone hurt or killed.` : ""}`,
     go: (names) => beginSite(S.game!, S.crew, q, names, bodies, hereOf(S.universe!, S.game!), peoplesAt(S.universe!, hereOf(S.universe!, S.game!))), still: () => !!S.game && sitesHere(S.game).some((x) => x.id === id) && !S.game.ship.raid };
@@ -203,8 +206,8 @@ function choose(p: Going): void {
   if (!choosing!.going) {
     // The best fighters who can go out there, somebody left aboard.
     const fitted = raiders(g, S.crew, null, p.airless, p.aboard).kits, suited = p.airless ? people.filter((m) => armourOf(fitted.get(m)?.armour)?.sealed) : people;
-    const trained = suited.filter((m) => skillNow(m, "Gun Combat") >= 0 || skillNow(m, "Melee") >= 0);
-    choosing!.going = new Set((trained.length ? trained : suited).slice(0, Math.min(PARTY, S.crew.filter((m) => !m.dead && !m.away).length - 1)).map((m) => m.name));
+    const able = suited.filter(trained);
+    choosing!.going = new Set((able.length ? able : suited).slice(0, Math.min(PARTY, S.crew.filter((m) => !m.dead && !m.away).length - 1)).map((m) => m.name));
   }
   const draw = () => {
     const { going, kits, why } = raiders(g, S.crew, [...choosing!.going!], p.airless, p.aboard);
@@ -233,7 +236,7 @@ function choose(p: Going): void {
     if (b.dataset.raidGo === undefined) return;
     b.disabled = true;
     const failed = (why: string) => { if (choosing) { choosing.note = why; draw(); } };
-    p.go([...choosing.going!]).then((r) => { if (typeof r === "string") failed(r); else if (p.still()) writeGame(begun(S.game!, r)); else show(current); }, (x: unknown) => failed(`It could not be set up: ${x instanceof Error ? x.message : String(x)}`));
+    p.go([...choosing.going!]).then((r) => { if (typeof r === "string") failed(r); else if (p.still()) writeGame(begun(S.game!, r)); else show(current); }, (x: unknown) => failed(`It could not be set up: ${errText(x)}`));
   });
   draw();
 }

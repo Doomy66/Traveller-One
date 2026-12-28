@@ -6,9 +6,11 @@
  */
 import { rng } from "../seeded";
 import { CRATES, HULL, shipSize } from "./build";
-import { hiddenBase, modules, officeBlock, openTo, walledYard } from "./buildings";
+import { hiddenBase, modules, officeBlock, walledYard } from "./buildings";
 import { dungeon } from "./dungeons";
-import { CONTAINER, FOUNTAIN, HEDGE, PARAPET, PILLAR, PLANT, Site, WALLING, type Built } from "./layout";
+import { landing, orbital, PORT, type PortClass } from "./ports";
+import { arcade, homesOf, labBlock, mansion } from "./town";
+import { CONTAINER, FOUNTAIN, HEDGE, openTo, PARAPET, PILLAR, PLANT, Site, WALLING, type Built } from "./layout";
 
 // ---- The places ----
 
@@ -23,16 +25,18 @@ function labs(seed: number): Built {
   return s.make("Science labs", ["Ground floor", "Underground"], "plaza-lobby+ lobby-hall+ hall-lab hall-office hall-security lobby-security hall-mess+ hall-server hall-vault! hall-power hall-store lab-office lab-store", { ways: [[0, 21, 30], [0, 2, 15], [0, 41, 15]], goals: ["lab:the main laboratory", "security"] });
 }
 
-/** Two floors of shops round an open middle. */
-function mall(seed: number): Built {
+/** Two floors of shops round an open middle. `more`: doors it has now as well. */
+function mall(seed: number, more = ""): Built {
   const s = new Site("mall", seed);
   s.paint(0, "street", 0, 0, 46, 36).paint(0, "plaza", 14, 29, 18, 5).paint(0, "concourse", 4, 3, 38, 26).row(0, "shop", 5, 9, 3, 6, 7).paint(0, "shop:the department store", 4, 10, 8, 12).paint(0, "mess:the food court", 33, 10, 9, 12).row(0, "shop", 2, 8, 22, 6, 7).row(0, "shop", 2, 26, 22, 6, 7).paint(0, "store", 39, 3, 3, 7);
+  // The corners the shops leave, shut in: once a scrap of the concourse, now somewhere to keep things.
+  if (more) s.paint(0, "store:a stock room", 4, 3, 5, 7).paint(0, "store:a stock room", 4, 22, 4, 7).paint(1, "store:a stock room", 4, 3, 5, 7);
   for (const x of [17, 28]) s.put(0, PLANT, x, 13, 1, 1).put(0, PLANT, x, 18, 1, 1);
   s.put(0, FOUNTAIN, 22, 15).put(0, PILLAR, 15, 12).put(0, PILLAR, 30, 12).put(0, PILLAR, 15, 19).put(0, PILLAR, 30, 19);
   s.paint(1, "concourse:the gallery", 4, 3, 38, 26).none(1, 17, 13, 12, 6).row(1, "shop", 5, 9, 3, 6, 7).paint(1, "lounge:the picture house", 4, 10, 7, 12).paint(1, "shop:the jeweller's", 35, 10, 7, 6).paint(1, "security", 35, 16, 7, 6).row(1, "office", 4, 9, 22, 7, 7).paint(1, "office:the manager's office", 4, 22, 5, 7).fence(1, PARAPET, 16, 12, 14, 8);
   s.stairs(0, 14, 15).stairs(0, 31, 15).stairs(0, 41, 26);
   s.paint(1, "hall:the back stairs", 37, 22, 5, 7).paint(0, "hall:the back stairs", 38, 22, 4, 7);
-  return s.make("A shopping mall", ["Ground floor", "The gallery"], "plaza-concourse+ concourse-shop+ concourse-mess~ concourse-store concourse-lounge+ concourse-security concourse-office concourse-hall street-hall mess-shop mess-store lounge-office", { ways: [[0, 22, 33], [0, 2, 6], [0, 44, 30]], goals: ["security", "shop:the jeweller's"], up: [1] });
+  return s.make("A shopping mall", ["Ground floor", "The gallery"], `plaza-concourse+ concourse-shop+ concourse-mess~ concourse-store concourse-lounge+ concourse-security concourse-office concourse-hall street-hall ${more} mess-shop mess-store lounge-office`, { ways: [[0, 22, 33], [0, 2, 6], [0, 44, 30]], goals: ["security", "shop:the jeweller's"], up: [1] });
 }
 
 /** A street of six houses, each of two floors. */
@@ -68,7 +72,7 @@ function secret(seed: number): Built {
   s.paint(0, "rocks", 0, 0, 42, 32).paint(0, "store:the weather station", 17, 12, 7, 6).paint(0, "dust:the track", 19, 18, 3, 14).stairs(0, 18, 13);
   s.paint(1, "hall", 4, 12, 34, 3).paint(1, "hall:the way down", 17, 12, 4, 3).paint(1, "security:the guard post", 21, 9, 6, 3).paint(1, "bed:the barracks", 4, 5, 10, 7).paint(1, "mess", 4, 15, 9, 7).paint(1, "armoury", 14, 5, 7, 7).paint(1, "control", 27, 3, 11, 9).paint(1, "lab", 27, 15, 11, 8).paint(1, "brig", 13, 15, 5, 5).paint(1, "medical", 18, 15, 9, 5).paint(1, "hall:the way to the lower level", 38, 11, 3, 5);
   s.stairs(1, 39, 13).paint(2, "hall", 36, 12, 5, 3).paint(2, "power", 24, 9, 12, 9).paint(2, "store", 24, 18, 12, 6).paint(2, "hangar:the hidden hangar", 6, 9, 18, 15);
-  return s.make("A secret base", ["On the surface", "Underground", "The lower level"], "dust-store hall-hall~ hall-security~ hall-bed hall-mess hall-armoury hall-control! hall-lab hall-brig hall-medical hall-power! power-store power-hangar+ store-hangar", { ways: [[0, 20, 30], [0, 3, 5], [0, 38, 6]], goals: ["control", "power"], sky: true });
+  return s.make("A secret base", ["On the surface", "Underground", "The lower level"], "dust-store hall-hall~ hall-security~ hall-bed hall-mess hall-armoury hall-control! hall-lab hall-brig hall-medical hall-power! power-store power-hangar+ store-hangar", { ways: [[0, 20, 30], [0, 3, 5], [0, 38, 6]], goals: ["control", "power"], sky: true, oneWay: true });
 }
 
 /** A rich family's house in its garden, a wall round it all, and a vault under it. */
@@ -105,9 +109,6 @@ function station(seed: number): Built {
   return s.make("A space station", ["The main deck", "The command deck", "The lower deck"], "hall-hall~ hall-concourse+! concourse-shop concourse-mess~ concourse-customs concourse-medical hall-dock! hall-bed hall-warehouse hall-workshop hall-lounge hall-store hall-lab hall-brig hall-control! hall-office hall-security hall-power!", { ways: [[0, 19, 1], [0, 26, 34], [0, 19, 34]], goals: ["control", "power"], up: [1], aboard: true });
 }
 
-/** The ports' classes; and how much each has of what a port has: berths and shops, by its class. */
-export type PortClass = "A" | "B" | "C" | "D" | "E" | "X";
-const PORT: Readonly<Record<"A" | "B" | "C" | "D", { berths: number; shops: number }>> = { A: { berths: 5, shops: 8 }, B: { berths: 4, shops: 6 }, C: { berths: 3, shops: 4 }, D: { berths: 1, shops: 1 } };
 
 /** A port in orbit: ships at one side of the concourse, whatever it sells at the other, and its works on the deck below. */
 function highport(cls: "A" | "B" | "C" | "D", seed: number): Built {
@@ -157,13 +158,18 @@ function downport(cls: PortClass, seed: number, tons: number): Built {
 }
 
 const CLASSES = ["A", "B", "C", "D"] as const;
-/** One laid out afresh by its seed (buildings.ts), or, one time in four, on the plan drawn here. */
-const varied = (was: (seed: number) => Built, make: (seed: number) => Built) => ({ was, make: (seed: number) => { const old = rng("plan", seed)() < 0.25 ? was(seed) : null; return old && openTo(old) ? old : make(seed); } });
-/** Every place there is, by the group it is listed in. */
-export const PLACES: readonly { id: string; name: string; group: string; make: (seed: number, tons: number) => Built; /** The one plan it had before 27 December 2026, for a fight under way in it since then. */ was?: (seed: number) => Built }[] = [
-  { id: "labs", name: "Science labs", group: "On a world", make: labs }, { id: "mall", name: "Shopping mall", group: "On a world", make: mall }, { id: "homes", name: "Residential area", group: "On a world", make: homes }, { id: "offices", name: "Offices", group: "On a world", ...varied(offices, officeBlock) },
-  { id: "secret", name: "Secret base", group: "On a world", ...varied(secret, hiddenBase) }, { id: "estate", name: "Rich estate", group: "On a world", make: estate }, { id: "compound", name: "Compound", group: "On a world", ...varied(compound, walledYard) }, { id: "ruins", name: "Ruins", group: "On a world", make: (seed) => dungeon(seed) },
-  { id: "station", name: "Space station", group: "Ports and stations", ...varied(station, modules) },
-  ...CLASSES.map((c) => ({ id: `highport${c}`, name: `Highport, class ${c}`, group: "Ports and stations", make: (seed: number) => highport(c, seed) })),
-  ...([...CLASSES, "E", "X"] as const).map((c) => ({ id: `downport${c}`, name: c === "X" ? "No port, class X" : `Downport, class ${c}`, group: "Ports and stations", make: (seed: number, tons: number) => downport(c, seed, tons) })),
+type Lay = (seed: number, tons: number) => Built;
+/** One laid out afresh by its seed, or, one time in four, on the plan drawn here. */
+const varied = (drawn: Lay, make: Lay): Lay => (seed, tons) => { const old = rng("plan", seed)() < 0.25 ? drawn(seed, tons) : null; return old && openTo(old) ? old : make(seed, tons); };
+/**
+ * Every place there is, by the group it is listed in. For a fight under way since before places were laid out as they are now:
+ * `drawn`, the one plan it had before 27 December 2026; and `then`, if it wasn't that or `make`, what it had the day after.
+ */
+export const PLACES: readonly { id: string; name: string; group: string; make: Lay; drawn?: Lay; then?: Lay }[] = [
+  { id: "labs", name: "Science labs", group: "On a world", make: varied(labs, labBlock), then: labs }, { id: "mall", name: "Shopping mall", group: "On a world", make: varied((seed) => mall(seed, "hall-mess hall-security shop-store store-lounge"), arcade), then: (seed) => mall(seed) },
+  { id: "homes", name: "Residential area", group: "On a world", make: varied(homes, homesOf), then: homes }, { id: "offices", name: "Offices", group: "On a world", drawn: offices, make: varied(offices, officeBlock) },
+  { id: "secret", name: "Secret base", group: "On a world", drawn: secret, make: varied(secret, hiddenBase) }, { id: "estate", name: "Rich estate", group: "On a world", make: varied(estate, mansion), then: estate }, { id: "compound", name: "Compound", group: "On a world", drawn: compound, make: varied(compound, walledYard) }, { id: "ruins", name: "Ruins", group: "On a world", make: (seed) => dungeon(seed) },
+  { id: "station", name: "Space station", group: "Ports and stations", drawn: station, make: varied(station, modules) },
+  ...CLASSES.map((c) => { const then: Lay = (seed) => highport(c, seed); return { id: `highport${c}`, name: `Highport, class ${c}`, group: "Ports and stations", make: varied(then, (seed) => orbital(c, seed)), then }; }),
+  ...([...CLASSES, "E", "X"] as const).map((c) => { const then: Lay = (seed, tons) => downport(c, seed, tons); return { id: `downport${c}`, name: c === "X" ? "No port, class X" : `Downport, class ${c}`, group: "Ports and stations", make: varied(then, (seed, tons) => landing(c, seed, tons)), then }; }),
 ];

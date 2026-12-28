@@ -65,6 +65,9 @@ export function ourState(g: GameState, system: StarSystem, bodies: Body[], frame
   return { p: [(at.x - F.x) * AU_KM, (at.y - F.y) * AU_KM], v: t ? tripVelocity(t, progress(t), system, bodies) : [0, 0] };
 }
 
+/** How high the ship is over a body, km. */
+export const heightOver = (g: GameState, system: StarSystem, bodies: Body[], b: Body): number => { const [x, y] = ourState(g, system, bodies, b.key).p; return Math.max(0, Math.hypot(x, y) - b.diameterKm / 2); };
+
 /** A point in open space by a body, kept by it as it moves (km from it). */
 export const spot = (frame: string, p: Vec): Location => ({ mode: "space", body: frame, rel: { x: p[0] / AU_KM, y: p[1] / AU_KM } });
 

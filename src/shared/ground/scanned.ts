@@ -3,7 +3,7 @@
  * go in (shipscan.ts), and what it reaches holds for the whole fight: people are shown where they are now. It is told
  * to them, not seen by them, so nobody can be shot at by it. Our side only.
  */
-import { SIDES, under, WALL, type Field } from "./field";
+import { outdoors, SIDES, under, WALL, type Field } from "./field";
 import type { Fighter, Ground } from "./fight";
 
 /** What the scan reaches, by Core p160's levels. */
@@ -25,7 +25,6 @@ const PUBLIC = new Set(["~corridor", "cargo", "commonAreas", "mess", "galley"]);
 export const watched = (f: Field, i: number): boolean => PUBLIC.has(f.rooms[f.squares[i]!.room]!.kind);
 /** Under the ground, where no ship's sensors reach (the user's, 27 December 2026). */
 const buried = (f: Field, i: number): boolean => !!f.deep?.includes(f.squares[i]!.level);
-const outdoors = (f: Field, i: number): boolean => !!f.rooms[f.squares[i]!.room]!.open || f.sky?.level === f.squares[i]!.level;
 
 /** Those of theirs the sensors show and none of ours can see, where they are now, and the rooms with somebody in them. */
 export function shown(g: Ground): { people: Fighter[]; rooms: Set<number> } {

@@ -43,7 +43,7 @@ import { isHeavyPirate } from "./combat/foes";
 import { reportedAt, sailedOn, stillAbout, herGone, herWreck, cargoInHer, goalsEarned, successOf, targetAt, cargoWorth, type HerFault, type Rescue, type TargetShip, type Goal, goalMet, areaRel, navysJob, baseSold, salvageOf, hourText } from "./missions";
 import { now } from "./gameclock";
 import { escortAfter, escortHeld, escortJob, herAway, herFaults, lostInFight, retaken, withEscort, type Escort } from "./escort";
-import { befriend, rumoursKept, payTimes, dropRegular, lateDelivery, letDown, lotMission, markDropped, serviceLetDown, nearestReportBase, regularOf, reportPolity, reportsAt, NOTHING_ABOARD, surveyName, heroDM, stretchJobs, type Patron, type MissionKind } from "./patrons";
+import { befriend, rumoursKept, payTimes, dropRegular, failJob, lateDelivery, lotMission, markDropped, serviceLetDown, nearestReportBase, regularOf, reportPolity, reportsAt, NOTHING_ABOARD, surveyName, heroDM, stretchJobs, type Patron, type MissionKind } from "./patrons";
 import { scoutIntelIn } from "./honours";
 import { scoutIntel } from "./corsair";
 import { corsairsHearJob, corsairsShun } from "./corsairstanding";
@@ -637,17 +637,18 @@ export function escortLost(g: GameState, id: string, how: NonNullable<Escort["lo
   if (!p || !e || p.done) return g;
   // Stuck where she lies, her people come off with us; a sound one carries on alone.
   const off = how === "given up" ? escortHeld(g, true) ? `Her crew of ${e.crew} came off with us, to be put down at the next port.` : "She goes on alone." : "";
-  const d = letDown(withPatron(g, id, (x) => ({ ...x, done: "failed", until: addDays(g.date, 28), mission: { ...x.mission, escort: { ...e, lost: how } } })), p);
-  const lines = [`The ${e.name} ${ESCORT_LOST[how]}: ${possessive(p.who)} job has failed. ${off}`.trim(), ...(d.line ? [d.line] : [])];
-  return withHud({ ...d.g, ship: { ...d.g.ship, log: loggedInOrder(d.g, ...lines) } }, [{ alert: missionLine(lines[0]!) }]);
+  return jobLost(g, p, `The ${e.name} ${ESCORT_LOST[how]}: ${possessive(p.who)} job has failed. ${off}`.trim(), (x) => ({ ...x, mission: { ...x.mission, escort: { ...e, lost: how } } }));
+}
+/** A job failed, with what to say of it in the log and on the HUD. */
+function jobLost(g: GameState, p: Patron, line: string, change?: (x: Patron) => Patron): GameState {
+  const d = failJob(g, p, change);
+  return withHud({ ...d.g, ship: { ...d.g.ship, log: loggedInOrder(d.g, line, ...(d.line ? [d.line] : [])) } }, [{ alert: missionLine(line) }]);
 }
 
 /** A job done on foot (ground/siteraid.ts) that can't be tried again: failed. */
 export function siteFailed(g: GameState, id: string): GameState {
   const p = patronOf(g, id);
-  if (!p || p.done) return g;
-  const d = letDown(withPatron(g, id, (x) => ({ ...x, done: "failed", until: addDays(g.date, 28) })), p), lines = [`${possessive(p.who)} job has failed.`, ...(d.line ? [d.line] : [])];
-  return withHud({ ...d.g, ship: { ...d.g.ship, log: loggedInOrder(d.g, ...lines) } }, [{ alert: missionLine(lines[0]!) }]);
+  return !p || p.done ? g : jobLost(g, p, `${possessive(p.who)} job has failed.`);
 }
 
 /** The ship in our charge after a fight she was in: lost, or with us still and what she needs mending. */
@@ -681,6 +682,11 @@ export function captivesWanted(g: GameState): { job: Patron; n: number } | undef
   return antiAreasOf(g, g.at).map((job) => ({ job, n: job.mission.anti!.captives - captivesOf(g, job.id) })).find((x) => x.n > 0);
 }
 
+/** So many pirates in our hands handed over for the bounty on each. */
+export function handedOver(g: GameState, n: number, seed: string): { g: GameState; bounty: number } {
+  const bounty = n > 0 ? n * pirateBounty(seed) : 0;
+  return { g: bounty ? { ...g, ship: { ...g.ship, credits: g.ship.credits + bounty, books: booked(g.ship, "bounties", bounty) } } : g, bounty };
+}
 /** Of `n` pirates in our hands, as many as a job here still wants and we have room for, taken aboard as captives. `seed`: their fight's, for whether one talks. */
 export function takeCaptives(g0: GameState, crew: readonly CrewMember[], n: number, seed: number): { g: GameState; taken: number; lines: string[] } {
   const want = captivesWanted(g0);
@@ -840,8 +846,8 @@ export function missionAfterFight(g: GameState, c: CombatState, crew: readonly C
   if (o !== "destroyed" && !weGaveIn(c.outcome)) {
     const gaveUp = [...new Set([...(c.fallen ?? []).map((f) => f.boardFight), c.boardFight])].reduce((t, f) => t + prisonersOf(f), 0);
     if (gaveUp) {
-      const r = takeCaptives(g, crew, gaveUp, c.seed), rest = theirShips(c).some((x) => x.kind.foe === "pirates" || x.kind.foe === "vargr") ? gaveUp - r.taken : 0, bounty = rest * pirateBounty(`${c.seed}|boarders`); g = r.g; lines.push(...r.lines);
-      if (rest) { g = { ...g, ship: { ...g.ship, credits: g.ship.credits + bounty, books: booked(g.ship, "bounties", bounty) } }; lines.push(`${r.taken ? `The other ${rest === 1 ? "one" : rest}` : rest === 1 ? "The one" : `The ${rest}`} of their boarders in our hands handed over for the bounty, ${cr(bounty)}.`); }
+      const r = takeCaptives(g, crew, gaveUp, c.seed), rest = theirShips(c).some((x) => x.kind.foe === "pirates" || x.kind.foe === "vargr") ? gaveUp - r.taken : 0, paid = handedOver(r.g, rest, `${c.seed}|boarders`); g = paid.g; lines.push(...r.lines);
+      if (rest) lines.push(`${r.taken ? `The other ${rest === 1 ? "one" : rest}` : rest === 1 ? "The one" : `The ${rest}`} of their boarders in our hands handed over for the bounty, ${cr(paid.bounty)}.`);
       // Paid for already, so not in the bounty on their ship's crew as well.
       const at = (g.ship.derelicts ?? []).findIndex((d) => d.fight === c.seed && d.beaten?.prizeOffer?.pirates);
       if (at >= 0) g = { ...g, ship: { ...g.ship, derelicts: g.ship.derelicts!.map((d, i) => (i === at ? { ...d, beaten: { ...d.beaten!, prizeOffer: { ...d.beaten!.prizeOffer!, held: (d.beaten!.prizeOffer!.held ?? 0) + r.taken + rest } } } : d)) } };

@@ -53,7 +53,7 @@
  *   or exile.
  */
 import { type ShipState } from "../shipstate";
-import { patronOf, withPatron } from "../byid";
+import { patronOf } from "../byid";
 import { tonsOf } from "./cargo";
 import { andList, cap, possessive, signed, cr, plural } from "../text";
 import { readCrew } from "../crewstore";
@@ -75,12 +75,12 @@ import { spanD, hoursText } from "../rules";
 import { handFor, type CrewMember } from "../crew";
 import { bestHand, better, canAct, chance, handDMs, handOf, type Hand, type Stat } from "../skills";
 import { readSettings } from "../settings";
-import { CRIME_NAME, type FootCrime, stored as storedLaw, attacksOf, chargeAt, type Charge, crimeScene, isOffence, wantedLookup, withoutAttacks, laidUpWithout, type Offence, onRecord, advisoryDM, authorityOf, honoursLetters, lawNow, piracySeverity, portLawOf, raisedAdvisory, unproven, warningOf, withLaw, attackViolence, type Authority, type Court, type Sentence } from "../law";
+import { CRIME_NAME, triesAttack, type FootCrime, stored as storedLaw, attacksOf, chargeAt, type Charge, crimeScene, isOffence, wantedLookup, withoutAttacks, laidUpWithout, type Offence, onRecord, advisoryDM, authorityOf, honoursLetters, lawNow, piracySeverity, portLawOf, raisedAdvisory, unproven, warningOf, withLaw, attackViolence, type Authority, type Court, type Sentence } from "../law";
 import { atCorsairBase, BASE_REACH } from "../corsair";
 import { corsairsHear } from "../corsairstanding";
 import type { Prize } from "../marque";
 import { safeConductAt } from "../missions";
-import { letDown, crimeOf } from "../patrons";
+import { crimeOf, failJob } from "../patrons";
 import { renownAt, bestIn, favoursIn, friendlyTransponder, spendFavour, loseTopContact } from "../honours";
 import { callOff, courtAuth } from "../favours";
 import { exiledFrom, portEffects, portFeature, type Lacks } from "../ports";
@@ -841,7 +841,7 @@ function reclaim(g: GameState, c: Court, u?: Universe): { g: GameState; text: st
   const what = [...prizes.map((p) => `the ${p.type} ${p.name} (her prize crew back aboard${jobOf(p) ? `; ${jobOf(p)!.who} won't get her now` : ""})`), ...(tons ? [`${tons} t of goods stolen in its power's space${theirs(auth) && authAt(g.at) !== auth ? " and where we are held" : ""}`] : [])];
   const list = andList(what);
   // A job she was hijacked for is over with her gone.
-  for (const p of prizes) { const j = jobOf(p); if (j && !j.done) g = letDown(withPatron(g, j.id, (x) => ({ ...x, done: "failed", until: addDays(g.date, 28) })), j).g; }
+  for (const p of prizes) { const j = jobOf(p); if (j && !j.done) g = failJob(g, j).g; }
   return {
     g: { ...g, ship: { ...g.ship, prizes: (g.ship.prizes ?? []).filter((p) => !prizes.includes(p)), hold: g.ship.hold.filter((l) => !goods.includes(l)) } },
     text: ` ${c.where} took back what was stolen: ${list}.`,
@@ -850,7 +850,7 @@ function reclaim(g: GameState, c: Court, u?: Universe): { g: GameState; text: st
 
 /** A case heard or quashed: a piracy case's attack off the record (settleWarning), what the power takes back (reclaim), the court gone; and the words for after. */
 function closeCase(g: GameState, c: Court, u?: Universe): { g: GameState; after: string } {
-  const piracy = c.id.endsWith("|piracy");
+  const piracy = triesAttack(c);
   const settled = piracy && c.auth ? settleWarning(g, c.auth, c.tried) : { g };
   const taken = piracy ? reclaim(settled.g, c, u) : { g: settled.g, text: "" };
   return { g: { ...taken.g, ship: { ...taken.g.ship, court: undefined } }, after: `${taken.text}${settled.left ? ` ${settled.left}` : ""}` };
@@ -858,7 +858,7 @@ function closeCase(g: GameState, c: Court, u?: Universe): { g: GameState; after:
 
 /** Whether a piracy case tries a murder (an assassination job's attack, patrons.ts crimeOf) or mass murder (a crewed ship destroyed, law.ts attackViolence 4). */
 function murderous(g: GameState, c: Court): boolean {
-  if (!c.auth || !c.id.endsWith("|piracy")) return false;
+  if (!c.auth || !triesAttack(c)) return false;
   const job = onRecord(g, c.auth, c.tried)?.mission, p = job ? patronOf(g, job) : undefined;
   return attackViolence(g, c.auth, c.tried) >= 4 || (!!p && crimeOf(p.mission) === "murder");
 }
@@ -871,7 +871,7 @@ function murderous(g: GameState, c: Court): boolean {
 export function serve(g: GameState, choice: number, u?: Universe): GameState {
   const c = g.ship.court, s = c?.options[choice];
   if (!c || !s) return g;
-  const piracy = c.id.endsWith("|piracy");
+  const piracy = triesAttack(c);
   const lost = s.k !== "dismissed" && u && c.auth && murderous(g, c) ? loseTopContact(g, u, c.auth) : null;
   const closed = closeCase(lost?.g ?? g, c, u);
   const base = closed.g, ship = base.ship;
@@ -913,7 +913,7 @@ export function quash(g: GameState, u: Universe): GameState | string {
   if (!c || !auth) return "No case waits before a court.";
   if (!favoursIn(g, auth)) return `We hold no Admiral's favour where ${possessive(c.where)} court sits.`;
   const closed = closeCase(g, c, u);
-  const spent = spendFavour(closed.g, auth, `the case before ${possessive(c.where)} court dropped${c.id.endsWith("|piracy") ? ", and the attack it tried struck off the record" : ""}`);
+  const spent = spendFavour(closed.g, auth, `the case before ${possessive(c.where)} court dropped${triesAttack(c) ? ", and the attack it tried struck off the record" : ""}`);
   return closed.after ? { ...spent, ship: { ...spent.ship, log: logged(spent, closed.after.trim()) } } : spent;
 }
 

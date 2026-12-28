@@ -335,7 +335,7 @@ export class Ground3d {
         a = this.enter(p.f, p.at, p.band);
       } else if (!a.shown || from === undefined) a.put(this.place(p.at));
       else if (from !== p.at) {
-        const steps = inAir(field, p.at) || inAir(field, from) ? [] : wayTo(waysFrom(field, s, from, { through: true, most: 60 }), p.at).map((x) => x.to);
+        const steps = inAir(field, p.at) || inAir(field, from) ? [] : wayTo(waysFrom(field, s, from, { to: p.at, through: true, most: 60 }), p.at).map((x) => x.to);
         a.walk(steps.length && steps.every((i) => field.squares[i]!.level === st.level) ? steps.map((i) => this.place(i)) : [this.place(p.at)]);
       }
       a.show(on);

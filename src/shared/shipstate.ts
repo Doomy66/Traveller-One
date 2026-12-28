@@ -238,8 +238,10 @@ export interface LawRecord {
   lawSeen?: string;
   /** The system where the inspection on coming in has been rolled (trade/inspection.ts): once a visit, cleared with lawSeen. */
   inspected?: string;
-  /** The corsair base in this system has its ships out after us (basedefence.ts): the game hour they reach us, and whether they have, and how many of them we have beaten. Until we jump out. */
-  baseRoused?: { due: number; met?: true; beaten?: number };
+  /** The corsair base in this system has its ships out after us (basedefence.ts): the game hour they reach us, and whether they have, how many of them we have beaten, and whether they come for the blood of those we killed there. Until we jump out. */
+  baseRoused?: { due: number; met?: true; beaten?: number; blood?: true };
+  /** Those we have said aren't mending from their wounds (crewlife.ts), by name. */
+  unmending?: string[];
   /** A raid on a corsair base being fought out on foot (ground/raid.ts). */
   raid?: import("./ground/raid").Raid;
   /** Arrived at a starport (true) or a naval base's station (its name), the law there not yet rolled (contraband.ts lawArrives). */
@@ -416,7 +418,7 @@ export interface LogBook {
   log?: string[];
   /** Log entries moved to the archive (logarchive.ts), all told. */
   logArchived?: number;
-  /** The overhaul due date the 28-day notice was given for (upkeep.ts overhaulNotice): once each year. */
+  /** The overhaul due date notice was last given for, and how many times (upkeep.ts overhaulNotice): "001-1106|2". */
   overhaulNoticed?: string;
   /** The end of the ship's story: destroyed in a fight (in the system at hex `at`), or the crew sentenced by a world's court. */
   ended?: Ending;

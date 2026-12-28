@@ -6,7 +6,6 @@
  * those when it is asked, so nothing can be lost or doubled: anybody who leaves or dies leaves the ship's things behind. A fight
  * is given its own copy, so whatever is used in one is back when it ends (the user's, 25 December 2026).
  */
-import { parse } from "@shipdesign/io/save";
 import { booked } from "../books";
 import { atBaseStation, atStarport } from "../bases";
 import { atCorsairBase } from "../corsair";
@@ -16,8 +15,7 @@ import type { GameState } from "../game";
 import { servicesAt, type Service } from "../honours";
 import { charDM, currentPhys, physOf } from "../injury";
 import { exiledFrom } from "../ports";
-import { fitOf } from "../refit";
-import { readShipChoice, SHIP } from "../ship";
+import { SHIP } from "../ship";
 import { logged } from "../shiplog";
 import { chance, skillNow } from "../skills";
 import { worldTL } from "../software";
@@ -72,7 +70,7 @@ export const STOCKED = "ship's locker stocked";
 // ---- Who has what ----
 
 /** Tons of armoury in the ship's design. */
-export function armouryTons(): number { const d = parse(readShipChoice().design); return d ? fitOf(d).armoury : 0; }
+export const armouryTons = (): number => SHIP.armoury;
 
 /** Whose a thing is: their own, the armoury's, or from the ship's locker. */
 export type Source = "own" | "armoury" | "locker";

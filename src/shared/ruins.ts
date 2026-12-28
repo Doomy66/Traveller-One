@@ -3,10 +3,10 @@
  * found by a detailed scan good enough to find a corsair base, or heard of in port. What is brought out, once, is a relic to sell.
  * Who lives in them is ground/dwellers.ts, and going in is ground/siteraid.ts, as for a job.
  */
-import { atStarport, bodiesFor, dockedBase } from "./bases";
+import { atStarport, dockedBase } from "./bases";
 import type { Body } from "./bodies";
 import { booked } from "./books";
-import { hasGround } from "./corsair";
+import { chartedBodies, hasGround } from "./corsair";
 import type { GameState } from "./game";
 import { lawBarsWild } from "./refuel";
 import { dice, hashByChar, mixedUnit, pickOf, type Dice } from "./seeded";
@@ -15,7 +15,7 @@ import type { Patron } from "./patrons";
 import { FINDS, GRADES, siteWhere, type Site, type SiteJob } from "./sitejobs";
 import { cap, cr } from "./text";
 import { tradesWithUs } from "./trade/market";
-import { systemOfWorld, type Universe, type World } from "./universe";
+import type { Universe, World } from "./universe";
 
 /** Ruins we have found: when, and the place. Without a grade until we first go in; `got`, once we have what was in them. */
 export interface Ruin { id: string; date: string; site: SiteJob }
@@ -41,9 +41,20 @@ export function ruinFound(g: GameState, w: World, b: Body, date: string): Ruin {
   return { id: idOf(w), date, site: { does: "explore", place: "ruins", seed, name: "the ruins", at: w.at, atName: w.name, body: b.key, bodyName: b.name, from: "wild", room: d.d6() <= 3 ? 0 : 1, what: pickOf(d, FINDS), foe: "toughs", called: "", them: "", n: 0, skill: 0, ...(g.ship.emptied?.includes(seed) ? { got: date } : {}) } };
 }
 /** Ruins that scans made closely enough have shown already, from before there were any to find: added to those we know of. */
-export function ruinsShown(g: GameState, w: World, bodies: readonly Body[]): Ruin | null {
+function ruinsShown(g: GameState, w: World, bodies: readonly Body[]): Ruin | null {
   const b = ruinKnown(g, w.at) ? null : ruinBody(w, bodies), s = b && (g.ship.scans ?? []).find((x) => x.seed === b.seed);
   return b && s?.ok && (s.deep ?? false) ? ruinFound(g, w, b, s.date) : null;
+}
+/** Where that was last looked for and nothing found, and by which scans: until either changes there is no more to find. */
+let looked: { at: string; scans: unknown } | null = null;
+/** The game with them known, for the tick; null if there is nothing new to know here. */
+export function ruinsFromScans(g: GameState, u: Universe): GameState | null {
+  const w = u.byHex.get(g.at);
+  if (!w || !ruinsAt(w) || ruinKnown(g, w.at) || !(g.ship.scans ?? []).some((s) => s.ok && s.deep)) return null;
+  if (looked?.at === g.at && looked.scans === g.ship.scans) return null;
+  const found = ruinsShown(g, w, chartedBodies(u, g, w));
+  if (!found) looked = { at: g.at, scans: g.ship.scans };
+  return found && { ...g, ship: { ...g.ship, ruins: [...(g.ship.ruins ?? []), found] } };
 }
 
 // ---- What is brought out ----
@@ -87,11 +98,10 @@ const HEARD_PC = 4;
 export function ruinWord(u: Universe, g: GameState, here: World, d: Dice, near: (w: World) => number): { w: World; body: Body; untrue: boolean } | null {
   const about = u.worlds.filter((w) => near(w) <= HEARD_PC && !ruinKnown(g, w.at)), untrue = d.roll(2) < 5, left = about.filter((w) => ruinsAt(w) !== untrue && w !== here);
   for (let i = 0; i < 4 && left.length; i++) {
-    const w = left.splice(Math.floor(d.random() * left.length), 1)[0]!, bodies = bodiesOf(u, g, w), ground = bodies.filter(hasGround), b = untrue ? (ground.length ? pickOf(d, ground) : null) : ruinBody(w, bodies);
+    const w = left.splice(Math.floor(d.random() * left.length), 1)[0]!, bodies = chartedBodies(u, g, w), ground = bodies.filter(hasGround), b = untrue ? (ground.length ? pickOf(d, ground) : null) : ruinBody(w, bodies);
     if (b) return { w, body: b, untrue };
   }
   return null;
 }
-function bodiesOf(u: Universe, g: GameState, w: World): Body[] { try { const { system, names } = systemOfWorld(u, w, g.date, g.hour); return bodiesFor(system, names, w); } catch { return []; } }
 /** Whether word of ruins has come to all it can: found, or the body it named scanned closely and nothing there. */
 export const ruinWordDone = (g: GameState, r: { about: string; seed?: string }): boolean => ruinKnown(g, r.about) || (g.ship.scans ?? []).some((s) => s.seed === r.seed && !!s.deep);

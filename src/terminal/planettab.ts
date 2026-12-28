@@ -9,20 +9,18 @@ import { S } from "./session";
 import { kitOf, fieldOf, fieldPlace, seekField, scanField, beltScanOf, fieldLoc, siteHere, type Pace } from "../shared/prospect";
 import { SHIP } from "../shared/ship";
 import type { Body } from "../shared/bodies";
-import { landingTarget, searchSite, searchStop, type LandingMark, townKm } from "../shared/landing";
+import { landingTarget, searchDMs, searchSite, searchStop, type LandingMark, townKm } from "../shared/landing";
 import { V } from "./view";
-import { ourState, systemAtStart } from "../shared/whereabouts";
+import { heightOver, ourState, systemAtStart } from "../shared/whereabouts";
 import { savedWorldOf, type Universe, type World } from "../shared/universe";
 import { planetHere, planetHtml, planetShown, probeSpot, drawPlanetMap, notesOf, showScans, showFoundBases, placesOf, baseOf, planetSideHtml, bodiesHtml, type ScanView, type LandingView } from "./planetview";
 import { hiddenBaseBody } from "../shared/corsair";
-import { cannotLandOn } from "../shared/course";
+import { cannotLandOn, wildRiskOn } from "../shared/course";
 import { lawBarsWild } from "../shared/refuel";
-import { sensorOperator } from "../shared/traffic";
 import { ORBIT_KM } from "../shared/travel";
 import { AU_KM } from "@planethex/gen/jump";
-import { lastScan, scanBody } from "../shared/scan";
-import { handOf, UNTRAINED } from "../shared/skills";
-import { moraleDM } from "../shared/payroll";
+import { atSensors, lastScan, scanBody } from "../shared/scan";
+import { totalDM } from "../shared/skills";
 import { courseButton, siteLoc, setCourse } from "./helm";
 import { atStation } from "./atstation";
 import { writeGame } from "../shared/store";
@@ -99,10 +97,7 @@ export function planetSheet(d: Desk): void {
 /** How the ship's sensors stand to a body: its scan, and the landing site marked on it. */
 function viewsOf(d: Desk, g: GameState, system: StarSystem, bodies: Body[], shown: Body): { scan: ScanView; landing: LandingView } {
   const { u, here } = d;
-  const seed = shown.seed ?? "", op = sensorOperator(S.crew);
-  const opHand = op ? handOf(op, { skill: "Electronics", spec: "sensors", stats: ["INT", "EDU"] }) : null;
-  const sensorsDM = SHIP.sensorDM + ((g.ship.quirks ?? []).includes("sensors") ? -1 : 0) + moraleDM(g);
-  const centre = ourState(g, system, bodies, shown.key).p, km = Math.max(0, Math.hypot(centre[0], centre[1]) - shown.diameterKm / 2);
+  const seed = shown.seed ?? "", { who, dms } = atSensors(g, S.crew, ["INT", "EDU"]), km = heightOver(g, system, bodies, shown);
   // Scanned from orbit or further out, never closer: docked at its highport is in orbit; landed on it, or on the way
   // down below orbit, is too close.
   const loc = g.ship.loc, docked = !g.ship.trip && loc.mode === "docked" && planetHere(g, bodies) === shown;
@@ -111,7 +106,7 @@ function viewsOf(d: Desk, g: GameState, system: StarSystem, bodies: Body[], show
     last: lastScan(g.ship.scans, seed, g.date),
     busy: (g.ship.busy?.tasks ?? []).some((t) => t.scan?.seed === seed),
     km, close: !docked && km < ORBIT_KM / 2,
-    op: opHand?.name ?? "nobody", dm: (opHand?.dm ?? UNTRAINED) + sensorsDM,
+    op: who, dm: totalDM(dms),
   };
   const m = g.ship.mark, foundBase = (g.ship.corsairs ?? []).find((c) => c.at === here.at && c.body === shown.key);
   const landing: LandingView = {
@@ -120,7 +115,8 @@ function viewsOf(d: Desk, g: GameState, system: StarSystem, bodies: Body[], show
     ruins: (g.ship.ruins ?? []).find((r) => r.site.at === here.at && r.site.body === shown.key) ?? null,
     // The search round the mark (landing.ts): made flying over the world, from orbit or lower, not from the ground.
     search: searchStop(g, km),
-    searchDM: (op ? handOf(op, { skill: "Electronics", spec: "sensors", stats: ["INT"] }).dm : UNTRAINED) + sensorsDM,
+    searchDM: totalDM(searchDMs(g, S.crew, m?.searches).dms),
+    ...(m && !m.base && !m.site && m.at === here.at && m.body === shown.key ? { risk: wildRiskOn(g, S.crew, u, shown.key, m.target) } : {}),
   };
   return { scan, landing };
 }

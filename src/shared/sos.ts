@@ -152,7 +152,7 @@ export function sosTerms(g: GameState, u: Universe, here: World): SosTerms {
 /** Where a ship brought in is left: the highport, or set down at the downport; in orbit only if she can't come down there (she was left in orbit at any port with no highport, as stranded as before: found 27 December 2026). */
 const berthOf = (w: World): Location => { const l = startLoc(w); return l.mode === "orbit" && portFuelReachable(w.uwp, w.seed) ? { mode: "landed", body: l.body } : l; };
 
-export interface TowTerms { port: World; cls: string; /** Days until she is alongside, and to port from there. */ out: number; back: number; cost: number; date: string }
+interface TowTerms { /** Days until she is alongside, and to port from there. */ out: number; back: number; cost: number; date: string }
 /**
  * A tow by this system's own port, or a ship it finds for the work, where that would put us right: the drives or the power
  * out, and a port here that has fuel, or can mend what is broken (the user's, 27 December 2026: adrift in sight of a port,
@@ -161,10 +161,10 @@ export interface TowTerms { port: World; cls: string; /** Days until she is alon
 export function towTerms(g: GameState, u: Universe, here: World): TowTerms | null {
   if (!driveOut(g) || strandedWhy(g, u, here) === null || (g.ship.exiled ?? []).includes(here.at)) return null;
   const cls = starportOf(here.uwp, here.seed).cls, broken = (g.ship.faults ?? []).filter((f) => f.kind === "mdrive" || f.kind === "power");
-  if (!"ABCD".includes(cls) || berthOf(here).mode === "orbit" || (unpowered(g) !== "fuel" && !repairsAt(cls)) || (unpowered(g) !== "fuel" && cls === "D") || (broken.some((f) => f.destroyed) && !hasShipyard(cls))) return null;
+  if (!"ABCD".includes(cls) || berthOf(here).mode === "orbit" || (unpowered(g) !== "fuel" && repairsAt(cls) !== "full") || (broken.some((f) => f.destroyed) && !hasShipyard(cls))) return null;
   const { system, bodies } = systemNow(g, u), t = now(g), km = kmBetween(shipAt(g, system, bodies), positionOf(berthOf(here), system, bodies));
   const out = Math.max(1, Math.ceil((t.hour + TUG_HOURS + runHours(km, TUG_THRUST, false)) / 24)), back = Math.max(1, Math.ceil(runHours(km, TUG_THRUST / 2, false) / 24));
-  return { port: here, cls, out, back, cost: TOW_CR * SHIP.tons * (out + back), date: t.date };
+  return { out, back, cost: TOW_CR * SHIP.tons * (out + back), date: t.date };
 }
 /** Pay for the tow: charged now, into debt if need be, as an SOS is. */
 export function sendForTow(g: GameState, u: Universe, here: World): { g: GameState; lines: string[] } | string {

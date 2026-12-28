@@ -42,8 +42,13 @@ export interface Field {
   between(a: number, b: number): number;
 }
 export const OPEN = -1, WALL = -2;
+/** Keys for the maps a field is looked up by: a place on a level (which may be less than 0), and two squares, either way about. Numbers, as words made afresh each time were a third of a fight's work (28 December 2026). */
+export const placeKey = (level: number, x: number, y: number): number => (level * 4096 + x + 2048) * 4096 + y + 2048;
+export const pairKey = (a: number, b: number): number => (a < b ? a * 65536 + b : b * 65536 + a);
 /** Whether a square is up in the air; the one under it; and the one over it (each -1 if there is none). */
 export const inAir = (f: Field, i: number): boolean => f.sky !== undefined && f.squares[i]!.level === f.sky.level;
+/** Out of doors: on open ground, or over it. */
+export const outdoors = (f: Field, i: number): boolean => !!f.rooms[f.squares[i]!.room]!.open || inAir(f, i);
 export const under = (f: Field, i: number): number => (inAir(f, i) ? f.at(f.sky!.over, f.squares[i]!.x, f.squares[i]!.y) : i);
 export const above = (f: Field, i: number): number => (f.sky && f.squares[i]!.level === f.sky.over ? f.at(f.sky.level, f.squares[i]!.x, f.squares[i]!.y) : -1);
 
@@ -82,9 +87,8 @@ const QUARTERS = [[0, 0], [CELL, 0], [0, CELL], [CELL, CELL]] as const;
  * wall, if that is half of it or more. Fuel tanks are left out: nobody walks in one.
  */
 export function fieldFromPlan(name: string, plan: FloorPlan, where: { gravity?: number; air?: boolean } = {}): Field {
-  const squares: Square[] = [], rooms: Room[] = [], doors: Door[] = [], links: Link[] = [], index = new Map<string, number>(), edge = new Map<string, number>();
-  const at = (l: number, x: number, y: number) => index.get(`${l},${x},${y}`) ?? -1;
-  const pair = (a: number, b: number) => (a < b ? `${a},${b}` : `${b},${a}`);
+  const squares: Square[] = [], rooms: Room[] = [], doors: Door[] = [], links: Link[] = [], index = new Map<number, number>(), edge = new Map<number, number>();
+  const at = (l: number, x: number, y: number) => index.get(placeKey(l, x, y)) ?? -1;
   plan.decks.forEach((deck, level) => {
     // Every half-square cell that is floor, with whose it is: one a slanted wall cuts counts if most of it is.
     const owner = new Map<string, string>();
@@ -134,7 +138,7 @@ export function fieldFromPlan(name: string, plan: FloorPlan, where: { gravity?: 
       if (best.length < 2) continue;
       part.set(sq, new Set(best));
       const i = squares.length;
-      index.set(`${level},${x},${y}`, i);
+      index.set(placeKey(level, x, y), i);
       squares.push({ i, level, x, y, room: -1 });
     }
     const mine = squares.filter((s) => s.level === level);
@@ -145,7 +149,7 @@ export function fieldFromPlan(name: string, plan: FloorPlan, where: { gravity?: 
       let what = WALL;
       const theirs = part.get(`${s.x + dx},${s.y + dy}`)!;
       for (const k of part.get(`${s.x},${s.y}`)!) { const [a, b] = k.split(",").map(Number) as [number, number], n = [a + dx * CELL, b + dy * CELL] as const; if (theirs.has(`${n[0]},${n[1]}`)) { const e = cellEdge(a, b, n[0], n[1]); if (e === OPEN) what = OPEN; else if (e >= 0 && what === WALL) what = e; } }
-      edge.set(pair(s.i, j), what);
+      edge.set(pairKey(s.i, j), what);
       if (what >= 0) doors[what]!.between.push([s.i, j]);
     }
     // A door drawn through the middle of squares stands at their far side; one to the outside has a square on one side only.
@@ -155,7 +159,7 @@ export function fieldFromPlan(name: string, plan: FloorPlan, where: { gravity?: 
       for (let n = 0; n < (f.length ?? 1); n++) {
         const x = Math.floor(f.x + (f.edge === "n" ? n : 0)), y = Math.floor(f.y + (f.edge === "w" ? n : 0));
         const near = f.edge === "n" ? at(level, x, y - 1) : at(level, x - 1, y), here = at(level, x, y);
-        if ((f.edge === "n" ? f.y : f.x) % 1 !== 0) { const far = f.edge === "n" ? at(level, x, y + 1) : at(level, x + 1, y); if (here >= 0 && far >= 0) { edge.set(pair(here, far), d.id); d.between.push([here, far]); } }
+        if ((f.edge === "n" ? f.y : f.x) % 1 !== 0) { const far = f.edge === "n" ? at(level, x, y + 1) : at(level, x + 1, y); if (here >= 0 && far >= 0) { edge.set(pairKey(here, far), d.id); d.between.push([here, far]); } }
         else if (near < 0 !== here < 0) { d.outer = true; d.between.push([Math.max(near, here), -1]); }
       }
     }
@@ -164,7 +168,7 @@ export function fieldFromPlan(name: string, plan: FloorPlan, where: { gravity?: 
       if (s.room >= 0) continue;
       const o = ownerOf(s), r: Room = { id: rooms.length, kind: baseKey(o), name: roomName(baseKey(o), plan), level, squares: [s.i] };
       rooms.push(r); s.room = r.id;
-      for (const i of r.squares) for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) { const j = at(level, squares[i]!.x + dx, squares[i]!.y + dy); if (j >= 0 && squares[j]!.room < 0 && ownerOf(squares[j]!) === o && edge.get(pair(i, j)) === OPEN) { squares[j]!.room = r.id; r.squares.push(j); } }
+      for (const i of r.squares) for (const [dx, dy] of SIDES) { const j = at(level, squares[i]!.x + dx, squares[i]!.y + dy); if (j >= 0 && squares[j]!.room < 0 && ownerOf(squares[j]!) === o && edge.get(pairKey(i, j)) === OPEN) { squares[j]!.room = r.id; r.squares.push(j); } }
     }
   });
   // Ways between decks, joined as the designer joins them (check.ts): two that share a place on the grid.
@@ -175,7 +179,7 @@ export function fieldFromPlan(name: string, plan: FloorPlan, where: { gravity?: 
     const theirs = placesOf(b), shared = [...placesOf(a)].find((p) => theirs.has(p) && at(a.deck, ...(p.split(",").map(Number) as [number, number])) >= 0 && at(b.deck, ...(p.split(",").map(Number) as [number, number])) >= 0);
     if (shared) { const [x, y] = shared.split(",").map(Number) as [number, number]; links.push({ a: at(a.deck, x, y), b: at(b.deck, x, y), how: kindOf(a), ...(plan.firstDeck === "bottom" ? { up: true } : {}) }); }
   }
-  const field: Field = { name, levels: plan.decks.map((d) => d.name), squares, rooms, doors: doors, links, aboard: true, gravity: where.gravity ?? 1, air: where.air ?? true, at, between: (a, b) => edge.get(pair(a, b)) ?? WALL };
+  const field: Field = { name, levels: plan.decks.map((d) => d.name), squares, rooms, doors: doors, links, aboard: true, gravity: where.gravity ?? 1, air: where.air ?? true, at, between: (a, b) => edge.get(pairKey(a, b)) ?? WALL };
   furnish(field, plan);
   return field;
 }

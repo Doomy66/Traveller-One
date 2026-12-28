@@ -9,10 +9,10 @@ import { currentPhys, physDown } from "../injury";
 import type { Peoples } from "../peoples";
 import { rng } from "../seeded";
 import { skillOf } from "../skills";
-import type { Field } from "./field";
+import { SIDES, type Field } from "./field";
 import { PLACES } from "./places";
 import { shipField } from "./shipground";
-import { waysFrom } from "./sight";
+import { posts, reachedFrom } from "./sight";
 import { armourOf, loaded, weaponOf, type Kit } from "./kit";
 import { issue } from "./locker";
 import { fighterOf } from "./people";
@@ -32,9 +32,9 @@ export function placeOf(name: string, text: string): Place | null {
   try {
     const field = shipField(name, parse(text)?.floorPlan);
     if (field) {
-      const free = field.squares.filter((s) => !s.thing?.solid), shut = { open: {}, locked: {} }, done = new Set<number>();
+      const free = field.squares.filter((s) => !s.thing?.solid), done = new Set<number>();
       let main = new Set<number>();
-      for (const s of free) if (!done.has(s.i)) { const got = new Set(waysFrom(field, shut, s.i, { through: true }).cost.keys()); for (const i of got) done.add(i); if (got.size > main.size) main = got; }
+      for (const s of free) if (!done.has(s.i)) { const got = new Set(reachedFrom(field, s.i).keys()); for (const i of got) done.add(i); if (got.size > main.size) main = got; }
       const bridge = field.rooms.some((r) => r.kind === "bridge" && r.squares.some((i) => main.has(i)));
       const fault = !bridge ? "her bridge can't be reached" : main.size < free.length * 0.6 ? "much of her can't be reached" : main.size < 30 ? "she is too small" : null;
       p = { name, field, main, fault };
@@ -86,7 +86,7 @@ export function placeBuilt(id: string, seed: number, tons: number): Place | null
   const p = PLACES.find((x) => x.id === id), key = `${id}|${seed}|${tons}`;
   if (!p) return null;
   let had = places.get(key);
-  if (!had) { const { field, ways, goals } = p.make(seed, tons); places.set(key, had = { name: p.name, field, main: new Set(waysFrom(field, { open: {}, locked: {} }, ways[0]!, { through: true }).cost.keys()), fault: null, built: { ways, goals } }); }
+  if (!had) { const { field, ways, goals } = p.make(seed, tons); places.set(key, had = { name: p.name, field, main: new Set(reachedFrom(field, ways[0]!).keys()), fault: null, built: { ways, goals } }); }
   return had;
 }
 
@@ -112,18 +112,18 @@ export function objectivesOf(p: Place | null): typeof OBJECTIVES {
 }
 
 export type FoeKind = "crew" | "security" | "rebels" | "pirates" | "marines" | "toughs" | "soldiers" | "elite";
-interface Outfit { name: string; /** What each is called: "Pirate 2". */ one: string; /** Their morale (Companion p6: 2 to 12 or so), before how experienced they are. */ mrl: number; text: string; arms: string[][]; armour: string[]; grenades?: string; /** One in so many carries one. */ throwers?: number;
+interface Outfit { name: string; /** What they carry beside a gun, if not a dagger. */ blade?: "cutlass"; /** Whether each carries a radio, so that one call tells them all (the user's, 25 December 2026); the rest can only shout. */ radio?: true; /** What each is called: "Pirate 2". */ one: string; /** Their morale (Companion p6: 2 to 12 or so), before how experienced they are. */ mrl: number; text: string; arms: string[][]; armour: string[]; grenades?: string; /** One in so many carries one. */ throwers?: number;
   /** One in so many has these instead. */ heavy?: { every: number; arm: string; armour: string } }
 /** What each kind carries (house rule 6: who they are, by the ship's Tech Level): one from each list, the first the ship's Tech Level has. */
 export const FOES: Readonly<Record<FoeKind, Outfit>> = {
   crew: { name: "A merchant's crew", one: "Crew", mrl: 5, text: "pistols and cutlasses, no armour", arms: [["snub-pistol", "revolver"], ["cutlass"], ["shotgun"], ["autopistol"], ["stunner-tl8", "revolver"]], armour: [] },
-  security: { name: "Ship's security", one: "Guard", mrl: 7, text: "submachine guns and stunners, cloth armour", arms: [["submachine-gun"], ["stunner-tl12", "stunner-tl10", "stunner-tl8"], ["submachine-gun"], ["shotgun"]], armour: ["cloth-tl10", "cloth-tl7"] },
+  security: { name: "Ship's security", one: "Guard", radio: true, mrl: 7, text: "submachine guns and stunners, cloth armour", arms: [["submachine-gun"], ["stunner-tl12", "stunner-tl10", "stunner-tl8"], ["submachine-gun"], ["shotgun"]], armour: ["cloth-tl10", "cloth-tl7"] },
   rebels: { name: "Rebels", one: "Rebel", mrl: 8, text: "rifles and pistols, flak jackets", arms: [["rifle"], ["autopistol"], ["autorifle", "rifle"], ["revolver"]], armour: ["flak-jacket-tl8", "flak-jacket-tl7"], grenades: "frag-grenade", throwers: 5 },
-  pirates: { name: "Pirates", one: "Pirate", mrl: 6, text: "pistols, shotguns, laser carbines and cutlasses, cloth armour", arms: [["autopistol"], ["shotgun"], ["laser-carbine-tl9", "autopistol"], ["submachine-gun"]], armour: ["cloth-tl7", "jack"], grenades: "frag-grenade", throwers: 6 },
-  marines: { name: "Marines", one: "Marine", mrl: 10, text: "gauss or accelerator rifles, combat armour", arms: [["gauss-rifle", "accelerator-rifle", "assault-rifle"], ["accelerator-rifle", "assault-rifle"]], armour: ["combat-armour-tl12", "combat-armour-tl10", "cloth-tl7"], grenades: "stun-grenade", throwers: 4 },
+  pirates: { name: "Pirates", one: "Pirate", blade: "cutlass", mrl: 6, text: "pistols, shotguns, laser carbines and cutlasses, cloth armour", arms: [["autopistol"], ["shotgun"], ["laser-carbine-tl9", "autopistol"], ["submachine-gun"]], armour: ["cloth-tl7", "jack"], grenades: "frag-grenade", throwers: 6 },
+  marines: { name: "Marines", one: "Marine", blade: "cutlass", radio: true, mrl: 10, text: "gauss or accelerator rifles, combat armour", arms: [["gauss-rifle", "accelerator-rifle", "assault-rifle"], ["accelerator-rifle", "assault-rifle"]], armour: ["combat-armour-tl12", "combat-armour-tl10", "cloth-tl7"], grenades: "stun-grenade", throwers: 4 },
   toughs: { name: "Toughs", one: "Tough", mrl: 4, text: "pistols and clubs, no armour", arms: [["revolver"], ["club"], ["autopistol", "revolver"]], armour: [] },
-  soldiers: { name: "Soldiers", one: "Soldier", mrl: 8, text: "assault rifles and laser carbines, cloth armour", arms: [["assault-rifle", "autorifle"], ["laser-carbine-tl11", "laser-carbine-tl9", "assault-rifle"]], armour: ["cloth-tl10", "flak-jacket-tl8", "cloth-tl7"], grenades: "frag-grenade", throwers: 5 },
-  elite: { name: "Elite troops", one: "Trooper", mrl: 11, text: "gauss rifles and combat armour, and a few in battle dress with plasma guns", arms: [["gauss-rifle", "accelerator-rifle", "assault-rifle"], ["accelerator-rifle", "assault-rifle"]], armour: ["combat-armour-tl12", "combat-armour-tl10", "cloth-tl7"], grenades: "frag-grenade", throwers: 4, heavy: { every: 8, arm: "pghp-13", armour: "battle-dress-tl13" } },
+  soldiers: { name: "Soldiers", one: "Soldier", radio: true, mrl: 8, text: "assault rifles and laser carbines, cloth armour", arms: [["assault-rifle", "autorifle"], ["laser-carbine-tl11", "laser-carbine-tl9", "assault-rifle"]], armour: ["cloth-tl10", "flak-jacket-tl8", "cloth-tl7"], grenades: "frag-grenade", throwers: 5 },
+  elite: { name: "Elite troops", one: "Trooper", blade: "cutlass", radio: true, mrl: 11, text: "gauss rifles and combat armour, and a few in battle dress with plasma guns", arms: [["gauss-rifle", "accelerator-rifle", "assault-rifle"], ["accelerator-rifle", "assault-rifle"]], armour: ["combat-armour-tl12", "combat-armour-tl10", "cloth-tl7"], grenades: "frag-grenade", throwers: 4, heavy: { every: 8, arm: "pghp-13", armour: "battle-dress-tl13" } },
 };
 export const STRENGTHS: readonly { level: number; name: string }[] = [{ level: 0, name: "Green (skill 0)" }, { level: 1, name: "Trained (skill 1)" }, { level: 2, name: "Veterans (skill 2)" }, { level: 3, name: "Elite (skill 3)" }];
 
@@ -143,9 +143,13 @@ export const autoKits = (ours: readonly CrewMember[], tons: number, tl: number, 
 export function theirKit(foe: FoeKind, i: number, tl: number): Kit {
   const f = FOES[foe], pick = (ids: readonly string[]) => ids.find((id) => (weaponOf(id).id === id ? weaponOf(id).tl : armourOf(id)?.tl ?? 99) <= tl), big = f.heavy && i % f.heavy.every === f.heavy.every - 1 ? f.heavy : null, arm = (big && pick([big.arm])) ?? pick(f.arms[i % f.arms.length]!) ?? "cutlass", armour = (big && pick([big.armour])) ?? pick(f.armour);
   const w = weaponOf(arm);
-  return { ...(armour ? { armour } : {}), arms: [loaded(arm), ...(w.range ? [loaded(foe === "marines" || foe === "pirates" || foe === "elite" ? "cutlass" : "dagger")] : [])], spare: w.magazine ? { [arm]: 3 } : {}, grenades: f.grenades && i % f.throwers! === f.throwers! - 1 ? { [f.grenades]: 1 } : {} };
+  return { ...(armour ? { armour } : {}), arms: [loaded(arm), ...(w.range ? [loaded(f.blade ?? "dagger")] : [])], spare: w.magazine ? { [arm]: 3 } : {}, grenades: f.grenades && i % f.throwers! === f.throwers! - 1 ? { [f.grenades]: 1 } : {} };
 }
 
+/** How good the `i`th of theirs is, where most are of a `skill`: whoever leads them, and one in five, a level better. */
+export const levelIn = (skill: number, i: number, leads: boolean): number => Math.min(4, skill + (leads || i % 5 === 4 ? 1 : 0));
+/** What they carry, in a suit over it if they are `out` where there is nothing to breathe. */
+export const suited = (kit: Kit, out: boolean): Kit => (out ? { ...kit, armour: "vacc-suit-tl12" } : kit);
 /** One of theirs, no better in a fight than the place's people are: below 0, never trained. */
 export function noBetter(m: CrewMember, level: number): CrewMember {
   const skills = { ...m.skills };
@@ -169,21 +173,21 @@ export async function practice(o: Setup): Promise<Ground> {
   const free = (i: number) => main.has(i) && !field.squares[i]!.thing;
   const room = (kinds: string[]) => { for (const k of kinds) { const r = field.rooms.filter((x) => x.kind === k && x.squares.some((i) => main.has(i))).sort((a, b) => b.squares.length - a.squares.length)[0]; if (r) return r; } return undefined; };
   const at = o.place.built, bridge = at ? field.rooms[at.goals[0]!.room]! : room(["bridge"])!, goal = o.objective !== "engineering" ? bridge : at ? field.rooms[at.goals[1]!.room]! : room(["powerPlant", "manoeuvre", "jump"]) ?? bridge;
-  const shut = { open: {}, locked: {} }, from = (i: number) => waysFrom(field, shut, i, { through: true }).cost, goalAt = goal.squares.find((i) => main.has(i))!, away = from(goalAt);
+  const goalAt = goal.squares.find((i) => main.has(i))!, away = reachedFrom(field, goalAt);
   // The way in: an outer door of hers, the farthest from what they are after; else the hold; else wherever is farthest.
   const locks = field.doors.filter((d) => d.outer).map((d) => d.between[0]![0]).filter((i) => main.has(i) && field.squares[i]!.room !== goal.id), hold = room(["cargo"])?.squares.filter((i) => main.has(i)) ?? [];
   // Of a built place's ways in, one that leads somewhere: rocks can wall in any but the first.
   const ways = at?.ways.filter((i) => main.has(i) && field.squares[i]!.room !== goal.id) ?? [], lock = at ? ways[Math.floor(random() * ways.length)] ?? at.ways[0]! : [...(locks.length ? locks : hold.length ? hold : main)].sort((a, b) => (away.get(b) ?? 0) - (away.get(a) ?? 0))[0]!;
   // A breaching tube goes through her hull anywhere (High Guard): house rule 20, as near as half the way from the lock.
-  const hull = (i: number) => { const q = field.squares[i]!; return free(i) && q.room !== goal.id && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([x, y]) => field.at(q.level, q.x + x!, q.y + y!) < 0); };
+  const hull = (i: number) => { const q = field.squares[i]!; return free(i) && q.room !== goal.id && SIDES.some(([x, y]) => field.at(q.level, q.x + x, q.y + y) < 0); };
   const entry = (o.tube ? [...main].filter((i) => hull(i) && (away.get(i) ?? 0) >= (away.get(lock) ?? 0) / 2).sort((a, b) => away.get(a)! - away.get(b)!)[0] : undefined) ?? lock;
-  const taken = new Set<number>(), near = (i: number, n: number, within?: (j: number) => boolean): number[] => { const out: number[] = []; for (const [j] of [...from(i)].sort((a, b) => a[1] - b[1])) { if (out.length === n) break; if (free(j) && !taken.has(j) && (!within || within(j))) { out.push(j); taken.add(j); } } return out; };
+  const { near: nearTo } = posts(field, random), near = (i: number, n: number, ok: (j: number) => boolean = () => true) => nearTo(i, n, (j) => main.has(j) && ok(j));
   // Never on the far side of a door in the very room they are after (playtest, 27 December 2026).
   const comeIn = near(entry, o.objective === "repel" ? o.count : o.ours.length, (j) => field.squares[j]!.room !== goal.id), goalRoom = (j: number) => field.squares[j]!.room === goal.id;
   const others = o.objective === "repel" ? o.ours.length : o.count, inside: number[] = [];
   // Those aboard: half where it matters, the rest about the ship, well clear of the way in.
   if (o.objective !== "clear") inside.push(...near(goalAt, Math.ceil(others / 2), goalRoom));
-  const clear = from(entry), rooms = field.rooms.filter((r) => r.squares.filter(free).length >= 2 && r.squares.some((i) => (clear.get(i) ?? 0) > 15));
+  const clear = reachedFrom(field, entry), rooms = field.rooms.filter((r) => r.squares.filter(free).length >= 2 && r.squares.some((i) => (clear.get(i) ?? 0) > 15));
   while (inside.length < others) { const r = rooms[Math.floor(random() * rooms.length)] ?? goal, got = near(r.squares.find((i) => main.has(i) && (clear.get(i) ?? 0) > 15) ?? goalAt, 1); if (!got.length) break; inside.push(...got); }
   const mine = o.objective === "repel" ? inside : comeIn, theirs = o.objective === "repel" ? comeIn : inside, aims: Record<string, Aim> = {}, kits = o.kits ?? autoKits(o.ours, o.armoury, o.tl, field.aboard);
   const fighters: Fighter[] = o.ours.slice(0, mine.length).map((m, i) => { const f = fighterOf(m, 0, mine[i]!, kits[i]!, `us${i}`); aims[f.id] = o.objective === "repel" ? { kind: goalRoom(f.at) ? "hold" : "take", room: goal.id } : o.objective === "clear" ? { kind: "hunt" } : { kind: "take", room: goal.id }; return f; });

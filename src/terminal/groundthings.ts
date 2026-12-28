@@ -4,6 +4,7 @@
  */
 import * as B from "@babylonjs/core";
 import { pbrMat } from "../ui/make";
+import { shade } from "../ui/coverall";
 import { mixedUnit } from "../shared/seeded";
 import type { Weapon } from "../shared/ground/kit";
 import type { Thing } from "../shared/ground/field";
@@ -41,7 +42,7 @@ const floors = new Map<string, Floor>();
 export function floorOf(kind: string, open: boolean): Floor {
   const key = `${kind}|${open}`;
   let f = floors.get(key);
-  if (!f) { const lit = FLOORS[kind.replace(/^weapon.*/, "powerPlant")] ?? (open ? DUST : PLAIN), n = parseInt(lit.slice(1), 16), dim = (v: number) => Math.round((v & 255) * 0.24).toString(16).padStart(2, "0"); floors.set(key, f = { lit, dark: `#${dim(n >> 16)}${dim(n >> 8)}${dim(n)}`, rough: open && ROUGH.has(kind in FLOORS ? kind : "") }); }
+  if (!f) { const lit = FLOORS[kind.replace(/^weapon.*/, "powerPlant")] ?? (open ? DUST : PLAIN); floors.set(key, f = { lit, dark: shade(lit, 0.24), rough: open && ROUGH.has(kind in FLOORS ? kind : "") }); }
   return f;
 }
 

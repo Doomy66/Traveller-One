@@ -12,8 +12,8 @@ import { type Body } from "./bodies";
 import { SHIP, hullAirDMs, hullAir } from "./ship";
 import { exiledFrom, departureLaw } from "./trade/contraband";
 import { systemNow, systemAtStart } from "./whereabouts";
-import { pilotCheck, WILD_LANDING, LANDING, UNHURRIED, DOCKING } from "./piloting";
-import { wildLanding, onWater } from "./landing";
+import { pilotCheck, WILD_LANDING, LANDING, UNHURRIED, DOCKING, pilotDMs } from "./piloting";
+import { wildLanding, onWater, riskText, wildRisk } from "./landing";
 import { lawBarsWild } from "./refuel";
 import { d6 } from "./rules";
 import { parseUwp } from "@planethex/planet";
@@ -174,6 +174,9 @@ export function courseTo(g0: GameState, crew: readonly CrewMember[], u: Universe
 }
 
 /**
+/** What a landing on unprepared ground on a body risks with this crew, in words (landing.ts wildRisk). */
+export const wildRiskOn = (g: GameState, crew: readonly CrewMember[], u: Universe, body: string, target: number = WILD_LANDING): string =>
+  riskText(wildRisk(pilotDMs(g, crew, hullAirDMs(atmOf(g, u, body))).dms.reduce((t, x) => t + x.dm, 0), target));
 /** The Atmosphere code of a body in the system she is in (0 if it has none, or isn't found). */
 function atmOf(g: GameState, u: Universe, key: string | undefined): number {
   const b = key ? systemNow(g, u).bodies.find((x) => x.key === key) : undefined;

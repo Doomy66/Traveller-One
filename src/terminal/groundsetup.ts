@@ -1,8 +1,8 @@
 /** Combat training's other half: a practice fight on foot, set up here and fought on groundview.ts. */
-import { esc } from "../shared/text";
+import { errText, esc } from "../shared/text";
 import { SHIP } from "../shared/ship";
 import { armouryTons, issue } from "../shared/ground/locker";
-import { fightingWorth } from "../shared/ground/people";
+import { fightingWorth, trained } from "../shared/ground/people";
 import { autoKits, canGo, FOES, objectivesOf, ourPlace, placeBuilt, placeNamed, practice, STRENGTHS, withPlans, type FoeKind, type Objective, type Place } from "../shared/ground/practice";
 import { armourOf, weaponOf, type Kit } from "../shared/ground/kit";
 import { PLACES } from "../shared/ground/places";
@@ -18,7 +18,7 @@ const pick: { ship: string; seed: number; objective: Objective; foe: FoeKind; st
   { ship: "", seed: 1 + (Date.now() % 9999), objective: "bridge", foe: "pirates", strength: 1, count: 6, arms: "fitted", going: null, note: "" };
 const MOST = 12;
 
-const goers = () => { const all = canGo(S.crew).sort((a, b) => fightingWorth(b) - fightingWorth(a)); return { all, going: pick.going ? all.filter((m) => pick.going!.includes(m.name)) : all.slice(0, 6) }; };
+const goers = () => { const all = canGo(S.crew).sort((a, b) => fightingWorth(b) - fightingWorth(a)); return { all, going: pick.going ? all.filter((m) => pick.going!.includes(m.name)) : (all.some(trained) ? all.filter(trained) : all).slice(0, 6) }; };
 /** What each has for a practice at a place: as they are fitted out now, or what they would have from an armoury of a ton. */
 function kitsAt(place: Place, going: readonly CrewMember[]): Map<CrewMember, Kit> {
   if (pick.arms === "armoury" && !armouryTons()) { const kits = autoKits(going, 1, SHIP.tl, place.field.aboard); return new Map(going.map((m, i) => [m, kits[i]!])); }
@@ -88,6 +88,6 @@ export async function startGround(shown: () => void): Promise<void> {
     if (S.game) { if (pick.objective === "repel") camerasFor(g); else scanFor(g, S.game, S.crew, going, "Adjacent", g.s.dice); }
     pick.note = "";
     beginGround(g, `${o.name}: ${where.place.name}`, o.text, !pick.ship || pick.objective === "repel", () => { pick.seed++; return startGround(shown); });
-  } catch (e) { pick.note = `The practice could not be set up: ${e instanceof Error ? e.message : String(e)}`; }
+  } catch (e) { pick.note = `The practice could not be set up: ${errText(e)}`; }
   shown();
 }

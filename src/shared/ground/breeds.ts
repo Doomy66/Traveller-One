@@ -1,7 +1,7 @@
 /**
  * The animals and robots that live in ruins (ruins.ts; the user's, 27 December 2026), as the books give them: Hits in place of
  * STR, DEX and END, metres for each Minor Action, skills, attacks, traits and behaviour (Core pp84-90). Only data: what
- * they do with it is in fight.ts and wild.ts, and how many are met in ruins.ts.
+ * they do with it is in fight.ts and brain.ts (prowl), and how many are met in dwellers.ts.
  */
 import type { Skilled } from "../skills";
 

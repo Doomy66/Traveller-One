@@ -3,7 +3,7 @@
  * what stands about, made into a Field (field.ts). The corsair bases (baseground.ts) and every other place a fight on
  * foot can be at (places.ts) are built with it.
  */
-import { OPEN, SIDES, WALL, type Door, type Field, type Link, type Room, type Square, type Thing } from "./field";
+import { OPEN, pairKey, placeKey, SIDES, WALL, type Door, type Field, type Link, type Room, type Square, type Thing } from "./field";
 
 export const CRATES: Thing = { what: "crates", solid: true, tall: false, protection: 8 }, MACHINE: Thing = { what: "machinery", solid: true, tall: true, protection: 10 };
 export const FURNITURE: Thing = { what: "furniture", solid: false, tall: false, protection: 6 }, CONSOLE: Thing = { what: "a console", solid: false, tall: false, protection: 6 };
@@ -12,25 +12,25 @@ export const ROCK: Thing = { what: "a rock", solid: true, tall: false, protectio
 /** A ship standing on a field, in squares: a rough outline, for what she hides. */
 export const shipSize = (tons: number): [number, number] => { const w = Math.max(3, Math.min(11, Math.round(Math.sqrt(tons) / 2.4))); return [w, Math.min(24, Math.round(w * 2.2))]; };
 
-const pair = (a: number, b: number) => (a < b ? `${a},${b}` : `${b},${a}`);
-
 export class Builder {
   readonly squares: Square[] = []; readonly rooms: Room[] = []; readonly doors: Door[] = []; readonly links: Link[] = [];
+  /** Where a room runs into another with nothing between them. */
+  readonly gaps: [number, number][] = [];
   /** Squares kept clear: at doors, and at ways up and down. */
   readonly clear = new Set<number>();
-  private index = new Map<string, number>(); private edge = new Map<string, number>();
+  private index = new Map<number, number>(); private edge = new Map<number, number>();
   /** `turned`: where a place as it is laid out comes to be, on a level (some lie the other way about). */
   constructor(private turned: (level: number, x: number, y: number) => [number, number] = (_l, x, y) => [x, y]) {}
 
   /** The square at a place as it came to be, and as it is laid out; or -1. */
-  at(l: number, x: number, y: number): number { return this.index.get(`${l},${x},${y}`) ?? -1; }
+  at(l: number, x: number, y: number): number { return this.index.get(placeKey(l, x, y)) ?? -1; }
   get(l: number, x: number, y: number): number { return this.at(l, ...this.turned(l, x, y)); }
   /** A room of these places, but for any that are taken. */
   region(level: number, kind: string, called: string, places: Iterable<readonly [number, number]>): Room {
     const r: Room = { id: this.rooms.length, kind, name: called, level, squares: [] };
     this.rooms.push(r);
     for (const [x, y] of places) {
-      const [X, Y] = this.turned(level, x, y), k = `${level},${X},${Y}`;
+      const [X, Y] = this.turned(level, x, y), k = placeKey(level, X, Y);
       if (this.index.has(k)) continue;
       const s: Square = { i: this.squares.length, level, x: X, y: Y, room: r.id };
       this.squares.push(s); this.index.set(k, s.i); r.squares.push(s.i);
@@ -51,10 +51,10 @@ export class Builder {
   hang(level: number, iris: boolean, between: [number, number][]): void {
     const d: Door = { id: this.doors.length, iris, level, outer: false, between };
     this.doors.push(d);
-    for (const [a, b] of between) { this.edge.set(pair(a, b), d.id); this.clear.add(a); this.clear.add(b); }
+    for (const [a, b] of between) { this.edge.set(pairKey(a, b), d.id); this.clear.add(a); this.clear.add(b); }
   }
   /** Nothing between two rooms there: a way through with no door. */
-  gap(a: number, b: number): void { this.edge.set(pair(a, b), OPEN); }
+  gap(a: number, b: number): void { this.edge.set(pairKey(a, b), OPEN); this.gaps.push([a, b]); }
   join(a: number, b: number, how: Link["how"] = "stairs", up = false): void { this.links.push({ a, b, how, ...(up ? { up: true } : {}) }); this.clear.add(a); this.clear.add(b); }
   /** A thing on this share of a room's squares. */
   fill(r: Room, t: Thing, share: number, random: () => number): void { for (const i of r.squares) if (!this.clear.has(i) && !this.squares[i]!.thing && random() < share) this.squares[i]!.thing = t; }
@@ -64,7 +64,7 @@ export class Builder {
     const { squares, rooms, edge } = this, zoneOf = (i: number) => (o.open.has(squares[i]!.room) ? -1 : squares[i]!.room);
     for (const id of o.open) { rooms[id]!.open = true; if (o.airless) rooms[id]!.airless = true; }
     return { name, levels, squares, rooms, doors: this.doors, links: this.links, aboard: !!o.aboard, gravity: o.gravity, air: true, ...(o.deep?.length ? { deep: o.deep } : {}), ...(o.sky !== undefined ? { sky: { level: o.sky, over: 0 } } : {}),
-      at: (l, x, y) => this.at(l, x, y), between: (a, b) => edge.get(pair(a, b)) ?? (zoneOf(a) === zoneOf(b) ? OPEN : WALL) };
+      at: (l, x, y) => this.at(l, x, y), between: (a, b) => edge.get(pairKey(a, b)) ?? (zoneOf(a) === zoneOf(b) ? OPEN : WALL) };
   }
 
   /** The nearest way out of some squares to where `reach` is, by doors and stairs, cleared of what stands in it. False if there is none. */

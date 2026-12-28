@@ -36,7 +36,7 @@ const dueOn = (crew: readonly CrewMember[], from: number, n: number): number =>
 export const tallyOf = (who: readonly CrewMember[], a: { due: string; months: number }): number => dueOn(who, dayOf(a.due), a.months);
 
 /** Anybody taken on is taken on for three months at least (the user's, 27 December 2026), of four weeks each, as pay is counted. */
-export const CONTRACT_DAYS = 3 * PAY_DAYS;
+const CONTRACT_DAYS = 3 * PAY_DAYS;
 export const contractFrom = (date: string): string => addDays(date, CONTRACT_DAYS);
 /**
  * What it costs to let somebody go before their three months are up: their pay to the end of it, with the days since the

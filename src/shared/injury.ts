@@ -14,7 +14,7 @@
  */
 import type { CrewMember } from "./crew";
 import { rollFor } from "./rolling";
-import { bestHand, ehexDigit, handDMs, handOf, skillCheck, checkText } from "./skills";
+import { bestHand, ehexDigit, handDMs, handOf, skillCheck, checkText, chance } from "./skills";
 import { dayOf } from "./calendar";
 import type { GameState } from "./game";
 import { partyText, possessive, plural } from "./text";
@@ -297,6 +297,21 @@ export function healCrew(crew: readonly CrewMember[], date: string, care: number
   }
   if (well.length) lines.push(`${partyText(well)} ${well.length === 1 ? "has" : "have"} recovered from their wounds.`);
   return { crew: out, lines };
+}
+
+/** How somebody's wounds are doing where the ship is (healCrew's rules): in words, and whether they aren't mending at all. Null with none. `places` go to the worst hurt of `crew`. */
+export function mending(m: CrewMember, crew: readonly CrewMember[], care: number | null, surgeon: number | null, places: number): { text: string; stuck: boolean } | null {
+  if (!m.wounds || m.dead) return null;
+  const { STR, DEX, END } = m.wounds, lost = STR + DEX + END, all = (x: CrewMember) => (x.wounds && !x.dead ? x.wounds.STR + x.wounds.DEX + x.wounds.END : 0), endDM = charDM(physOf(m).END - END);
+  const cared = crew.filter((x) => x !== m && all(x) > lost).length < places, days = (rate: number) => plural(Math.max(1, Math.ceil(lost / rate)), "day");
+  if (STR > 0 && DEX > 0 && END > 0) {
+    const need = "STR, DEX and END are all hurt, so it takes surgery";
+    if (surgeon !== null && cared) { const pc = Math.round(chance(surgeon, 8) * 100); return { text: `${need}: ${pc === 100 ? "it will be done here within the day" : `${pc}% a day to go well here, and worse if it doesn't`}`, stuck: false }; }
+    const where = surgeon !== null ? "the places here are taken by those worse hurt" : "a starport of class A to D has a hospital, or a medical bay will do with somebody good enough to operate";
+    return endDM > 0 ? { text: `${need}, or ${days(endDM)} or so of rest: ${where}`, stuck: false } : { text: `${endDM < 0 ? "getting worse" : "not mending"}: ${need}, and ${where}`, stuck: true };
+  }
+  const rest = [1, 2, 3, 4, 5, 6].reduce((t, d) => t + Math.max(0, d + endDM), 0) / 6, rate = care !== null && cared ? Math.max(3 + endDM + care, 3 + endDM + care < 1 ? rest : 0) : rest;
+  return rate <= 0 ? { text: "not mending: their END is too low to heal without a doctor", stuck: true } : { text: `mending${care !== null && cared ? " with a doctor's care" : ""}, about ${days(rate)}`, stuck: false };
 }
 
 /** A medical bay treats up to three patients for each one aboard (High Guard p62: four tons each). */

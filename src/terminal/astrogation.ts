@@ -1,6 +1,8 @@
 /**
  * Astrogation: the star map, the course, and plotting and making the jump.
  */
+import { now } from "../shared/gameclock";
+import { openOffers } from "../shared/patrons";
 import { viewAndSide } from "./html";
 import { findBox, wireFind } from "./findworld";
 import { isBerthed } from "../shared/travel";
@@ -27,7 +29,7 @@ import { plotCourse, fuelPlanFor, jumpFuel, jumpRange, portFuelOf } from "../sha
 import { ROUTE_TARGET_KEY } from "../shared/keys";
 import { hoursToStop, travelLabel } from "@planethex/gen/travel";
 import { cantFly } from "../shared/course";
-import { jumpDriveWorks, jumpPowerShort } from "../shared/upkeep";
+import { jumpDriveWorks, jumpPowerShort, maintState } from "../shared/upkeep";
 import { moraleDM } from "../shared/payroll";
 import { missionWorlds, lostShipHeld } from "../shared/missionplay";
 import { atStation } from "./atstation";
@@ -179,7 +181,7 @@ export function astrogation(): () => void {
             return h >= 24 ? `<p class="loss">${esc(b.name)} is ${travelLabel(h)} from ${esc(m.name)} at Thrust ${SHIP.thrust} (as the two lie today).</p>` : "";
           })()}
           ${plotted ? `<p class="roll ${plotted.ok ? "ok" : "bad"}">${esc(plotted.check)}</p>` : ""}
-          ${!enough ? `<p class="loss">Not enough fuel for this jump: it needs ${need} t and the tanks hold ${tenths(S.game!.ship.fuel)} t. The course can be plotted; buy fuel at Engineering, or skim or take on water at Piloting, before jumping.</p>` : arrivesDry(S.game!, need) ? `<p class="loss">After this jump the tanks hold ${tenths(S.game!.ship.fuel - need)} t, and the power plant burns ${tenths(LONG_JUMP_HOURS * SHIP.plantFuelPerHour)} t in a long week in Jump Space. The power can fail on the way: everyone aboard takes 1D damage a day, and she arrives adrift, with no drive and no guns. Take on more fuel first.</p>` : ""}
+          ${!enough ? `<p class="loss">Not enough fuel for this jump: it needs ${need} t and the tanks hold ${tenths(S.game!.ship.fuel)} t. The course can be plotted; buy fuel at Engineering, or skim or take on water at Piloting, before jumping.</p>` : arrivesDry(S.game!, need) ? `<p class="loss">After this jump the tanks hold ${tenths(S.game!.ship.fuel - need)} t, and the power plant burns ${tenths(LONG_JUMP_HOURS * SHIP.plantFuelPerHour)} t in a long week in Jump Space. The power can fail on the way: everyone aboard takes 1D damage a day, and she arrives adrift, with no drive and no guns. Take on more fuel first.${maintState(S.game!).risk > 1 ? " And her maintenance is overdue: a leak could lose a tenth of her tanks or more." : ""}</p>` : ""}
           ${plotting && plotting.plot!.to === next.to.at && plotting.plot!.target === aim
               ? `<button type="button" class="act" disabled>${esc(plotting.label)}…</button>
                  <button type="button" class="small" id="cancelplot">Cancel the plot</button>
@@ -282,6 +284,9 @@ export function astrogation(): () => void {
 
 The Engineer (j-drive) check is at DM-${depth === 2 ? 8 : 4}: ${Math.round(jumpChance(j.dms) * 100)}% to arrive on target. Failed by 1, 1D days late; by 2, 1D x 100 diameters from the target; worse, a misjump of 1D x 1D parsecs.`)) return;
       }
+      // Work offered and not answered is gone once we jump.
+      const open = openOffers(now(S.game!));
+      if (open.length && !confirm(`Jump without answering ${open.length === 1 ? "this offer" : `these ${open.length} offers`}?\n\n${open.map((p) => `${p.who}: ${p.mission.text}, ${cr(p.mission.pay)}`).join("\n")}\n\nThey won't be there once we have gone.`)) return;
       writeGame(engageJump(S.game!, S.crew, u, here, course![1]!, aim, { shadow: depth }));
     });
   };

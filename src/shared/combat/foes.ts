@@ -49,6 +49,9 @@ export const HEAVY_TEMPER: Temper = { holdAt: 0, stopAt: 0.4, soundAt: 0.75, bre
 /** Hunters whose power has given up on taking us alive (law.ts noQuarter; the user's, 17 December 2026). */
 export const KILL_TEMPER: Temper = { holdAt: 0, stopAt: 0, breakOff: 0.2, kill: true };
 
+/** A corsair base's ships after a raid that killed its people (basedefence.ts; the user's, 28 December 2026): there for our blood, and no giving in to them. They break off as raiders do. */
+export const REVENGE_TEMPER: Temper = { holdAt: 0, stopAt: 0, breakOff: 0.5, kill: true };
+
 export interface Foe {
   id: FoeId;
   /** "Vargr corsairs", "a Sword Worlds patrol": for the log and the screen. */

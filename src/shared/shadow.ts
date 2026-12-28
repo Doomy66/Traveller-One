@@ -12,7 +12,7 @@ import { shadowShipId } from "./contactid";
 import type { GameState } from "./game";
 import { SHIP } from "./ship";
 import type { Track, Vec } from "./track";
-import { clearFrom, KMH2_PER_G, nearestBody, shipAt } from "./travel";
+import { clearFrom, KMH2_PER_G, nearestBody, runHours, shipAt } from "./travel";
 
 /** How far off she keeps, km, and how much that wanders. */
 const KEEPS_KM = 70_000, WANDERS_KM = 8_000;
@@ -42,7 +42,7 @@ export function shadowPlace(g: GameState, system: StarSystem, bodies: readonly B
 }
 /** Her course once targeted: straight away from us (at `p`, `v` km and km/h from `frame`), at more Thrust than ours, and into Jump Space at the limit. */
 export function shadowRuns(g: GameState, system: StarSystem, bodies: readonly Body[], hour: number, frame: string, us: { p: Vec; v: Vec }): Track {
-  const at = shipAt(g, system, bodies), a = awayFrom(at, bodies, hour), acc = Math.max(FOO3_THRUST, SHIP.thrust + 1) * KMH2_PER_G, her = shadowPlace(g, system, bodies, hour);
-  const end = hour + Math.max(0.5, Math.sqrt((2 * clearFrom(system, bodies, her.x, her.y).km) / acc));
+  const at = shipAt(g, system, bodies), a = awayFrom(at, bodies, hour), thrust = Math.max(FOO3_THRUST, SHIP.thrust + 1), acc = thrust * KMH2_PER_G, her = shadowPlace(g, system, bodies, hour);
+  const end = hour + Math.max(0.5, runHours(clearFrom(system, bodies, her.x, her.y).km, thrust, true));
   return { frame, legs: [{ t0: hour, t1: end, p0: [us.p[0] + a.ux * a.km, us.p[1] + a.uy * a.km], v0: us.v, a: [a.ux * acc, a.uy * acc] }], end: { kind: "jump", at: end } };
 }

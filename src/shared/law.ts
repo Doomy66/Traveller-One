@@ -547,8 +547,7 @@ export interface Attack {
   jobFor?: string;
   /** Where there is no law to report it to (lawless). */
   lawless?: boolean;
-  /** Done on foot, not with the ship (ground/siteraid.ts): our transponder had nothing to do with it. */
-  foot?: true;
+  /** Done on foot (ground/siteraid.ts), and which crime: our transponder had nothing to do with it. */
   crime?: FootCrime;
   /** Nobody living saw who did it, and nobody of ours was left there: there is nobody to describe. */
   unseen?: true;
@@ -585,7 +584,7 @@ export function reportAttack(g: GameState, a: Attack): { g: GameState; lines: st
     const dm = law.advisory.dm;
     record(law.advisory.until);
     const till = runsText(law.advisory.until, until, months);
-    lines.push(`The ${deed} is known (${how}). ${a.foot ? "We" : "Running dark, we"} weren't named${a.sighting ? `: ${a.sighting}` : ""}. A ship of our description is on ${their} watch lists: Advisory DM+${dm}, ${till}.`);
+    lines.push(`The ${deed} is known (${how}). ${a.crime ? "We" : "Running dark, we"} weren't named${a.sighting ? `: ${a.sighting}` : ""}. A ship of our description is on ${their} watch lists: Advisory DM+${dm}, ${till}.`);
   }
   // Moving on: an attack far from the last may convince them the trouble has gone elsewhere (p71).
   if (a.parsecs !== undefined && a.parsecs >= 6 && law.pri > 0 && twoDice(r) + a.parsecs >= 12) {
@@ -914,6 +913,8 @@ export type Sentence =
   | { k: "dismissed" } | { k: "fine"; cr: number } | { k: "exile" } | { k: "prison"; months: number }
   | { k: "years"; years: number } | { k: "life" } | { k: "death" };
 
+/** Whether it tries an attack on our record, on foot or in space; else smuggling. */
+export const triesAttack = (c: Pick<Court, "id">): boolean => c.id.endsWith("|piracy");
 /** Caught with contraband: the case, waiting on the captain to hear the sentence (and choose, where the court allows). */
 export interface Court {
   id: string;

@@ -655,7 +655,7 @@ function fleetAt(u: Universe, w: World, hours: number, runFor: (thrust: number, 
  * ships under way move along their runs, speeding up and slowing down, and ships in orbit go round; without it,
  * where it was placed for the watch. (A run starts over once done: the traffic keeps coming.)
  */
-export function contactPosition(c: Contact, positionOf: (l: Location) => { x: number; y: number }, hours?: number): { x: number; y: number } {
+function contactPosition(c: Contact, positionOf: (l: Location) => { x: number; y: number }, hours?: number): { x: number; y: number } {
   // A targeted ship: her fixed course, from her frame body.
   if (c.track) {
     const F = positionOf({ mode: "orbit", body: c.track.frame } as Location), s = trackState(c.track, hours ?? 0) ?? trackState(c.track, trackEnd(c.track));

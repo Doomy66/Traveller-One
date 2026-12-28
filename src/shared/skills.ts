@@ -77,13 +77,15 @@ export function skillOf(m: Skilled | undefined, name: string, spec?: string): nu
   return Math.max(s.level, ...Object.values(s.specs));
 }
 
+/** Whether a program ("Gun Combat (slug)") lends them a skill they haven't, or else adds DM+1 to theirs. */
+export const lends = (m: Skilled, program: string): boolean => { const x = partsOf(program); return skillOf(m, x.name, x.spec) <= UNTRAINED; };
 /** Their skills with those the programs in their jack lend them (jacks.ts), each at the program's level less one, where they haven't the skill. */
 export function skillsNow(m: Wired): CrewMember["skills"] {
   let out = m.skills;
   const on = runningIn(m);
-  for (const k in on) {
+  for (const k in on) if (lends(m, k)) {
     const { name, spec } = partsOf(k), had = out[name] ?? { level: UNTRAINED, specs: {} };
-    if (skillOf(m, name, spec) <= UNTRAINED) out = { ...out, [name]: spec ? { ...had, specs: { ...had.specs, [spec]: on[k]! - 1 } } : { ...had, level: on[k]! - 1 } };
+    out = { ...out, [name]: spec ? { ...had, specs: { ...had.specs, [spec]: on[k]! - 1 } } : { ...had, level: on[k]! - 1 } };
   }
   return out;
 }
@@ -138,6 +140,9 @@ export function setExperts(e: Readonly<Record<string, number>>): void { experts 
 /** The Expert level running for a skill (a speciality's; with none named, the best of the skill's), or 0. */
 export const expertFor = (skill: string, spec?: string): number => servedBy(experts, skill, spec);
 
+/** The Expert level the programs in their own jack give a check: with INT or EDU, or with anything where the jack reaches the nerves. */
+export const ownExpert = (m: Wired, skill: string, spec: string | undefined, stat: Stat | undefined): number => (stat && (stat === "INT" || stat === "EDU" || headOf(m).jack?.neural) ? servedBy(runningIn(m), skill, spec) : 0);
+
 /**
  * A crew member's hand at a check made one way: the better of its characteristics (the first on a tie). An Expert
  * package (Core p110) counts only with INT or EDU: without the skill they check as if they had it at the package's
@@ -148,10 +153,10 @@ export function handOf(m: CrewMember, way: Way): Hand {
   const known = way.level ? way.level(m) : skillOf(m, way.skill, way.spec);
   // Without the skill, Jack-of-all-Trades softens the DM-3 (Core p69).
   const untrained = known <= UNTRAINED;
-  const ships = expertFor(way.skill, way.spec), own = servedBy(runningIn(m), way.skill, way.spec), neural = own > 0 && !!headOf(m).jack?.neural;
+  const ships = expertFor(way.skill, way.spec);
   const stats = checkStatsFor(way);
   const tries = (stats.length ? stats : [undefined]).map((stat) => {
-    const statDM = stat ? m.dm[stat] : 0, mental = stat === "INT" || stat === "EDU", ex = Math.max(mental ? ships : 0, stat && (mental || neural) ? own : 0), mind = ex > 0;
+    const statDM = stat ? m.dm[stat] : 0, ex = Math.max(stat === "INT" || stat === "EDU" ? ships : 0, ownExpert(m, way.skill, way.spec, stat)), mind = ex > 0;
     const via = mind && untrained && ex - 1 > untrainedDM(m), bonus = mind && !untrained ? 1 : 0;
     const level = untrained ? (via ? ex - 1 : untrainedDM(m)) : known;
     return { stat, statDM, level, via, bonus, ex, dm: level + statDM + bonus };

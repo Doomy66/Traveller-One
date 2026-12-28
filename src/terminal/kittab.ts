@@ -13,10 +13,10 @@ import { SHIP } from "../shared/ship";
 import { andList, cr, esc, signed } from "../shared/text";
 import type { World } from "../shared/universe";
 import { lentHtml, skillTip } from "./crewside";
-import { headOf, partsOf, roomIn, runningIn, setRunning } from "../shared/jacks";
+import { cantRun, headOf, roomIn, runningIn, setRunning } from "../shared/jacks";
 import { actButton } from "./html";
 import { kitIcons } from "./kiticons";
-import { skillNow, skillOf, totalDM } from "../shared/skills";
+import { lends, skillNow, totalDM } from "../shared/skills";
 import { S } from "./session";
 import { show, written } from "./shell";
 
@@ -59,10 +59,8 @@ function skillsHtml(m: CrewMember, armour: string | undefined): string {
 function programsHtml(m: CrewMember, fighting: boolean): string {
   const { jack, programs } = headOf(m), on = runningIn(m), room = roomIn(m);
   if (!jack && !programs.length) return "";
-  const what = (p: { skill: string; level: number }): string => { const x = partsOf(p.skill); return skillOf(m, x.name, x.spec) >= 0 ? "DM+1" : `as ${p.skill} ${p.level - 1}`; };
-  const why = (p: { skill: string; level: number }): string | null => (!jack ? "No wafer or neural jack to run it" : fighting ? "Not in a fight" : !on[p.skill] && p.level > room ? `It needs Bandwidth ${p.level}, and ${room} is free: stop another first` : null);
   return `<h4>Expert programs</h4><p class="m">${jack ? `${esc(jack.name)}: ${jack.bandwidth - room} of Bandwidth ${jack.bandwidth} in use. ${jack.neural ? "Any skill" : "Checks with INT or EDU only"}.${programs.length ? "" : " No programs yet: they are bought for them in Char-Gen, one skill to each."}` : "Nothing to run them on: that takes a wafer jack or a neural jack."}</p>
-    ${programs.map((p) => { const no = why(p); return `<label${no ? ` title="${esc(no)}"` : ""}><input type="checkbox" data-kit-program="${esc(p.skill)}"${on[p.skill] ? " checked" : ""}${no ? " disabled" : ""}> ${esc(p.skill)}/${p.level} <span class="m">${esc(what(p))}</span></label>`; }).join("<br>")}`;
+    ${programs.map((p) => { const no = cantRun(m, p, fighting); return `<label${no ? ` title="${esc(no)}"` : ""}><input type="checkbox" data-kit-program="${esc(p.skill)}"${on[p.skill] ? " checked" : ""}${no ? " disabled" : ""}> ${esc(p.skill)}/${p.level} <span class="m">${lends(m, p.skill) ? `as ${esc(p.skill)} ${p.level - 1}` : "DM+1"}</span></label>`; }).join("<br>")}`;
 }
 /** Their level with a weapon or a medikit and their stat DM in what they wear, as the crew tab writes them: "2", "DEX +3". */
 function levelWith(m: CrewMember, id: string, armour: string | undefined): { level: string; stat: string; tip: string } {
@@ -213,7 +211,7 @@ function memberHtml(g: GameState, m: CrewMember, iss: Issue, cash: number): stri
   return `<h2>Admin</h2><h3 class="top">${esc(m.name)}</h3>
     <p class="m">${esc(m.postName || "No role")}. Carrying ${kg(l.has)}${l.can === Infinity ? "" : ` of ${kg(l.can)}`}${l.over ? ` <span class="bad">Overloaded: DM−2 to everything bodily</span>` : ""}.</p>
     <h4>Skills</h4>${skillsHtml(m, kit.armour)}
-    ${programsHtml(m, !!g.ship.combat)}
+    ${programsHtml(m, !!(g.ship.combat || g.ship.raid))}
     <h4>Armour</h4>
     <label class="row">Wears <select data-kit-armour${wearing(kit.armour)}>${opt("", "Nothing", !kit.armour)}${suits.map((t) => opt(t.id, `${t.name}: ${armourText(t.id)} (${t.id === kit.armour ? FROM[x.from[t.id]!] : source(t.id)})${wears(m, t.id) ? "" : `, not trained for it: DM${signed(suitDM(m, t.id))}`}`, t.id === kit.armour)).join("")}</select></label>
     ${kit.armour && !wears(m, kit.armour) ? `<p class="bad">They haven't the Vacc Suit skill it needs: DM${signed(suitDM(m, kit.armour))} to everything they do.</p>` : ""}

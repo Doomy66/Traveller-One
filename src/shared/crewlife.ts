@@ -9,7 +9,7 @@ import { logWith } from "./logarchive";
 import { type GameState } from "./game";
 import { asPost, rolesText, type CrewMember, payUnsalaried } from "./crew";
 import { d6 } from "./rules";
-import { applyWounds, firstAid, healCrew, careFor, surgeonFor, placesFor, wound, markDead, deathOf, deathLine, withDeaths, type Death } from "./injury";
+import { applyWounds, firstAid, healCrew, mending, careFor, surgeonFor, placesFor, wound, markDead, deathOf, deathLine, withDeaths, type Death } from "./injury";
 import { estateOfTheDead, stakeOf, SHARE_CR, canLeave, holdingOf, ownCash, takesAlong, worth, memberKey, rekeyMember, syncPooled } from "./funds";
 import { newlyDead } from "./fights";
 import { mortgageState, settleIfPaid } from "./mortgage";
@@ -58,20 +58,31 @@ export function hurtInLanding(g: GameState, crew: CrewMember[]): Both | null {
 export function healed(g: GameState, crew: CrewMember[], u: Universe): Both | null {
   // With the power out (sos.ts) nobody heals, medical bay or not: it is dark too.
   if (g.ship.powerOut || !crew.some((m) => m.wounds && !m.dead)) return null;
-  // At a starport (docked or landed), its hospital or doctor; elsewhere a medical bay and a medic, if the ship has them.
-  const inPort = !g.ship.trip && atStarport(g.ship.loc);
-  // Docked at a naval base with ex-Navy aboard, its advanced hospital: care as at a class A starport (bases.ts).
-  const port = navalHospital(g, crew) ? "A" : inPort ? (hereOf(u, g).uwp[0] ?? "X") : null;
+  const port = hospitalAt(g, crew, u);
   const roll = (who: string, day: number) => (hashByChar(`${who}|${day}|heal`) % 6) + 1;
   // Aboard, a medical bay takes three patients a bay, the worst hurt first.
-  const heal = (list: readonly CrewMember[], to: string, at: string | null) =>
-    healCrew(list, to, careFor(at, SHIP.medicalBays, crew), roll, surgeonFor(at, SHIP.medicalBays, crew, moraleDM(g)), placesFor(at, SHIP.medicalBays));
+  const heal = (list: readonly CrewMember[], to: string, at: string | null) => { const x = careBy(g, crew, at); return healCrew(list, to, x.care, roll, x.surgeon, x.places); };
   // The days under way, up to the trip's or jump's end, at the ship's own care; the rest where she is now.
   const under = g.ship.cameIn && port ? heal(crew, g.ship.cameIn, null) : null;
   const here = heal(under?.crew ?? crew, g.date, port);
   const r = here ? { crew: here.crew, lines: [...(under?.lines ?? []), ...here.lines] } : under;
   if (!r) return null;
-  return { crew: r.crew, g: r.lines.length ? { ...g, ship: { ...g.ship, log: logged(g, ...r.lines) } } : g };
+  // Whoever isn't mending is said, with the reason, once until they do (the user's, 28 December 2026: one lay unconscious for weeks and nobody said why).
+  const stuck = r.crew.flatMap((m) => { const x = outlook(g, r.crew, u, m); return x?.stuck ? [{ name: m.name, text: x.text }] : []; }), told = g.ship.unmending ?? [];
+  const news = stuck.filter((x) => !told.includes(x.name)).map((x) => `${x.name} is ${x.text}.`), { unmending: _u, ...ship } = g.ship, next: GameState = stuck.length || told.length ? { ...g, ship: { ...ship, ...(stuck.length ? { unmending: stuck.map((x) => x.name) } : {}) } } : g;
+  const lines = [...r.lines, ...news], after = lines.length ? { ...next, ship: { ...next.ship, log: logged(next, ...lines) } } : next;
+  return { crew: r.crew, g: news.length ? withHud(after, news.map((l) => ({ alert: l }))) : after };
+}
+/** The class of the hospital the ship is at, or null: a starport's (docked or landed); or, docked at a naval base with ex-Navy aboard, its advanced one, care as at class A (bases.ts). */
+const hospitalAt = (g: GameState, crew: readonly CrewMember[], u: Universe): string | null => (navalHospital(g, [...crew]) ? "A" : !g.ship.trip && atStarport(g.ship.loc) ? hereOf(u, g).uwp[0] ?? "X" : null);
+/** Who treats the wounded there, or aboard: a medical bay takes three patients a bay, the worst hurt first. */
+const careBy = (g: GameState, crew: readonly CrewMember[], port: string | null) => ({ care: careFor(port, SHIP.medicalBays, crew), surgeon: surgeonFor(port, SHIP.medicalBays, crew, moraleDM(g)), places: placesFor(port, SHIP.medicalBays) });
+/** How somebody's wounds are doing, where the ship is now (injury.ts mending). */
+export function outlook(g: GameState, crew: readonly CrewMember[], u: Universe, m: CrewMember): { text: string; stuck: boolean } | null {
+  if (!m.wounds || m.dead) return null;
+  if (g.ship.powerOut) return { text: "not mending: the power is out", stuck: true };
+  const { care, surgeon, places } = careBy(g, crew, hospitalAt(g, crew, u));
+  return mending(m, crew, care, surgeon, places);
 }
 
 /**
@@ -139,14 +150,14 @@ export function powerTick(g: GameState, crew: CrewMember[], u: Universe): Both |
   return { crew: c, g: killed.length || paxDied ? stopFastForward(withHud(next, hud)) : withHud(next, hud) };
 }
 
-/** Why a stakeholder can't be let go or replaced: their shares, and what the account holds. */
 /** Why the account can't let one of the crew go now: their stake in the ship, or their pay to the end of their three months; or null. */
 export const whyStay = (g: GameState, m: CrewMember): string | null => {
   if (!canLeave(g, m)) return cantGo(g, m);
   const due = contractPay(g, m), all = due + takesAlong(g, m);
   return due && g.ship.credits < all ? `${m.name} can't be let go: they are owed ${cr(due)}, their pay to the end of their three months on ${m.contract}${all > due ? `, and ${cr(all - due)} of their own` : ""}, and the account holds ${cr(Math.max(0, Math.round(g.ship.credits)))}.` : null;
 };
-export const cantGo = (g: GameState, m: CrewMember) => {
+/** Why a stakeholder can't be let go or replaced: their shares, and what the account holds. */
+const cantGo = (g: GameState, m: CrewMember) => {
   const n = stakeOf(g, m), pot = worth(g, holdingOf(g, m));
   return `${m.name} can't be let go: their ${plural(n, "ship share")} in the paid-off ship must be paid out as they leave, ${cr(n * SHARE_CR)}${pot ? ` (and their part of the account, ${cr(pot)})` : ""}, and the account holds ${cr(Math.max(0, Math.round(g.ship.credits)))}.`;
 };

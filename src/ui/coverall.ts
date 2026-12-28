@@ -134,7 +134,7 @@ function patch(ctx: CanvasRenderingContext2D, size: number, mesh: B.AbstractMesh
 }
 
 /** A colour a share darker (below 1) or lighter. */
-const shade = (hex: string, k: number) => `rgb(${[1, 3, 5].map((i) => Math.min(255, Math.round(parseInt(hex.slice(i, i + 2), 16) * k))).join()})`;
+export const shade = (hex: string, k: number): string => `#${[1, 3, 5].map((i) => Math.min(255, Math.round(parseInt(hex.slice(i, i + 2), 16) * k)).toString(16).padStart(2, "0")).join("")}`;
 
 /** The suit's belt, zip and yoke, painted over its colour. */
 export function paintTrim(ctx: CanvasRenderingContext2D, size: number, mesh: B.AbstractMesh, skeleton: B.Skeleton, colour: string): void {
