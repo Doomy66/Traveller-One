@@ -32,6 +32,7 @@ import { PLACES } from "./places";
 import { enemyOf, FOES, levelIn, noBetter, suited, theirKit } from "./practice";
 import { anyBack, seenBy, spent, unseen, untouched } from "./quiet";
 import { BREATHABLE, hurtsBefore, leftBehind, onPost, ruinedText, outThere, raiders, upIn, whatItCost, type Raid } from "./raid";
+import { nameSaid, wentWell } from "./company";
 import { scanFor, siteBand } from "./shipscan";
 import { line, posts, reachedFrom } from "./sight";
 import { added, counted, listed } from "./things";
@@ -39,9 +40,9 @@ import { added, counted, listed } from "./things";
 /** How it would be: how many there may be, whether they are ready for us, and the ground outside. `b`, the body it is on. */
 export interface SiteProspect { q: Site; n: number; ready: boolean; /** What the air is like. */ air: string; gravity: number; airless: boolean; /** Nothing grows there: no air, or no water. */ barren: boolean; /** Laid out by its seed (places.ts varied). */ varied: 2 }
 export function siteProspect(g: GameState, q: Site, b: Body): SiteProspect {
-  const s = q.site, out = outThere(b.uwp ?? "");
+  const s = q.site, out = outThere(b.uwp ?? "", b.seed);
   // Aboard a station there is gravity and air; in a town there is air, under a dome if need be.
-  return { q, n: Math.max(Math.min(1, s.n), s.n - (s.dead ?? 0)), ready: !!s.roused && s.n > 0 && !isAnimal(s) && dayOf(g.date) - dayOf(s.roused) < ON_GUARD_DAYS, air: s.from === "orbit" ? BREATHABLE : out.air, gravity: s.from === "orbit" ? 1 : out.gravity, airless: s.from === "wild" && out.airless, barren: out.barren, varied: 2 };
+  return { q, n: Math.max(Math.min(1, s.n), s.n - (s.dead ?? 0)), ready: !!s.roused && s.n > 0 && !isAnimal(s) && dayOf(g.date) - dayOf(s.roused) < ON_GUARD_DAYS, air: s.from === "orbit" ? BREATHABLE : s.from === "port" && out.airless ? "Nothing to breathe outside the town, but there is air where they are going." : out.air, gravity: s.from === "orbit" ? 1 : out.gravity, airless: s.from === "wild" && out.airless, barren: out.barren, varied: 2 };
 }
 
 let made: { key: string; b: Built } | null = null;
@@ -112,10 +113,12 @@ export async function siteFight(b: Built, s: SiteJob, o: { n: number; ready: boo
   const bunks = rooms(BUNKS), sat = rooms(ABOUT), about = sat.length ? sat : bunks, rounds = [...from.keys()].filter((i) => ROUNDS.test(field.rooms[field.squares[i]!.room]!.kind) && hidden(i));
   const any = <T,>(l: readonly T[]): T | undefined => l[Math.floor(random() * l.length)];
   const shift = s.does === "steal", onWatch = Math.max(1, Math.min(3, Math.round(o.n / (shift ? 2 : 4)))), watch: Record<string, { beat: number[]; to: number }> = {}, asleep: string[] = [];
+  // A third of a pack of animals, or the only one, never leaves its lair, where what we came for is (the user's, 28 December 2026).
+  const lair = isAnimal(s) ? Math.max(1, Math.round(o.n / 3)) : 0;
   rolled.slice(0, o.n).forEach((m, i) => {
-    const id = `them${i}`, kit = theirKit(s.foe, i, o.tl), leads = i === o.n - 1, level = levelIn(s.skill, i, leads), sentry = i < onWatch, post = s.does === "take" && !sentry && i < onWatch + onPost(o.n);
+    const id = `them${i}`, kit = theirKit(s.foe, i, o.tl), leads = i === o.n - 1, level = levelIn(s.skill, i, leads), home = i >= o.n - lair, sentry = i < onWatch && !home, post = s.does === "take" && !sentry && i < onWatch + onPost(o.n);
     let at: number | undefined, beat: number[] = [], bare = false, aim: Aim = { kind: "hunt" };
-    if (post) {
+    if (home) { at = somewhere(goal); aim = { kind: "hold", room: goal }; } else if (post) {
       at = somewhere(goal); aim = { kind: "hold", room: goal, post: true };
     } else if (o.ready) {
       const k = i % 3, by = k === 0 ? goal : k === 1 ? any(about) : undefined;
@@ -307,5 +310,7 @@ export function siteOver(g0: GameState, crew0: readonly CrewMember[], u: Univers
   }
   // There is no second try at somebody who got away, or a place that is lost.
   if (p && !got && (hold || s.mark?.lost || s.fetch?.lost)) g = siteFailed(g, p.id);
-  return { g, crew: cost.crew };
+  if (!p || !got || site.got) return { g, crew: cost.crew };
+  const crew = wentWell(cost.crew, s, site.grade);
+  return { g: { ...g, ship: { ...g.ship, log: loggedInOrder(g, nameSaid(g, cost.crew, crew)) } }, crew };
 }

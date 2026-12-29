@@ -4,7 +4,7 @@
 import { type GameState } from "./game";
 import type { CrewMember } from "./crew";
 import type { Universe, World } from "./universe";
-import { jobLevel } from "./ground/strength";
+import { jobMatch } from "./ground/company";
 import { workHand, workTries, WORK_TARGET, rumourAt, navalPatronAt, servicePatronAt, corsairPatronAt, patronAt, workKey, rumourHud } from "./patrons";
 import { baseWorkDM, scoutsAtNaval, stationHere } from "./bases";
 import { dice } from "./seeded";
@@ -43,7 +43,7 @@ export function askRound(g0: GameState, crew: readonly CrewMember[], u: Universe
   const route = c.success && c.effect >= 2 ? routeStopsOf(u, g0, picked) : [];
   // At a naval base of a power with no scout bases, one or the other, evenly (bases.ts scoutsAtNaval).
   const scout = station === "scout" || (station === "naval" && scoutsAtNaval(u, here) && dice(seed, "which service").d6() <= 3);
-  const level = jobLevel(g0, crew);
+  const level = jobMatch(g0, crew);
   const p0 = !(c.success && c.effect >= 2) ? null : scout ? servicePatronAt("scout", u, g0, here, seed, crew, route, undefined, c.effect, level)
     : station === "naval" ? navalPatronAt(u, g0, here, seed, crew, route, undefined, c.effect, level)
     : station === "corsair" ? (corsairsShun(g0) ? "nobody here will hire a ship the corsairs dislike" : corsairPatronAt(u, g0, here, seed, route)) : patronAt(u, g0, here, seed, false, route, undefined, level);

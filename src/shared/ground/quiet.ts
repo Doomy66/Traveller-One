@@ -10,7 +10,7 @@
 import type { Roll } from "../combat/engine";
 import { totalDM } from "../skills";
 import { unasked } from "../rolling";
-import { SCUFFLE, able, act, blowDMs, blowWith, burdens, check, fighter, gotIt, inOrder, letFall, look, markNow, opened, ourOwn, say, setDown, shotDMs, skillDMs, takeUp, tellUs, timePasses, unaware, type Fight, type Fighter, type Ground, type Order } from "./fight";
+import { SCUFFLE, able, act, blowDMs, blowWith, burdens, check, fighter, gotIt, inOrder, letFall, look, markNow, opened, ourOwn, say, setDown, shotDMs, skillDMs, takeUp, tellUs, timePasses, unaware, laired, type Fight, type Fighter, type Ground, type Order } from "./fight";
 import { isAnimal } from "./breeds";
 import { above, inAir, under } from "./field";
 import { weaponOf, type Carried, type Dice } from "./kit";
@@ -31,6 +31,8 @@ export interface Quiet {
   radio?: true;
   /** Who has had their look at which of the fallen, from too far off to be sure. */
   looked?: string[];
+  /** Those of ours waiting out of sight by the way in, while others go ahead. */
+  back?: string[];
   /** Those of theirs who have seen us or been told. */
   saw?: string[];
   /** We came out to strike at everybody in sight, not to take one down. */
@@ -41,13 +43,15 @@ export interface Quiet {
 
 /** Metres in six seconds: ours, somebody dragging a body, and a sentry. A shout carries so far, and a scuffle so far with no shut door between. */
 const WALK = 6, DRAG = 3, STROLL = 3, NEAR = 10, AGAIN = 10, SHOUT = 30;
+/** Metres from which somebody of theirs comes upon those waiting out of sight by the way in (house rule 69). */
+const UPON = 3;
 
 /** Walk toward a square, `most` metres of it, opening a door in the way (which takes the rest of the time). Nobody ends on another's square. */
-function walk(g: Ground, f: Fighter, to: number, most: number, dark?: ReadonlySet<number>): boolean {
+function walk(g: Ground, f: Fighter, to: number, most: number, dark?: ReadonlySet<number>, shy?: ReadonlySet<number>): boolean {
   const { field, s } = g, held = new Set(s.fighters.filter((x) => x !== f && !x.down).map((x) => x.at)), foes = new Set(s.fighters.filter((x) => x.team !== f.team && !x.down).map((x) => x.at));
   const from = f.at;
   let left = most, behind = f.at, door = false;
-  for (const st of wayTo(waysFrom(field, s, f.at, { to, through: !isAnimal(f), ...(dark ? { shut: dark } : {}) }), to)) {
+  for (const st of wayTo(waysFrom(field, s, f.at, { to, through: !isAnimal(f), ...(dark ? { shut: dark } : {}), ...(shy ? { shy } : {}) }), to)) {
     if (st.door !== undefined && !s.open[st.door]) { s.open[st.door] = true; door = true; break; }
     left -= st.cost;
     // One square at least, however slow the going.
@@ -59,6 +63,11 @@ function walk(g: Ground, f: Fighter, to: number, most: number, dark?: ReadonlySe
   return door || f.at !== from;
 }
 
+/** Every square that one of theirs we know of would see, from where they were last seen. */
+function watched(g: Ground): Set<number> {
+  const { field, s } = g, eyes = s.fighters.filter((e) => e.team === 1 && able(e) && !s.quiet!.asleep.includes(e.id)).flatMap((e) => { const c = s.known[0][e.id]; return c ? [viewFrom(field, s, c.at)] : []; });
+  return new Set(eyes.length ? field.squares.flatMap((q) => (eyes.some((sees) => sees(q.i)) ? [q.i] : [])) : []);
+}
 /** The first shut door on somebody's way to a square, and the square they would open it from; null if there is none. */
 export function doorOn(g: Ground, f: Fighter, to: number, dark?: ReadonlySet<number>): { door: number; from: number } | null {
   let from = f.at;
@@ -77,7 +86,7 @@ export function shownBy(g: Ground, by: Fighter, { door, from }: { door: number; 
 /** What somebody's keeping out of sight is worth. */
 export const stealthDMs = (g: Ground, f: Fighter) => [...skillDMs(f, "Stealth"), ...burdens(g, f, true)];
 /** Who of ours a given one of theirs has in sight, and how far off the nearest is. */
-const inView = (g: Ground, e: Fighter): { who: Fighter[]; d: number } => { const who = g.s.fighters.filter((f) => f.team === 0 && able(f) && !!line(g.field, g.s, e.at, f.at)); return { who, d: Math.min(Infinity, ...who.map((f) => metres(g.field, e.at, f.at))) }; };
+const inView = (g: Ground, e: Fighter): { who: Fighter[]; d: number } => { const back = g.s.quiet?.back, who = g.s.fighters.filter((f) => f.team === 0 && able(f) && !(back?.includes(f.id) && metres(g.field, e.at, f.at) > UPON) && !!line(g.field, g.s, e.at, f.at)); return { who, d: Math.min(Infinity, ...who.map((f) => metres(g.field, e.at, f.at))) }; };
 
 /** Those of theirs with their eyes open who know nothing. */
 const watching = (g: Ground): Fighter[] => { const q = g.s.quiet ?? g.s.calm; return !q ? [] : g.s.fighters.filter((e) => e.team === 1 && able(e) && !q.asleep.includes(e.id) && (!!g.s.quiet || unaware(g.s, e))); };
@@ -129,7 +138,7 @@ function allKnow(s: Fight): void { s.knew = { saw: s.calm!.saw ?? [], tick: Math
 function begin(g: Ground, knows: readonly string[], lead?: string, ambush = !knows.length): void {
   const { s } = g, q = s.quiet;
   if (!q) return;
-  delete s.quiet; delete s.ambush;
+  delete s.quiet; delete s.ambush; delete q.back;
   for (const f of s.fighters) delete f.drags;
   s.calm = { ...q, unaware: s.fighters.filter((f) => f.team === 1 && !f.down && !knows.includes(f.id)).map((f) => f.id), saw: [...new Set([...(q.saw ?? []), ...knows])] };
   if (ambush) s.ambush = 0;
@@ -149,6 +158,13 @@ export const spent = (s: Fight): number => Math.max(s.round + (s.knew?.tick ?? 0
 const HOME = 12;
 /** Everywhere that is by the way in, with the walk to it. */
 const byTheWay = (g: Ground): Map<number, number> => waysFrom(g.field, g.s, g.s.exits[0]!, { through: true, most: HOME }).cost;
+/** Those of ours who would wait out of sight by the way in while `who` go ahead: nobody, where there is no way in of ours. */
+export function waitingBack(g: Ground, who: readonly string[]): string[] {
+  const { s, field } = g;
+  if (s.exits[0] === null || s.placing) return [];
+  const near = byTheWay(g);
+  return s.fighters.filter((f) => f.team === 0 && !f.down && !who.includes(f.id) && near.has(under(field, f.at))).map((f) => f.id);
+}
 /** Whether all of ours still about are back by the way in. */
 export function allHome(g: Ground): boolean {
   const { s, field } = g, near = byTheWay(g);
@@ -177,7 +193,8 @@ function learn(g: Ground, ids: readonly string[], by: Fighter | null): void {
   if (!c) return;
   for (const id of ids) {
     const e = fighter(g, id)!;
-    if (!c.unaware!.includes(id)) continue;
+    // An animal in its lair stirs for nothing it can't see (house rule 48).
+    if (!c.unaware!.includes(id) || (laired(s, e) && !s.fighters.some((f) => f.team === 0 && !f.down && line(g.field, s, e.at, f.at)))) continue;
     c.unaware = c.unaware!.filter((x) => x !== id); c.asleep = c.asleep.filter((x) => x !== id);
     if (e.down) continue;
     (c.saw ??= []).push(id);
@@ -312,27 +329,34 @@ export function drag(g: Ground, f: Fighter): void { if (f.drags) delete f.drags;
  * Six seconds: those of ours in `who` toward a square, side by side when they get there; the sentries on their rounds; and
  * who sees whom. "there" when nobody has farther to go, "seen" if one of theirs has noticed us, or one of their own lying there, "sighted" if somebody new
  * comes into view, "won" if we stand in the room we came for with nobody there to stop us, "got" if one of us has what
- * we came to bring away. `dark`: squares they know nothing of, so no way goes by them.
+ * we came to bring away. `dark`: squares they know nothing of, so no way goes by them; "no way", and no time gone, if that leaves none.
  */
-export function creep(g: Ground, to: number, who: readonly string[], dark?: ReadonlySet<number>): "there" | "seen" | "sighted" | "won" | "got" | null {
+export function creep(g: Ground, to: number, who: readonly string[], dark?: ReadonlySet<number>): "there" | "seen" | "sighted" | "won" | "got" | "no way" | null {
   const { field, s } = g, q = s.quiet;
   if (!q) return "there";
+  const off = who.flatMap((id) => { const f = fighter(g, id); return f && f.team === 0 && able(f) ? [f] : []; }), open = { through: true, ...(dark ? { shut: dark } : {}) };
+  if (off.length && !off.some((f) => { const goal = inAir(field, f.at) ? above(field, under(field, to)) : under(field, to); return goal >= 0 && (f.at === goal || waysFrom(field, s, goal, open).cost.has(f.at)); })) return "no way";
+  // Whoever isn't going and is still by the way in keeps out of sight there until they are called (house rule 69).
+  q.back = waitingBack(g, who);
   q.tick++;
   if (s.round) timePasses(g);
   for (const f of s.fighters) if (f.stunned && !--f.stunned) delete f.stunned;
+  // Asked again: whoever was stunned a moment ago may be up to it now.
   const going = who.flatMap((id) => { const f = fighter(g, id); return f && f.team === 0 && able(f) ? [f] : []; });
   const held = new Set(s.fighters.filter((x) => !x.down && !going.includes(x)).map((x) => x.at));
+  // Making for the way out, round whatever guards we know of can see, if there is a way round (the user's, 29 December 2026).
+  const shy = to === s.exits[0] ? watched(g) : undefined;
   let moved = false;
   // Those on foot, then those in the air, over the same place.
   for (const [party, goal] of [[going.filter((f) => !inAir(field, f.at)), under(field, to)], [going.filter((f) => inAir(field, f.at)), above(field, under(field, to))]] as const) {
     if (!party.length || goal < 0) continue;
-    const ways = waysFrom(field, s, goal, { through: true, ...(dark ? { shut: dark } : {}) });
+    const ways = waysFrom(field, s, goal, open);
     const spots = [...ways.cost].filter(([i]) => !held.has(i) && !field.squares[i]!.thing?.solid).sort((a, b) => a[1] - b[1]).slice(0, party.length).map(([i]) => i), free = new Set(spots.filter((i) => !party.some((f) => f.at === i)));
     for (const f of party.filter((x) => !spots.includes(x.at)).sort((a, b) => (ways.cost.get(a.at) ?? 1e9) - (ways.cost.get(b.at) ?? 1e9))) {
       const spot = [...free][0];
       if (spot === undefined) break;
       free.delete(spot);
-      if (walk(g, f, spot, f.drags ? DRAG : WALK, dark)) moved = true;
+      if (walk(g, f, spot, f.drags ? DRAG : WALK, dark, shy)) moved = true;
     }
   }
   patrol(g);

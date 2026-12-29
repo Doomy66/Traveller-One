@@ -18,11 +18,11 @@ import { patronOf, withPatron } from "./byid";
 import { keepingStation } from "./chase";
 import { atSensors } from "./scan";
 import { missionShipId, missionShipOf } from "./contactid";
-import { andList, possessive, cr, plural } from "./text";
+import { cap, andList, possessive, cr, plural } from "./text";
 import type { GameState } from "./game";
 import type { Universe, World } from "./universe";
 import { dayOf, addDays, clockHours, PERIOD_DAYS } from "./calendar";
-import { pardon } from "./law";
+import { destroyedAfter, pardon } from "./law";
 import { authorityOf, namedAt } from "./polity";
 import { SHIP } from "./ship";
 import { fillHold, holdRoom } from "./trade/market";
@@ -133,6 +133,11 @@ export function pirateAtLarge(g: GameState): GameState | null {
   return null;
 }
 /** Its target ship destroyed: that goal met too. */
+/** What her loss leaves of the job, once she is marked sunk. */
+function loss(g: GameState, job: Patron): string {
+  const goal = job.mission.target!.goal, how = goal === "destroy" || goal === "pirate" ? "full" : reportOutlook(g, job.id)?.how;
+  return `${cap(possessive(job.who))} mission ${how === "full" ? "is done; report it" : how === "partial" ? "has that much done" : how === "late" ? "is done, but late" : "can't now be done"}.`;
+}
 const targetSunk = (g: GameState, id: string, date: string): GameState => withPatron(withTarget(g, id, { destroyed: date }), id, (p) => tick(p, "destroy", date));
 export const tick = (p: Patron, goal: string, date: string): Patron =>
   ({ ...p, mission: { ...p.mission, goals: (p.mission.goals ?? []).map((x) => (x.id === goal && !x.done ? { ...x, done: date } : x)) } });
@@ -745,8 +750,7 @@ export function missionAfterFight(g: GameState, c: CombatState, crew: readonly C
   const ho = asDisabled(hers);
   if (job?.mission.target && foughtTarget(job, c) && (ho === "pirates destroyed" || (!lost && (ho === "pirates disabled" || ho === "yielded")))) {
     // What her loss leaves of the job, once she's marked sunk (N1's playtest: "has that much done" with nothing done).
-    const t = job.mission.target, destroyed = (g1: GameState) => { const how = t.goal === "destroy" || t.goal === "pirate" ? "full" : reportOutlook(g1, job.id)?.how;
-      return `The ${t.name} is destroyed: ${possessive(job.who)} mission ${how === "full" ? "is done; report it" : how === "partial" ? "has that much done" : how === "late" ? "is done, but late" : "can't now be done"}.`; };
+    const t = job.mission.target, destroyed = (g1: GameState) => `The ${t.name} is destroyed. ${loss(g1, job)}`;
     if (ho === "pirates destroyed") {
       g = targetSunk(g, job.id, today);
       lines.push(destroyed(g));
@@ -873,25 +877,25 @@ export function scuttleWanted(g: GameState): Patron | undefined {
   return (job.mission.goals ?? []).some((x) => x.id === "destroy" && !x.done) ? job : undefined;
 }
 
-/** The job a beaten ship on offer was hunted for: a renowned pirate who has struck, neither taken by a prize crew nor destroyed yet. */
-export const huntedFor = (g: GameState, o: PrizeOffer): Patron | undefined => !o.pirates ? undefined
-  : running(g).find((p) => { const t = p.mission.target; return t?.goal === "pirate" && t.name === o.name && t.taken && !t.destroyed && (p.mission.goals ?? []).some((x) => x.id === "destroy" && !x.done); });
+/** The job that wants a beaten ship on offer destroyed, neither done by a prize crew nor destroyed yet: not only a renowned pirate (the play-tests, 28 December 2026: a target that struck before her escort was beaten could never be destroyed). */
+export const huntedFor = (g: GameState, o: PrizeOffer): Patron | undefined =>
+  running(g).find((p) => { const t = p.mission.target; return !!t && t.name === o.name && t.taken && !t.destroyed && (p.mission.goals ?? []).some((x) => x.id === "destroy" && !x.done); });
 
-/** Destroy her instead, from Sensors (encounters.ts asEvent): she may have no jump drive to be sailed home with, and the job would never be done. Her wreck is left. */
+/** Destroy her instead, from Sensors (encounters.ts asEvent): for the law, the same as destroying her in the fight (law.ts destroyedAfter). Her wreck is left. */
 export function sinkBeaten(g: GameState): GameState | string {
   const ev = g.ship.event, o = ev?.prizeOffer, job = o && huntedFor(g, o);
   if (!ev || !o || !job) return "No mission of ours wants her destroyed.";
-  const today = logDate(g), line = `We opened fire on the ${o.name} where she lay: she is destroyed, and ${possessive(job.who)} mission is done; report it.`;
-  const next = withPatron(withFind({ ...g, ship: { ...g.ship, event: undefined } }, { ...wreckFind(g, `${ev.id}|w`, { ...o, ...aboutAboard(o.tons) }, { stolen: true, raid: o.raid }, BAND_KM.adjacent), aim: true }),
-    job.id, (p) => tick({ ...p, mission: { ...p.mission, target: { ...p.mission.target!, destroyed: today } } }, "destroy", today));
-  return withHud({ ...next, ship: { ...next.ship, log: loggedInOrder(next, line) } }, [missionLine(line)]);
+  const today = logDate(g), line = `We opened fire on the ${o.name} where she lay: she is destroyed, as ${job.who} wanted. ${loss(targetSunk(g, job.id, today), job)}`;
+  const law = destroyedAfter({ ...g, ship: { ...g.ship, event: undefined } }, o.raid);
+  const next = targetSunk(withFind(law.g, { ...wreckFind(g, `${ev.id}|w`, { ...o, ...aboutAboard(o.tons) }, { stolen: true, raid: o.raid }, BAND_KM.adjacent), aim: true }), job.id, today);
+  return withHud({ ...next, ship: { ...next.ship, log: loggedInOrder(next, line, ...law.lines) } }, [missionLine(line)]);
 }
 
 /** Take the beaten ship on offer as a prize (marque.ts takePrize), any captives a job wants taken off her first. A renowned pirate we were sent after is dealt with once our prize crew are aboard her. */
 export function takeBeaten(g: GameState, crew: readonly CrewMember[]): ReturnType<typeof takePrize> {
   const o = g.ship.event?.prizeOffer, r = takePrize(captivesOff(g, crew), crew);
   const job = o && huntedFor(g, o);
-  if (typeof r === "string" || !job) return r;
+  if (typeof r === "string" || job?.mission.target!.goal !== "pirate") return r;
   const line = `The pirate ${o!.name} is taken: report it to ${job.who}.`, next = withPatron(r.g, job.id, (p) => tick(p, "destroy", logDate(g)));
   return { ...r, g: withHud({ ...next, ship: { ...next.ship, log: loggedInOrder(next, line) } }, [missionLine(line)]) };
 }

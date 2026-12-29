@@ -5,7 +5,8 @@ import { isBerthed } from "../shared/travel";
 import { cameOf } from "../shared/shiplog";
 import { cap, esc, possessive, cr, plural } from "../shared/text";
 import type { GameState } from "../shared/game";
-import { areaRel } from "../shared/missions";
+import { missionShipId } from "../shared/contactid";
+import { areaRel, onSensors } from "../shared/missions";
 import { scoutWorkHere, workBlock, startWork } from "../shared/scoutjobs";
 import { siteById, siteLanding, sitesHere, type SiteJob } from "../shared/sitejobs";
 import { siteStop } from "../shared/ground/siteraid";
@@ -14,7 +15,7 @@ import { bodyByKey } from "../shared/bodies";
 import { totalDM } from "../shared/skills";
 import { triesAttack } from "../shared/law";
 import { findLanding, planSite } from "./raidview";
-import { running, areaCentre, inSearchArea, sweepBlock, uncovered, startSweep, takeBeaten, lootBeaten } from "../shared/missionplay";
+import { TOO_FAR, besideBlock, running, areaCentre, inSearchArea, sweepBlock, uncovered, startSweep, takeBeaten, lootBeaten } from "../shared/missionplay";
 import { S } from "./session";
 import { V } from "./view";
 import { show, showMessage, switchTo, current, did, written } from "./shell";
@@ -33,7 +34,7 @@ import { handInPrize } from "./lawview";
 import { answerDistress, ignoreEvent, leaveFind } from "../shared/encounters";
 import { startFight } from "../shared/fights";
 import type { CrewMember } from "../shared/crew";
-import { interceptFind, stopByFind } from "../shared/pursuit";
+import { herKm, interceptFind, interceptHer, stopByFind } from "../shared/pursuit";
 import { crewBack } from "../shared/tick";
 import { withHud } from "../shared/hudlines";
 import { fastForwardTo, fastForwardTask, lastTask } from "../shared/tasks";
@@ -114,6 +115,13 @@ export function eventsHtml(c: Chart, q: Courses): string {
       <div class="acts"><button type="button" class="act" data-sweep="${esc(p.id)}" ${why ? `disabled title="${esc(why)}"` : ""}>Search the area · 1D hours</button></div>
       <p class="note">${why ? `${esc(why)}. ` : ""}One sweep is Analysing Sensor Data: Average (8+) Electronics (sensors), INT, with the sensors' DM. Success covers a patch, Effect 4+ two.</p>`;
   }).join("");
+  // Found: where she is dealt with, and the way to her (play-test, 28 December 2026: Piloting said no more of her).
+  const foundHtml = running(g).filter((p) => p.mission.rescue?.at === g.at && onSensors(p.mission.rescue)).map((p) => {
+    const why = besideBlock(g, p, herKm(g, u, p)), far = why?.startsWith(TOO_FAR);
+    return `<h3 class="mission-head">Found: the ${esc(p.mission.rescue!.ship.name)}</h3>
+      <p class="m">${possessive(esc(p.who))} mission. ${why ? `${esc(why)}.` : "We are beside her."} What can be done for her, or with her, is at Sensors.</p>
+      <div class="acts">${far ? `<button type="button" class="act" data-tofound="${esc(p.id)}">Intercept her</button> ` : ""}<button type="button" class="${far ? "small" : "act"}" data-foundsensors="${esc(p.id)}">See to her at Sensors</button></div>`;
+  }).join("");
   // The Scouts' beacon and watch jobs here (scoutjobs.ts): their work, started from here.
   const scoutHtml = scoutWorkHere(g).map((p) => {
     const m = p.mission, why = workBlock(g, p, system, bodies), beacon = m.kind === "beacon";
@@ -141,7 +149,7 @@ export function eventsHtml(c: Chart, q: Courses): string {
       ${way}
       <div class="acts"><button type="button" class="act" data-site-plan="${esc(p.id)}" ${why ? `disabled title="${esc(why)}"` : ""}>Choose who goes</button></div>`;
   }).join("");
-  return courtHtml + eventHtml + searchHtml + scoutHtml + siteHtml;
+  return courtHtml + eventHtml + searchHtml + foundHtml + scoutHtml + siteHtml;
 }
 
 /** An Admiral's favour held in the court's polity (favours.ts, honours.ts): the button that has the case quashed. */
@@ -168,6 +176,8 @@ export function wireEvents(side: HTMLElement, c: Chart): void {
       showMessage(r.text, false);
     });
   });
+  for (const b of side.querySelectorAll<HTMLButtonElement>("button[data-tofound]")) b.addEventListener("click", () => written(interceptHer(S.game!, S.crew, u, b.dataset.tofound!)));
+  for (const b of side.querySelectorAll<HTMLButtonElement>("button[data-foundsensors]")) b.addEventListener("click", () => { V.sensorsTarget = missionShipId(b.dataset.foundsensors!, "lost"); V.sensorsSheet = "traffic"; switchTo("sensors"); });
   for (const b of side.querySelectorAll<HTMLButtonElement>("button[data-sweep]")) b.addEventListener("click", () => {
     did(startSweep(S.game!, S.crew, b.dataset.sweep!), (r) => {
     // A sweep starts fast-forwarded, as mining does (the user's, 12 December 2026): its hours are only waiting.

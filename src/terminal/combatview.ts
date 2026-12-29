@@ -70,7 +70,7 @@ function footHtml(s: CombatState): string {
 }
 
 export function mountCombat(onAct: (id: string) => void, onClose: () => void, traffic: () => Bystander[] = () => [], credits: () => number = () => 0,
-  hushers: () => { pay: string; threat: string } = () => ({ pay: "", threat: "" }), wantedDead: () => string | null = () => null,
+  hushers: () => { pay: string; threat: string } = () => ({ pay: "", threat: "" }), wantedDead: () => { by: string; /** Whether a prize crew aboard her does as well (a pirate). */ prize: boolean } | null = () => null,
   nobodyThere: () => string | null = () => null): CombatView {
   const view = document.createElement("section");
   view.className = "view combat-view";
@@ -273,7 +273,7 @@ export function mountCombat(onAct: (id: string) => void, onClose: () => void, tr
   // A mission's target that struck or lies crippled, wanted destroyed (missionplay.ts scuttleHer): she can be finished where she lies.
   const scuttleHtml = (s: CombatState) => {
     const who = s.outcome ? wantedDead() : null;
-    return who ? `<p>${esc(who)} wants her destroyed. Taken as a prize once we stand down, she counts as well.</p>
+    return who ? `<p>${esc(who.by)} wants her destroyed.${who.prize ? " Taken as a prize once we stand down, she counts as well." : " Taking her as a prize doesn't count. Stand down, and she can still be destroyed at Sensors while we stay by her."}</p>
       <p><button type="button" class="small danger" data-act="scuttle">Destroy her</button>
         <span class="m">For the law it is as if she was destroyed in the fight; she can no longer report it, though a distress call may have got out.</span></p>` : "";
   };

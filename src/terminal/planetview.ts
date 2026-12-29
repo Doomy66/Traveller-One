@@ -568,12 +568,12 @@ function scanHtml(b: Body, s: ScanView, landable = false, near?: string): string
     const notes = s.notes.length ? `<dl class="notes">${s.notes.map((n) => `<dt${atAttr(n.at)}><span class="poi-key" style="background:${POI_COLOUR.comment}"></span>${esc(n.name)}</dt>${n.text ? `<dd>${esc(n.text)}</dd>` : ""}`).join("")}</dl>` : "";
     // Scanning again (the user's, 6 December 2026): a closer look, for a hidden corsair base a rough scan (under
     // Effect 4) couldn't show. A failed one leaves this scan standing (arrive.ts scansAfter).
-    const rough = s.last.deep === false ? `<p class="m">Too rough a scan to show a hidden corsair base: that needs Effect 4+.</p>` : "";
+    const rough = s.last.deep === false ? `<p class="m">Too rough a scan to show a hidden corsair base, or ruins: that needs Effect 4+.</p>` : "";
     return `${head}<p class="m">Scanned ${s.last.date}; good until ${s.last.until}.</p>${rough}${found}${notes}${scanButton(s, "Scan again")}`;
   }
   return `${head}
     ${s.last && !s.last.ok ? `<p class="loss">The scan on ${s.last.date} made nothing of it.</p>` : s.last ? `<p class="m">The scan of ${s.last.date} is out of date.</p>` : ""}
-    <p class="m">Routine (${SCAN_TARGET}+) Electronics (sensors), INT or EDU, 1D × 10 minutes: ${esc(s.op)} (DM${signed(s.dm)}). It shows the world's settlements on the map, for ${SCAN_DAYS} days, and a hidden corsair base on Effect 4+.</p>
+    <p class="m">Routine (${SCAN_TARGET}+) Electronics (sensors), INT or EDU, 1D × 10 minutes: ${esc(s.op)} (DM${signed(s.dm)}). It shows the world's settlements on the map, for ${SCAN_DAYS} days, and on Effect 4+ a hidden corsair base, or ruins, if there are any.</p>
     ${scanButton(s, "Detailed scan")}`;
 }
 
@@ -689,7 +689,7 @@ export function bodiesHtml(g: GameState, bodies: readonly Body[], shown: Body): 
     }
     const s = b.seed ? lastScan(g.ship.scans, b.seed, g.date) : null;
     if (!s?.ok) return "";
-    const close = scannedClosely(b, s), why = close ? "Scanned closely enough to show a hidden corsair base" : "Too rough a scan to show a hidden corsair base: that needs Effect 4+";
+    const close = scannedClosely(b, s), why = close ? "Scanned closely enough to show a hidden corsair base, or ruins" : "Too rough a scan to show a hidden corsair base, or ruins: that needs Effect 4+";
     return ` <span class="${close ? "gain" : "soon"}" title="${why}">· scanned ${esc(s.date)}</span>${s.holds ? "" : ` <span class="m">out of date</span>`}`;
   };
   return `<h3 class="top">The system's worlds</h3><ol class="bodies">${list.map((b) => {

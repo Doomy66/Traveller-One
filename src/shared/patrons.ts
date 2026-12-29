@@ -52,7 +52,7 @@ import { clearOf, runHours } from "./travel";
 import { kmBetween } from "./distance";
 import { bestHand, type Hand } from "./skills";
 import type { CrewMember } from "./crew";
-import type { Grade } from "./sitejobs";
+import type { Match } from "./sitejobs";
 import { isReserve } from "./installations";
 import { nativeMet } from "./peoples";
 import type { Regular } from "./missionplay";
@@ -395,13 +395,13 @@ function strangerAt(g: GameState, d: Dice, seed: string): string {
 
 /** A patron met here, with a job, rolled from `seed`; null if no job here fits (nowhere to send it). A scout base's job has the Scouts' time (timed). */
 export function patronAt(u: Universe, g: GameState, here: World, seed: string, scoutBase = false, route: readonly World[] = [],
-  regular?: { roll: number; who: string; title: string }, level?: Grade): Patron | null {
+  regular?: { roll: number; who: string; title: string }, level?: Match): Patron | null {
   const p = rolledPatron(u, g, here, seed, scoutBase, route, regular, level);
   return p && timed(u, g, p);
 }
 
 function rolledPatron(u: Universe, g: GameState, here: World, seed: string, scoutBase: boolean, route: readonly World[],
-  regular: { roll: number; who: string; title: string } | undefined, level: Grade | undefined): Patron | null {
+  regular: { roll: number; who: string; title: string } | undefined, level: Match | undefined): Patron | null {
   const d = dice(seed, "patron");
   const roll = regular ? regular.roll : scoutBase ? 0 : d66(d);
   // One of the peoples of the world, as many as it has of them (survey.ts nativesIn); the table's Alien always, where it has any.
@@ -598,19 +598,19 @@ const SERVICE: Readonly<Record<Service, { rows: readonly Row[]; title: string; b
  * line saying they have one but we're not up to it. Null if nothing fits round here, and a line too while the power has a Warning out on us.
  */
 export function navalPatronAt(u: Universe, g: GameState, here: World, seed: string, crew: readonly CrewMember[], route: readonly World[] = [],
-  regular?: { who: string; done: number }, effect = 0, level?: Grade): Patron | string | null {
+  regular?: { who: string; done: number }, effect = 0, level?: Match): Patron | string | null {
   return servicePatronAt("naval", u, g, here, seed, crew, route, regular, effect, level);
 }
 
 /** A service's officer at its base: a job from its table (NAVAL_ROWS, SCOUT_ROWS), a line, or null; with the service's time (timed). */
 export function servicePatronAt(service: Service, u: Universe, g: GameState, here: World, seed: string, crew: readonly CrewMember[], route: readonly World[] = [],
-  regular?: { who: string; done: number }, effect = 0, level?: Grade): Patron | string | null {
+  regular?: { who: string; done: number }, effect = 0, level?: Match): Patron | string | null {
   const p = serviceRolled(service, u, g, here, seed, crew, route, regular, effect, level);
   return p && typeof p === "object" ? timed(u, g, p) : p;
 }
 
 function serviceRolled(service: Service, u: Universe, g: GameState, here: World, seed: string, crew: readonly CrewMember[], route: readonly World[],
-  regular: { who: string; done: number } | undefined, effect: number, level: Grade | undefined): Patron | string | null {
+  regular: { who: string; done: number } | undefined, effect: number, level: Match | undefined): Patron | string | null {
   const sv = SERVICE[service];
   // Where they are berthed: their service's own base, but for scouts working out of the navy's (bases.ts scoutsAtNaval).
   const berth: BaseKind = service === "scout" && !hasScoutBase(here) ? "naval" : service, lent = berth !== service;

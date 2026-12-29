@@ -62,7 +62,7 @@ function tell(ground: Ground, at: number, text: string, roll?: ReturnType<typeof
 
 /** What it would be, for the page where we choose who goes: who would work the sensors, and what a success shows. */
 export function scanOffer(g: GameState, crew: readonly CrewMember[], going: readonly CrewMember[], band: RangeBand, outdoors: boolean, deep: boolean, more: readonly DM[] = []): string {
-  const op = operator(g, crew, going, more);
-  return op ? `${op.who} stays aboard and scans the place as they go in: Electronics (sensors) 6+, DM${signed(totalDM(op.dms))}, once for the whole of it. On a success: ${scanText({ who: op.who, ...reach(band, 0, outdoors) }, deep).replace("The ship's", "our")} A failure shows less, and an Effect of 6 more.`
+  const op = operator(g, crew, going, more), shows = (steps: number) => JSON.stringify(reach(band, steps, outdoors)), on = shows(0), less = shows(-1) !== on ? "A failure shows less" : shows(-2) !== on ? "A failure by 6 or more shows less" : "", better = shows(1) !== on;
+  return op ? `${op.who} stays aboard and scans the place as they go in: Electronics (sensors) 6+, DM${signed(totalDM(op.dms))}, once for the whole of it. On a success: ${scanText({ who: op.who, ...reach(band, 0, outdoors) }, deep).replace("The ship's", "our")}${less || better ? ` ${[less, better ? `${less ? "an" : "An"} Effect of 6${less ? "" : " shows"} more` : ""].filter(Boolean).join(", and ")}.` : " No roll changes that."}`
     : "Nobody is left aboard to work the ship's sensors, so there will be no scan.";
 }

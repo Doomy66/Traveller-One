@@ -16,7 +16,7 @@ import { authorityOf, chargeAt, lawShips, lawNow, lawless, noQuarter, huntHome, 
 import { hereOf, stopHere, shipShadow, systemNow } from "./whereabouts";
 import { jumpReady, engageJump } from "./jumping";
 import { jumpFuel } from "./route";
-import { escortLost, nobodyAboard, rescuePlea, jobOfContact, warnOffRival, rivalOf, rivalWords, missionOfAttack, missionAfterFight, captiveTalks, type WarnHow } from "./missionplay";
+import { escortLost, huntedFor, nobodyAboard, rescuePlea, jobOfContact, warnOffRival, rivalOf, rivalWords, missionOfAttack, missionAfterFight, captiveTalks, type WarnHow } from "./missionplay";
 import { rouseBase } from "./basedefence";
 import { hiddenBasesNear, pirateDanger } from "./corsair";
 import { corsairsHear } from "./corsairstanding";
@@ -117,7 +117,7 @@ export function attackBlocked(g: GameState, c: Contact, km: number): string | nu
   // A mission's lost ship with nobody aboard to answer (a wreck, her crew frozen or taken off), or a find to salvage:
   // nobody to heave to or to fight (the user's, 12 December 2026: a dead wreck "heaved to" and could report us).
   const beaten = beatenOf(g, c);
-  if (beaten) return beaten.prizeOffer ? "She has struck to us: take her, or let her go" : "Nobody aboard her to answer: a wreck";
+  if (beaten) return beaten.prizeOffer ? `She has struck to us: take her, ${huntedFor(g, beaten.prizeOffer) ? "destroy her " : ""}or let her go` : "Nobody aboard her to answer: a wreck";
   const nobody = c.derelict ? "a derelict, adrift" : nobodyAboard(g, c.id);
   if (nobody) return `Nobody aboard her to answer: ${nobody}`;
   if (km > VERY_LONG_KM) return `Too far: Very Long range (${kmText(VERY_LONG_KM)}) at most`;

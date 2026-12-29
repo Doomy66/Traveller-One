@@ -28,12 +28,12 @@ const ON_FOOT: Readonly<Record<FoeId, { kind: FoeKind; called?: string; vargr?: 
 };
 
 /** A boarding that can be fought out on foot now: whose it is, with whom, and where. */
-export interface Aboard { key: string; ours: boolean; ship: CombatShip; foe: FoeId; kind: FoeKind; called?: string; vargr: boolean; tube: boolean; n: number; strength: number; party: string[]; place: Place | null; note: string; foot?: Foot }
+export interface Aboard { key: string; ours: boolean; ship: CombatShip; foe: FoeId; kind: FoeKind; called?: string; vargr: boolean; tube: boolean; /** We drew them aboard, and place our people first. */ ready: boolean; n: number; strength: number; party: string[]; place: Place | null; note: string; foot?: Foot }
 export function aboardNow(c: CombatState): Aboard | null {
   const b = boardingBegun(c);
   if (!b) return null;
   const foe = foeOf(b.kind.foe).id, on = ON_FOOT[foe], sh = b.ship, where = boardingPlace(b.ours ? { name: sh.name, design: sh.design ?? sh.type, tons: sh.tons } : undefined);
-  return { key: b.key, ours: b.ours, ship: sh, foe, kind: on.kind, ...(on.called ? { called: on.called } : {}), vargr: !!on.vargr, tube: b.tube, n: sh.crew.fighters, strength: Math.max(0, Math.min(3, sh.crew.boarders.skill)), party: b.party, ...where, ...(b.foot ? { foot: b.foot } : {}) };
+  return { key: b.key, ours: b.ours, ship: sh, foe, kind: on.kind, ...(on.called ? { called: on.called } : {}), vargr: !!on.vargr, tube: b.tube, ready: b.ready && !b.ours, n: sh.crew.fighters, strength: Math.max(0, Math.min(3, sh.crew.boarders.skill)), party: b.party, ...where, ...(b.foot ? { foot: b.foot } : {}) };
 }
 
 /** Our people as they are now, with the wounds this fight between the ships has given them so far; those who can still go. */
@@ -53,7 +53,7 @@ export async function fightOnFoot(g: GameState, crew: readonly CrewMember[], nam
   if (!going.length) return "Nobody is going.";
   const had = issue(g.ship.locker, all, SHIP.tl, armouryTons(), going, false, true).of;
   const ground = await practice({ place: a.place, objective: a.ours ? "bridge" : "repel", foe: a.kind, strength: a.strength, count: a.n, ours: going, armoury: 0, kits: going.map((m) => had.get(m)!.kit), tl: a.ours ? a.ship.tl : Math.max(a.ship.tl, 8),
-    seed: (c.seed ^ Math.imul(c.rolls + 1, 0x9e3779b1)) >>> 1, ...(a.called ? { called: a.called } : {}), ...(a.vargr ? { peoples: { aslan: 0, vargr: 1 } } : {}), tube: a.tube });
+    seed: (c.seed ^ Math.imul(c.rolls + 1, 0x9e3779b1)) >>> 1, ...(a.called ? { called: a.called } : {}), ...(a.vargr ? { peoples: { aslan: 0, vargr: 1 } } : {}), tube: a.tube, ready: a.ready });
   if (a.ours) scanFor(ground, g, fit, going, "Adjacent", ground.s.dice, [sensorsHit(c.ships.player)]); else camerasFor(ground);
   const mine = ground.s.fighters.filter((f) => f.team === 0), lead = c.ships.player.roster?.duties.boarders.find((h) => mine.some((f) => f.name === h.name))?.name ?? mine[0]!.name;
   const foot: Foot = { key: a.key, ours: a.ours, place: a.ours ? a.place.name : "", s: ground.s, before: Object.fromEntries(mine.map((f) => [f.id, { ...f.hurt }])), lead };

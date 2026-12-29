@@ -16,7 +16,7 @@ import { posts, reachedFrom } from "./sight";
 import { armourOf, loaded, weaponOf, type Kit } from "./kit";
 import { issue } from "./locker";
 import { fighterOf } from "./people";
-import { startFight, type Aim, type Fighter, type Ground } from "./fight";
+import { look, setDown, startFight, type Aim, type Fight, type Fighter, type Ground } from "./fight";
 
 // ---- The ground ----
 
@@ -123,12 +123,12 @@ export const FOES: Readonly<Record<FoeKind, Outfit>> = {
   marines: { name: "Marines", one: "Marine", blade: "cutlass", radio: true, mrl: 10, text: "gauss or accelerator rifles, combat armour", arms: [["gauss-rifle", "accelerator-rifle", "assault-rifle"], ["accelerator-rifle", "assault-rifle"]], armour: ["combat-armour-tl12", "combat-armour-tl10", "cloth-tl7"], grenades: "stun-grenade", throwers: 4 },
   toughs: { name: "Toughs", one: "Tough", mrl: 4, text: "pistols and clubs, no armour", arms: [["revolver"], ["club"], ["autopistol", "revolver"]], armour: [] },
   soldiers: { name: "Soldiers", one: "Soldier", radio: true, mrl: 8, text: "assault rifles and laser carbines, cloth armour", arms: [["assault-rifle", "autorifle"], ["laser-carbine-tl11", "laser-carbine-tl9", "assault-rifle"]], armour: ["cloth-tl10", "flak-jacket-tl8", "cloth-tl7"], grenades: "frag-grenade", throwers: 5 },
-  elite: { name: "Elite troops", one: "Trooper", blade: "cutlass", radio: true, mrl: 11, text: "gauss rifles and combat armour, and a few in battle dress with plasma guns", arms: [["gauss-rifle", "accelerator-rifle", "assault-rifle"], ["accelerator-rifle", "assault-rifle"]], armour: ["combat-armour-tl12", "combat-armour-tl10", "cloth-tl7"], grenades: "frag-grenade", throwers: 4, heavy: { every: 8, arm: "pghp-13", armour: "battle-dress-tl13" } },
+  elite: { name: "Elite troops", one: "Trooper", blade: "cutlass", radio: true, mrl: 11, text: "gauss rifles and combat armour, and about one in eight in battle dress with a plasma gun", arms: [["gauss-rifle", "accelerator-rifle", "assault-rifle"], ["accelerator-rifle", "assault-rifle"]], armour: ["combat-armour-tl12", "combat-armour-tl10", "cloth-tl7"], grenades: "frag-grenade", throwers: 4, heavy: { every: 8, arm: "pghp-13", armour: "battle-dress-tl13" } },
 };
 export const STRENGTHS: readonly { level: number; name: string }[] = [{ level: 0, name: "Green (skill 0)" }, { level: 1, name: "Trained (skill 1)" }, { level: 2, name: "Veterans (skill 2)" }, { level: 3, name: "Elite (skill 3)" }];
 
 export interface Setup { place: Place; objective: Objective; foe: FoeKind; strength: number; count: number; ours: readonly CrewMember[]; armoury: number; tl: number; seed: number; /** What each of ours has, in their order; without it, what suits them. */ kits?: Kit[];
-  /** What each of them is called, if not by their kind; what people they are; and whether whoever comes aboard comes through a breaching tube. */ called?: string; peoples?: Peoples; tube?: boolean }
+  /** What each of them is called, if not by their kind; what people they are; and whether whoever comes aboard comes through a breaching tube. */ called?: string; peoples?: Peoples; tube?: boolean; /** We were waiting for them: nobody comes aboard until ours are where we want them. */ ready?: boolean }
 
 /** Those of ours who can go: alive, conscious, aboard and willing. */
 export const canGo = (crew: readonly CrewMember[]): CrewMember[] => crew.filter((m) => !m.dead && !m.away && !m.refusing && !physDown(currentPhys(m)));
@@ -196,5 +196,11 @@ export async function practice(o: Setup): Promise<Ground> {
     aims[f.id] = o.objective === "repel" ? { kind: "take", room: goal.id } : o.objective === "clear" ? (i % 2 ? { kind: "hunt" } : { kind: "hold", room: r }) : r === goal.id ? { kind: "hold", room: r } : { kind: "take", room: goal.id };
     fighters.push(f);
   });
-  return startFight(field, fighters, o.seed, { aims, morale: [null, { mrl: FOES[o.foe].mrl + o.strength, leader: "them0", tested: 0 }], exits: o.objective === "repel" ? [null, entry] : [entry, null], ...(o.objective === "clear" ? {} : { goal: { team: o.objective === "repel" ? 1 : 0, room: goal.id } }) });
+  const with1 = { aims, morale: [null, { mrl: FOES[o.foe].mrl + o.strength, leader: "them0", tested: 0 }] as Fight["morale"], exits: (o.objective === "repel" ? [null, entry] : [entry, null]) as Fight["exits"], ...(o.objective === "clear" ? {} : { goal: { team: o.objective === "repel" ? 1 as const : 0 as const, room: goal.id } }) };
+  if (!o.ready || o.objective !== "repel") return startFight(field, fighters, o.seed, with1);
+  // Drawn aboard: ours are placed first, as for a place we were asked to hold (siteraid.ts defendFight), and then they come.
+  const g = setDown(field, fighters.filter((f) => f.team === 0), o.seed, { ...with1, aims: Object.fromEntries(Object.entries(aims).filter(([id]) => !id.startsWith("them"))) });
+  Object.assign(g.s, { waves: [{ fighters: fighters.filter((f) => f.team === 1), aims: Object.fromEntries(Object.entries(aims).filter(([id]) => id.startsWith("them"))), way: entry }], placing: true, quiet: { tick: 0, watch: {}, asleep: [], tried: {} }, mapped: field.squares.map((q) => q.i) });
+  look(g, [0]);
+  return g;
 }

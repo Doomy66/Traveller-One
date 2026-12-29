@@ -9,6 +9,7 @@ import type { CombatState } from "../shared/combat/engine";
 import type { CrewMember } from "../shared/crew";
 import { aboardNow, fightOnFoot, fitNow, footLost, footNow, footOver, footUnderWay, type Aboard } from "../shared/ground/boarding";
 import { armouryTons, issue } from "../shared/ground/locker";
+import type { Ground } from "../shared/ground/fight";
 import { FOES, STRENGTHS } from "../shared/ground/practice";
 import { scanOffer } from "../shared/ground/shipscan";
 import { sensorsHit } from "../shared/combat/ships";
@@ -53,11 +54,13 @@ export function page(title: string): { sheet: HTMLElement; strip: HTMLElement; s
 const titleOf = (a: Aboard): string => (a.ours ? `Aboard the ${a.ship.name}` : `Boarders aboard the ${SHIP.name}`);
 const aimOf = (a: Aboard): string => (a.ours ? "Take her bridge: end a round with someone on it and nobody there able to stop them, and she is ours." : "Hold the bridge. Theirs if they end a round on it with none of ours there able to stop them.");
 
+/** Drawn aboard: where they are cutting in, which those waiting for them can hear. */
+const comingBy = ({ field, s }: Ground, a: Aboard): string => (a.ready && s.exits[1] !== null ? ` They are coming in ${a.tube ? "through the hull at" : "at"} ${field.rooms[field.squares[s.exits[1]]!.room]!.name}, ${field.levels[field.squares[s.exits[1]]!.level]}.` : "");
 function deck(on: NonNullable<ReturnType<typeof footUnderWay>>): void {
   const { a, ground } = on;
   const id = `foot|${S.game!.ship.combat!.seed}|${a.key}`;
-  if (!groundIs(id)) beginGround(ground, titleOf(a), `${aimOf(a)}${a.note ? ` ${a.note}` : ""}`, !a.ours, () => {}, {
-    id,
+  if (!groundIs(id)) beginGround(ground, titleOf(a), `${aimOf(a)}${comingBy(ground, a)}${a.note ? ` ${a.note}` : ""}`, !a.ours, () => {}, {
+    id, ...(a.ready ? { stuck: true as const } : {}),
     home: "Back to the ships", stands: () => (a.ours ? `The bridge of the ${a.ship.name} is still hers.` : "The bridge is still ours."),
     off: a.ours ? { label: "Call them back", back: true, ask: "Call them back? They make for the way they came in by. Anyone who can't walk is carried if somebody near can manage the weight; whoever isn't got out is lost." } : { label: "Give in", back: false, ask: "Give in? Everyone lays down their arms, and the ship is theirs." },
     keep: () => { if (S.game?.ship.combat) writeGame(footNow(S.game, ground.s)); },
@@ -79,8 +82,8 @@ function choose(c: CombatState, a: Aboard): void {
     const carrying = (m: CrewMember) => kitText(had.get(m)?.kit);
     const f = FOES[a.kind];
     sheet.innerHTML = `<h3 class="top">${esc(titleOf(a))}</h3>
-      <p>${esc(aimOf(a))}</p>${a.note ? `<p class="note">${esc(a.note)}</p>` : ""}
-      <fieldset><legend>Them</legend><p>${a.n} of ${a.ours ? "hers who can fight" : "them came aboard"}: ${esc((a.called ? `${a.called}s` : f.name).toLowerCase())}, ${esc(STRENGTHS[a.strength]!.name.toLowerCase())}, with ${esc(f.text)}.</p></fieldset>
+      <p>${esc(aimOf(a))}</p>${a.ready ? `<p class="note">They think we have given in. Fight it out on foot, and you put everybody where you want them before they come aboard; the quick rule takes no account of it.</p>` : ""}${a.note ? `<p class="note">${esc(a.note)}</p>` : ""}
+      <fieldset><legend>Them</legend><p>${a.n} of ${a.ours ? "hers who can fight" : `them ${a.ready ? "are coming" : "came"} aboard`}: ${esc((a.called ? `${a.called}s` : f.name).toLowerCase())}, ${esc(STRENGTHS[a.strength]!.name.toLowerCase())}, with ${esc(f.text)}.</p></fieldset>
       <fieldset><legend>Us</legend>${goersHtml(people, going, (m) => (going.includes(m) ? carrying(m) : ""))}
       ${a.ours ? `<p class="m">${esc(scanOffer(S.game!, fit, going, "Adjacent", false, false, [sensorsHit(c.ships.player)]))}</p>` : ""}
       <p class="m">Kit as they are fitted out (Admin, Kit).${a.ours ? " If it is lost, whoever doesn't get back is lost with her." : ""}</p></fieldset>

@@ -25,6 +25,7 @@ import { addTask } from "../tasks";
 import { andList, cr, plural } from "../text";
 import { fillHold } from "../trade/market";
 import { GOODS, randomCargo } from "../trade/tables";
+import { planetDetail } from "@planethex/gen/detail";
 import { parseUwp } from "@planethex/planet";
 import type { World } from "../universe";
 import { baseGround, type BaseGround } from "./baseground";
@@ -36,6 +37,7 @@ import { costOf, fighterOf } from "./people";
 import { canGo, enemyOf, FOES, levelIn, noBetter, suited, theirKit, type FoeKind } from "./practice";
 import { armedAs, gradeNear, HELD, type Grade } from "../sitejobs";
 import { jobLevel } from "./strength";
+import { nameSaid, wentWell } from "./company";
 import { scanFor } from "./shipscan";
 import { posts } from "./sight";
 import { added, counted, listed } from "./things";
@@ -43,7 +45,7 @@ import { added, counted, listed } from "./things";
 /** A raid under way: on which base, what its ground is made from, the fight, what each of ours had lost when it began, and whether they were ready for us. `job`: a job's (siteraid.ts), by its patron, and not on a base of theirs. */
 export interface Raid { job?: string; at: string; body: string; name: string; seed: string; tons: number; gravity: number; airless: boolean; /** Nothing grows there (siteraid.ts): not on a raid from before ruins had plans of their own. */ barren?: boolean; /** Nor this, from before other places had (places.ts varied). */ varied?: true | 2; s: Fight; before: Record<string, Record<Phys, number>>; ready: boolean; /** Hours we waited for them, holding a place. */ waited?: number }
 
-/** Surface gravity by Size (Core p249), and the Atmospheres nobody can breathe without a sealed suit (Core p250). */
+/** Surface gravity by Size (Core p249), for a raid on a world whose own isn't known, and the Atmospheres nobody can breathe without a sealed suit (Core p250). */
 const GRAVITY = [0, 0.06, 0.15, 0.25, 0.35, 0.45, 0.7, 0.9, 1, 1.25, 1.4], AIRLESS = new Set([0, 1, 10, 11, 12, 15]);
 /** The Tech Level of what corsairs carry. */
 const THEIR_TL = 12;
@@ -66,13 +68,14 @@ export const BREATHABLE = "Air to breathe.";
 const airOf = (code: number): string => (AIRLESS.has(code) ? "Nothing to breathe out of doors: everyone who goes needs a sealed suit."
   : code === 2 ? "Very thin, tainted air: they wear respirators and filters out of doors." : code === 3 ? "Very thin air: they wear respirators out of doors."
   : code === 4 || code === 7 || code === 9 ? "Tainted air: they wear filter masks out of doors." : BREATHABLE);
-export function outThere(uwp: string): { air: string; gravity: number; airless: boolean; /** Nothing grows: no air, or no water. */ barren: boolean } { const p = parseUwp(uwp), airless = AIRLESS.has(p?.atmosphere ?? 6); return { air: airOf(p?.atmosphere ?? 6), gravity: GRAVITY[Math.min(10, p?.size ?? 5)]!, airless, barren: airless || !(p?.hydrographics ?? 0) }; }
+/** `seed`, the world's or moon's own: its gravity is then what the Planet map says. */
+export function outThere(uwp: string, seed?: string): { air: string; gravity: number; airless: boolean; /** Nothing grows: no air, or no water. */ barren: boolean } { const p = parseUwp(uwp), airless = AIRLESS.has(p?.atmosphere ?? 6); return { air: airOf(p?.atmosphere ?? 6), gravity: Math.round(((seed && p ? planetDetail(seed, uwp).gravityG : null) ?? GRAVITY[Math.min(10, p?.size ?? 5)]!) * 100) / 100, airless, barren: airless || !(p?.hydrographics ?? 0) }; }
 export function prospect(g: GameState, base: FoundBase, uwp: string, crew: readonly CrewMember[]): Prospect {
   // As strong as we are when we first go for it, near enough, as a job on foot is (the user's, 27 December 2026).
   const d = dice(base.seed, "garrison", base.back ?? ""), near = gradeNear(d, jobLevel(g, crew)), grade = base.grade ?? near, { n, skill } = HELD[grade]!(d), job = running(g).find((x) => x.mission.anti?.base === base.at);
   // Fewer for each of their ships we have beaten, on a job against them or when they came out for us; and for those lost to us already.
   const beaten = Math.max(job?.mission.goals?.find((x) => x.id === "ships")?.have ?? 0, g.ship.baseRoused?.beaten ?? 0), thin = thinned(g, base);
-  return { base, grade, foe: armedAs(grade, "pirates"), skill, n: Math.max(Math.min(3, n), n - 2 * beaten - thin), ready: baseHostile(g, g.at), ...outThere(uwp) };
+  return { base, grade, foe: armedAs(grade, "pirates"), skill, n: Math.max(Math.min(3, n), n - 2 * beaten - thin), ready: baseHostile(g, g.at), ...outThere(uwp, base.seed) };
 }
 
 /** Those of ours who can go, and what each has; out where there is no air, only those with a sealed suit. Somebody stays with the ship. */
@@ -286,7 +289,9 @@ export function raidOver(g0: GameState, crew0: readonly CrewMember[], w: World):
     return { ...c, ...(Object.keys(off).length ? { taken: off } : {}), ...(dead ? { thin: { n: dead + thin, date: g.date } } : {}) };
   }) } };
   if (won) said.push("The base stands empty. Others of their kind will move in, in a few months at most.");
-  return { g: { ...g, ship: { ...g.ship, log: loggedInOrder(g, ...said) } }, crew: after.crew };
+  const crew = won ? wentWell(after.crew, s, base.grade) : after.crew;
+  if (won) said.push(nameSaid(g, after.crew, crew));
+  return { g: { ...g, ship: { ...g.ship, log: loggedInOrder(g, ...said) } }, crew };
 }
 /** Down on their field as an enemy, not a customer. */
 const marked = (l: GameState["ship"]["loc"]): GameState["ship"]["loc"] => (l.spot ? { ...l, spot: { ...l.spot, raid: true } } : l);

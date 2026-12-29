@@ -26,7 +26,7 @@ import { AU_KM } from "@planethex/gen/jump";
 import { SHIP } from "./ship";
 import { jobCourse, jobDays, jobSystems, reachOf } from "./route";
 import type { ContactKind } from "./traffic";
-import { siteMission, type Grade, type SiteJob, type SiteWork } from "./sitejobs";
+import { siteMission, type Match, type SiteJob, type SiteWork } from "./sitejobs";
 import { kindValue, kindTons, kindStats } from "./combat/targets";
 
 const round100 = (n: number) => Math.round(n / 100) * 100;
@@ -270,8 +270,8 @@ export interface Offerer {
   station?: "naval" | "scout" | "corsair";
   /** The kind of base they are met at, where it isn't their service's own: a scout at a naval base (bases.ts scoutsAtNaval). */
   berth?: "naval";
-  /** The grade of job on foot we are a match for (ground/strength.ts); not said where there are none to be had. */
-  level?: Grade;
+  /** The grade of job on foot we are a match for, and our name brings (ground/company.ts); not said where there are none to be had. */
+  level?: Match;
   trap: boolean;
 }
 

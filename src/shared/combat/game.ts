@@ -146,7 +146,7 @@ export function startPirates(g: GameState, crew: readonly CrewMember[], extra = 
   // One of them and those with her (foes.ts group), who are held to a share of our own strength.
   const come = (danger: PirateDanger, force: boolean) => {
     const rolled = pirateShip(rnd, inDanger(foe, danger));
-    return { pirate: rolled, wing: how.group === "none" ? [] : wingOf(rnd, companyOf(foe, danger), rolled, ours, force) };
+    return { pirate: rolled, wing: how.group === "none" ? [] : wingOf(rnd, companyOf(foe, danger), rolled, ours, force, player.thrust) };
   };
   const pack = (n: number) => { const [pirate, ...wing] = Array.from({ length: n }, () => pirateShip(rnd, { ...inDanger(foe, 1), ships: PACK_SHIPS })); return { pirate: pirate!, wing }; };
   const first = come(how.danger ?? 0, how.group === "force");
@@ -599,6 +599,8 @@ export function applyOutcome(g: GameState, c: CombatState): GameState {
   const leave = (d: Derelict, w: CombatShip) => { ship = withFind({ ...g, ship }, { ...d, fight: c.seed, aim: true, ...(d.beaten && cantMove(w) ? { crippled: true } : {}) }).ship; };
   // A mission's own ship: still in the traffic, whatever we did to her.
   const missionHers = !!c.contact && !!missionShipOf(c.contact);
+  // A job's ship it wants destroyed, not destroyed yet: left on the sensors for that (missionplay.ts sinkBeaten), whether or not she can move.
+  const wants = missionHers ? (g.ship.patrons ?? []).find((p) => p.id === missionShipOf(c.contact!)!.job && p.mission.target?.goal !== "pirate" && p.mission.goals?.some((x) => x.id === "destroy" && !x.done)) : undefined;
   // What a beaten ship offers as a prize (marque.ts PrizeOffer): under a letter, or a pirate that surrendered.
   const offerOf = (w: CombatShip, issuer: string, enemy: string): PrizeOffer => ({ name: w.name, type: w.type, ...(w.design ? { design: w.design } : {}), tons: w.tons, value: valueNew(w),
     condition: Math.max(0, w.hull / w.hullMax), cargo: cargoLeft(w), purse: w.purse ?? 0, issuer, enemy, raid: c.seed, ...lostOf(w),
@@ -633,12 +635,19 @@ export function applyOutcome(g: GameState, c: CombatState): GameState {
         prizeOffer: { ...prize, outlaw: true, ...(r.rest.length ? {} : { looted: true }) } }, her, kmTo(her, true)), her);
       lines.push(prize.noJump ? `The ${her.name} can't jump, so there's no taking her whole: let her go at Sensors.` : `The ${her.name} is ours to take whole, or to let go: at Sensors, alongside her.`);
     // Emptied too, rather than gone without a word (playtest, 16 December 2026: an X-boat, which has no drive to move her).
-    } else if (still && (r.rest.length || !missionHers)) {
+    } else if (still && (r.rest.length || !missionHers) && !wants) {
       leave(beatenFind(g, { id: `${g.at}|${c.seed}|prize`, kind: "salvage", title: `Adrift: the ${shipCalled(her)}`,
         text: `The ${her.name} has struck to us, and can't move under her own power. ${r.rest.length ? "What our hold had no room for is still aboard her." : "There's nothing left aboard her to take."}`,
         prizeOffer: { ...offerOf({ ...her, cargo: r.rest, cargoLost: 0, purse: 0 }, "", ""), stranded: true, ...(r.rest.length ? {} : { looted: true }) } }, her, kmTo(her, true)), her);
     // A job's ship: the mission's own line says she goes (missionplay.ts).
     } else if (r.rest.length && !missionHers) lines.push(`The ${her.name} goes on her way with the rest.`);
+  }
+  if (wants && !sunk && !offered(c) && her.name === wants.mission.target!.name && ["yielded", "pirates disabled"].includes(asDisabled(prey.outcome ?? null) ?? "")) {
+    const rest = c.spare ? cargoLeft(her) : ship.looted?.[c.contact!] ?? [], moves = !cantMove(her);
+    leave(beatenFind(g, { id: `${g.at}|${c.seed}|prize`, kind: "salvage", title: `${moves ? "Struck" : "Adrift"}: the ${shipCalled(her)}`,
+      text: `The ${her.name} has struck to us, and ${moves ? "lies where she is while we are by her" : "can't move under her own power"}. ${wants.who} wants her destroyed. ${rest.length ? (c.spare ? "Her cargo is still aboard her." : "What our hold had no room for is still aboard her.") : "There's nothing left aboard her to take."}`,
+      prizeOffer: { ...offerOf({ ...her, cargo: rest, cargoLost: 0, purse: c.spare ? her.purse ?? 0 : 0 }, "", ""), ...(moves ? { wanted: true } : { stranded: true }), ...(rest.length || (c.spare && her.purse) ? {} : { looted: true }) } }, her, kmTo(her, true)), her);
+    lines.push(`${wants.who} wants the ${her.name} destroyed: at Sensors, alongside her.`);
   }
   // A group: what became of each of theirs that left the fight before the end, logged before the end itself.
   // A carried craft's name says what she is already ("the Iron Debt's pinnace").

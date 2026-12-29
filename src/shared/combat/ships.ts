@@ -15,13 +15,13 @@
  */
 import { dieOf } from "../seeded";
 import { possessive } from "../text";
-import { FOES, type Foe } from "./foes";
+import { CATCHERS, FOES, type Foe } from "./foes";
 import { parse } from "@shipdesign/io/save";
 import { sheet } from "@shipdesign/engine/sheet";
 import { SOFTWARE } from "@shipdesign/rules/software";
 import { CAPACITORS } from "@shipdesign/rules/screens";
 import { STEALTH_TYPES } from "@shipdesign/rules/hull";
-import type { Design } from "@shipdesign/engine/design";
+import type { Design, WeaponChoice } from "@shipdesign/engine/design";
 import { BARBETTES, BAY_SIZES, BAY_WEAPONS, POINT_DEFENCE, SPINAL_WEAPONS, TURRET_WEAPONS, type TurretWeapon } from "@shipdesign/rules/weapons";
 import { ordnanceKey } from "./ordnance";
 import { DESIGNS, SENSOR_DM, countermeasuresOf, jumpOf, thrustOf } from "../ship";
@@ -155,6 +155,8 @@ export interface Crew {
   boarders: Hand;
   /** Who angles the screens (Gunner (screen), High Guard p41), if the ship has any. */
   screens?: Hand;
+  /** Our best at Deception, to make pirates believe we are giving in (engine.ts playDead). */
+  liar?: Hand;
 }
 
 /** For each duty, who aboard could take it, best first: whoever is next when the one doing it goes down. */
@@ -274,6 +276,8 @@ export interface CombatShip {
    */
   breachingTube?: boolean;
   armoury?: boolean;
+  /** A forced linkage apparatus (High Guard p57): the DM its make gives the Pilot check to grapple a ship that won't be boarded. */
+  grapple?: number;
   /** Hit by a shockwave missile: no sand until the end of this round. */
   noSandUntil?: number;
   /** Who is aboard (the player's ship), and the damage crew hits did to each of them (injury.ts lands it after the fight). */
@@ -347,7 +351,7 @@ function traitsOf(traits: readonly string[]): Partial<WeaponGroup> {
  * The mounts a design carries (High Guard pp27-41): turrets and fixed mounts (each weapon type a group), barbettes,
  * bays of every size and weapon, spinal mounts; and apart from the mounts, point defence batteries and screens.
  */
-function mountsOf(design: Design, armEmpty: boolean): { mounts: Mount[]; stores: Stores; batteries: Battery[]; screens: { meson: number; damper: number } } {
+function mountsOf(design: Pick<Design, "weapons" | "ordnance">, armEmpty: boolean): { mounts: Mount[]; stores: Stores; batteries: Battery[]; screens: { meson: number; damper: number } } {
   const out: Mount[] = [], batteries: Battery[] = [], screens = { meson: 0, damper: 0 };
   const sandHeld = (design.ordnance ?? []).reduce((t, o) => t + ("canister" in o ? o.count : 0), 0);
   // Ordnance bought beyond the launchers' own loads: standard missiles, and every other type by its key (ordnance.ts).
@@ -622,6 +626,7 @@ export function playerCrew(crew: readonly CrewMember[], mounts: number): Crew {
     aboard: crew.length, fighters: crew.filter(canFight).length, marines: crew.filter((m) => rolesOf(m).includes("marine")).length,
     boarders: crew.map(boarderHand).reduce((a, b) => (b.dm > a.dm ? b : a), { name: "nobody", dm: -3, skill: -3 }),
     screens: bestHand(crew, "Gunner", "screen", ["DEX"]),
+    liar: bestHand(crew, "Deception", undefined, ["INT", "SOC"]),
   };
 }
 
@@ -719,6 +724,24 @@ export function mountPrice(m: Mount): number {
   return Math.round(mcr * 1_000_000);
 }
 
+/**
+ * What a ship after our goods carries to take us with (the user's, 28 December 2026: "Could pirates make more effort to board
+ * rather than disable?"): grapples, better on a ship built for it; on some, an ion cannon in a barbette, to stop us dead without
+ * a mark on the cargo, where a hardpoint is free or in place of a turret; and on some of the biggest, a medium repulsor bay to
+ * hold a ship of up to 200 tons (High Guard pp30, 34, 57). How many have them is a house rule.
+ */
+function fitToBoard(base: { tons: number; thrust: number; mounts: Mount[]; grapple?: number }, r: () => number): void {
+  if (base.tons < 100) return;
+  const warlike = base.tons >= 400 && base.thrust > 1, fit = (weapon: WeaponChoice) => {
+    const free = base.mounts.length < Math.floor(base.tons / 100), k = free ? base.mounts.length : base.mounts.length - 1;
+    const m = mountsOf({ weapons: [weapon] }, false).mounts[0]!;
+    base.mounts[k] = { ...m, id: `m${k}`, label: m.label.replace(/\d+$/, String(k + 1)) };
+  };
+  base.grapple = warlike ? 0 : -1;
+  if (base.tons >= 800 && r() < 1 / 4) fit({ kind: "bay", size: "medium", weapon: "repulsor" });
+  else if (base.tons >= 200 && r() < (warlike ? 1 / 3 : 1 / 6)) fit({ kind: "barbette", weapon: "ionCannon" });
+}
+
 /** The pirate designs, and how often each turns up (out of the total). */
 // The ships each foe flies and their names: foes.ts.
 
@@ -732,6 +755,15 @@ export function pirateShip(r: () => number, foe: Foe = FOES.pirates): CombatShip
   // One pirate crew in five are veterans (foes.ts), one in three where it is dangerous.
   const crew = foe.veterans && r() < foe.veterans ? { ...foe, skill: 2, better: 0 } : foe;
   return crewedShip(entry.text, foeShipName(foe, r), crew, r, true);
+}
+
+/** A ship of theirs quicker than `quick`, with every bunk she has to spare full of boarders; null if they have none. */
+function pickCatcher(r: () => number, foe: Foe, quick: number): CombatShip | null {
+  const ships = CATCHERS.ships.filter((x) => { const d = DESIGNS.find((y) => y.name === x.name); return !!d && thrustOf(parse(d.text)!) > quick; });
+  if (!ships.length) return null;
+  const sh = pirateShip(r, { ...foe, ships }), rooms = parse(DESIGNS.find((d) => d.name === sh.type)!.text)!.staterooms ?? 0;
+  const n = Math.max(sh.crew.fighters, rooms * 2 - Math.min(rooms, 2) - 3 - sh.mounts.length);
+  return { ...sh, crew: { ...sh.crew, aboard: n + 3 + sh.mounts.length, fighters: n, marines: n } };
 }
 
 /**
@@ -769,6 +801,7 @@ export function crewedShip(text: string, name: string, foe: Foe, r: () => number
   const base = shipOfDesign(design, name, armEmpty);
   // An unarmed design is armed by its pirates: a double turret, a pulse laser and a sandcaster.
   if (armEmpty && !base.mounts.length) base.mounts.push({ id: "m0", label: "Double turret 1", groups: [groupOfWeapon("pulseLaser", 1), groupOfWeapon("sandcaster", 1)], sand: 20, missiles: 0, state: "ok" });
+  if (armEmpty && foe.take.cargo) fitToBoard(base, r);
   // A crew at skill 1 or 2, with a characteristic DM of 0 or +1; raiders aboard to board and to crew a prize.
   const hand = handsOf(foe, r);
   // No more aboard than she can house, two to a stateroom (the user's, 14 December 2026, design question 7: a 100 t
@@ -822,7 +855,7 @@ function craftDesign(label: string): { name: string; text: string } | undefined 
  * the first carries (up to four, launched as fighters), then a flight of fighters. Each only while the group's
  * strength stays within its budget of ours (`force`: one more at least and every small craft, no budget).
  */
-export function wingOf(r: () => number, foe: Foe, lead: CombatShip, ours: number, force = false): CombatShip[] {
+export function wingOf(r: () => number, foe: Foe, lead: CombatShip, ours: number, force = false, quick = 0): CombatShip[] {
   const g = foe.group;
   if (!g) return [];
   const budget = force ? Infinity : g.budget * Math.max(1, ours);
@@ -830,6 +863,9 @@ export function wingOf(r: () => number, foe: Foe, lead: CombatShip, ours: number
   const out: CombatShip[] = [], names = new Set([lead.name]);
   const fits = (sh: CombatShip) => { const x = strengthOf(sh); if (total + x > budget) return false; total += x; return true; };
   const named = (sh: CombatShip) => { let n = sh.name, k = 2; while (names.has(n)) n = `${sh.name} ${["II", "III", "IV", "V"][k++ - 2] ?? k}`; names.add(n); return { ...sh, name: n }; };
+  // Where we could outrun the rest, one who can catch us, with as many boarders as she can house.
+  const chase = foe.take.cargo && quick >= CATCHERS.from && lead.thrust <= quick && r() < CATCHERS.chance ? pickCatcher(r, foe, quick) : null;
+  if (chase) { const sh = named(chase); if (fits(sh)) out.push(sh); }
   for (const [i, p] of (g.more ?? []).entries()) {
     if (!(force && i === 0) && r() >= p) break;
     const sh = named(pirateShip(r, foe));

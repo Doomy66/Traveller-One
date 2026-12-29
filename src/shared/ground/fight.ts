@@ -239,6 +239,8 @@ export const up = (f: Fighter): boolean => !f.down || !!f.ghost;
 const SIGHT_M = 50;
 export const able = (f: Fighter): boolean => up(f) && !f.stunned;
 /** One of theirs who has noticed nothing while others are fighting. */
+/** An animal that stays in its lair, by what we came for, until it sees one of us (house rule 48). */
+export const laired = (s: Fight, f: Fighter): boolean => s.aims[f.id]?.kind === "hold" && isAnimal(f);
 export const unaware = (s: Fight, f: Fighter): boolean => f.team === 1 && !!s.calm?.unaware?.includes(f.id);
 /** An attack on somebody who has no idea of it goes where their armour doesn't cover (Companion p55, DM-2), unless they are sealed in. */
 const gap = (s: Fight, t: Fighter): boolean => { const a = armourOf(t.kit.armour); return unaware(s, t) && !!a?.protection && !a.sealed; };
@@ -318,8 +320,10 @@ export function burdens(g: Ground, f: Fighter, bodily: boolean): DMs {
   ];
 }
 /** The part of it that what they wear and carry and the place itself make, known before anybody goes there. `kg`: all they have on them. */
+/** Past what a world of Size 9 has: the book's 1.4 G is the most a Size A world has, and PlanetHex rolls each of them somewhere under it. */
+const HIGH_G = 1.25;
 export const placeDMs = (at: Pick<Field, "gravity" | "aboard">, f: Fighter, bodily: boolean, kg = weightOf(f.kit)): DMs => [
-  { label: "not used to the suit", dm: suitDM(f, f.kit.armour) }, { label: "high gravity", dm: at.gravity >= 1.4 ? -1 : 0 }, { label: "low gravity", dm: bodily && at.gravity <= 0.7 ? -1 : 0 },
+  { label: "not used to the suit", dm: suitDM(f, f.kit.armour) }, { label: "high gravity", dm: at.gravity > HIGH_G ? -1 : 0 }, { label: "low gravity", dm: bodily && at.gravity <= 0.7 ? -1 : 0 },
   { label: "overloaded", dm: bodily && kg > canCarry(inArmour(f.chars, f.kit.armour), f) ? -2 : 0 }, { label: "bulky armour aboard ship", dm: bodily && at.aboard ? armourOf(f.kit.armour)?.cramped ?? 0 : 0 },
 ];
 /** A DM+1 a leader gave, or a DM-1 from the other side's hand, on one check (Core p74: one to a check). */
@@ -555,7 +559,7 @@ function react(g: Ground, t: Fighter, by: Fighter, w: Weapon, how: "shot" | "blo
 }
 
 /** In zero gravity a weapon with recoil, one thrown, or a blow, needs a check or it misses and sets them spinning (Core p81). */
-const sure = (g: Ground, w: Weapon): boolean => g.field.gravity > 0.05 || (w.range > 0 && !!w.traits.zeroG);
+const sure = (g: Ground, w: Weapon): boolean => g.field.gravity >= 0.01 || (w.range > 0 && !!w.traits.zeroG);
 const steadyDMs = (g: Ground, f: Fighter): DMs => [...skillDMs(f, "Athletics", "dexterity"), ...burdens(g, f, true)];
 /** The chance they keep steady using it. */
 export const steadyOdds = (g: Ground, f: Fighter, w: Weapon): number => (sure(g, w) ? 1 : chance(totalDM(steadyDMs(g, f)), 8));
@@ -1008,8 +1012,9 @@ function carryOut(g: Ground, o: Order): string | null {
       break;
     }
     case "wait": {
-      if (!f.big || f.small < 1 || f.stride) return "Too late to wait: they've begun.";
+      // At any point in their turn, with whatever they have left of it at the end of the round (the user's, 29 December 2026).
       if (f.waited) return "The round is ending: now or not at all.";
+      if (o.watch && !f.big) return NO_BIG;
       delete f.ghost;
       s.waiting.push(f.id);
       if (o.watch) f.watch = true;

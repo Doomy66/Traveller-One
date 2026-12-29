@@ -168,8 +168,9 @@ export function postWorth(f: Field, d: Doors, ins: readonly number[]): (i: numbe
     return v;
   };
 }
-/** The cheapest way to everywhere within `most` metres. `shut`: squares nobody may cross. A door to open counts as a Minor Action's walk. `to`: the one square asked about, which is as far as it looks. */
-export function waysFrom(f: Field, d: Doors, start: number, o: { most?: number; shut?: ReadonlySet<number>; through?: boolean; to?: number } = {}): Ways {
+/** The cheapest way to everywhere within `most` metres. `shut`: squares nobody may cross. A door to open counts as a Minor Action's walk. `to`: the one square asked about, which is as far as it looks. `shy`: squares worth going round, SHY metres each of them (the way back unseen); `cost` counts that in. */
+const SHY = 10;
+export function waysFrom(f: Field, d: Doors, start: number, o: { most?: number; shut?: ReadonlySet<number>; through?: boolean; to?: number; shy?: ReadonlySet<number> } = {}): Ways {
   const cost = new Map([[start, 0]]), from: Ways["from"] = new Map(), done = new Set<number>(), heap: [number, number][] = [[0, start]];
   const push = (e: [number, number]) => { let i = heap.push(e) - 1; while (i && heap[(i - 1) >> 1]![0] > heap[i]![0]) { const p = (i - 1) >> 1; [heap[p], heap[i]] = [heap[i]!, heap[p]!]; i = p; } };
   const pop = () => { const top = heap[0]!, last = heap.pop()!; if (heap.length) { heap[0] = last; for (let i = 0; ;) { const l = 2 * i + 1, r = l + 1; let m = i; if (l < heap.length && heap[l]![0] < heap[m]![0]) m = l; if (r < heap.length && heap[r]![0] < heap[m]![0]) m = r; if (m === i) break; [heap[m], heap[i]] = [heap[i]!, heap[m]!]; i = m; } } return top; };
@@ -180,7 +181,7 @@ export function waysFrom(f: Field, d: Doors, start: number, o: { most?: number; 
     done.add(i);
     if (i === o.to) break;
     for (const s of (steps[i] ??= stepsFrom(f, d, i, o.through))) {
-      const n = c + s.cost + (s.door !== undefined ? 6 : 0);
+      const n = c + s.cost + (s.door !== undefined ? 6 : 0) + (o.shy?.has(s.to) ? SHY : 0);
       if (o.shut?.has(s.to) || n > (o.most ?? Infinity) + 1e-9 || n >= (cost.get(s.to) ?? Infinity)) continue;
       cost.set(s.to, n); from.set(s.to, { ...s, via: i }); push([n, s.to]);
     }

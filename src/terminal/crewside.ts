@@ -105,6 +105,7 @@ export function showMember(side: HTMLElement, m: CrewMember, role = m.post): voi
     <h3>Skills${role ? ` <span class="m">for ${esc((() => { try { return standardRoles().find((r) => r.id === role)?.name ?? role; } catch { return role; } })())}</span>` : ""}</h3>${skillsHtml(m, role)}
     <h3>Careers</h3><p>${esc(m.careers)}</p>
     ${m.medals?.length ? `<h3>Medals</h3><ul class="medals">${m.medals.map((x) => `<li>${esc(cap(x.name))} <span class="m">pinned on ${esc(x.date)} by ${esc(x.from)}</span></li>`).join("")}</ul>` : ""}
+    ${m.foot ? `<h3>Work on foot</h3><p>${plural(m.foot.jobs, "job")} that came off, worth ${plural(m.foot.points, "point")} to our name while they are aboard</p>` : ""}
     <h3>Mustering-out benefits</h3><p>${esc(benefitText(m))}</p>
     ${holdingText(S.game!, m) ? `<p class="m">Pooled into the ship: ${holdingText(S.game!, m)}.</p>` : ""}
     ${fullRecord(m)}

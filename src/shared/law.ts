@@ -666,6 +666,23 @@ function nameMoved(g: GameState, circumstance: number, today: string, lines: str
 }
 
 /**
+ * A ship we fought and left struck, destroyed by us afterwards (missionplay.ts sinkBeaten): the attack on her, where it is on
+ * record, counts as one that destroyed her, on the Warning it is part of and to our name. Nobody new hears of us by it.
+ */
+export function destroyedAfter(g0: GameState, fight: number | undefined): { g: GameState; lines: string[] } {
+  let g = g0; const lines: string[] = [], WORST = 4;
+  for (const id of fight === undefined ? [] : lawIds(g)) {
+    const law = lawNow(g, id), o = law.offences?.find((x) => x.fight === fight && (x.circumstance ?? 0) < WORST);
+    if (!o) continue;
+    const auth = { id, name: law.name ?? powerName(id) }, today = logDate(g);
+    g = withLaw(g, auth, { ...law, offences: law.offences!.map((x) => (x === o ? { ...o, circumstance: WORST } : x)), ...(law.warning && o.named ? { warning: { ...law.warning, violence: Math.max(law.warning.violence, WORST) } } : {}) });
+    lines.push(`${cap(possessive(auth.name))} record has her destroyed now.`);
+    if (o.named) g = nameMoved(g, WORST, today, lines);
+  }
+  return { g, lines };
+}
+
+/**
  * Our transponder switched on near a ship we robbed running dark (playtest, 18 December 2026: it named nobody, a few
  * hundred metres off): she reads our name off it, and the attack on her goes on the Warning as if we had been named then,
  * with the world's government's answer and our name moved; the Advisory it raised runs its course. Nothing if no record

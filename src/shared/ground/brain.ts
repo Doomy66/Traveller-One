@@ -6,7 +6,7 @@
  * has lost their nerve gets out of sight, runs or gives up.
  */
 import { chance, skillOf, totalDM } from "../skills";
-import { bareOf, cantBear, twoHanded, strideOf, able, act, barred, blowDMs, breathless, blowWith, byFetch, comeDown, fighter, halfDown, inBlast, inHand, lockedWith, ownCaught, roundsFor, shotDMs, statDM, steadyOdds, unaware, upClose, type Aim, type Fighter, type Ground, type Mode, type Order, type Plan, type Team, inCharge, ourOwn, wanted } from "./fight";
+import { bareOf, cantBear, twoHanded, strideOf, able, act, barred, blowDMs, breathless, blowWith, byFetch, comeDown, fighter, halfDown, inBlast, inHand, lockedWith, ownCaught, roundsFor, shotDMs, statDM, steadyOdds, unaware, laired, upClose, type Aim, type Fighter, type Ground, type Mode, type Order, type Plan, type Team, inCharge, ourOwn, wanted } from "./fight";
 import { hushed, play, reached } from "./quiet";
 import { isAnimal } from "./breeds";
 import { armourOf, MEDIKIT, weaponOf, type Weapon } from "./kit";
@@ -415,6 +415,7 @@ function prowl(g: Ground, f: Fighter): Order {
   if (at !== undefined) { const go = at === f.at ? null : toward(g, f, at); if (go) return go; return bite(foes.filter((t) => beside(field, s, f.at, t.at))); }
   // No getting at them (up in the air, or behind a shut door): out of their sight.
   if (foes.length) return hide(g, f, 30) ?? DONE;
+  if (laired(s, f) && !f.fierce) return DONE;
   // Where it last saw one of us, or heard a shot.
   const signs = [...Object.values(s.known[f.team]).filter((c) => s.round - c.round <= 5).map((c) => c.at), ...s.noise[f.team].filter((n) => s.round - n.round <= 3).flatMap((n) => field.rooms[n.room]!.squares.filter((i) => ways.has(i)).slice(0, 1))];
   for (const i of signs) { const go = i !== f.at && ways.has(i) ? toward(g, f, i) : null; if (go) return go; }

@@ -31,6 +31,8 @@ export type SiteWork = "take" | "steal" | "recover" | "rescue" | "explore" | "ki
 /** How hard a place is to get into (the user's picks 2a, 3a and 4a, 25 December 2026): how the offer puts it, and what it does to the pay. */
 export type Grade = 0 | 1 | 2 | 3;
 export const GRADES: readonly { text: string; pay: number }[] = [{ text: "lightly guarded", pay: 1 / 3 }, { text: "guarded", pay: 1 }, { text: "strongly guarded", pay: 2 }, { text: "guarded like a fortress", pay: 4 }];
+/** The grade of job we are a match for, and the hardest our name brings us (ground/company.ts). */
+export interface Match { level: Grade; most: Grade }
 export interface SiteJob {
   does: SiteWork;
   /** What the place is (ground/places.ts), and the seed of its plan: the same place on the same world is always the same. */
@@ -89,7 +91,7 @@ export const HIRED: readonly ({ called: string; them: string } | null)[] = [null
  * At our own level or near it. A crew that is a match for the well guarded still hears of easier work, as often as not
  * (the user's, 27 December 2026: a few suits of combat armour drew hardly anything but fortresses all year).
  */
-export const gradeNear = (d: Dice, level: Grade): Grade => { const x = d.d6(), step = x === 6 ? 1 : x === 1 ? (level >= 2 ? -2 : -1) : x <= 3 && level >= 2 ? -1 : 0; return Math.max(0, Math.min(3, level + step)) as Grade; };
+export const gradeNear = (d: Dice, level: Grade, most: Grade = 3): Grade => { const x = d.d6(), step = x === 6 ? 1 : x === 1 ? (level >= 2 ? -2 : -1) : x <= 3 && level >= 2 ? -1 : 0; return Math.max(0, Math.min(most, level + step)) as Grade; };
 /** How many there may be, to say: near enough. */
 export const howMany = (n: number): string => (n <= 3 ? "two or three" : `perhaps ${n - (n < 7 ? 1 : 2)} to ${n + (n < 7 ? 1 : 2)}`);
 
@@ -179,8 +181,8 @@ export const FINDS = ["an inscribed tablet", "a sealed casket", "a machine nobod
  * One of these jobs, or null if nothing round here suits: within two jumps. `o`: whose job it is to report (missions.ts), the
  * surnames places are called by, somebody's name, and the grade of job we are a match for (ground/strength.ts).
  */
-export function siteMission(u: Universe, g: GameState, here: World, d: Dice, does: SiteWork, o: { back: string; lasts: readonly string[]; person: string; level: Grade; lawful?: boolean }): NewMission | null {
-  const grade = gradeNear(d, o.level);
+export function siteMission(u: Universe, g: GameState, here: World, d: Dice, does: SiteWork, o: { back: string; lasts: readonly string[]; person: string; level: Grade | Match; lawful?: boolean }): NewMission | null {
+  const match: Match = typeof o.level === "number" ? { level: o.level, most: 3 } : o.level, grade = gradeNear(d, match.level, match.most);
   const pool = [...jobSystems(u, g, here, 2)], navy = authorityOf(here).id;
   const towns = (least = TOWN_POP, tl = 0) => pool.filter(([w]) => tradesWithUs(g, w) && w.profile.population >= least && w.profile.tech >= tl && "ABCD".includes(w.profile.starport.toUpperCase()));
   /**
@@ -282,7 +284,7 @@ export function siteMission(u: Universe, g: GameState, here: World, d: Dice, doe
     : does === "sabotage" ? `${What} at ${s.name} ${where} ${are} to be blown up. ${cap(s.them)} are there, ${howMany(s.n)} of them. ${go}, set the charge we give you, and get clear.${s.crime ? "" : " They are outlaws, so it is no crime."}`
     : does === "defend" ? `${cap(s.them)} mean to ${s.ward ? `kill ${s.what}, who is at ${s.name} ${where}` : mean === "carry off" ? `carry off ${s.what} at ${s.name} ${where}` : mean === "take" ? `take ${s.name} ${where}` : `have ${s.what} from ${s.name} ${where}`}: ${howMany(s.n)} of them, ${s.grade! >= 2 ? "in two waves, " : ""}within six days of your getting there. ${s.from === "port" ? `Berth at ${possessive(s.bodyName)} starport` : s.belt ? "Go to it" : s.from === "orbit" ? "Go into orbit there" : "Land out near it"}, put your people where you want them, and beat them off.`
     : `There are ruins ${where} that nobody has looked into properly, and word is that ${s.them} are already there, ${howMany(s.n)} of them. Land out near them, go in on foot, and bring back what is said to be in them: ${s.what}.`;
-  const armed = s.foe === "elite" ? " They are the best there are: combat armour and gauss rifles, and a few in battle dress with plasma guns." : "";
+  const armed = s.foe === "elite" ? " They are the best there are: combat armour and gauss rifles, and about one in eight in battle dress with a plasma gun." : "";
   const cause = !s.rule ? "" : s.called === "Rebel" ? ` ${s.atName} belongs to ${s.rule}, and they want it free.` : ` ${s.atName} belongs to ${s.rule}, and the governor rules it for them.`;
   const text = s.crime === "poaching" ? "Poach from a reserve" : does === "take" ? `Raid ${{ secret: "a base", compound: "a compound", labs: "a laboratory", station: "a station" }[s.place]!}` : does === "steal" ? "Steal something" : does === "recover" ? "Recover stolen goods" : does === "kill" ? "Assassinate somebody" : does === "sabotage" ? "Sabotage" : does === "defend" ? (s.ward ? "Protect somebody" : "Defend a place") : does === "rescue" ? "Free a captive" : "Explore a ruin", held = `${text} (${does === "defend" ? ATTACKS[grade]! : GRADES[grade]!.text})`;
   return { kind: "site", text: held, to: s.at, toName: s.atName, days: jobDays(28, jumps, 4, true), pay: 0, goals, brief: brief + cause + armed, site: s };

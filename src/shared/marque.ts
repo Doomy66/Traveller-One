@@ -132,6 +132,8 @@ export interface PrizeOffer { name: string; type: string;
   lost?: number;
   /** Her manoeuvre drive or her power gone: she can't be sailed anywhere, but what is left aboard can be fetched. */
   stranded?: boolean;
+  /** A job wants her destroyed (missionplay.ts sinkBeaten), and she could get away: not one to sail off in. */
+  wanted?: boolean;
   /** A merchant robbed with no letter: she can be taken whole, and sold at a corsair base. */
   outlaw?: boolean;
   /** A pirate that surrendered (combat/game.ts): her crew, for the bounty; `issuer` and `enemy` are empty. */
@@ -316,6 +318,7 @@ export function prizeBar(g: GameState, crew: readonly CrewMember[], offer?: Priz
   const court = courtFirst(g);
   if (court) return court;
   if (offer?.stranded) return "She can't move under her own power, so she can't be sailed anywhere";
+  if (offer?.wanted) return "A job of ours wants her destroyed, not taken";
   if (offer?.noJump) return `She can't jump (no jump drive, or hers destroyed), so she can't be sailed ${offer.outlaw ? "to a corsair base" : "to a prize court"}`;
   if (!prizeCrewFrom(crew)) return "Too few crew fit and willing to spare a prize crew of two";
   return null;

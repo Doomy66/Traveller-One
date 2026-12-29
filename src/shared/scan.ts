@@ -11,6 +11,7 @@ import { readSettings } from "./settings";
 import { SHIP } from "./ship";
 import { moraleDM } from "./payroll";
 import { hiddenBaseBody, BASE_EFFECT, scanAdds } from "./corsair";
+import { ancientSite } from "./installations";
 import { ruinBody, ruinFound, ruinKnown } from "./ruins";
 import { placesOut } from "./sitejobs";
 import { possessive } from "./text";
@@ -85,7 +86,10 @@ export function scanBody(g: GameState, crew: readonly CrewMember[], here: World,
   // Those a job is about are named as its own, whether there would be any there without it or not.
   const theirs = s.ok && s.effect >= BASE_EFFECT ? placesOut(g, b.key).find((q) => q.p && q.site.place === "ruins") : undefined;
   const ruins = theirs ? `${theirs.site.name} of ${possessive(theirs.p!.who)} job` : ruin ? "ruins that nobody has looked into" : "";
-  const noRuins = s.ok && s.effect >= BASE_EFFECT && !ruin && !theirs && (g.ship.rumours ?? []).some((r) => r.kind === "ruins" && r.seed === seed) && !ruinKnown(g, here.at) ? " There are no ruins on it: the rumour was false." : "";
+  const none = s.ok && s.effect >= BASE_EFFECT && !ruin && !theirs && !ruinKnown(g, here.at);
+  // The charts' site of the Ancients is said not to be here, or to be past reaching, so nobody goes on looking on this one.
+  const noRuins = !none ? "" : (g.ship.rumours ?? []).some((r) => r.kind === "ruins" && r.seed === seed) ? " There are no ruins on it: the rumour was false."
+    : !ancientSite(here) ? "" : ruinBody(here, bodies) ? " The charts have a site of the Ancients in this system, and it isn't on this body." : " The charts have a site of the Ancients in this system, but it is nowhere a ship may land.";
   // How many of the system's bodies are scanned and how many are left, after every scan; the last one said so,
   // with the bridge's ping (the user's, 6 December 2026). Every body the Sensors can scan, by the scans that
   // succeeded, those still under way too; and a rumoured base ruled out, if every world and moon was scanned

@@ -521,7 +521,8 @@ function missionShips(u: Universe, g: GameState, w: World, bodies: readonly Body
     // A target ship at a stop of her route.
     const t = m.target;
     // Taken (she struck to us) but still wanted destroyed: she is still about, to be finished (the user's, 8 December 2026).
-    if (t && stillAbout(m)) {
+    // Not while she lies by us as she struck, on the sensors as a find (combat/game.ts).
+    if (t && stillAbout(m) && !(g.ship.derelicts ?? []).some((d) => d.at === w.at && d.beaten?.prizeOffer?.name === t.name)) {
       const at = targetAt(t, hours), s = at && !at.inJump ? t.route[at.stop] : undefined;
       if (s && s.at === w.at) {
         const spec = KINDS[t.kind], prev = t.route[at!.stop - 1]?.name ?? "deep space", next = t.route[at!.stop + 1]?.name ?? "deep space";
@@ -542,7 +543,7 @@ function missionShips(u: Universe, g: GameState, w: World, bodies: readonly Body
           place.phase = -from / run; place.t0 = from;
         }
         // Her escort, as the patron told it (N2's playtest: not on Sensors before the fight); a trap's other ship stays hidden.
-        out.push({ id: missionShipId(p.id, "target"), name: t.name, kind: t.kind, tons: t.tons, mission: `${mission}${t.claimed && t.guard ? `, escorted by a ${t.guard}` : ""}`, thrust, transponder: t.kind !== "Unknown", ...(t.kind === "Unknown" ? { danger: t.heavy ? 2 as const : 0 as const } : {}), place: lifted(place), tl: w.profile.tech, job: p.id });
+        out.push({ id: missionShipId(p.id, "target"), name: t.name, kind: t.kind, tons: t.tons, mission: `${mission}${t.claimed && t.escort > 0 && t.guard ? `, escorted by a ${t.guard}` : ""}`, thrust, transponder: t.kind !== "Unknown", ...(t.kind === "Unknown" ? { danger: t.heavy ? 2 as const : 0 as const } : {}), place: lifted(place), tl: w.profile.tech, job: p.id });
       }
     }
     // Anti-piracy's pirates.

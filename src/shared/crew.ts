@@ -102,6 +102,8 @@ export interface CrewMember {
    * gave it. Kept through every update of their record (keptFrom).
    */
   medals?: Medal[];
+  /** Their record on foot (ground/company.ts, the user's, 28 December 2026): the jobs that came off with them there, and the points for them. */
+  foot?: { points: number; jobs: number };
   /** What they go out with on foot, once the player has chosen it; without it, what suits them (ground/locker.ts). */
   outfit?: Outfit;
   /** The Expert programs they own that the player set running in their jack, by skill (jacks.ts); without it, the first that fit. */
@@ -497,7 +499,7 @@ function keptFrom(m: CrewMember, f0: CrewMember): CrewMember {
     ...(m.posts ? { posts: m.posts } : {}), ...(m.seat ? { seat: m.seat } : {}), ...(m.away ? { away: m.away } : {}),
     ...(m.refusing ? { refusing: m.refusing } : {}), ...(m.dead ? { dead: m.dead } : {}),
     ...(m.joined ? { joined: m.joined } : {}), ...(m.contract ? { contract: m.contract } : {}), ...(m.putBy ? { putBy: m.putBy } : {}), ...(m.termsAboard ? { termsAboard: m.termsAboard } : {}),
-    ...(m.medals?.length ? { medals: m.medals } : {}), ...(m.outfit ? { outfit: m.outfit } : {}), ...(m.programs ? { programs: m.programs } : {}),
+    ...(m.medals?.length ? { medals: m.medals } : {}), ...(m.foot ? { foot: m.foot } : {}), ...(m.outfit ? { outfit: m.outfit } : {}), ...(m.programs ? { programs: m.programs } : {}),
     ...(m.charGen ? { charGen: m.charGen } : {}),
     benefits: m.benefits, lookKey: m.lookKey ?? `${m.name}|${m.upp}|${m.age}`,
     ...(m.post ? {} : { level: m.level, salary: m.salary }),

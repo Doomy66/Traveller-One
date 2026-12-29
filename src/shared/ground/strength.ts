@@ -26,9 +26,10 @@ export const strengthOf = (each: readonly number[]): number => { const top = [..
 /** The strength from which each grade of job is a fair match (tuned on hundreds of fights: docs/ground-combat.md). */
 const FROM: readonly number[] = [0, 12, 40, 85];
 export const levelFor = (strength: number): Grade => FROM.reduce<Grade>((a, x, i) => (strength >= x ? (i as Grade) : a), 0);
-/** The grade of job our people are a match for now. Somebody has to stay with the ship. */
-export function jobLevel(g: GameState, crew: readonly CrewMember[]): Grade {
+/** Those we would send, the strongest first, no more than a party; somebody has to stay with the ship. */
+export function wouldSend(g: GameState, crew: readonly CrewMember[]): { m: CrewMember; worth: number }[] {
   const able = canGo(crew).filter(trained), had = issue(g.ship.locker, crew, SHIP.tl, armouryTons(), able).of, aboard = crew.filter((m) => !m.dead && !m.away).length;
-  const each = able.map((m) => worthOf(m, had.get(m)!.kit)).sort((a, b) => b - a);
-  return levelFor(strengthOf(each.slice(0, Math.max(1, aboard - 1))));
+  return able.map((m) => ({ m, worth: worthOf(m, had.get(m)!.kit) })).sort((a, b) => b.worth - a.worth).slice(0, Math.min(PARTY, Math.max(1, aboard - 1)));
 }
+/** The grade of job our people are a match for now. */
+export const jobLevel = (g: GameState, crew: readonly CrewMember[]): Grade => levelFor(strengthOf(wouldSend(g, crew).map((x) => x.worth)));

@@ -17,7 +17,7 @@ import { V } from "./view";
 import { workHand, workTries, workDM, WORK_TARGET, serviceStanding, patronsNow, cannotTake, CONTACT_DAYS, takeJob, declineJob, navalPatronAt, servicePatronAt, corsairPatronAt, patronAt, rumourAt } from "../shared/patrons";
 import { berthsOf } from "../shared/trade/passengers";
 import { askRound, nobodyToAsk } from "../shared/askround";
-import { jobLevel } from "../shared/ground/strength";
+import { companyText, jobMatch } from "../shared/ground/company";
 import { chance as chance2D } from "../shared/skills";
 import { moraleDM } from "../shared/payroll";
 import { workHer } from "./contacts";
@@ -85,6 +85,7 @@ function askHtml(d: Dealings): string {
     ${station === "naval" ? standingText("naval", "Naval Intelligence gives bigger jobs to ships it trusts", "an officer") + (scoutsAtNaval(u, here) ? standingText("scout", "The scouts here work out of the naval base, and a contact may be one of theirs instead", "a surveyor") : "") : station === "scout" ? standingText("scout", "The news comes in through a scout base, and the Scout Service gives bigger jobs to ships it trusts", "a surveyor") : ""}
     <p><button type="button" class="act" id="ask-round" ${nobodyToAsk(g, here) ? `disabled title="Nobody lives on ${esc(here.name)}: there is nobody to ask"` : asking ? `disabled title="Already asking round"` : ""}>Ask round for work and rumours · 1D hours</button>
       <span class="m">${esc(hand.name)}, ${esc(hand.skill)} ${signed(hand.dm)}${tries ? `, −${tries} for the tries here this month` : ""}${bdm.dm ? `, +${bdm.dm} ${esc(bdm.why)}` : ""}${unpaid ? `, −${-unpaid} for the crew unpaid` : ""}: ${Math.round(chanceNow * 100)}% to hear something worth knowing; ${atBase && corsairsShun(g) ? "rumours only, no work: the corsairs dislike us" : "a good result (Effect 2+) turns up a patron with a job too"}.</span></p>
+    <p class="m">${esc(companyText(g, S.crew))}</p>
     ${regsHtml}`;
 }
 
@@ -172,7 +173,7 @@ Report it anyway?`)) return;
       const reg = (g0.ship.regulars ?? []).find((x) => x.id === set.callon);
       if (!reg) return;
       const route = routeStopsOf(u, g0, astroTarget);
-      const level = jobLevel(g0, S.crew);
+      const level = jobMatch(g0, S.crew);
       redo(callOn(g0, reg, (seed) => servesIn(reg) === "naval" ? navalPatronAt(u, g0, here, seed, S.crew, route, { who: reg.who, done: reg.done }, undefined, level)
         : servesIn(reg) === "scout" ? servicePatronAt("scout", u, g0, here, seed, S.crew, route, { who: reg.who, done: reg.done }, undefined, level)
         : reg.station === "corsair" ? corsairPatronAt(u, g0, here, seed, route, { who: reg.who, title: reg.title }) : patronAt(u, g0, here, seed, reg.station === "scout", route, { roll: reg.roll, who: reg.who, title: reg.title }, level),

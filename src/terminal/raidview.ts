@@ -186,7 +186,7 @@ const basePlan = (p: Prospect): Going => ({ ...p, band: "Adjacent", outdoors: tr
 /** What is known of whoever is in ruins of our own finding, from outside. Robots and nobody look the same from there. */
 function ruinsThem(q: SiteProspect): string {
   const s = q.q.site, who = isAnimal(s) ? "animals" : isRobot(s) ? "robots" : s.n ? "looters" : "nobody", some = q.n === 1 ? "one" : howMany(q.n);
-  return who === "animals" ? `Animals have their lair in it: ${s.them}, by the tracks, ${some} of them. Hurt one badly enough and it runs.`
+  return who === "animals" ? `Animals have their lair in it: ${s.them}, by the tracks, ${some} of them. Hurt one badly enough and it runs. ${q.n === 1 ? "It stays" : "Some of them stay"} by whatever is in there, and won't come out for a noise.`
     : who === "looters" ? `Somebody is there before us: ${s.them}, ${some} of them.` : s.roused && who === "robots" ? `Old robots are still on guard in there: ${s.them}, ${some} of them. They don't lose their nerve, and a stunner does nothing to them.`
     : "No tracks, no lights, and nothing moving that we can see from here. That doesn't mean there is nothing in there.";
 }
@@ -219,10 +219,10 @@ function choose(p: Going): void {
       <p>${esc(p.lead)}</p>
       <p>${esc(p.aim)}</p>
       <fieldset><legend>Them</legend><p>${esc(p.them)}</p></fieldset>
-      <fieldset><legend>Out there</legend><p>${p.airless || p.air ? esc(p.air) : ""} ${p.gravity ? `Gravity ${p.gravity < 0.1 ? "next to nothing" : `${p.gravity} G`}.` : "No gravity to speak of: a blow, a throw, or a gun without the Zero-G trait takes an Athletics (dexterity) check, or it misses and sets them spinning."}</p></fieldset>
+      <fieldset><legend>Out there</legend><p>${p.airless || p.air ? esc(p.air) : ""} ${p.gravity ? `Gravity ${p.gravity < 0.1 ? `next to nothing, ${p.gravity.toFixed(2)} G` : `${p.gravity.toFixed(2)} G`}.` : "No gravity to speak of: a blow, a throw, or a gun without the Zero-G trait takes an Athletics (dexterity) check, or it misses and sets them spinning."}</p></fieldset>
       <fieldset><legend>Us</legend>${goersHtml(people, going, carrying)}
       <p class="m">${esc(scanOffer(g, S.crew, going, p.band, p.outdoors, p.deep))}</p>
-      <p class="m">${p.ready ? "" : "Once there, tick which of them sneak ahead: the rest hold where they are, and join in if the alarm goes. "}Whoever isn't ticked here stays aboard. Kit as they are fitted out (Admin, Kit). ${esc(p.loss)}</p></fieldset>
+      <p class="m">${p.ready ? "" : "Once there, tick which of them sneak ahead: the rest wait out of sight by the way in, and join in if the alarm goes. "}Whoever isn't ticked here stays aboard. Kit as they are fitted out (Admin, Kit). ${esc(p.loss)}</p></fieldset>
       ${choosing!.note ? `<p class="note">${esc(choosing!.note)}</p>` : ""}
       ${p.ready || p.waits ? "" : `<p class="m"><b>Sneak in:</b> they don't know we are there, and there are no turns until they do. Send some ahead to take guards down quietly. <b>Go in fighting:</b> everybody takes turns from the first step.</p>`}
       <p>${actButton({ label: `${p.ready ? "Go in" : p.waits ? "Take post" : "Sneak in"} with ${going.length}`, data: "data-raid-go", why })} ${p.ready || p.waits ? "" : `${actButton({ label: `Go in fighting with ${going.length}`, data: `data-raid-go="loud"`, why })} `}${actButton({ label: "Not now", data: "data-raid-no" }, true)}</p>`;

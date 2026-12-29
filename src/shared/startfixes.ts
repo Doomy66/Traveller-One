@@ -17,6 +17,7 @@ import { repairCashOut } from "./oldsaves";
 import { withLaw, authorityOf, stored, powerName } from "./law";
 import { namedPolities } from "./oldpolities";
 import { STOCKED, stocked as stockedLocker } from "./ground/locker";
+import { CREDITED, creditedCrew } from "./ground/company";
 import { tasksLeft } from "./tasks";
 import { cancelTasks } from "./fastforward";
 import type { MarqueAsk } from "./marque";
@@ -97,6 +98,12 @@ export function crewFixes(P: Play, stored: boolean): void {
     const crew = r.crew !== P.crew ? (P.crew = r.crew) : undefined;
     P.game = r.g;
     writeGame(P.game, crew);
+  }
+  // The jobs on foot done before each of the crew had a record of them (ground/company.ts), once.
+  if (P.crew.length && !P.game!.ship.repaired?.includes(CREDITED)) {
+    P.crew = creditedCrew(P.game!, P.crew);
+    P.game = { ...P.game!, ship: { ...P.game!.ship, repaired: [...(P.game!.ship.repaired ?? []), CREDITED] } };
+    writeGame(P.game, P.crew);
   }
   // What a ship's locker holds as she is delivered (ground/locker.ts, the user's, 25 December 2026): once, in a new game or an old one.
   if (P.crew.length && !P.game!.ship.repaired?.includes(STOCKED)) { P.game = stockedLocker(P.game!, P.crew, stored); writeGame(P.game); }

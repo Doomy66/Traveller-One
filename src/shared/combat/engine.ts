@@ -117,6 +117,8 @@ export interface Intent { move: "close" | "open" | "hold"; keep: number; aid: bo
  */
 export interface Boarding {
   rounds: number; dm: number; by?: Side; tube?: boolean;
+  /** We drew them aboard (lure): our people are where we want them before they come. */
+  ready?: true;
   /**
    * Ours who went across, by name (fights saved before it have none: the marines, or the fighters, as then). With
    * marines aboard, the marines, and the gunners who can fight if the captain sent them too; with none, everyone who
@@ -330,6 +332,11 @@ export interface CombatState {
   surrendered: boolean;
   /** The two ships docked (the pirates clamped on, or we did), and a boarding fight under way. */
   docked: boolean;
+  /**
+   * Our drive cut to draw those after our goods alongside, our people waiting for their boarders (the user's, 28 December 2026):
+   * "on" while they believe it, and no Thrust of ours; "off" once it is over or they never did. Once a fight.
+   */
+  lure?: "on" | "off";
   boarding: Boarding | null;
   /**
    * The boarding fight with her as it last stood (the user's, 13 December 2026: say who led it and how many fought on each side):
@@ -456,7 +463,7 @@ const WHOSE = {
   foe: "kind", temper: "kind", lawful: "kind",
   heldClock: "fight", training: "fight", nameDM: "fight", marque: "fight", orderedBy: "fight", surprise: "fight", illegal: "fight", by: "fight", contact: "fight", law: "fight",
   cause: "fight", seed: "fight", rolls: "fight", round: "fight", step: "fight", order: "fight", wing: "fight", target: "fight", fallen: "fight",
-  hijack: "fight", call: "fight", ourCall: "fight", calls: "fight", warned: "fight", knewUs: "fight", fired: "fight", first: "fight", acting: "fight", salvos: "fight", struck: "fight", pending: "fight", log: "fight", surrendered: "fight",
+  hijack: "fight", call: "fight", ourCall: "fight", calls: "fight", warned: "fight", knewUs: "fight", fired: "fight", first: "fight", acting: "fight", salvos: "fight", struck: "fight", pending: "fight", log: "fight", surrendered: "fight", lure: "fight",
   jumpFuel: "fight", canJump: "fight", minutes: "fight", roundTimed: "fight", jumpbreaker: "fight",
   scuttled: "fight", reviewDue: "fight", outcome: "fight", ward: "fight", forWard: "fight", plan: "fight", orders: "fight",
 } as const satisfies { [K in keyof CombatState]-?: "fight" | "key" | "kind" | "repairs" | "hers" | "between" | { hers: string } };
@@ -850,6 +857,7 @@ export function thrustNow(s: CombatState, side: Side, ion = true): number {
   if (powerDead(sh) || (sh.crits.mdrive ?? 0) >= 5) return 0;
   // Held in a tractor beam: no Thrust of its own to spend (High Guard p34).
   if (s.tractor && s.tractor.by !== side) return 0;
+  if (side === "player" && s.lure === "on") return 0;
   // A black globe flickering costs Thrust; full on, the ship can't manoeuvre at all (High Guard p43).
   const globe = sh.globe?.flicker ?? 0;
   if (globe >= 6) return 0;
@@ -1066,6 +1074,7 @@ export function actions(s: CombatState): Action[] {
     out.push({ id: "hail:comply", label: "Give in: heave to", detail: complyText(s) + herToo(s), group: "step", ...noSurrender(s) });
     out.push({ id: "hail:run", label: "Run", detail: "Open the range and try to lose them", group: "step" });
     out.push({ id: "hail:fight", label: "Fight", detail: "Stand and fight", group: "step" });
+    if (canLure(s)) out.push({ id: "hail:lure", ...lureText(s), group: "step" });
     return out;
   }
   if (s.order[s.acting] !== "player") return [];
@@ -1073,7 +1082,9 @@ export function actions(s: CombatState): Action[] {
   if ((s.step === "manoeuvre" || s.step === "dogfight") && s.tractor?.by === "pirate") {
     out.push({ id: "breakfree", label: "Break free of the tractor beam", detail: `${me.crew.pilot.name}: Pilot, opposed by their beam's operator`, group: "step", ...(turn.pulled ? { disabled: "Tried this round" } : {}) });
   }
-  if (s.step === "manoeuvre") {
+  if (s.step === "manoeuvre" && s.lure === "on") out.push({ id: "lure:off", label: "Start the drive again", detail: "They'll see we were never giving in, and the fight goes on", group: "step" });
+  else if (s.step === "manoeuvre") {
+    if (canLure(s) && !anyFleeing(s)) out.push({ id: "lure:on", ...lureText(s), group: "step" });
     const t = turn.intent, moving = Math.max(0, thrust - t.keep - (t.aid ? 1 : 0));
     const mv = (m: Intent["move"], label: string, detail: string) => out.push({ id: `move:${m}`, label: `${t.move === m ? "● " : ""}${label}`, detail, group: "step" });
     mv("close", "Close in", `${moving} Thrust towards them`);
@@ -1242,8 +1253,9 @@ export function act(s0: CombatState, id: string, pirates: PirateMind): CombatSta
   switch (kind) {
     case "hail":
       if (a === "comply") { say(s, "player", "We heave to.", undefined, "end"); s.outcome = "complied"; return s; }
-      say(s, "player", a === "run" ? "We run for it." : "We stand and fight.");
-      s.turns.player.intent.move = a === "run" ? "open" : "close";
+      if (a !== "lure") say(s, "player", a === "run" ? "We run for it." : "We stand and fight.");
+      s.turns.player.intent.move = a === "run" ? "open" : a === "lure" ? "hold" : "close";
+      if (a === "lure") playDead(s);
       beginRound(s);
       return run(s, pirates);
     case "surrender":
@@ -1266,6 +1278,7 @@ export function act(s0: CombatState, id: string, pirates: PirateMind): CombatSta
       say(s, "player", "We break off the attack.", undefined, "end");
       s.outcome = "called off";
       return s;
+    case "lure": if (a === "off") endLure(s, "We start the drive again."); else playDead(s); return s;
     case "move": turn.intent.move = a as Intent["move"]; return s;
     case "keep": turn.intent.keep = Math.max(0, turn.intent.keep + (a === "more" ? 1 : -1)); return s;
     case "aid": turn.intent.aid = !turn.intent.aid; return s;
@@ -1747,7 +1760,7 @@ export interface Reaction { how: "none" | "evade" | "sand" | "pd" | "repulse" | 
 /** Declare an attack by a mount: the target reacts (the player is asked; the pirates decide), then it is rolled. */
 function attack(s: CombatState, side: Side, m: Mount, group: number, called: Location | null, pirates: PirateMind): void {
   s.turns[side].used.push(m.id);
-  if (side === "player" && !s.forWard) s.fired = true;
+  if (side === "player" && !s.forWard) { s.fired = true; endLure(s, "Our guns give us away."); }
   s.first ??= side;
   if (m.shots !== undefined) m.shots = Math.max(0, m.shots - 1);
   const p: Pending = { from: side, mount: m.id, group, called };
@@ -1914,7 +1927,7 @@ export const warheadIn = (m: Mount): Warhead => warheadOf(m.warhead ?? (m.groups
 function launch(s: CombatState, side: Side, m: Mount, pirates: PirateMind, at?: string): void {
   s.turns[side].used.push(m.id);
   // Not at a salvo of theirs, any more than a laser on point defence: that is no attack on them.
-  if (side === "player" && !s.forWard && !at) s.fired = true;
+  if (side === "player" && !s.forWard && !at) { s.fired = true; endLure(s, "Our launch gives us away."); }
   s.first ??= side;
   const sh = s.ships[side], n = Math.min(m.missiles, m.groups.filter((g) => g.missile).reduce((t, g) => t + g.count, 0));
   const w = warheadIn(m), what = w.torpedo ? "torpedo" : "missile", launched = (k: number) => `${k} ${w.key === "standard" || w.key === "t:standard" ? "" : `${w.label.replace(/ (Missile|Torpedo)$/, "").toLowerCase()} `}${what}${k === 1 ? "" : w.torpedo ? "es" : "s"}`;
@@ -2523,7 +2536,8 @@ function jump(s: CombatState): void {
 /**
  * The pirates dock (combat/pirates.ts decides when). A willing or helpless ship: a Routine (6+) Pilot check
  * (Core p152). One still under power: they need more Thrust than it has (High Guard p125), then opposed Pilot
- * checks, theirs at DM-2 (Core p166). Docking is a manoeuvre and costs them a point of Thrust. The boarders go
+ * checks, theirs at DM-2 (Core p166); or, with grapples (High Guard p57) and at least half its size, at the DM of their make
+ * and +1 for each point of Thrust kept back, and then a gunner's shot with them, 8+. Docking is a manoeuvre and costs them a point of Thrust. The boarders go
  * across in the Actions step (Core p175: board()).
  */
 export function dock(s: CombatState): void {
@@ -2541,12 +2555,41 @@ export function dock(s: CombatState): void {
     say(s, "pirate", "They come alongside and clamp on.", r, "dock");
   } else {
     if (theirs <= ours) { say(s, "pirate", "They try to close and clamp on, but can't match our manoeuvres.", undefined, "dock"); return; }
-    const a = check(s, them.name, "Pilot: dock with an unwilling ship", [{ label: "Pilot + DEX", dm: them.dm }, { label: "unwilling target", dm: -2 }, ...mdriveDM(s.ships.pirate)], 8);
+    const her = s.ships.pirate, grapple = her.grapple !== undefined && her.tons * 2 >= s.ships.player.tons ? her.grapple : null;
+    const a = check(s, them.name, "Pilot: dock with an unwilling ship", [{ label: "Pilot + DEX", dm: them.dm }, ...(grapple === null ? [{ label: "unwilling target", dm: -2 }] : [{ label: "grapples", dm: grapple }, { label: "Thrust kept back", dm: s.turns.pirate.evade }]), ...mdriveDM(her)], 8);
     const b = check(s, me.name, "Pilot: keep them off", [{ label: "Pilot + DEX", dm: me.dm }, ...mdriveDM(s.ships.player)], 8);
     if (a.total <= b.total) { say(s, "pirate", `They try to dock; ${me.name} keeps them off (${b.total} against ${a.total}).`, vs(a, b), "dock"); return; }
-    say(s, "pirate", `They match our course and clamp on (${a.total} against ${b.total}).`, vs(a, b), "dock");
+    if (grapple === null) say(s, "pirate", `They match our course and clamp on (${a.total} against ${b.total}).`, vs(a, b), "dock");
+    else {
+      const g = her.crew.gunners.find((x) => !!x) ?? them;
+      const shot = check(s, g.name, "Gunner (turret): the grapples", [{ label: "Gunner + DEX", dm: g.dm }, { label: "the pilot's lead (task chain)", dm: chainDM(a.total - b.total) }], 8);
+      if (shot.effect! < 0) { say(s, "pirate", `They match our course and fire grapples, which find no hold (${a.total} against ${b.total}).`, shot, "dock"); return; }
+      say(s, "pirate", `They match our course, and their grapples bite: they haul themselves in and clamp on (${a.total} against ${b.total}).`, shot, "dock");
+    }
   }
   s.docked = true;
+}
+
+/** Whether we could draw them alongside: all of them after our goods, somebody of theirs to send across and of ours to meet them, and the drive still ours to cut. */
+function canLure(s: CombatState): boolean {
+  return !s.lure && s.by !== "player" && !s.ward && !s.docked && !s.boarding && !(s.wing ?? []).some((p) => p.docked || p.boarding) && thrustNow(s, "player") > 0 && fightersAtHome(s) > 0
+    && theirShips(s).every((x) => !!foeOf(x.kind.foe).take.cargo) && !(s.temper ?? foeOf(s.foe).temper).kill && theirShips(s).some((x) => !x.outcome && x.ship.crew.fighters > 0);
+}
+const liarOf = (s: CombatState): Hand => s.ships.player.crew.liar ?? s.ships.player.crew.leadership;
+const lureText = (s: CombatState) => ({ label: "Cut the drive and wait for them",
+  detail: `${liarOf(s).name}: Deception, 8+${s.fired ? ", DM−2 as we have fired on them" : ""}. If they believe we are giving in, they hold their fire and come alongside to board, and ${fightersAtHome(s)} of ours will be waiting. If not, the fight goes on` });
+/** The drive cut, and the word sent that we give in (Core's Deception, Average (8+), INT or SOC; house rule): whether they believe it. */
+function playDead(s: CombatState): void {
+  const h = liarOf(s), r = check(s, h.name, "Deception: play at giving in", [{ label: "Deception", dm: h.dm }, { label: "we have fired on them", dm: s.fired ? -2 : 0 }], 8);
+  s.lure = r.effect! >= 0 ? "on" : "off";
+  if (s.lure === "on") s.turns.player.intent = { move: "hold", keep: 0, aid: false };
+  say(s, "player", s.lure === "on" ? "We cut the drive and signal that we give in. They hold their fire and come on to board us." : "We cut the drive and signal that we give in. They don't believe a word of it.", r, "move");
+}
+/** They know better now. */
+function endLure(s: CombatState, why: string): void {
+  if (s.lure !== "on") return;
+  s.lure = "off";
+  say(s, "player", why, undefined, "move");
 }
 
 /** Boarders go across, in the Actions step (Core p175): the fight aboard is settled 2D rounds later. */
@@ -2554,7 +2597,8 @@ export function board(s: CombatState): void {
   if (!s.docked || s.boarding) return;
   // A breaching tube can only be fixed to a ship that can't manoeuvre (High Guard): one that gave in, or is dead in space.
   const tube = !!s.ships.pirate.breachingTube && (s.surrendered || thrustNow(s, "player") === 0);
-  s.boarding = { since: s.round, rounds: sum(roll(s, 2)), dm: 0, ...(tube ? { tube: true } : {}) };
+  s.boarding = { since: s.round, rounds: sum(roll(s, 2)), dm: 0, ...(tube ? { tube: true } : {}), ...(s.lure === "on" ? { ready: true as const } : {}) };
+  if (s.lure === "on") s.lure = "off";
   lockBoarding(s);
   const f = noteBoardFight(s);
   say(s, "pirate", `Boarders cutting in${tube ? " through a breaching tube" : ""}, ${f.theirs} of them against our ${f.ours} (${ALL_HANDS}), ${f.lead} leading our defence: the fight aboard is settled in ${plural(s.boarding.rounds, "round")}.`);
@@ -3094,12 +3138,12 @@ function fightInTheDark(s: CombatState): void {
 }
 
 /** The fight aboard, whichever of theirs it is with, if it has only just begun and so can be fought out on foot instead (the user's, 25 December 2026). */
-export function boardingBegun(s: CombatState): { key: string; ours: boolean; ship: CombatShip; kind: ShipKind; party: string[]; tube: boolean; foot?: Foot } | null {
+export function boardingBegun(s: CombatState): { key: string; ours: boolean; ship: CombatShip; kind: ShipKind; party: string[]; tube: boolean; ready: boolean; foot?: Foot } | null {
   if (s.outcome || s.pending) return null;
   const p = enemiesOf(s).find((x) => x.boarding), b = p?.boarding;
   if (!p || !b || (!b.foot && (b.said !== undefined || b.dm !== 0))) return null;
   const ours = b.by === "player";
-  return { key: p.key, ours, ship: p.ship, kind: p.kind ?? kindNow(s), party: ours ? acrossNow(s) : ourPeople(s.ships.player, false), tube: !!b.tube, ...(b.foot ? { foot: b.foot } : {}) };
+  return { key: p.key, ours, ship: p.ship, kind: p.kind ?? kindNow(s), party: ours ? acrossNow(s) : ourPeople(s.ships.player, false), tube: !!b.tube, ready: !!b.ready, ...(b.foot ? { foot: b.foot } : {}) };
 }
 
 /** What a fight aboard fought out on foot came to (ground/boarding.ts). */

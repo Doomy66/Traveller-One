@@ -74,7 +74,7 @@ export function showFight(fight: CombatState): void {
     () => bystanders(S.game!, S.crew, S.universe!),
     () => S.game!.ship.credits,
     () => ({ pay: hushHand(S.crew, "pay")?.text ?? "nobody aboard (−3)", threat: hushHand(S.crew, "threat")?.text ?? "nobody aboard (−3)" }),
-    () => scuttleWanted(S.game!)?.who ?? null,
+    () => { const p = scuttleWanted(S.game!); return p ? { by: p.who, prize: p.mission.target?.goal === "pirate" } : null; },
     // Fought before this was stopped: a mission's lost ship with nobody aboard, who can't report anything.
     () => { const c = S.game!.ship.combat; return c?.contact ? nobodyAboard(S.game!, c.contact) : null; },
   );

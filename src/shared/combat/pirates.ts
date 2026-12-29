@@ -9,7 +9,9 @@
  *   shot) until it is out, then at the weapons; further off, plain shots. They
  *   never fire missiles at Short or closer, where a stray hit could wreck what
  *   they came for. They stop firing the moment the ship surrenders or they dock.
- * - They dock once alongside (Adjacent) with a ship that has surrendered, can't
+ * - After goods (pirates, Vargr corsairs, raiders), they would sooner be aboard than shoot (the user's, 28 December 2026): with more
+ *   Thrust than ours they clamp on whatever state our hull is in, firing one shot a round on the way in unless we outgun them.
+ * - Else they dock once alongside (Adjacent) with a ship that has surrendered, can't
  *   manoeuvre or is down to 60% of its hull (forcing the dock); one still under
  *   power and in fair shape they stay on, shooting at its drive.
  *   The boarding is settled by the Core Rulebook's quick rule.
@@ -77,6 +79,18 @@ const hasBoarders = (s: CombatState): boolean => {
 
 /** Whether she can clamp on to us as we are: boarders aboard, and more Thrust than ours (High Guard p125). */
 const canClamp = (s: CombatState): boolean => hasBoarders(s) && thrustNow(s, "pirate") > thrustNow(s, "player");
+
+/** After what we carry, not us (foes.ts take.cargo): they would sooner be aboard than shoot, and fire only to slow us or to quiet our guns. */
+const afterGoods = (s: CombatState): boolean => !toKill(s) && !!foeOf(s.foe).take.cargo;
+
+/**
+ * Whether she means to board us as we are: given in, dead in space or hurt badly enough that more shooting would only wreck
+ * the prize; or, after our goods, whenever she has the Thrust to clamp on (High Guard p125 asks no more; the user's, 28 December 2026).
+ */
+const meansToBoard = (s: CombatState): boolean => {
+  const them = s.ships.player;
+  return !toKill(s) && (!!s.surrendered || thrustNow(s, "player") === 0 || them.hull <= them.hullMax * Math.max(0.4, (s.temper ?? foeOf(s.foe).temper).holdAt) || (afterGoods(s) && canClamp(s)));
+};
 
 /** Whether she or another of the law's ships with her, not running, can clamp on to us as we are. */
 const lawCanClamp = (s: CombatState): boolean =>
@@ -221,8 +235,7 @@ export const PIRATES: PirateMind = {
     if (s.dogfight?.on) {
       // A dogfight: everything into it (a point kept to dodge if there's plenty). They press in to clamp on a ship
       // they mean to board and can outfly; otherwise they hold the range and shoot at its drive.
-      const them = s.ships.player;
-      const board = !toKill(s) && hasBoarders(s) && them.hull <= them.hullMax * Math.max(0.4, (s.temper ?? foeOf(s.foe).temper).holdAt) && thrust > thrustNow(s, "player");
+      const board = meansToBoard(s) && canClamp(s);
       s.turns.pirate.intent = { move: board ? "close" : "hold", keep: thrust >= 3 ? 1 : 0, aid: false, board };
       return;
     }
@@ -231,8 +244,7 @@ export const PIRATES: PirateMind = {
       // Alongside. They board a ship that has surrendered or can't manoeuvre (docs/design.md), and force a dock
       // (opposed Pilot checks) on one they've hurt badly enough: shooting more would only wreck the prize. A ship
       // still under power and in fair shape they stay on, matching its moves and shooting at its drive.
-      const them = s.ships.player;
-      const boardNow = !toKill(s) && (s.surrendered || thrustNow(s, "player") === 0 || them.hull <= them.hullMax * Math.max(0.4, (s.temper ?? foeOf(s.foe).temper).holdAt));
+      const boardNow = meansToBoard(s);
       // A fighter has nobody to send across: she holds alongside and shoots.
       const boarders = hasBoarders(s);
       s.turns.pirate.intent = { move: boardNow ? "hold" : "close", keep: Math.min(1, thrust), aid: false };
@@ -245,8 +257,13 @@ export const PIRATES: PirateMind = {
   },
 
   attack(s) {
+    // We have cut our drive and they think we have given in.
+    if (s.lure === "on") return null;
     const hold = holdFire(s);
     if (hold === "away") return null;
+    // An ion cannon stops us without a mark on the cargo: it goes on when the other guns hold their fire.
+    const dark = !s.fleeing && !toKill(s) && thrustNow(s, "player") > 0 ? readyToFire(s).find((m) => m.groups[0]!.ion && inRange(m.groups[0]!, s.range) && !cantFire(s, "pirate", m, m.groups[0]!)) : undefined;
+    if (dark) return { mount: dark.id, group: 0, called: canClamp(s) ? "weapon" : "mdrive" };
     // Running, they don't call on us to heave to: they just don't shoot.
     if (hold) {
       if (s.fleeing) return null;
@@ -260,6 +277,9 @@ export const PIRATES: PirateMind = {
     const tp = (s.temper ?? foeOf(s.foe).temper), them = s.ships.player;
     if (tp.holdAt > 0 && them.hull <= them.hullMax * tp.holdAt && used.length > 0) return null;
     if (tp.volley !== undefined && used.length >= tp.volley) return null;
+    // Able to board us as we are, and not outgunned: one shot a round, to keep our heads down on the way in.
+    const eager = afterGoods(s) && canClamp(s);
+    if (eager && used.length > 0 && firepower(sh) >= ourFire(s)) return null;
     for (const m of readyToFire(s)) {
       // A laser kept back for point defence if missiles are on their way in.
       if (s.salvos.some((v) => v.from === "player" && v.seen && (v.foe ?? s.focus) === s.focus) && m.groups.some((g) => g.laser) && sh.mounts.filter((x) => !used.includes(x.id) && x.groups.some((g) => g.laser)).length === 1) continue;
@@ -278,7 +298,7 @@ export const PIRATES: PirateMind = {
         // Ortillery weapons are no use against a ship under way; nor a weapon out of rounds, or a spinal mount on a small ship.
         if (!inRange(g, s.range) || cantFire(s, "pirate", m, g) || g.bombard) continue;
         // Up close, shots to disable: the drive until it's out, then the guns.
-        const called: Location | null = close && !toKill(s) ? (driveOut ? "weapon" : "mdrive") : null;
+        const called: Location | null = close && !toKill(s) ? (driveOut || eager ? "weapon" : "mdrive") : null;
         return { mount: m.id, group: k, called };
       }
     }

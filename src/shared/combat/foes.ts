@@ -102,6 +102,12 @@ const HEAVY_PIRATES = [{ name: "Gazelle Close Escort", weight: 3 }, { name: "Pat
 export const PACK_SHIPS = [{ name: "Corsair", weight: 1 }, { name: "Patrol Corvette", weight: 1 }];
 
 /**
+ * A ship of a pack built to catch one as quick as ours, full of boarders, while the rest keep our guns busy (the user's, 28 December
+ * 2026): one with more Thrust than we have, for a ship of Thrust `from` or better, as often as `chance` says. House rule.
+ */
+export const CATCHERS = { from: 3, chance: 1 / 3, ships: [{ name: "Patrol Corvette", weight: 1 }, { name: "Gazelle Close Escort", weight: 1 }] } as const;
+
+/**
  * The Gremlin Strike Boat (the user's own warship; the user's, 22 December 2026), who may come in place of the rest where the
  * worst is to be expected: after a ship in our charge, or out of a corsair base roused against us. She overpowers most
  * ships, so only when we (and any ship flying with us) are near her match: her strength (ships.ts strengthOf) at most
