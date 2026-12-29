@@ -14,7 +14,7 @@ import { gameNow } from "./clock";
 import { type GameState } from "./game";
 import type { Universe } from "./universe";
 import { BESIDE_KM, TOO_FAR, rivalOf, rescuePlea, rivalWords, nobodyAboard } from "./missionplay";
-import { type Contact, isGone, jumpedOut, contactAt, contactsIn } from "./traffic";
+import { type Contact, goneWith, isGone, jumpedOut, contactAt, contactsIn } from "./traffic";
 import type { PendingEvent, Derelict } from "./encounters";
 import { AU_KM } from "@planethex/gen/jump";
 import type { CrewMember } from "./crew";
@@ -210,7 +210,7 @@ export function chaseStep(g: GameState, crew: readonly CrewMember[], u: Universe
     const base = g.ship.trip?.escort ? stopHere(g, u) : g;
     const { target: _t, chase: _c, ...ship } = base.ship;
     // Jumped out, she is gone from the traffic too, though her stay there runs on (the second outlaw run: ships robbed after they had jumped).
-    const left = end.kind === "jump" && !isGone(g, tg.id) ? { gone: [jumpedOut(tg.id, dayOf(logDate(g))), ...(ship.gone ?? [])].slice(0, 40) } : {};
+    const left = end.kind === "jump" && !isGone(g, tg.id) ? { gone: goneWith(ship.gone, jumpedOut(tg.id, dayOf(logDate(g)))) } : {};
     return { ...base, ship: { ...ship, ...left, ...(text ? { log: logged(base, text) } : {}) } };
   }
   // Lying docked or in orbit: once she leaves, her new course is hers, and a chase follows her on it (pick 13c).
@@ -318,16 +318,17 @@ function chaseTarget(g: GameState, u: Universe): GameState | string {
 
 /**
  * Close in on her from keeping station: to a kilometre off, unless she hails us on the way (nervous, or a lost ship's
- * crew calling for help). `answered`: her hail has been answered, so straight in.
+ * crew calling for help). `answered`: her hail has been answered, so straight in; and so she goes if she has hailed us already,
+ * and we close in all the same (the play-tests, 29 December 2026: stopped at 2,000 km, a demand lost its DM for being close).
  */
 export function closeIn(g: GameState, u: Universe, answered = false): GameState {
-  const tg = g.ship.target!, { hail: _h, ...ch } = g.ship.chase!;
+  const tg = g.ship.target!, { hail: _h, ...ch } = g.ship.chase!, heard = answered || ch.stage === "hailed" || ch.stage === "close";
   // A lost ship's crew always call (missionplay.ts rescuePlea); nobody aboard her to get nervous if they're dead,
   // frozen or taken off (nobodyAboard).
   // Nor aboard a find, a derelict or a beaten ship.
   // A rival searcher always has her say (missionplay.ts rivalWords).
   const rival = rivalOf(g, tg.id);
-  const hail = answered ? null : rescuePlea(g, tg.id) ?? (rival ? rivalWords(rival.r, tg.name, tg.kind) : nobodyAboard(g, tg.id) || findOf(tg.id) !== null ? null : nervousHail(tg, !!g.ship.dark, Math.random));
+  const hail = heard ? null : rescuePlea(g, tg.id) ?? (rival ? rivalWords(rival.r, tg.name, tg.kind) : nobodyAboard(g, tg.id) || findOf(tg.id) !== null ? null : nervousHail(tg, !!g.ship.dark, Math.random));
   const d = Math.hypot(...ch.off), out: Vec = d > 0 ? [ch.off[0] / d, ch.off[1] / d] : [1, 0];
   // She hails before we're in close: at about two thousand km.
   const to: Vec = hail ? [out[0] * Math.min(d, 2_000), out[1] * Math.min(d, 2_000)] : [out[0] * CLOSE_KM, out[1] * CLOSE_KM];

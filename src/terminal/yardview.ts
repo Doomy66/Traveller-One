@@ -116,7 +116,8 @@ function shipDetail(d: Dealings, y: Yard, pick: string | null): string {
   const built = l.ship.military, mil = yardCrew ?? built;
   const s = mil === built ? l.ship : shipOf(designText(l), l.name, mil);
   const row = (label: string, it: string, now: string) => `<tr><td>${label}</td><td>${it}</td><td class="now">${now}</td></tr>`;
-  const pay = paymentFor(g, l.price);
+  // Kept, the old ship keeps her additional shares; traded in, they go on.
+  const pay = paymentFor(g, l.price, !yardKeep);
   const inFull = keep && !secondShipTerms(g, yard, l).mortgage;
   const yes = (b: boolean) => (b ? "yes" : "no");
   const crewText = (x: typeof s) => x.crew.map((c) => `${c.label}${c.count > 1 ? ` x${c.count}` : ""}`).join(", ") || "none";
@@ -124,7 +125,7 @@ function shipDetail(d: Dealings, y: Yard, pick: string | null): string {
   return `<h3>${esc(l.name)} <span class="m">${esc(s.type)}, ${l.isNew ? "built new" : `${l.age} years old, ${Math.round(l.discount * 100)}% off`}; the name comes with the ship (Settings can change it)</span></h3>
     <table class="trade shipdetail"><tr><th></th><th>This ship</th><th>The ${esc(SHIP.type)} now</th></tr>
       ${row("Price", cr(l.price), "")}
-      ${row("Mortgage payment", inFull ? "none: paid for in full (the mortgage stays where it is)" : `${cr(pay.payment)} every four weeks${pay.shares ? `<span class="sub">${plural(pay.shares, "pooled ship share")} carried over: ${cr(pay.sharesCr)} off what is lent</span>` : ""}`, `${cr(mortgageState(g).payment)}`)}
+      ${row("Mortgage payment", inFull ? "none: paid for in full (the mortgage stays where it is)" : `${cr(pay.payment)} every four weeks${pay.shares ? `<span class="sub">${plural(pay.shares, "ship share")} carried over: ${cr(pay.sharesCr)} off what is lent</span>` : ""}`, `${cr(mortgageState(g).payment)}`)}
       ${row("Maintenance", `${cr(s.maintenance)} every four weeks`, `${cr(SHIP.maintenance)}`)}
       ${row("Hull", `${s.tons.toLocaleString()} t, TL${s.tl}, ${s.hullPoints} hull points${l.isNew ? "" : `, ${Math.round(l.condition * 100)}% sound`}`, `${SHIP.tons.toLocaleString()} t, TL${SHIP.tl}, ${SHIP.hullPoints}`)}
       ${row("Drives", `Thrust ${s.thrust}, Jump-${s.jump}`, `Thrust ${SHIP.baseThrust}, Jump-${SHIP.jump}`)}
@@ -166,11 +167,11 @@ export function yardHtml(d: Dealings): string {
       <label><input type="radio" name="yardkeep" value="keep" ${keep ? "checked" : ""}> Keep her, laid up here</label>
       <span class="m">berthing for her first ${BERTH_DAYS} days, then stored free; taken back after ${LAY_UP_DAYS} days or more, she needs the annual overhaul first. Her fuel, hold and spares stay with her; the new ship's tanks and hold start empty.</span></p>` : ""}
     ${keep ? keepTerms(g) : `${blocked ? `<p class="loss">No trading the ${esc(SHIP.type)} in yet. ${esc(blocked)}</p>` : ""}
-    <p>The ${esc(SHIP.type)} would fetch ${cr(ti.value)}${ti.repairs ? ` (${cr(ti.repairs)} taken off for the repairs she needs)` : ""}${ti.owed ? `, less ${cr(ti.owed)} still owed on its mortgage${ti.shares ? ` (with the ${plural(ti.shares, "pooled ship share")}, ${cr(ti.sharesCr)}, taken out of it: they go to the new ship and come off its mortgage)` : ""}` : ""}: <b class="${ti.net >= 0 ? "gain" : "loss"}">${ti.net >= 0 ? "" : "−"}${cr(Math.abs(ti.net))}</b> to the account. The new ship comes with a mortgage of its own.</p>`}
+    <p>The ${esc(SHIP.type)} would fetch ${cr(ti.value)}${ti.repairs ? ` (${cr(ti.repairs)} taken off for the repairs she needs)` : ""}${ti.owed ? `, less ${cr(ti.owed)} still owed on its mortgage` : ""}${ti.sharesCr ? `, less ${cr(ti.sharesCr)} that ship shares paid of it (the ${plural(ti.shares, "share")} go to the new ship and come off its mortgage)` : ""}: <b class="${ti.net >= 0 ? "gain" : "loss"}">${ti.net >= 0 ? "" : "−"}${cr(Math.abs(ti.net))}</b> to the account. The new ship comes with a mortgage of its own.</p>`}
     ${yard.used.length ? `<table class="trade"><tr><th>Used</th><th class="num">Age</th><th class="num">Hull</th><th>Faults</th><th>Quirks</th><th class="num">Price</th><th></th></tr>
       ${yard.used.map((l, k) => `<tr class="pickable${yardPick === `used:${k}` ? " on" : ""}" data-shippick="used:${k}"><td>${shipText(l)}</td><td class="num">${l.age} yr</td><td class="num">${Math.round(l.condition * 100)}%</td>
         <td>${l.faults.length ? l.faults.map((f) => esc(FAULT_LABEL[f])).join(", ") : "none"}</td><td>${quirkText(l)}</td>
-        <td class="num">${cr(l.price)}<span class="m">${Math.round(l.discount * 100)}% off · ${cr(paymentFor(g, l.price).payment)} a payment</span></td>
+        <td class="num">${cr(l.price)}<span class="m">${Math.round(l.discount * 100)}% off · ${cr(paymentFor(g, l.price, !keep).payment)} a payment</span></td>
         <td class="num"><button type="button" class="small" data-buyship="${k}" ${noBuyOf(l)}>Buy</button></td></tr>`).join("")}</table>`
       : `<p class="note">No used ships for sale this period.</p>`}
     ${yard.builds.length ? `<p><label>Built new <select id="newship"><option value=""></option>${yard.builds.map((i) => { const l = newListing(i, yardSeed); return `<option value="${i}" ${yardPick === `new:${i}` ? "selected" : ""}>${esc(l.ship.type)} · ${l.ship.tons} t · J-${l.ship.jump} · ${cr(l.price)}</option>`; }).join("")}</select></label>
@@ -262,7 +263,7 @@ She stays laid up as she is: her dates and berthing carry over.`)) return;
         location.reload();
       } else {
         const s = parkedSale(S.game!, id), left = leftAboard(S.game!, id);
-        if (!confirm(`Sell the ${p.name} to the yard for ${cr(s.value)}?${s.owed ? `\n\n${cr(s.owed)} of it goes to the bank to settle her mortgage.` : ""}${left ? `\n\nWhat is aboard her goes with her, and fetches nothing: ${left}. Take her back first to keep it.` : ""}`)) return;
+        if (!confirm(`Sell the ${p.name} to the yard for ${cr(s.value)}?${s.owed ? `\n\n${cr(s.owed)} of it goes to the bank to settle her mortgage.` : ""}${s.sharesCr ? `\n\nShip shares paid ${cr(s.sharesCr)} of her price. They go on to the next ship, and the account ${s.net < 0 ? `makes up the ${cr(-s.net)} she falls short` : `gets ${cr(s.net)}`}.` : ""}${left ? `\n\nWhat is aboard her goes with her, and fetches nothing: ${left}. Take her back first to keep it.` : ""}`)) return;
         written(sellParked(S.game!, id));
       }
     } else if (el.dataset.buyship !== undefined || el.id === "buynew" || el.id === "buyfile") {
@@ -281,7 +282,7 @@ She stays laid up as she is: her dates and berthing carry over.`)) return;
       }
       const ti = tradeIn(S.game!);
       const sure = confirm(`Buy the ${l.name}, ${ageText(l)} ${l.ship.type}, for ${cr(l.price)}?\n\n`
-        + `The ${SHIP.type} goes to the yard for ${cr(ti.value)}${ti.owed ? `, ${cr(ti.owed)} of it to the bank` : ""}. ${ti.shares ? `The ${plural(ti.shares, "pooled ship share")} (${cr(ti.sharesCr)}) move to the new ship and come off its mortgage. ` : ""}`
+        + `The ${SHIP.type} goes to the yard for ${cr(ti.value)}${ti.owed ? `, ${cr(ti.owed)} of it to the bank` : ""}. ${ti.shares ? `The ${plural(ti.shares, "ship share")} in her (${cr(ti.sharesCr)}) go to the new ship and come off its mortgage. ${ti.net < 0 ? `The account makes up the ${cr(-ti.net)} the old one falls short. ` : ""}` : ""}`
         + `The new ship's mortgage starts on its price, the first payment in four weeks.${bedsNote(l.ship)}${l.faults.length ? ` It needs repairs: ${l.faults.map((f) => FAULT_LABEL[f]).join(", ")}.` : ""}${lawNote()}`);
       if (!sure) return;
       if (written(buyShip(S.game!, here, l))) moveAboard(l);

@@ -23,6 +23,7 @@ import { payDay } from "./payroll";
 import { autoPayMortgage, repossessIfDue } from "./mortgage";
 import { hereOf, stopHere, systemNow } from "./whereabouts";
 import { springBase } from "./basedefence";
+import { tipStep } from "./tipoff";
 import { escortHeld, escortJob, springAmbush, navyEscortHome } from "./escort";
 import { parkedUpkeep } from "./fleet";
 import { marqueAnswer } from "./marque";
@@ -318,6 +319,14 @@ export function outThere(P: Play, on: Screens): void {
       keep(P, miningStopped(P.game, startFight(w.g, P.crew, P.universe!, w.seed, { cause: w.cause, atH: w.atH, wary: true, strike: true, ...(w.raiders ? { foe: "raiders" as const, orders: true } : {}) })));
       if (P.game.ship.combat) { on.fight(); return; }
     }
+  }
+  // Word of a rich cargo (tipoff.ts): the warning in port, the roll as she leaves, and those waiting for her.
+  for (let i = 0; i < 3 && !P.game.ship.combat; i++) {
+    const t = tipStep(P.game, P.crew, P.universe!);
+    if (!t) break;
+    if (!t.fight) { keep(P, t.g); continue; }
+    keep(P, miningStopped(P.game, startFight(t.g, P.crew, P.universe!, t.fight.seed, { cause: "Pirates, told what we carry", atH: t.fight.atH, want: t.fight.want })));
+    if (P.game.ship.combat) { on.fight(); return; }
   }
   // A Navy job let down is remembered on the day it falls due, handed in or not (missionplay.ts).
   const lb = overdueJobs(P.game);

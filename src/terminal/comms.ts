@@ -13,6 +13,7 @@ import { V, type CommsPanel } from "./view";
 import { portFeature, portEvent } from "../shared/ports";
 import { answerComplaint } from "../shared/trade/paxevents";
 import { complaintHolds } from "../shared/course";
+import { askedAbout } from "../shared/tipoff";
 import { show, content } from "./shell";
 import { atStation } from "./atstation";
 import { portLines } from "./fuelview";
@@ -50,8 +51,11 @@ export function comms(): () => void {
       <button type="button" class="small danger" data-complaint="refuse">Refuse</button>
       <span class="m">refusing costs the ship's name with passengers; refunding wins a little of it back</span></p>
     ${complaintHolds(g) ? `<p class="m">The ship can't leave port until it's answered.</p>` : ""}</div>` : "";
+  // Somebody in port has been asking about a rich cargo (tipoff.ts).
+  const asked = askedAbout(g, S.crew, here, u);
+  const askedHtml = asked ? `<div class="event"><p class="world"><b>We have been asked about</b></p><p>${esc(asked)}</p></div>` : "";
   const b = body(`<nav class="subtabs">${panels.map((x) => `<button type="button" data-panel="${x.id}" class="${x.id === shown.id ? "on" : ""}">${x.label}</button>`).join("")}</nav>
-    ${complaintHtml}${honourCardsHtml(g, S.crew)}${shown.html}`);
+    ${complaintHtml}${askedHtml}${honourCardsHtml(g, S.crew)}${shown.html}`);
   for (const wire of shown.wire) wire(b, d);
   for (const t of b.querySelectorAll<HTMLButtonElement>("button[data-mode-view]")) {
     t.addEventListener("click", () => { pickView(t.dataset.modeView as "local" | "route", routeKey); show("comms"); });

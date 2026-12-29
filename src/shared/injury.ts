@@ -39,8 +39,8 @@ export function currentPhys(m: CrewMember): Record<Phys, number> {
   return { STR: p.STR - (w?.STR ?? 0), DEX: p.DEX - (w?.DEX ?? 0), END: p.END - (w?.END ?? 0) };
 }
 
-/** Out of it: STR or DEX down to 0. */
-export const unconscious = (m: CrewMember) => { const c = currentPhys(m); return c.STR <= 0 || c.DEX <= 0; };
+/** Out of it: STR or DEX brought down to 0. Somebody rolled or aged to 0 with no wound to it is only that weak: they were out cold in every fight and at work the rest of the time (playtest, 29 December 2026). */
+export const unconscious = (m: CrewMember) => { const c = currentPhys(m); return (["STR", "DEX"] as const).some((k) => c[k] <= 0 && (m.wounds?.[k] ?? 0) > 0); };
 
 /** The member with their wounds and the DMs that follow from them. */
 export function withWounds(m: CrewMember, w: Record<Phys, number> | undefined, since: string): CrewMember {

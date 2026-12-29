@@ -30,9 +30,11 @@ import { bodyAt, type Location } from "./travel";
 export type SiteWork = "take" | "steal" | "recover" | "rescue" | "explore" | "kill" | "sabotage" | "defend";
 /** How hard a place is to get into (the user's picks 2a, 3a and 4a, 25 December 2026): how the offer puts it, and what it does to the pay. */
 export type Grade = 0 | 1 | 2 | 3;
+/** Work on foot pays three times what it first did (the user's, 29 December 2026: a year of it made mercenaries Cr0.6m an hour played, a miner Cr220m). */
+const FOOT_PAY = 3;
 export const GRADES: readonly { text: string; pay: number }[] = [{ text: "lightly guarded", pay: 1 / 3 }, { text: "guarded", pay: 1 }, { text: "strongly guarded", pay: 2 }, { text: "guarded like a fortress", pay: 4 }];
-/** The grade of job we are a match for, and the hardest our name brings us (ground/company.ts). */
-export interface Match { level: Grade; most: Grade }
+/** The grade of job we are a match for, and the hardest our name brings us (ground/company.ts); and how strong our ship is, for the Navy's targets (patrons.ts ESCORT_FIT). */
+export interface Match { level: Grade; most: Grade; guns?: number }
 export interface SiteJob {
   does: SiteWork;
   /** What the place is (ground/places.ts), and the seed of its plan: the same place on the same world is always the same. */
@@ -167,7 +169,7 @@ const BASE_RAID: Record<Installation["from"], Job> = {
 /** On a reserve (installations.ts isReserve): something living brought out from under its wardens, a crime; or the wardens' stock kept from poachers. */
 const WARDENS = "compound", POACH = ["a live cub", "a clutch of eggs", "a case of rare seedlings", "a breeding pair"], POACHERS: Job = { foe: "pirates", called: "Poacher", them: "poachers", place: WARDENS, room: 0, from: "wild", name: "the wardens' post", what: ["the breeding stock", "the wardens' young animals"] };
 /** Against whoever rules a world for another that owns it (universe.ts World.owner): a crime there. */
-const GOVERNORS: Holders = { ...GUARDS, them: "the governor's guards" }, AGAINST: Readonly<Partial<Record<SiteWork, Job>>> = {
+const GOVERNORS: Holders = { ...GUARDS, them: "governor's guards" }, AGAINST: Readonly<Partial<Record<SiteWork, Job>>> = {
   steal: { ...GOVERNORS, place: "offices", room: 0, from: "port", name: "the governor's offices", what: ["the governor's papers", "the governor's accounts"] },
   kill: { ...GOVERNORS, place: "estate", room: 0, from: "port", name: "the governor's house" }, sabotage: { ...GOVERNORS, place: "offices", room: 1, from: "port", name: "the governor's offices", what: ["the computer room"] },
 };
@@ -273,7 +275,7 @@ export function siteMission(u: Universe, g: GameState, here: World, d: Dice, doe
     : does === "sabotage" ? [{ id: "site", text: `${s.what} blown up, at ${s.name} ${where}`, pay: round100(d.roll(4) * 15_000) }]
     : does === "defend" ? [{ id: "site", text: `${s.what} kept safe, at ${s.name} ${where}`, pay: round100(d.roll(4) * 15_000) }]
     : [{ id: "site", text: `${s.what} got out of ${s.name} ${where}, and ${to}`, pay: round100(d.roll(3) * 15_000) }];
-  for (const x of goals) x.pay = round100(x.pay * GRADES[grade]!.pay);
+  for (const x of goals) x.pay = round100(x.pay * GRADES[grade]!.pay * FOOT_PAY);
   const many = isMany(s.what ?? ""), What = cap(s.what ?? ""), are = many ? "are" : "is", them = many ? "them" : "it";
   const go = s.from === "port" ? `Go in from ${possessive(s.bodyName)} starport` : s.from === "orbit" ? `Board it ${s.belt ? "there" : "from orbit there"}` : "Land out near it, go in on foot";
   const brief = does === "take" ? `${cap(s.name)} ${where} ${s.enemy ? "is to be put out of use" : "is to be cleaned out"}: ${s.them} hold it, ${howMany(s.n)} of them. ${go}, take its ${s.place === "labs" || s.place === "outpost" ? "main laboratory" : s.place === "compound" ? "command post" : "control room"}, and the rest give up.${s.enemy ? ` ${cap(powerName(s.enemy))} will call it a crime.` : ""}`

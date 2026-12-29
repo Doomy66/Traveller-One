@@ -48,6 +48,8 @@ export interface Goal {
   tons?: number;
   got?: number;
   done?: string;
+  /** Counted towards a number, but its pay is for them all (a system surveyed). */
+  all?: true;
   /** Screens only (missionplay.ts goalsNow): met by what is aboard, not yet handed over or reported. */
   aboard?: boolean;
 }
@@ -272,6 +274,8 @@ export interface Offerer {
   berth?: "naval";
   /** The grade of job on foot we are a match for, and our name brings (ground/company.ts); not said where there are none to be had. */
   level?: Match;
+  /** The Navy, to a ship that is no match for an escort (patrons.ts ESCORT_FIT): their targets are ones with none. */
+  weak?: boolean;
   trap: boolean;
 }
 
@@ -331,9 +335,22 @@ export function newMission(u: Universe, g: GameState, here: World, d: Dice, roll
   return finished(m, who);
 }
 
+/**
+ * Somebody's name, nobody's we know already (playtest, 17 December 2026: two Zev Pryces), those our jobs are about with
+ * them (29 December 2026). `d` rolls it, as always; a clash is rolled again apart from it.
+ */
+export function strangerAt(g: GameState, d: Dice, seed: string): string {
+  const name = (from: Dice) => `${pickOf(from, FIRST)} ${pickOf(from, LAST)}`;
+  const jobs = g.ship.patrons ?? [], known = new Set([...(g.ship.regulars ?? []), ...jobs].map((p) => p.who).concat(jobs.flatMap((p) => [p.mission.target?.person, p.mission.site?.what]).filter((x) => x !== undefined)));
+  const again = dice(seed, "another name");
+  let who = name(d);
+  for (let k = 0; k < 20 && known.has(who); k++) who = name(again);
+  return who;
+}
+
 /** A job done on foot at a place that isn't a ship (sitejobs.ts), for this patron; null if there is nowhere for it round here. */
 const onFoot = (u: Universe, g: GameState, here: World, d: Dice, does: SiteWork, who: Offerer): NewMission | null =>
-  siteMission(u, g, here, d, does, { back: backText(here, who), lasts: LAST, person: `${pickOf(d, FIRST)} ${pickOf(d, LAST)}`, level: who.level ?? 1, ...(who.official || ANTI.has(who.roll) ? { lawful: true } : {}) });
+  siteMission(u, g, here, d, does, { back: backText(here, who), lasts: LAST, person: strangerAt(g, d, `${here.at}|${g.date}`), level: who.level ?? 1, ...(who.official || ANTI.has(who.roll) ? { lawful: true } : {}) });
 
 /** Naval Intelligence's own table's fuller jobs (patrons.ts navalPatronAt): each by name, not by the book's d66. */
 export type NavalJob = "data" | "agent" | "destroy" | "ship" | "pirate" | "crew" | "cargo" | "vessel" | "anti" | "whole" | "raid" | "ruin";
@@ -544,28 +561,30 @@ function targetMission(u: Universe, g: GameState, here: World, d: Dice, goal: Ta
   const good = pickOf(d, GOODS.filter((x) => (illegal ? !!x.illegal : !x.illegal) && x.base >= 20_000));
   const cargo: Cargo | undefined = goal === "cargo" || goal === "cargo+destroy" ? { d66: good.d66, name: good.name, tons: Math.max(1, Math.min(d.d6() * 4, Math.floor(SHIP.cargoCapacity))) } : undefined;
   // Protection: the Navy's high-risk jobs on 4+, espionage on 5+, the rest on 6. A renowned pirate keeps company anyway.
-  const guarded = goal !== "pirate" && d.d6() >= (navysJob(who) ? 4 : SPY.has(who.roll) || COUNTER.has(who.roll) ? 5 : 6);
+  const guarded = goal !== "pirate" && !who.weak && d.d6() >= (navysJob(who) ? 4 : SPY.has(who.roll) || COUNTER.has(who.roll) ? 5 : 6);
   const claimed = guarded ? 1 : 0, escort = who.trap ? claimed + 1 : claimed;
   // A pirate's company is pirates, a trap's too (the corners run: the Navy's corvette guarded the pirate it sent us after).
   const guardKind: ContactKind | undefined = escort ? (goal === "pirate" ? "Unknown" : who.station === "naval" || who.official ? "Patrol Corvette" : "Police Cutter") : undefined;
   // Delivered elsewhere: a hijacked ship always (the patron's contacts there); a cargo now and then.
   const away = within(u, g, here, 2, (w) => w !== here && tradesWithUs(g, w));
   const deliver = (goal === "ship" || ((goal === "cargo" || goal === "cargo+destroy") && d.d6() >= 5)) && away.length ? (() => { const w = pickOf(d, away); return { at: w.at, name: w.name }; })() : undefined;
-  const person = goal === "person" || hit ? `${pickOf(d, FIRST)} ${pickOf(d, LAST)}` : undefined;
+  const person = goal === "person" || hit ? strangerAt(g, d, `${here.at}|${g.date}`) : undefined;
   // An assassination's mark goes down with the ship: not one to take off her.
   const target: TargetShip = { goal, name, kind, tons: kindTons(kind), value, ...(cargo ? { cargo } : {}), ...(goal === "data" ? { packet: true } : {}), ...(person && !hit ? { person } : {}), ...(hit ? { murder: true as const } : {}),
     route, exact: d.d6() >= 4, escort, claimed, ...(guardKind ? { guard: guardKind } : {}), ...(deliver ? { deliver } : {}), ...(goal === "pirate" && who.station === "naval" ? { heavy: true } : {}) };
   const back = backText(here, who), dest = deliver ? deliver.name : back;
   const goals: Goal[] = [];
+  // Under escort, what is wanted off her pays as destroying her does: the fight is the same, and she must come through it (the user's, 29 December 2026: Cr90,000 to 405,000 for beating a Patrol Corvette, against Cr1.5M).
+  const escorted = escort > 0 || claimed > 0;
   // A flat fee, as a hijack's, whatever the goods (the user's pick 1b, 14 December 2026: their value paid Cr32M for 16 t of Radioactives).
   if (cargo) goals.push({ id: "cargo", text: `the ${cargo.tons} t of ${cargo.name} taken off her and delivered to ${dest}`, pay: round100(d.roll(2) * 100_000), tons: cargo.tons });
   if (goal === "cargo+destroy") goals.push({ id: "destroy", text: `the ${name} destroyed`, pay: round100(d.roll(2) * 10_000) });
   if (goal === "ship") goals.push({ id: "ship", text: `the ${name} taken with a prize crew and handed in at ${dest}`, pay: round100(d.roll(2) * 100_000) });
   if (goal === "destroy") goals.push({ id: "destroy", text: `the ${name} destroyed${hit ? `, and ${person} with her` : ""}`, pay: round100(d.roll(4) * 25_000) });
   if (goal === "pirate") goals.push({ id: "destroy", text: `the pirate ${name} destroyed, or disabled and brought in`, pay: round100(d.roll(3) * 20_000) });
-  if (goal === "data") goals.push({ id: "data", text: `the data packet taken off her and brought to ${dest}`, pay: round100(d.roll(2) * 10_000) });
-  if (goal === "person") goals.push({ id: "person", text: `${person} taken off her and brought to ${dest}`, pay: round100(d.roll(3) * 10_000) });
-  if (escort > 0 || claimed > 0) for (const x of goals) x.pay *= 2;
+  if (goal === "data") goals.push({ id: "data", text: `the data packet taken off her and brought to ${dest}`, pay: round100(d.roll(escorted ? 4 : 2) * (escorted ? 25_000 : 10_000)) });
+  if (goal === "person") goals.push({ id: "person", text: `${person} taken off her and brought to ${dest}`, pay: round100(d.roll(escorted ? 4 : 3) * (escorted ? 25_000 : 10_000)) });
+  if (escorted) for (const x of goals) x.pay *= 2;
   const first = route[0]!, exact = target.exact;
   const whenText = exact ? `in the ${first.name} system from ${hourText(g, first.arrive)}, and jumping out at ${hourText(g, first.leave)}` : `due in the ${first.name} system about ${dateAtHour(g, first.arrive).date}, for a few days`;
   const spyWord = SPY.has(who.roll) ? "espionage" as const : (COUNTER.has(who.roll) || who.station === "naval") && (goal === "data" || goal === "person" || goal === "destroy") ? "counter" as const : undefined;
@@ -621,10 +640,12 @@ function antiMission(u: Universe, g: GameState, here: World, d: Dice, who: Offer
 
 /**
  * A corsair base already paid for by a Stop the pirates job: what we found is known now, and not ours to sell again (the
- * corners run, 18 December 2026: a regular paid Cr300,000 a time for one base). `but`: the job asking.
+ * corners run, 18 December 2026: a regular paid Cr300,000 a time for one base). So is one found for a job to find it (the
+ * play-tests, 29 December 2026). `but`: the job asking.
  */
 export const baseSold = (g: GameState, base: string, but?: string): boolean => (g.ship.patrons ?? []).some((p) =>
-  p.id !== but && !!p.done && p.mission.anti?.base === base && !!p.mission.goals?.some((x) => x.id === "base" && x.done));
+  p.id !== but && !!p.done && (p.mission.kind === "hunt" ? p.mission.to === base && (p.done === "paid" || p.done === "late")
+    : p.mission.anti?.base === base && !!p.mission.goals?.some((x) => x.id === "base" && x.done)));
 
 /** The patron's own authority, if they are official. */
 export const officialOf = (roll: number, here: World, station?: string) => (OFFICIAL.has(roll) || station ? authorityOf(here).id : undefined);

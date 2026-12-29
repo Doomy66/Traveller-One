@@ -31,6 +31,8 @@ export type Lot =
       port?: string;
       /** Looted from a ship we boarded (combat/game.ts), with no letter of marque to make it ours: stolen.ts says who will have it, and a piracy court takes it back (contraband.ts reclaim). */
       stolen?: boolean;
+      /** Loot cleaned (trade/stolen.ts): `paid` is what that cost, and it was never bought anywhere. */
+      cleaned?: true;
       /** The fight it was taken in (its seed), for hunters looking for what one attack took (combat/inspect.ts). */
       raid?: number;
       /** Stowed out of sight (trade/contraband.ts): in a concealed compartment, or a fuel tank compartment. Not in the hold. */

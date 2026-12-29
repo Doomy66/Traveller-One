@@ -3,7 +3,7 @@
  */
 import type { ShipState } from "./shipstate";
 
-type ParkedShip = import("./fleet").ParkedShip;
+export type ParkedShip = import("./fleet").ParkedShip;
 
 /** The ships laid up (fleet.ts). */
 export const laidUp = (s: ShipState): readonly ParkedShip[] => s.laidUp ?? [];

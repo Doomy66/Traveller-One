@@ -8,7 +8,7 @@
  * against pirates (-1, however many ships), and a job done against them (-2). It fades a point every 90 days, as the
  * ship's name as a pirate does (law.ts).
  *
- * - Well liked (+5): 3% for a stolen ship rather than 2% (marque.ts), and DM+2 asking round at a base (bases.ts).
+ * - Well liked (+5): 1.5% for a stolen ship rather than 1% (marque.ts), and DM+2 asking round at a base (bases.ts).
  * - Disliked (-3): a toll to land, and no work (askround.ts, missionplay.ts callBlock).
  * - Hated (-8): no landing, and a base we have found sends its ships out for us (basedefence.ts).
  */
@@ -79,7 +79,7 @@ export function corsairsHearJob(g: GameState, p: { station?: string; mission: { 
 export const corsairToll = (g: GameState): number => (corsairStep(g) === "disliked" ? Math.ceil(SHIP.tons / 100) * 5_000 : 0);
 
 export const STEP_TEXT: Readonly<Record<CorsairStep, { name: string; means: string }>> = {
-  liked: { name: "well liked", means: "3% for a stolen ship and her cargo rather than 2%, and DM+2 asking round for work at their bases" },
+  liked: { name: "well liked", means: "1.5% for a stolen ship and her cargo rather than 1%, and DM+2 asking round for work at their bases" },
   known: { name: "neither liked nor disliked", means: "their bases deal with us as with anyone" },
   disliked: { name: "disliked", means: "a toll to land at their bases, and no work there" },
   hated: { name: "hated", means: "no landing at their bases, and a base we have found sends its ships out for us" },

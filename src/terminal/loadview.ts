@@ -12,7 +12,7 @@ import { moraleDM } from "../shared/payroll";
 import { skillOf } from "../shared/skills";
 import { contractsRefused } from "../shared/mortgage";
 import { paxRepText, paxRepDM } from "../shared/trade/paxevents";
-import { written } from "./shell";
+import { showMessage, written } from "./shell";
 import type { Dealings } from "./dealings";
 
 /** Freight and mail to each world within a jump. */
@@ -57,7 +57,7 @@ export function passengersHtml(d: Dealings): string {
   const noLuggage = free < LUGGAGE_TONS.middle ? "no room in the hold for their luggage" : free < LUGGAGE_TONS.high ? "no room in the hold for a high passenger's luggage, 1 t" : "";
   const top = `<h3 class="top">Berths and stewards</h3>
     <dl class="berths">
-      <dt>Staterooms</dt><dd><b>${berths.freeRooms}</b> free of ${berths.staterooms} <span class="m">the crew use ${berths.crewRooms}${SHIP.doubleOccupancy ? " (double occupancy)" : ""}, passengers ${berths.passengerRooms}${g.ship.crewInHold ? `; ${g.ship.crewInHold} of the crew sleep in the hold, 2 t each` : ""}</span></dd>
+      <dt>Staterooms</dt><dd><b>${berths.freeRooms}</b> free of ${berths.staterooms} <span class="m">the crew use ${berths.crewRooms}${SHIP.doubleOccupancy ? " (double occupancy)" : ""}, passengers ${berths.passengerRooms}${g.ship.crewInHold ? `; ${g.ship.crewInHold} of the crew sleep in the hold, 2 t each` : ""}</span>${berths.freeRooms || (SHIP.doubleOccupancy && !berths.passengerRooms) ? "" : `<span class="m">For more rooms: Engineering, Refits${SHIP.doubleOccupancy ? " can fit staterooms in the hold" : " can put the crew two to a room, free, or fit staterooms in the hold"}.</span>`}</dd>
       <dt>Takes</dt><dd>${!berths.freeRooms && !holdBeds ? `nobody more <span class="m">no stateroom free, and no room in the hold</span>` : `${plural(berths.freeRooms, "high or middle passenger")}${noLuggage ? ` <span class="loss">but ${noLuggage}</span>` : ""}, or ${berths.freeRooms * 2} basic <span class="m">${holdBeds ? `and ${holdBeds} more basic bedded down in the hold, 2 t each` : "no room for more in the hold"}</span>`}</dd>
       <dt>Low berths</dt><dd><b>${berths.freeLow}</b> free of ${berths.lowBerths}</dd>
       <dt>Stewards</dt><dd>${stewards.length ? stewards.map((m) => `${esc(m.name)} <span class="m">Steward ${Math.max(0, skillOf(m, "Steward"))}</span>`).join(", ") : `<span class="loss">nobody holds the steward post</span>`}</dd>
@@ -82,7 +82,7 @@ export function passengersHtml(d: Dealings): string {
     : `<p class="note">${listed.length ? "Nobody wants passage to these worlds this period." : routeMode ? "No starport at the next stop on the route." : `No starport within one jump.`}</p>`;
   return `${top}<h3>Wanting passage from ${atBase ? "the corsair base" : esc(here.name)}</h3>${modeBar}${routeNote}${table}
     ${listed.length > wanted.length ? `<p class="m">${listed.length - wanted.length} more within reach with nobody wanting passage this period.</p>` : ""}
-    <details class="why how"><summary>How this works</summary><p class="note">Passengers: fares are the book's for each jump on the way, added up, paid on boarding, less their life support (Cr500 each in a stateroom, Cr100 in a low berth). High and middle passage take a stateroom each, basic two to a stateroom (or, once they are full, two tons of the hold each), low a low berth; high passengers bring a ton of luggage each and middle passengers 100 kg, in the hold. High and middle passengers need stewards: one for every 10 high and every 100 middle (High Guard's crew rule). They leave when you dock or land at their world. The traffic is the book's roll for each passage, with the route's DM: it changes each period.</p></details>`;
+    <details class="why how"><summary>How this works</summary><p class="note">Passengers: fares are the book's for each jump on the way, added up, paid on boarding, less their life support (Cr500 each in a stateroom, Cr100 in a low berth). High and middle passage take a stateroom each, basic two to a stateroom (or, once they are full, two tons of the hold each), low a low berth; high passengers bring a ton of luggage each and middle passengers 100 kg, in the hold. High and middle passengers need stewards: a level of Steward looks after 10 high or 100 middle passengers, Steward 0 after 10 middle. They leave when you dock or land at their world. The traffic is the book's roll for each passage, with the route's DM: it changes each period.</p></details>`;
 }
 
 /** The sliders and buttons that load freight and mail and board passengers. */
@@ -128,7 +128,8 @@ export function wireLoads(b: HTMLElement, d: Dealings): void {
       const k = Number(set.board);
       const want = {} as Record<Passage, number>;
       for (const p of PASSAGES) want[p] = Math.max(0, Math.floor(Number(b.querySelector<HTMLInputElement>(`input[data-proute="${k}"][data-pax="${p}"]`)?.value) || 0));
-      if (PASSAGES.some((p) => want[p])) written(board(S.game!, here, routes[k]!, want, S.crew));
+      if (!PASSAGES.some((p) => want[p])) showMessage("Nobody picked: slide how many of each to take, then Board.");
+      else written(board(S.game!, here, routes[k]!, want, S.crew));
     } else if (set.load) {
       const k = Number(set.load);
       const tons = Math.max(0, Math.floor(Number(b.querySelector<HTMLInputElement>(`input[data-freight][data-route="${k}"]`)?.value) || 0));

@@ -34,8 +34,8 @@ import { parse, serialise } from "@shipdesign/io/save";
 import { COMPUTERS } from "@shipdesign/rules/index";
 import { addDays, periodOf, PERIOD_DAYS } from "./calendar";
 import type { World } from "./universe";
-import { mortgageState, MORTGAGE_DAYS, paymentOn, SHARE_CR } from "./mortgage";
-import { crewPooledShares } from "./funds";
+import { mortgageState, MORTGAGE_DAYS, paymentOn, sharesIn, SHARE_CR } from "./mortgage";
+import { crewPooledShares, sharesBack } from "./funds";
 import { FAULT_TEXT, overhauling, replacePrice, yardRepairQuote, type Fault, type FaultKind } from "./upkeep";
 import { cargoTons } from "./trade/market";
 import { bedless, noBeds } from "./trade/passengers";
@@ -191,8 +191,8 @@ export function fileListing(text: string): Listing {
  * The payment on the mortgage a ship at this price would come with: the crew's pooled ship shares, carried
  * over, come off what is lent. The additional shares set in Settings stay with the old ship.
  */
-export function paymentFor(g: GameState, price: number): { payment: number; shares: number; sharesCr: number } {
-  const shares = crewPooledShares(g), sharesCr = Math.min(price, shares * SHARE_CR);
+export function paymentFor(g: GameState, price: number, extra = true): { payment: number; shares: number; sharesCr: number } {
+  const s = sharesIn(g), shares = crewPooledShares(g) + (s.settled ? s.crew : 0) + (extra ? s.extra : 0), sharesCr = Math.min(price, shares * SHARE_CR);
   return { payment: paymentOn(price - sharesCr), shares, sharesCr };
 }
 
@@ -209,6 +209,8 @@ export function noTradeIn(g: GameState): string | null {
   if (tasks.length) return `The ship is still busy (${tasks.map((t) => t.label.toLowerCase()).join(", ")}): wait until it is done.`;
   if (g.ship.court) return "The court must be heard first.";
   if (g.ship.event) return "An encounter is waiting on the captain (Piloting).";
+  const held = (g.ship.passengers ?? []).filter((p) => p.captive).reduce((s, p) => s + p.count, 0);
+  if (held) return `${held} prisoner${held === 1 ? " is" : "s are"} aboard: hand them over first (Comms, Contacts).`;
   const pax = (g.ship.passengers ?? []).reduce((s, p) => s + p.count, 0);
   if (pax) return `${pax} passenger${pax === 1 ? " is" : "s are"} aboard: set them down at their worlds first.`;
   return null;
@@ -255,27 +257,18 @@ export function damageOff(g: GameState): number {
 }
 
 /**
- * What the yard gives for the ship now: 75% of its price (and of what refits added), less what is still
- * owed on it. The ship shares pooled into it go on to the new ship, so they
- * come out of this one: the bank is owed its loan as if they had never been
- * in it (what is left of it, plus their worth), and the new ship's mortgage
- * is lent on its price less the shares. Counted once, never twice.
+ * What the yard gives for the ship now: 75% of its price (and of what refits added), less what is still owed the bank on
+ * it, and less what ship shares paid of it (sharesIn), whether it is paid off or not: they go on to the new ship and come
+ * off its mortgage, counted once and never turned into money. `owed` is the bank's part, `sharesCr` the shares' worth
+ * and `shares` how many there are, the crew's and any additional ones.
  */
 export function tradeIn(g: GameState): { value: number; owed: number; net: number; shares: number; sharesCr: number; repairs: number } {
-  const repairs = damageOff(g);
-  // The mortgage on a laid-up ship (fleet.ts): the one flown owes nothing, and the shares stay with the loan.
-  if (loanParked(g.ship)) {
-    const value = Math.max(0, Math.round(((g.ship.price ?? Math.round(SHIP.cost * 1_000_000)) + (g.ship.refitValue ?? 0)) * 0.75) - repairs);
-    return { value, owed: 0, net: value, shares: 0, sharesCr: 0, repairs };
-  }
-  const m = mortgageState(g);
-  const value = Math.max(0, Math.round((m.price + (g.ship.refitValue ?? 0)) * 0.75) - repairs);
-  // Only the crew's pooled shares go on to the new ship (out of this one, so the bank is owed them back);
-  // the additional shares set in Settings stay with this ship and go with it.
-  const crew = crewPooledShares(g);
-  const carried = m.paidOff ? 0 : Math.min(m.sharesCr, crew * SHARE_CR);
-  const owed = m.principalLeft + m.fees + carried;
-  return { value, owed, net: value - owed, shares: carried ? crew : 0, sharesCr: carried, repairs };
+  const repairs = damageOff(g), s = sharesIn(g);
+  // With the mortgage on a laid-up ship (fleet.ts), the one flown owes nothing.
+  const m = loanParked(g.ship) ? null : mortgageState(g), price = m?.price ?? g.ship.price ?? Math.round(SHIP.cost * 1_000_000);
+  const value = Math.max(0, Math.round((price + (g.ship.refitValue ?? 0)) * 0.75) - repairs);
+  const owed = m && !m.paidOff ? m.principalLeft + m.fees : 0;
+  return { value, owed, net: value - owed - s.worth, shares: s.crew + s.extra, sharesCr: s.worth, repairs };
 }
 
 /** Why a ship can't be bought with the one flown traded in, or null if she can: what stops the trade, the hold, or an account that can't cover what the old one still owes. */
@@ -283,7 +276,7 @@ export function cannotTradeFor(g: GameState, l: Listing): string | null {
   const why = noTradeIn(g) ?? secondLoan(g) ?? holdWontFit(g, l.ship);
   if (why) return why;
   const t = tradeIn(g), credits = g.ship.credits + t.net;
-  return credits < 0 ? `The old ship still owes ${cr(t.owed)} and fetches ${cr(t.value)}: the account is ${cr(-credits)} short.` : null;
+  return credits < 0 ? `The old ship fetches ${cr(t.value)}, against ${[...(t.owed ? [`${cr(t.owed)} owed to the bank`] : []), ...(t.sharesCr ? [`${cr(t.sharesCr)} paid by ship shares, which go on to the new ship`] : [])].join(" and ") || "nothing owed"}: the account is ${cr(-credits)} short.` : null;
 }
 
 /**
@@ -296,21 +289,22 @@ export function buyShip(g: GameState, w: World, l: Listing): GameState | string 
   if (why) return why;
   const t = tradeIn(g), credits = g.ship.credits + t.net;
   const faults: Fault[] = l.faults.map((kind, i) => ({ id: `${g.date}-yard-${i}`, kind, text: FAULT_TEXT[kind], since: g.date }));
-  // The ship shares pooled into the old ship go on to the new one (tradeIn took them back out of the old).
-  // Stakes in a paid-off ship (funds.ts paidShares) carry over: what it fetched went into the account, which pays them out.
+  // The ship shares in the old ship go on to the new one (tradeIn took their worth out of the old): pooled ones as they
+  // are, and stakes in one paid off (funds.ts paidShares) as shares again.
+  const back = sharesIn(g).settled ? { ...sharesBack(g.ship, g.ship.paidShares), paidShares: undefined } : {};
   // Her record with the law and her name as pirates go with her (fleet.ts VESSEL_KEYS); where she has traded and her name with
   // passengers are kept, at the user's word (docs/design.md): the new ship has no Warning on her.
   // The PRI and any extradition request are the crew's (ShipState.pri), so they stay.
   const { mortgageRefi: _r, repossessed: _p, laws: _l, pirateName: _n, dronesLost: _d, ...ship } = g.ship;
   // As much of the old ship's fuel as the new tanks hold.
   const fuel = Math.min(ship.fuel, l.ship.fuelCapacity);
-  // The additional shares (Settings) were the old ship's: the new one starts without any.
+  // The additional shares (Settings) go on to the new ship with the crew's (the user's, 29 December 2026: they were cleared).
   // Ships laid up (fleet.ts) stay: paid off (secondLoan), so the new ship's mortgage is the only one.
-  const next: GameState = { ...g, ship: { ...ship, ...(ship.laidUp ? { laidUp: ship.laidUp.map(({ loan: _l, ...p }) => p) } : {}), extraShares: undefined, refitValue: undefined, fuel, ...(ship.unrefined ? { unrefined: Math.min(ship.unrefined, fuel) } : {}), crewInHold: bedless(l.ship, livingCrew(g.ship.crewSeed)) || undefined, credits, books: booked(g.ship, "ships", t.net), price: l.price, mortgageRepaid: 0, mortgageCleared: undefined, mortgageDue: addDays(g.date, MORTGAGE_DAYS),
+  const next: GameState = { ...g, ship: { ...ship, ...back, ...(ship.laidUp ? { laidUp: ship.laidUp.map(({ loan: _l, ...p }) => p) } : {}), refitValue: undefined, fuel, ...(ship.unrefined ? { unrefined: Math.min(ship.unrefined, fuel) } : {}), crewInHold: bedless(l.ship, livingCrew(g.ship.crewSeed)) || undefined, credits, books: booked(g.ship, "ships", t.net), price: l.price, mortgageRepaid: 0, mortgageCleared: undefined, mortgageDue: addDays(g.date, MORTGAGE_DAYS),
     // Her upkeep starts from today, as a second ship's does (fleet.ts buySecondShip): the old ship's periods owed went with her.
     condition: l.condition, faults, quirks: l.quirks, lastOverhaul: g.date, maintDue: addDays(g.date, PERIOD_DAYS), maintRolled: 0,
     hold: ship.hold.map((x) => (x.kind === "goods" && x.hidden ? (({ hidden: _h, ...rest }) => rest)(x) : x)),
     market: { ...(g.ship.market ?? {}), ...(l.isNew ? {} : { [`sold|${l.id}`]: 1 }) },
-    log: logged(g, `Bought the ${l.name}, ${ageText(l)} ${l.ship.type}, at ${w.name} for ${cr(l.price)}; the old ship went for ${cr(t.value)}${t.owed ? `, ${cr(t.owed)} of it to the bank` : ""}${t.shares ? `; the ${plural(t.shares, "ship share")} pooled into it go to the new ship` : ""}.`) } };
+    log: logged(g, `Bought the ${l.name}, ${ageText(l)} ${l.ship.type}, at ${w.name} for ${cr(l.price)}; the old ship went for ${cr(t.value)}${t.owed ? `, ${cr(t.owed)} of it to the bank` : ""}${t.shares ? `; the ${plural(t.shares, "ship share")} in it go to the new ship` : ""}${t.net < 0 ? `; the account made up the ${cr(-t.net)} it fell short` : ""}.`) } };
   return next;
 }

@@ -136,6 +136,9 @@ export interface Whereabouts {
   relics?: import("./ruins").Relic[];
   /** The ship that follows us (shadow.ts): what she follows us for, by the ruin's or the job's id. */
   shadow?: string;
+  /** Word of a rich cargo got out to pirates, or was rolled for (tipoff.ts); and the visit to port on which we were warned of it. */
+  tip?: import("./tipoff").Tip;
+  askedAbout?: string;
 }
 
 /** What the game's time is spent on, and what holds it. */

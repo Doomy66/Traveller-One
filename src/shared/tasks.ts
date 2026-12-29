@@ -79,7 +79,7 @@ export interface Task {
   /** A crippled ship's fault mended (missionplay.ts repairHer), or all of them (yardMendsHer). */
   herFix?: { job: string; fault?: string };
   /** Asking round for work and rumours (patrons.ts): what came of it, kept when done; its rumour goes up on the HUD. */
-  heard?: { rumour?: import("./patrons").Rumour; patron?: import("./patrons").Patron; hud?: string };
+  heard?: { rumour?: import("./patrons").Rumour; patron?: import("./patrons").Patron; /** Somebody else met there, with work on foot. */ also?: import("./patrons").Patron; hud?: string };
   /** The sensors' search for a landing site round the mark at x, y (landing.ts): how far off the site found, or none. */
   siteSearch?: { x: number; y: number; far?: string; none?: string };
   /** The fault being worked on, whatever comes of it. */

@@ -188,7 +188,7 @@ export function searchSite(g: GameState, crew: readonly CrewMember[], b: Body, m
   const { who, dms } = searchDMs(g, crew, mk.searches);
   const c = check(`Searching for a landing site (${who})`, SITE_SEARCH, dms);
   const r = siteFound(d6() + d6() + c.effect, Math.round(b.diameterKm / 1600), d6);
-  const line = `${describeCheck(c)}: ${"far" in r ? `a safe landing site ${r.far} from the mark` : r.none}.`;
+  const line = `${describeCheck(c)}: ${"far" in r ? `the nearest safe landing site found is ${r.far} from the mark` : r.none}.`;
   return addTask(g, { kind: "siteSearch", label: `Searching ${b.name} for a landing site`, hours: (spanD(2) * 10) / 60, hud: true,
     siteSearch: { x: mk.x, y: mk.y, ...("far" in r ? { far: r.far } : { none: r.none }) }, log: `${logDate(g)} ${line}` });
 }

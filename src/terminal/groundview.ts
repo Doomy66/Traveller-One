@@ -672,7 +672,7 @@ function written(): void {
     <dl><dt>STR, DEX, END</dt><dd>${(["STR", "DEX", "END"] as const).map((k) => statText(f, k, p[k] < f.chars[k] ? ` of ${f.chars[k]}` : "")).join(", ")}</dd><dt>Armour</dt><dd>${a ? `${esc(a.name)} (+${a.protection})` : "None"}</dd>
       ${cond ? `<dt>Now</dt><dd>${cond}</dd>` : ""}${f.tired ? `<dt>Reactions</dt><dd>DM${signed(-f.tired)} this turn</dd>` : ""}</dl>
     <label class="row" title="Something else in hand takes a Minor Action, or the Significant one if that is all they have left. Bare hands, or claws, take none.">In hand <select data-gr-pick="arm">${f.kit.arms.map((c, i) => { const x = weaponOf(c.weapon); return `<option value="${i}"${i === f.hand ? " selected" : ""}>${esc(x.name)}${x.magazine ? `, ${c.shots} of ${x.magazine}` : ""}</option>`; }).join("")}<option value="-1"${f.hand < 0 ? " selected" : ""}>${f.built ? esc(bareOf(f).name) : "Bare hands"}</option></select></label>
-    <label class="row">Shot at <select data-gr-pick="nerve">${NERVES.map(([v, l]) => `<option value="${v}"${v === f.nerve ? " selected" : ""}>${l}</option>`).join("")}</select></label>
+    <label class="row" title="Bullets and blows alike. Each attack dodged is DM-1 on whatever they do next (Core p75), and on dodging again.">Attacked <select data-gr-pick="nerve">${NERVES.map(([v, l]) => `<option value="${v}"${v === f.nerve ? " selected" : ""}>${l}</option>`).join("")}</select></label>
     ${target}<div class="act-grid">${acts.join("")}</div>${ours}${foot}`);
 }
 

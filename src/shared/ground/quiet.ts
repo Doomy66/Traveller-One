@@ -343,7 +343,8 @@ export function creep(g: Ground, to: number, who: readonly string[], dark?: Read
   for (const f of s.fighters) if (f.stunned && !--f.stunned) delete f.stunned;
   // Asked again: whoever was stunned a moment ago may be up to it now.
   const going = who.flatMap((id) => { const f = fighter(g, id); return f && f.team === 0 && able(f) ? [f] : []; });
-  const held = new Set(s.fighters.filter((x) => !x.down && !going.includes(x)).map((x) => x.at));
+  // Somebody of theirs we don't know of holds no square against us: a door with one just inside wouldn't open, which gave them away (playtest, 29 December 2026).
+  const held = new Set(s.fighters.filter((x) => !x.down && !going.includes(x) && (x.team === 0 || s.known[0][x.id])).map((x) => x.at));
   // Making for the way out, round whatever guards we know of can see, if there is a way round (the user's, 29 December 2026).
   const shy = to === s.exits[0] ? watched(g) : undefined;
   let moved = false;

@@ -109,6 +109,18 @@ const dmOfName = (v: number, count = 0): number => (count < 2 ? 0 : v <= -1 ? -M
 /** The Circumstance table's DM for the ship's name now. */
 export const nameDM = (g: GameState): number => dmOfName(nameNow(g), g.ship.pirateName?.count);
 
+/** An attack counts towards the next ones within so many parsecs of it, for so many weeks, at most so much (raidsNear). */
+export const RAID_PC = 3, RAID_WEEKS = 26, RAID_TOP = 3;
+/**
+ * Our attacks on ships in this power's space round a system lately, at most RAID_TOP: on the Response table its PRI there counts
+ * as no less (house rule, the user's, 29 December 2026: a pirate robbed fifteen ships in a few systems, nobody hurt, and hardly
+ * a hunter came). Every one counts, reported or not: ships that come in empty, or not at all, are missed. As far as its
+ * hunters look, and it goes with the crew as the PRI does. Not on top of the PRI: two robberies a month for a year took it to
+ * 14, and 20,000 t of warships, every time; this brings about four hunts, where there was hardly one.
+ */
+export const raidsNear = (g: GameState, auth: Authority | string, w: World, u: Universe): number =>
+  Math.min(RAID_TOP, (lawNow(g, auth).raids ?? []).filter((r) => { const x = u.byHex.get(r.at); return !!x && parsecsApart(x, w) <= RAID_PC; }).length);
+
 /** Words for it. */
 export function nameText(g: GameState): string {
   const dm = nameDM(g);
@@ -134,16 +146,16 @@ export function nameYieldDM(g: GameState): number {
  * last attack; and a world's extradition request, with its bounty on the crew and the agents sent (the user's, 16 December
  * 2026: trading the ship in wiped them).
  */
-export interface CrewPri { name?: string; pri: number; since?: string; lastAttack?: { at: string; date: string }; wanted?: Law["wanted"] }
+export interface CrewPri { name?: string; pri: number; since?: string; lastAttack?: { at: string; date: string }; raids?: Law["raids"]; wanted?: Law["wanted"] }
 /** What of it stays with the ship (fleet.ts VESSEL_KEYS): everything else. */
-export type ShipLaw = Omit<Law, "pri" | "since" | "lastAttack" | "wanted">;
+export type ShipLaw = Omit<Law, "pri" | "since" | "lastAttack" | "raids" | "wanted">;
 
 /** One authority's law as stored, the ship's record and the crew's PRI joined (old saves kept a single record: see migrateLaw). */
 export const stored = (g: GameState, id: string): Law | undefined => {
   const l = g.ship.laws?.[id], c = g.ship.pri?.[id];
   if (!l && !c) return undefined;
   const name = l?.name ?? c?.name;
-  return { ...(l ?? {}), pri: c?.pri ?? 0, ...(c?.since ? { since: c.since } : {}), ...(c?.lastAttack ? { lastAttack: c.lastAttack } : {}), ...(c?.wanted ? { wanted: c.wanted } : {}), ...(name ? { name } : {}) };
+  return { ...(l ?? {}), pri: c?.pri ?? 0, ...(c?.since ? { since: c.since } : {}), ...(c?.lastAttack ? { lastAttack: c.lastAttack } : {}), ...(c?.raids ? { raids: c.raids } : {}), ...(c?.wanted ? { wanted: c.wanted } : {}), ...(name ? { name } : {}) };
 };
 
 /** The extradition requests out for the crew, with the bounties on them, which follow them to another ship: said when they change ships. "" if none. */
@@ -158,10 +170,10 @@ export const lawIds = (g: GameState): string[] => [...new Set([...Object.keys(g.
 /** One authority's law replaced: the PRI, its dates and the extradition request to the crew's record, the rest to the ship's. */
 export function withLaw(g: GameState, auth: Authority | string, law: Law): GameState {
   const id = typeof auth === "string" ? auth : auth.id, name = typeof auth === "string" ? law.name : auth.name;
-  const { pri, since, lastAttack, wanted, name: _n, ...rest } = law;
+  const { pri, since, lastAttack, raids, wanted, name: _n, ...rest } = law;
   const laws = { ...(g.ship.laws ?? {}) }, crew = { ...(g.ship.pri ?? {}) };
   if (Object.keys(rest).length) laws[id] = { ...rest, ...(name ? { name } : {}) }; else delete laws[id];
-  if (pri > 0 || lastAttack || wanted) crew[id] = { pri, ...(since ? { since } : {}), ...(lastAttack ? { lastAttack } : {}), ...(wanted ? { wanted } : {}), ...(name ? { name } : {}) }; else delete crew[id];
+  if (pri > 0 || lastAttack || raids?.length || wanted) crew[id] = { pri, ...(since ? { since } : {}), ...(lastAttack ? { lastAttack } : {}), ...(raids?.length ? { raids } : {}), ...(wanted ? { wanted } : {}), ...(name ? { name } : {}) }; else delete crew[id];
   return { ...g, ship: { ...g.ship, laws, pri: crew } };
 }
 
@@ -182,6 +194,8 @@ export interface Law {
   /** Ships sent to hunt the pirates: how many tons, until when, and from where they search (hex, and its name). */
   hunters?: { tons: number; until: string; near: string; where: string }[];
   lastAttack?: { at: string; date: string };
+  /** Our attacks on ships in its space these RAID_WEEKS, reported or not: where and when (raidsNear). */
+  raids?: { at: string; date: string }[];
   /** The law's own ships we've destroyed or disabled (patrols, hunters): each brings heavier ones (lawShips). */
   beaten?: number;
   /** When the last of them was beaten, or the count last fell (beatenNow): it falls 1 every 2D months from there. */
@@ -324,6 +338,7 @@ export function lawNow(g: GameState, auth: Authority | string): Law {
     ...(l.bounty ? { bounty: l.bounty } : {}),
     ...(l.hunters?.some((h) => live(h.until)) ? { hunters: l.hunters.filter((h) => live(h.until)) } : {}),
     ...(l.lastAttack ? { lastAttack: l.lastAttack } : {}),
+    ...((() => { const raids = (l.raids ?? []).filter((r) => today - dayOf(r.date) <= RAID_WEEKS * 7); return raids.length ? { raids } : {}; })()),
     ...((() => { const b = beatenNow(l, g.date); return b.beaten ? { beaten: b.beaten, beatenOn: b.on } : {}; })()),
     ...(l.wanted && live(l.wanted.until) ? { wanted: l.wanted } : {}),
     ...(l.offences?.some((o) => live(o.until)) ? { offences: l.offences.filter((o) => live(o.until)) } : {}),
@@ -538,6 +553,8 @@ export interface Attack {
   /** A letter of marque covered it (marque.ts): the Warning says so, for the court; and whose letter it was. */
   marque?: boolean;
   marqueBy?: string;
+  /** How many ships we have attacked round there lately (raidsNear), this one not counted. */
+  raids?: number;
   /** Parsecs from the last attack, if there was one. */
   parsecs?: number;
   /** The Law Level of the world whose system it was in, for its government's response (Companion p144). */
@@ -561,10 +578,13 @@ export function reportAttack(g: GameState, a: Attack): { g: GameState; lines: st
   const r = rng(a.at, today, g.hour.toFixed(3), a.victim, "law");
   if (a.lawless) return { g, known: false, lines: [`Nobody lives at ${a.where}, and no power claims it: there is no law to report the attack on the ${a.victim} to.`] };
   const known = a.survived || a.distress || a.witnesses > 0 || !!a.tower;
+  // One more ship attacked round there (a crime on foot is none), whoever knows of it.
+  const area = a.crime ? 0 : Math.max(0, Math.min(RAID_TOP, a.raids ?? 0) - law.pri), raids = a.crime ? law.raids : [...(law.raids ?? []), { at: a.at, date: today }];
   if (!known) {
-    lines.push(`Nobody saw the attack on the ${a.victim}, and no distress call got out: no report reached ${their} authorities.`);
-    return { g, lines, known };
+    lines.push(`Nobody saw the attack on the ${a.victim}, and no distress call got out: no report reached ${their} authorities.${a.crime ? "" : ` But ships that come to harm round ${a.where} are missed: their response to the next attack they hear of near there will be the stronger for it.`}`);
+    return { g: raids ? withLaw(g, a.auth, { ...lawNow(g, a.auth), raids }) : g, lines, known };
   }
+  if (raids) law.raids = raids;
   const how = [a.survived ? `the ${a.reporters || a.victim} reported it` : "", a.distress ? "her distress call got out" : "", a.witnesses ? `${plural(a.witnesses, "other ship")} saw it` : "", a.tower ? "the highport's traffic control saw it" : ""].filter(Boolean).join(", ");
   const deed = a.crime ? DEED[a.crime] : "attack";
   // Nobody to describe, so nothing to put on a watch list, and nobody to send ships after (the user's, 27 December 2026).
@@ -597,9 +617,9 @@ export function reportAttack(g: GameState, a: Attack): { g: GameState; lines: st
   // The response (pp69-70), with the name as this attack leaves it (the user's pick 24.1b, 15 December 2026: the roll
   // used the name from before, so it didn't match the DM the log had just given).
   const name = nameDM(g);
-  const onLaw = a.onLaw ? 2 : 0, dice = twoDice(r), total = dice + portDM(a.port) + a.circumstance + onLaw + name + law.pri;
+  const onLaw = a.onLaw ? 2 : 0, dice = twoDice(r), total = dice + portDM(a.port) + a.circumstance + onLaw + name + area + law.pri;
   // The Response table's roll, its parts given whatever it comes to (playtest, 18 December 2026).
-  const response = `2D ${dice} + port ${portDM(a.port)} + circumstances ${a.circumstance}${onLaw ? ` + the law's own ship ${onLaw}` : ""}${name ? ` + our name ${name}` : ""} + PRI ${law.pri} = ${total}; 12+ provokes one`;
+  const response = `2D ${dice} + port ${portDM(a.port)} + circumstances ${a.circumstance}${onLaw ? ` + the law's own ship ${onLaw}` : ""}${name ? ` + our name ${name}` : ""}${area ? ` + ships attacked round there lately ${area}` : ""} + PRI ${law.pri} = ${total}; 12+ provokes one`;
   law.lastAttack = { at: a.at, date: today };
   law.since = today;
   if (total < 12) {

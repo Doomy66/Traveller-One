@@ -36,7 +36,7 @@ import { leaveHer } from "./escort";
 import { safeConductAt } from "./missions";
 
 /** A passenger's complaint holds the ship in port until the captain answers it at Comms (the user's, 14 December 2026). */
-const COMPLAINT_HOLDS = "A passenger's complaint waits at Comms: refund or refuse it before leaving port";
+export const COMPLAINT_HOLDS = "A passenger's complaint waits at Comms: refund or refuse it before leaving port";
 
 export const complaintHolds = (g: GameState): boolean => !!g.ship.paxComplaint && !g.ship.trip && atStarport(g.ship.loc);
 

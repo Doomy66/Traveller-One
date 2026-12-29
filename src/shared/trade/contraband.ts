@@ -70,7 +70,7 @@ import { atBaseStation, atStarport, hasNavalBase, portSecurityOf } from "../base
 import { GOODS, PURCHASE_PCT, SALE_PCT, pctFor, SUPPLIER_BROKER, banOf, type Good } from "./tables";
 import { buyLot, nearestPaying, dmFor, codesOf, canTrade, crewBroker, dealAll, glutDM, glutted, nextBuyer, cargoTons, prospectFrom, resaleBlock, shutAway, stolenBlock, type Dealer, type Offer, type Prospect } from "./market";
 import { SHIP } from "../ship";
-import { reachOf } from "../route";
+import { jumpsWithin3, reachOf } from "../route";
 import { spanD, hoursText } from "../rules";
 import { handFor, type CrewMember } from "../crew";
 import { bestHand, better, canAct, chance, handDMs, handOf, type Hand, type Stat } from "../skills";
@@ -401,11 +401,11 @@ export function blackProspectAt(here: World, w: World, jumps: number, good: Good
 
 /** Where contraband bought at `paid` should sell at a profit on a black market: within two jumps (three if none nearer pays). */
 export function blackProspects(u: Universe, g: GameState, here: World, good: Good, paid: number, dealer: Dealer, max = 4): Prospect[] {
-  const reach = reachOf(g);
+  const far = jumpsWithin3(u, here, reachOf(g));
   const within = (jumps: number) => u.worlds
-    .filter((w) => w !== here && !exiledFrom(g, w) && parsecs(here, w) <= reach * jumps)
+    .filter((w) => w !== here && !exiledFrom(g, w) && (far.get(w) ?? Infinity) <= jumps)
     // A market our sales have glutted counted against it, as on the open market.
-    .map((w) => blackProspectAt(here, w, Math.ceil(parsecs(here, w) / reach), good, paid, { ...dealer, dm: dealer.dm - glutDM(g, w.at, good.d66) }))
+    .map((w) => blackProspectAt(here, w, far.get(w)!, good, paid, { ...dealer, dm: dealer.dm - glutDM(g, w.at, good.d66) }))
     .filter((p): p is Prospect => !!p && p.profit > 0);
   return nearestPaying(within, max);
 }

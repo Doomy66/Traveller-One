@@ -8,6 +8,7 @@ import { jobMatch } from "./ground/company";
 import { workHand, workTries, WORK_TARGET, rumourAt, navalPatronAt, servicePatronAt, corsairPatronAt, patronAt, workKey, rumourHud } from "./patrons";
 import { baseWorkDM, scoutsAtNaval, stationHere } from "./bases";
 import { dice } from "./seeded";
+import { andList } from "./text";
 import { check, describeCheck, spanD } from "./rules";
 import { handDMs } from "./skills";
 import { moraleDM } from "./payroll";
@@ -44,13 +45,17 @@ export function askRound(g0: GameState, crew: readonly CrewMember[], u: Universe
   // At a naval base of a power with no scout bases, one or the other, evenly (bases.ts scoutsAtNaval).
   const scout = station === "scout" || (station === "naval" && scoutsAtNaval(u, here) && dice(seed, "which service").d6() <= 3);
   const level = jobMatch(g0, crew);
-  const p0 = !(c.success && c.effect >= 2) ? null : scout ? servicePatronAt("scout", u, g0, here, seed, crew, route, undefined, c.effect, level)
-    : station === "naval" ? navalPatronAt(u, g0, here, seed, crew, route, undefined, c.effect, level)
-    : station === "corsair" ? (corsairsShun(g0) ? "nobody here will hire a ship the corsairs dislike" : corsairPatronAt(u, g0, here, seed, route)) : patronAt(u, g0, here, seed, false, route, undefined, level);
+  const met = (from: string) => (scout ? servicePatronAt("scout", u, g0, here, from, crew, route, undefined, c.effect, level)
+    : station === "naval" ? navalPatronAt(u, g0, here, from, crew, route, undefined, c.effect, level)
+    : station === "corsair" ? (corsairsShun(g0) ? "nobody here will hire a ship the corsairs dislike" : corsairPatronAt(u, g0, here, from, route)) : patronAt(u, g0, here, from, false, route, undefined, level));
+  const asked = c.success && c.effect >= 2, p0 = asked ? met(seed) : null;
   // Naval Intelligence's officer may have a job we're not up to (patrons.ts navalPatronAt): said, but no job.
   const p = typeof p0 === "string" ? null : p0;
-  const key = workKey(g0, here);
-  const line = `${describeCheck(c)}: ${!c.success ? "nothing worth hearing" : [r ? "a rumour" : "nothing new", p ? `and ${p.who} (${p.title}) has a job for us (Contacts)` : typeof p0 === "string" ? `and ${p0}` : ""].filter(Boolean).join(" ")}.`;
+  // Work on foot comes up twice as often as the tables have it (the user's, 29 December 2026): somebody else here, whose job
+  // counts only if it is on foot, beside the first's and not in its place.
+  const q0 = asked ? met(`${seed}|on foot`) : null, q = q0 && typeof q0 !== "string" && q0.mission.kind === "site" && q0.who !== p?.who ? q0 : null;
+  const key = workKey(g0, here), jobs = [p, q].filter((x) => !!x);
+  const line = `${describeCheck(c)}: ${!c.success ? "nothing worth hearing" : [r ? "a rumour" : "nothing new", jobs.length ? `and ${andList(jobs.map((x) => `${x.who} (${x.title})`))} ${jobs.length > 1 ? "each have" : "has"} a job for us (Contacts)` : typeof p0 === "string" ? `and ${p0}` : ""].filter(Boolean).join(" ")}.`;
   return addTask({ ...g0, ship: { ...g0.ship, workTries: { ...(g0.ship.workTries ?? {}), [key]: tries + 1 } } },
-    { kind: "ask", label: ASKING, hours: spanD(1), hud: true, log: `${logDate(g0)} ${line}`, heard: { ...(r ? { rumour: r, hud: rumourHud(r) } : {}), ...(p ? { patron: p } : {}) } });
+    { kind: "ask", label: ASKING, hours: spanD(1), hud: true, log: `${logDate(g0)} ${line}`, heard: { ...(r ? { rumour: r, hud: rumourHud(r) } : {}), ...(jobs[0] ? { patron: jobs[0] } : {}), ...(jobs[1] ? { also: jobs[1] } : {}) } });
 }

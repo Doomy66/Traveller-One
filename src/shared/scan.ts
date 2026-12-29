@@ -40,7 +40,7 @@ export interface WorldScan { ok: boolean; effect: number; check: string; minutes
 
 /** Whoever is at our sensors, and the DMs every use of them has: theirs, the suite's (called `suite`), its damage, the crew's pay. */
 export function atSensors(g: GameState, crew: readonly CrewMember[], stats: ("INT" | "EDU")[], suite = "sensors"): { who: string; dms: DM[] } {
-  const op = sensorOperator(crew), hand = op ? handOf(op, { skill: "Electronics", spec: "sensors", stats }) : nobody("Electronics");
+  const op = sensorOperator(crew, stats), hand = op ? handOf(op, { skill: "Electronics", spec: "sensors", stats }) : nobody("Electronics");
   return { who: hand.name, dms: [...handDMs(hand), { label: suite, dm: SHIP.sensorDM },
     { label: "damaged sensors", dm: (g.ship.quirks ?? []).includes("sensors") ? -1 : 0 }, { label: "crew unpaid", dm: moraleDM(g) }] };
 }

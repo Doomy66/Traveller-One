@@ -223,7 +223,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         markets nearby, or along your plotted route. Pick the tons with the slider. Your cargo is listed below, with
         what it would sell for here. Goods can't be sold back at the world they were bought at (its highport or
         downport) for a month; another world or moon in the system will do. A local broker gets a better deal, for a
-        cut.</li>
+        cut; without one, whoever aboard has the highest Broker skill deals, on the skill alone.</li>
         <li><b>Freight and mail:</b> contracts to worlds a jump away, paid on delivery. Freight is due within three
         weeks; mail is taken all or none. Loading takes 10D minutes. Deliver late or dump it, and the shippers
         remember.</li>
@@ -307,8 +307,8 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
       <ul>
         <li><b>The ore</b> follows the day's Effect on smooth curves: a poor day is mostly Common Ore; from Effect 3 or
         so it is nearly all Uncommon Ore; above Effect 6 Crystals &amp; Gems take a growing share, up to nearly half.
-        A site with radioactive traces (about one in three) also gives Radioactives above Effect 6, up to about 8% on
-        the best days. The sites table marks them with a yellow radiation symbol, greyed where a
+        A site with radioactive traces (about one in three) also gives a little Radioactives above Effect 6, under 1% of
+        even the best days' ore. The sites table marks them with a yellow radiation symbol, greyed where a
         site is known to have none. The ore goes into the hold as goods that cost nothing, and sells at any market.</li>
         <li><b>Common Ore</b> is left on the rock unless you untick <b>Leave Common Ore on the rock</b> beside the
         mining buttons: it still comes out of the site, but not into the hold. <b>Leave Uncommon Ore on the rock</b>
@@ -328,7 +328,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
       <ul>
         <li><b>Where they come from:</b> a patron met asking round (Comms, Contacts) may offer more than a cargo to
         carry: a search and rescue, a ship to intercept, a ship to escort, or pirates to stop. A naval base's Naval Intelligence offers
-        anti-piracy work; a scout base's Scout Service surveys and searches for lost ships. Asking round at a corsair base's landing
+        anti-piracy work, raids and ships to intercept (to a lightly armed ship, only targets with no escort, and no pirates to stop); a scout base's Scout Service surveys and searches for lost ships. Asking round at a corsair base's landing
         field turns up work for those outside the law: piracy, assassinations, smuggling, freight, data and passengers
         carried, and searches for lost ships, taken and reported there. A criminal job (smuggling, piracy, theft, murder)
         carries a red skull and crossbones; hover it for what the crime means. A contact met at a base has its
@@ -357,7 +357,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         laboratory, something stolen from them got back, somebody held brought out, a ruin explored (so now and then do the Scouts), somebody killed, something blown up, or a place or a person defended. In the system, Piloting says where to take the ship (the starport, a landing out near the place, with a <b>Search for a safe site</b> to do from orbit first, or orbit)
         and then has <b>Choose who goes</b>. Nobody expects us the first time, so there are two ways in. <b>Go in fighting</b>, and everybody takes turns from the first step. Or <b>Sneak in</b>: there are no turns until they know of us, and we can take guards down quietly on the way. Tick who is to sneak ahead (<b>Only the quiet ones</b> does it by their Stealth), then click where they are to go, or <b>Sneak up on</b> a guard in sight: the <b>Take down</b> buttons come up once somebody is within reach. The rest wait out of sight by the way in until you tick them, and join in if the alarm goes; only a guard who walks right up to them sees them. <b>Go down</b> and <b>Go up</b> take a way to another level, and <b>Everybody back</b> brings us all to the way in, round what the guards we know of can see where there is a way. In a raid, take the room named and hold it: three rounds in a row that end with some of us in there, and none of them in it who can still fight. One or two of theirs are always on post in it, and once we are in, the rest come for it. In the others, get to what we came for and carry it, or bring them, back
         to the way in: click there, then <b>Slip away</b>. If whoever has it falls, send another of us to where it lies. The offer says how hard it is: <b>lightly guarded</b> (two or three toughs), <b>guarded</b>, <b>strongly guarded</b> (a dozen or so soldiers or the like) or <b>guarded like a fortress</b>
-        (elite troops, one perhaps in battle dress). Most are about what we could manage when it is offered, by how many of us could go, how well they fight and what they have; some are easier or harder, and a strong crew hears of easier ones too. The pay goes with it. Strongly guarded jobs, and those guarded like a fortress, are only offered once <b>our name for work on foot</b> is 5, and 15 (Comms, Contacts, under Ask round). Each job that comes off is worth 1 to 4 points, by how hard it was, to everyone who went and lived, up to 20 each (on their record in Crew), and our name is the average for the eight or fewer we would send. It never fades, but somebody new starts at 0, and whoever dies or leaves takes theirs. Whoever doesn't get back is lost, unless nobody is left to stop us. <b>Carry</b> brings out somebody unconscious: one hand is left free, and most people go at half speed under the weight and fight badly, less so in low gravity.
+        (elite troops, one perhaps in battle dress). Most are about what we could manage when it is offered, by how many of us could go, how well they fight and what they have; some are easier or harder, and a strong crew hears of easier ones too. The pay goes with it. Strongly guarded jobs, and those guarded like a fortress, are only offered once <b>our name for work on foot</b> is 5, and 15 (Comms, Contacts, under Ask round). The Navy keeps its strongly guarded raids for those in good standing with it, and its fortresses for the second level of that. Each job that comes off is worth 1 to 4 points, by how hard it was, to everyone who went and lived, up to 20 each (on their record in Crew), and our name is the average for the eight or fewer we would send. It never fades, but somebody new starts at 0, and whoever dies or leaves takes theirs. Whoever doesn't get back is lost, unless nobody is left to stop us. <b>Carry</b> brings out somebody unconscious: one hand is left free, and most people go at half speed under the weight and fight badly, less so in low gravity.
         Once two of theirs lie dead in sight they stop coming out and wait for us under cover. In a town, at a secret base or at a compound, two minutes with nobody attacking brings them help. Once the alarm
         has been given they are ready for us for 14 days. A theft is a crime, and so are killing or blowing up what belongs to people who aren't outlaws, and a raid on another power's base, to that power (the offer says so): never seen and nobody hurt, nobody hears of it. Otherwise it is reported, worse for
         anyone hurt or killed, but if nobody living saw us there is nobody to describe, and nothing is held against us.</li>
@@ -603,7 +603,9 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         its tracers hunt her everywhere else. A ship behind with her payments can be refinanced at a class A or B starport, once a year: what is
         owed and a 2% charge go on the loan, and the payments drop by a quarter.</li>
         <li><b>The crew's benefits:</b> their mustering-out ship shares can count against the mortgage, and their cash
-        can be pooled into the account (Settings). They take their part with them when they leave.</li>
+        can be pooled into the account (Settings). They take their part with them when they leave. Shares are never
+        paid out by a yard or a bank: when a ship is traded in or sold, they go on to the next ship, and if the old
+        one fetches less than is owed on her and they paid of her, the account makes up the difference.</li>
       </ul>`,
   },
   {
@@ -707,7 +709,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         alongside her, boarding takes only Pilot 6+. When it ends, stand down to see what
         came of it. Boarding a job's ship that struck to us, you choose there: loot her (her cargo and safe, as stolen
         goods), or take only what the job wants. A hijack takes her whole. A ship destroyed leaves a wreck to salvage; one that strikes, or is crippled and her crew surrender, is a prize: the bounty
-        on each of her crew and the cash in her safe at once, and two of our crew (never our last pilot) sail her to any starport, naval base or scout base (not a
+        on each of her crew (half of it if she is destroyed) and the cash in her safe at once, and two of our crew (never our last pilot) sail her to any starport, naval base or scout base (not a
         corsair base), where she is condemned for 5% of her value new and of her cargo's, so taking her pays better. She stays on
         the sensors where the fight ended: pick her at Sensors and, alongside her, salvage her, take her or let her go. She
         waits while you are within 50,000 km; go further and she leaves within hours, or is helped away in a few days. A ship
@@ -720,7 +722,13 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         rolls 8+ (DM−2 if we have fired on them), and if they believe we are giving in they hold their fire and come alongside, once a fight. Fight that boarding out on foot, and you put everybody where you want them before they come aboard. Firing gives it away. Pirates are at their worst within 2 parsecs of a corsair base
         and in Amber and Red zones: more Corsairs, bigger packs and more veteran crews. They size you up first,
         and mostly leave a ship twice their strength alone, though now and then they come for her in strength: a heavy ship and
-        her consorts, or a pack of three or four Corsairs or corvettes. A renowned pirate we were hired to stop counts once she is destroyed, or once our
+        her consorts, or a pack of three or four Corsairs or corvettes. A rich cargo draws them too. Leave a class A or B starport
+        with goods worth stealing aboard and word may get out: pirates wait for you on the way out, or where you next come out
+        of Jump Space. What counts is the dearest 100 t aboard, against how strong your ship is: about Cr1M on a Free Trader, Cr2.5M on a
+        Corsair, Cr3.5M on a Type CT Cargo Carrier, Cr5.2M on a Patrol Corvette. Goods in hidden compartments count, though pirates
+        may never find them. The more it is worth the likelier, and likelier near a corsair base. A small ship is
+        outgunned by those who come, and a warship meets less than her match. Half the time somebody in port tells you that you have
+        been asked about (Comms shows it): buy no more and they may not come, or go with more guns or an escort. What you bought there can't be sold back there for a month. A renowned pirate we were hired to stop counts once she is destroyed, or once our
         prize crew are aboard her. Looting a prize takes 1D hours.
         <b>Last fight</b> keeps the most recent fight's log.</li>
         <li><b>Combat training</b> sets up a practice fight of your choosing, and shows how ready the ship is to
@@ -774,7 +782,9 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         and more than their jamming. Nobody comes in time, but once it's out they lose a little of their nerve: they
         break off with a tenth more of their hull left, and have DM+1 to surrender when stopped by ion guns.</li>
         <li><b>The response</b> to each known attack can bring bounties, agents, and warships sent to hunt the ship.
-        The power's Piracy Response Indicator (PRI) makes each response worse, and fades with time. It stops at 14, and
+        The power's Piracy Response Indicator (PRI) makes each response worse, and fades with time.
+        Rob ships in one area for long and it answers sooner: the PRI counts as at least 1 for each ship attacked within 3
+        parsecs in the last 26 weeks, up to 3, whether anybody was hurt or reported it or not. It stops at 14, and
         while it is there that power's hunters have given up on taking us alive: once sure who we are they open fire,
         with no hail and no surrender. Ports still arrest us. One attack can add up to 6 to it, so the log warns from
         PRI 8 that the next could take it to 14, and the Law tab says how close it is. Beat its ships, and
@@ -807,8 +817,8 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         <li><b>The corsairs' view of us</b> is one standing with all their bases, shown on Admin's Law tab and at a base
         on Comms' Contacts. A job done for them is +2, a stolen ship sold to them +2, stolen goods sold to them +1
         (once in four weeks), and a Warning out on us +2 while it lasts. A fight won against pirates is −1, and a job
-        done against them −2. It runs from −10 to +10 and fades a point every 90 days. From +5 we are well liked: 3%
-        for a stolen ship, and DM+2 asking round at their bases. From −3 we are disliked: Cr5,000 for each 100 tons
+        done against them −2. It runs from −10 to +10 and fades a point every 90 days. From +5 we are well liked: 1.5%
+        for a stolen ship, not 1%, and DM+2 asking round at their bases. From −3 we are disliked: Cr5,000 for each 100 tons
         of the ship to land, and no work. From −8 we are hated: no landing, and a base we have found sends its ships
         out for us.</li>
         <li>The crew of a ship that yields can be paid off or threatened into keeping quiet, from the fight's
@@ -818,10 +828,10 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
       of the power (Comms, Contacts): Cr500,000, paid whether or not it is granted, and the answer in 1D days. A
       letter covers attacks on the enemy's ships in the enemy's space, with the transponder on. The enemy still calls
       it piracy, but a merchant that strikes, or an enemy patrol ship crippled or boarded, can be taken as a prize with
-      two of our crew aboard her, or looted, from her Sensors panel alongside her. Goods looted under the letter are ours to sell anywhere, not stolen. The power's prize court, at its class A or B starports, pays 5% of her value new
+      two of our crew aboard her, or looted, from her Sensors panel alongside her. Goods looted under the letter are ours to sell anywhere, not stolen. The power's prize court, at its class A or B starports, pays 2% of her value new
       and of her cargo's once it has sat: 1D days, rolled again at a naval or scout base and again for each level of
       your standing with the power, the lowest roll taken. The cash in her safe is ours when she is taken. A merchant robbed with no letter can be taken whole
-      too, as long as she can still fly: only a corsair base buys her, for 2% of her value (3% if the corsairs like us), and if
+      too, as long as she can still fly: only a corsair base buys her, for 1% of her value (1.5% if the corsairs like us), and if
       a court has the crew first she goes back to her owners.</p>
       <p><b>The courts.</b> With a case waiting there's no trading or fuelling until it is heard. An Advocate aboard helps. Sentences are kept to fines and exile; turn off Lenient courts in
       Settings for the book's own, prison and death among them.</p>

@@ -310,7 +310,8 @@ const sCurve = (e: number, mid: number, width: number, top: number) => top / (1 
 /**
  * What a day's Effect digs, as shares of the day's tons (the user's S-curves, 7 December 2026). Each curve is the share
  * at that grade or better: Uncommon Ore or better climbs round Effect 3 to all of it; Crystals & Gems or better round
- * Effect 8 to 45%; Radioactives, at a site with traces, round 9.5 to 8%, and none at Effect 6 or less. A good day
+ * Effect 8 to 45%; Radioactives, at a site with traces, round 9.5 to 0.8% (a tenth of what it was: the user's, 29 December
+ * 2026, after the year of mining made Cr376m), and none at Effect 6 or less. A good day
  * brings up little Common Ore (the user's): Effect 0, 78%; 2, 22%; 4, 2%. Uncommon peaks about Effect 4 (95%) and gives
  * way above it: Effect 6, 90% Uncommon, 9% Crystals & Gems; 9, 70% and 27%, and 3% Radioactives where there are
  * traces; 12, 58%, 35% and 7%.
@@ -319,7 +320,7 @@ export function oreMix(effect: number, radio: boolean): Record<number, number> {
   const e = Math.max(0, effect);
   const better = sCurve(e, 1, 0.8, 1);
   const crystalsUp = Math.min(better, sCurve(e, 8, 1.5, 0.45));
-  const radioactives = radio && e > 6 ? Math.min(crystalsUp, sCurve(e, 9.5, 1, 0.08)) : 0;
+  const radioactives = radio && e > 6 ? Math.min(crystalsUp, sCurve(e, 9.5, 1, 0.008)) : 0;
   return { [ORE.uncommon]: better - crystalsUp, [ORE.crystals]: crystalsUp - radioactives, [ORE.radioactives]: radioactives, [ORE.common]: 1 - better };
 }
 
@@ -482,6 +483,10 @@ export function planMining(o: {
         } else day.lines.push(`${describeCheck(c)}: the drill cut nothing worth having.`);
       }
     }
+    // Radioactives come in lumps of a tenth of a ton: so little of a day's ore would always round down to none, so whether there is
+    // one more is by the dice, and it is the Crystals & Gems there are less of.
+    const hot = day.tons[ORE.radioactives];
+    if (hot) { const lumps = Math.floor(hot * 10 + Math.random()) / 10, gems = day.tons[ORE.crystals] ?? 0; day.tons[ORE.radioactives] = Math.min(lumps, hot + gems); day.tons[ORE.crystals] = Math.max(0, gems + hot - lumps); }
     // What the day dug, as far as the site and the hold go: the ore the crew leave on the rock (Common, Uncommon or
     // both), the rest aboard. The work stops when the site runs dry, or when the hold is full.
     const dug = Object.values(day.tons).reduce((a, b) => a + b, 0);
@@ -494,6 +499,8 @@ export function planMining(o: {
     if (bad && rock < dugBy - 1e-9) bad = false;
     const ends = dug > 0 ? scale : upTo;
     day.h = Math.round((from + Math.max(1 / 60, 24 * Math.min(upTo, ends))) * 60) / 60;
+    // Dated when it ended, not when the whole day would have (the play-tests, 29 December 2026: logged a day ahead).
+    day.date = addDays(g.date, Math.floor((g.hour + day.h) / 24));
     if (bad) {
       if (mLost) { lost += mLost; day.lost = mLost; }
       if (mHull) day.hull = mHull;
@@ -632,7 +639,7 @@ export function prospectAfter(ship: ShipState, done: readonly Omit<Task, "kind">
         const from = part.from ?? part.h - 24, frac = Math.max(0, Math.min(1, (k.hours - from) / (part.h - from)));
         for (const [o, t] of Object.entries(part.tons)) { const x = Math.floor(t * frac * 10) / 10; if (x > 0) all[Number(o)] = Math.round(((all[Number(o)] ?? 0) + x) * 10) / 10; }
         waste += Math.floor((part.waste ?? 0) * frac * 10) / 10;
-        log.push(...part.lines.map((l) => `${part.date} ${l}`));
+        log.push(...part.lines.map((l) => `${date} ${l}`));
         if (part.closed && k.hours - from >= (part.closedAt ?? 0) && loc.rock === p.site) loc = { ...loc, closed: true };
       }
       if (!ran.length && !Object.keys(all).length && waste < 0.1) { log.push(`${date} Mining at ${p.belt} stopped before anything was dug.`); continue; }
@@ -647,7 +654,7 @@ export function prospectAfter(ship: ShipState, done: readonly Omit<Task, "kind">
       const stopped = ran.length < p.days.length ? "stopped" : p.why;
       const line = `${hoursText(k.hours)} mining ${siteName}, ${p.belt}: ${oreText(all)}${waste >= 0.1 ? `; ${fmtTons(waste)} t of ${p.leftOre ?? "Common Ore"} left on the rock` : ""}${stopped ? ` (${stopped})` : ""}.`;
       // Dated by the last day dug (the log reads newest first: the job's start date put it below its own days' dice).
-      log.push(`${(part ?? ran[ran.length - 1])?.date ?? date} ${line}`);
+      log.push(`${part ? date : ran[ran.length - 1]?.date ?? date} ${line}`);
       hud.push(line);
       const site = belts.find((s) => s.at === p.at && s.body === p.body)?.sites.find((s) => s.id === p.site);
       if (site && !site.survey && ran.length) hud.push(site.radio ? `${site.name} shows radioactive traces.` : `${site.name} shows no radioactive traces.`);

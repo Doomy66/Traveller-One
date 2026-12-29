@@ -33,7 +33,7 @@ import { spanD, hoursText } from "../rules";
 import { SHIP } from "../ship";
 import { serviceRank, type CrewMember } from "../crew";
 import { characteristicDM } from "@chargen/rules/tables";
-import { bestHand, type Hand } from "../skills";
+import { bestHand, mostSkilled, type Hand } from "../skills";
 import { moraleDM } from "../payroll";
 import { settleVoyages, giveUp, paxRepDM } from "./paxevents";
 import {
@@ -45,7 +45,7 @@ import {
     SUPPLIER_BROKER, LOCAL_BROKER, CODE_NAMES, banOf, type Code, type Good, type LotSize,
 } from "./tables";
 import { btnOf, routeTrafficDM, routeLabel } from "./fartrader";
-import { fuelPlanFor, plotFuelledCourse, reachOf } from "../route";
+import { fuelPlanFor, jumpsWithin3, plotFuelledCourse, reachOf } from "../route";
 import { arrivalsAt } from "../lanes";
 import { atCorsairBase } from "../corsair";
 import { corsairsHear } from "../corsairstanding";
@@ -247,13 +247,13 @@ export interface Dealer {
 /** Finding freight (Core p240): Average (8+) Broker (EDU or SOC) or Streetwise (INT, as for passengers). */
 const FREIGHT_FINDING = [{ skill: "Broker", stats: ["EDU", "SOC"] as const }, { skill: "Streetwise", stats: ["INT"] as const }];
 
-/** The crew member who deals best: Broker plus the better of EDU and SOC (as the deal's roll takes them). Their DM here is the skill alone. */
+/** The crew member who deals for the ship: the highest Broker skill, as the price roll takes the skill alone (Core p243). */
 export function crewBroker(crew: readonly CrewMember[]): Dealer & { member?: CrewMember; hand: Hand } {
   // Worked out once for a crew: Broker asks for it at every world for every good, and a big ship's crew runs to
   // hundreds (800 aboard an Azhanti High Lightning).
   const kept = brokerOf.get(crew);
   if (kept) return kept;
-  const h = bestHand(crew, { skill: "Broker", stats: ["EDU", "SOC"] });
+  const h = mostSkilled(crew, { skill: "Broker", stats: ["EDU", "SOC"] });
   const d = { name: h.name, dm: h.level, cut: 0, ...(h.m ? { member: h.m } : {}), hand: h };
   brokerOf.set(crew, d);
   return d;
@@ -455,9 +455,8 @@ function edgeWhy(codes: Set<Code>, forList: Good["buy"], againstList: Good["buy"
 
 /** The goods guide for a good, from where the ship is: the worlds within two jumps (and here). */
 export function goodGuide(u: Universe, g: GameState, here: World, good: Good, max = 3): GoodGuide {
-  const reach = reachOf(g);
-  const near = u.worlds.filter((w) => tradesWithUs(g, w) && parsecs(here, w) <= reach * 2);
-  const jumps = (w: World) => Math.ceil(parsecs(here, w) / reach);
+  const far = jumpsWithin3(u, here, reachOf(g)), jumps = (w: World) => far.get(w) ?? Infinity;
+  const near = u.worlds.filter((w) => tradesWithUs(g, w) && jumps(w) <= 2);
   const makes = (w: World) => good.available === "all" || good.available.some((c) => codesOf(w).has(c));
   const ranked = (list: Edge[]) => list.filter((e) => e.dm > 0).sort((a, b) => b.dm - a.dm || a.jumps - b.jumps).slice(0, max);
   const byDm = (list: Good["buy"]) => (Object.entries(list) as [Code, number][]).map(([code, dm]) => ({ code, dm })).sort((a, b) => b.dm - a.dm);
@@ -514,9 +513,9 @@ export function prospectFrom(here: World, w: World, jumps: number, good: Good, p
     low: r10(net(threeDAt(0.25)) - paid), high: r10(net(threeDAt(0.75)) - paid), chance: n / 216, ...(lane ? { lane } : {}) };
 }
 
-/** What a good bought at `paid` Cr a ton should fetch on a world's open market, with this dealer there, `spoiled` of it lost. */
-export function prospectAt(u: Universe, here: World, w: World, jumps: number, good: Good, paid: number, dealer: Dealer, spoiled = 0): Prospect {
-  return prospectFrom(here, w, jumps, good, paid, saleDM(u, w, good, dealer), dealer.cut, spoiled, laneDM(u, w));
+/** What a good bought at `paid` Cr a ton should fetch on a world's open market, with this dealer there, `spoiled` of it lost: a shortage we were told of there counted (tipDM), as the sale counts it. */
+export function prospectAt(u: Universe, g: GameState, here: World, w: World, jumps: number, good: Good, paid: number, dealer: Dealer, spoiled = 0): Prospect {
+  return prospectFrom(here, w, jumps, good, paid, saleDM(u, w, good, dealer) + tipDM(g, w, good.d66, "sell"), dealer.cut, spoiled, laneDM(u, w));
 }
 
 /** The dealer at each world: one for all, or as each world has it (the ship's quirks count where it has traded). */
@@ -530,13 +529,12 @@ export type DealerFor = Dealer | ((w: World) => Dealer);
  * as they are (buysStolen).
  */
 export function prospects(u: Universe, g: GameState, here: World, good: Good, paid: number, dealer: DealerFor, spoiled = 0, stolen = false, max = 4): Prospect[] {
-  const reach = reachOf(g);
+  const far = jumpsWithin3(u, here, reachOf(g));
   const at = typeof dealer === "function" ? dealer : () => dealer;
   const within = (jumps: number) => u.worlds
     .filter((w) => w !== here && tradesWithUs(g, w) && banOf(good, w.profile.law) === null && (!stolen || buysStolen(w)))
-    .map((w) => ({ w, pc: parsecs(here, w) }))
-    .filter(({ pc }) => pc <= reach * jumps)
-    .map(({ w, pc }) => prospectAt(u, here, w, Math.ceil(pc / reach), good, paid, at(w), spoiled))
+    .filter((w) => (far.get(w) ?? Infinity) <= jumps)
+    .map((w) => prospectAt(u, g, here, w, far.get(w)!, good, paid, at(w), spoiled))
     .filter((p) => p.profit > 0);
   return nearestPaying(within, max);
 }
@@ -627,7 +625,7 @@ export const RESALE_DAYS = 28;
  * taken or salvaged (nothing paid), can. `port` is where the ship is now (portAt).
  */
 export function resaleBlock(g: GameState, w: World, lot: Lot, port = w.at): string | null {
-  if (lot.kind !== "goods" || lot.paid <= 0 || (lot.port ?? lot.from) !== port) return null;
+  if (lot.kind !== "goods" || lot.paid <= 0 || lot.cleaned || (lot.port ?? lot.from) !== port) return null;
   const left = RESALE_DAYS - (dayOf(g.date) - dayOf(lot.bought));
   return left > 0 ? `Bought here on ${lot.bought}: goods are sold at another starport (another world or moon in this system, or another system), or back here after a month (${plural(left, "day")} more).` : null;
 }

@@ -172,6 +172,13 @@ export function jumpsFrom(u: Universe, a: World, jump: number, jumps: number, fu
   return hops;
 }
 
+let reached: { u: Universe; a: World; jump: number; map: Map<World, number> } | null = null;
+/** jumpsFrom to three jumps by the drive, as the Market asks it for every good: a world with nothing to stop at on the way isn't "2 jumps" off. */
+export function jumpsWithin3(u: Universe, a: World, jump: number): Map<World, number> {
+  if (reached?.u !== u || reached.a !== a || reached.jump !== jump) reached = { u, a, jump, map: jumpsFrom(u, a, jump, 3) };
+  return reached.map;
+}
+
 /**
  * Days a job allows (the user's, 5 December 2026): nine a jump (a week in jump, getting to and from the jump points,
  * refuelling), there and, for one reported back where it was given, back again; and some for the work there. No fewer

@@ -36,11 +36,11 @@ import { cr, signed, plural } from "./text";
 import { type GameState } from "./game";
 import { atStarport } from "./bases";
 import { SHIP } from "./ship";
-import { pooledShares, spendShares, addStakes, stakesAdded, SHARE_CR } from "./funds";
+import { pooledShares, crewPooledShares, spendShares, addStakes, stakesAdded, stakesIn, SHARE_CR } from "./funds";
 import { readSettings } from "./settings";
 import { type World } from "./universe";
 import { dayOf, addDays, PERIOD_DAYS, periodsDue } from "./calendar";
-import { loanParked, replaceLaidUp } from "./laidup";
+import { loanParked, replaceLaidUp, type ParkedShip } from "./laidup";
 import { asOf, now } from "./gameclock";
 import { logged, loggedDue } from "./shiplog";
 import { booked, cantAfford } from "./books";
@@ -178,7 +178,7 @@ function inTheClear(g: GameState): GameState {
 
 /** The mortgage settled for good: the ship shares pooled into it are spent. */
 function cleared(g: GameState, what: string): GameState {
-  const { state: s0, spent } = spendShares({ ...g, ship: { ...g.ship, mortgageCleared: g.date } }, true);
+  const { state: s0, spent } = spendShares({ ...g, ship: { ...g.ship, mortgageCleared: g.date } });
   // A laid-up ship's mortgage (fleet.ts): the shares become stakes in her, not in the ship flown.
   const p = loanParked(g.ship);
   const state = p && spent ? { ...s0, ship: { ...s0.ship, paidShares: g.ship.paidShares,
@@ -194,6 +194,19 @@ function cleared(g: GameState, what: string): GameState {
 export function settleIfPaid(g: GameState): GameState | null {
   if (g.ship.mortgageCleared || g.ship.repossessed) return null;
   return mortgageState(g).paidOff ? cleared(g, "The ship shares pooled into it cover what is left of the mortgage") : null;
+}
+
+/**
+ * The ship shares that paid for a ship (the one flown, or one laid up), and their worth, up to her price: the crew's (pooled
+ * into a loan, or their stakes once it is settled), and the additional ones (`extra`: Settings, or a dead crew member's).
+ * They all go on to the next ship when she is traded in or sold, never into the account (Core p47, shares can't be traded
+ * for cash), and any shortfall on her is made up as part of the deal (the user's, 29 December 2026: a ship paid off by a
+ * new hire's shares fetched Cr41M).
+ */
+export function sharesIn(g: GameState, p?: ParkedShip): { crew: number; extra: number; worth: number; settled: boolean } {
+  const settled = !!g.ship.mortgageCleared || (p ? !p.loan : !!loanParked(g.ship)), v = p ? p.vessel : g.ship;
+  const crew = settled ? stakesIn(v.paidShares) : crewPooledShares(g), extra = Math.max(0, Math.round(v.extraShares ?? 0));
+  return { crew, extra, settled, worth: Math.min(v.price ?? Math.round(SHIP.cost * 1_000_000), (crew + extra) * SHARE_CR) };
 }
 
 /** What paying off the mortgage now takes: what is left of the loan itself (no interest to come), and any late fees. */
@@ -339,12 +352,11 @@ export function repossessIfDue(g: GameState, w: World): GameState | null {
   if (!atStarport(g.ship.loc)) return null;
   const sale = Math.round((m.price + (g.ship.refitValue ?? 0)) * REPO_SALE);
   const debt = m.principalLeft + m.fees;
-  const over = Math.max(0, sale - debt);
-  // The ship shares pooled into it went with the sale.
-  const { state, spent } = spendShares(g);
-  return { ...state, ship: { ...state.ship, credits: g.ship.credits + over, books: booked(g.ship, "ships", over),
+  // What the ship shares paid of her never comes back as money: they stay with their owners.
+  const shares = sharesIn(g), over = Math.max(0, sale - debt - shares.worth);
+  return { ...g, ship: { ...g.ship, credits: g.ship.credits + over, books: booked(g.ship, "ships", over),
     repossessed: { date: g.date, where: w.name, sale, debt },
-    log: logged(g, `The bank repossessed the ship at ${w.name}: sold for ${cr(sale)} against ${cr(debt)} owed${over ? `; ${cr(over)} came back` : ""}${spent ? `. The ${plural(spent, "ship share")} pooled into it went with it` : ""}.`) } };
+    log: logged(g, `The bank repossessed the ship at ${w.name}: sold for ${cr(sale)} against ${cr(debt)} owed${over ? `; ${cr(over)} came back` : ""}${shares.crew ? `. The crew keep their ${plural(shares.crew, "ship share")}` : ""}.`) } };
 }
 
 /** A new ship after a repossession: a fresh mortgage on it, the next payment four weeks on. */

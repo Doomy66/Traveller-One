@@ -36,8 +36,8 @@ import { parsecs, type Universe, type World } from "./universe";
 import { dayOf, addDays, PERIOD_DAYS } from "./calendar";
 import { SHIP, readShipChoice, shipOf } from "./ship";
 import { atMarket, berthRate, chargeBerth } from "./trade/market";
-import { mortgageState, surchargeAt, MORTGAGE_DAYS, REPO_SALE } from "./mortgage";
-import { spendShares, addStakes, SHARE_CR, crewPooledShares } from "./funds";
+import { mortgageState, sharesIn, surchargeAt, MORTGAGE_DAYS, REPO_SALE } from "./mortgage";
+import { sharesBack, stakesIn, SHARE_CR, crewPooledShares } from "./funds";
 import { noTradeIn, ageText, type Listing, type Shipyard, damageOff } from "./shipyard";
 import { FAULT_TEXT, LIFE_SUPPORT, OVERHAUL_HOURS, maintenanceOf, type Fault } from "./upkeep";
 import { plotFuelledCourse, jumpFuel, portFuelOf } from "./route";
@@ -154,7 +154,7 @@ export function secondShipTerms(g: GameState, yard: Shipyard, l: Listing): Secon
   const loan = !mortgageState(g).paidOff, onLaid = loan ? loanParked(g.ship) : undefined;
   // Only the shares the new ship's price takes, beyond those already in the pot (the corners run: all 60 went into a
   // ship worth 37, and the account was Cr23M worse off for nothing).
-  const held = Object.values(g.ship.paidShares ?? {}).reduce((s, n) => s + n, 0);
+  const held = stakesIn(g.ship.paidShares);
   const stake = loan ? 0 : Math.min(held, Math.max(0, Math.ceil(l.price / SHARE_CR) - crewPooledShares(g)));
   const pay = loan ? l.price : stake * SHARE_CR;
   const why = yard.cls !== "A" ? "Only a class A yard keeps a ship laid up for you."
@@ -276,14 +276,17 @@ export function freshShip(g: GameState, fuel: number): GameState {
 
 // ---- Selling her ---------------------------------------------------------------
 
-/** What the yard gives for a laid-up ship: 75% of her price and refits, less her damage and what is owed on her mortgage. */
-export function parkedSale(g: GameState, id: string): { value: number; owed: number; net: number } {
+/**
+ * What the yard gives for a laid-up ship: 75% of her price and refits, less her damage and what is owed on her mortgage,
+ * and less what ship shares paid of her (sharesIn): they go on to the next ship, never into the account, which makes up any shortfall.
+ */
+export function parkedSale(g: GameState, id: string): { value: number; owed: number; net: number; shares: number; sharesCr: number } {
   const p = laidUpShip(g, id);
-  if (!p) return { value: 0, owed: 0, net: 0 };
+  if (!p) return { value: 0, owed: 0, net: 0, shares: 0, sharesCr: 0 };
   const value = Math.max(0, Math.round(((p.vessel.price ?? 0) + (p.vessel.refitValue ?? 0)) * 0.75) - (p.repairs ?? 0));
   const m = mortgageState(g);
-  const owed = p.loan && !m.paidOff ? m.principalLeft + m.fees : 0;
-  return { value, owed, net: value - owed };
+  const owed = p.loan && !m.paidOff ? m.principalLeft + m.fees : 0, s = sharesIn(g, p);
+  return { value, owed, net: value - owed - s.worth, shares: s.crew + s.extra, sharesCr: s.worth };
 }
 
 /** Why a laid-up ship can't be sold now, or null. */
@@ -293,7 +296,7 @@ export function noSale(g: GameState, id: string): string | null {
   if (p.delivery) return `The ${p.type} is on her way to ${p.delivery.port}, due ${p.delivery.due}.`;
   if (!atHerBerth(g, p)) return berthWhy(p, "sell her");
   const s = parkedSale(g, id);
-  return g.ship.credits + s.net < 0 ? `She fetches ${cr(s.value)} and ${cr(s.owed)} is owed on her: the account is ${cr(-(g.ship.credits + s.net))} short.` : null;
+  return g.ship.credits + s.net < 0 ? `She fetches ${cr(s.value)}, against ${[...(s.owed ? [`${cr(s.owed)} owed on her`] : []), ...(s.sharesCr ? [`${cr(s.sharesCr)} paid by ship shares, which go on to the next ship`] : [])].join(" and ")}: the account is ${cr(-(g.ship.credits + s.net))} short.` : null;
 }
 
 /** What goes with a laid-up ship sold as she lies, in words: her hold and spare parts; "" if she is empty. */
@@ -308,19 +311,11 @@ export function sellParked(g: GameState, id: string): GameState | string {
   const p = laidUpShip(g, id), why = noSale(g, id);
   if (!p || why) return why ?? NONE;
   const s = parkedSale(g, id), left = leftAboard(g, id);
-  let next: GameState = g;
-  let sharesLine = "";
-  if (p.loan && s.owed > 0) {
-    // Her mortgage settled from the sale; the shares pooled into it went with her (funds.ts).
-    const r = spendShares(g);
-    next = { ...r.state, ship: { ...r.state.ship, mortgageCleared: g.date } };
-    if (r.spent) sharesLine = ` The ${plural(r.spent, "ship share")} pooled into her went with the sale.`;
-  } else if (p.loan) {
-    next = { ...g, ship: { ...g.ship, mortgageCleared: g.ship.mortgageCleared ?? g.date } };
-  }
-  // A stake the crew had in her carries over (as with a trade-in): what she fetched went into the account, which pays it.
-  const ship = { ...next.ship, laidUp: replaceLaidUp(next.ship, id, null) };
-  return { ...next, ship: { ...ship, credits: next.ship.credits + s.net, books: booked(next.ship, "ships", s.net), paidShares: addStakes(ship.paidShares, p.vessel.paidShares),
+  const sharesLine = s.shares ? ` The ${plural(s.shares, "ship share")} in her (${cr(s.sharesCr)}) ${s.shares === 1 ? "goes" : "go"} on to the next ship: ${s.net < 0 ? `the account made up the ${cr(-s.net)} she fell short` : `the account got ${cr(s.net)}`}.` : "";
+  // Her mortgage is settled from the sale. The shares in her go on: pooled ones stay in the pool, for the next loan, stakes join them, and the additional ones go to the ship flown.
+  const extra = sharesIn(g, p).extra;
+  const ship = { ...g.ship, ...(p.loan ? { mortgageCleared: g.ship.mortgageCleared ?? g.date } : {}), ...sharesBack(g.ship, p.vessel.paidShares), ...(extra ? { extraShares: Math.max(0, Math.round(g.ship.extraShares ?? 0)) + extra } : {}), laidUp: replaceLaidUp(g.ship, id, null) };
+  return { ...g, ship: { ...ship, credits: g.ship.credits + s.net, books: booked(g.ship, "ships", s.net),
     log: logged(g, `Sold the ${p.name}, laid up at ${p.port}, for ${cr(s.value)}${s.owed ? `, ${cr(s.owed)} of it to the bank` : ""}.${left ? ` ${left[0]!.toUpperCase()}${left.slice(1)} went with her.` : ""}${sharesLine}`) } };
 }
 
@@ -419,11 +414,10 @@ function upkeepParked(g: GameState, p: ParkedShip): GameState | null {
     const m = mortgageState(g);
     if (m.demandDays !== undefined && m.demandDays < 0) {
       const sale = Math.round(((p.vessel.price ?? 0) + (p.vessel.refitValue ?? 0)) * REPO_SALE);
-      const debt = m.principalLeft + m.fees, over = Math.max(0, sale - debt);
-      const r = spendShares(g);
-      const ship = { ...r.state.ship, laidUp: replaceLaidUp(r.state.ship, p.id, null) };
-      return { ...r.state, ship: { ...ship, credits: ship.credits + over, books: booked(ship, "ships", over), mortgageCleared: g.date,
-        log: logged(g, `The bank repossessed the ${p.name}, laid up at ${p.port}: sold for ${cr(sale)} against ${cr(debt)} owed${over ? `; ${cr(over)} came back` : ""}${r.spent ? `. The ${plural(r.spent, "ship share")} pooled into her went with her` : ""}.`) } };
+      const debt = m.principalLeft + m.fees, shares = sharesIn(g, p), over = Math.max(0, sale - debt - shares.worth);
+      const ship = { ...g.ship, laidUp: replaceLaidUp(g.ship, p.id, null) };
+      return { ...g, ship: { ...ship, credits: ship.credits + over, books: booked(ship, "ships", over), mortgageCleared: g.date,
+        log: logged(g, `The bank repossessed the ${p.name}, laid up at ${p.port}: sold for ${cr(sale)} against ${cr(debt)} owed${over ? `; ${cr(over)} came back` : ""}${shares.crew ? `. The crew keep their ${plural(shares.crew, "ship share")}` : ""}.`) } };
     }
   }
   const today = dayOf(g.date), end = dayOf(addDays(p.since, BERTH_DAYS));

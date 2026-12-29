@@ -6,10 +6,10 @@ import { running } from "../shared/missionplay";
 import { type GameState } from "../shared/game";
 import { parsecs, type Universe, type World } from "../shared/universe";
 import { dayOf } from "../shared/calendar";
-import { marqueHere, marqueHand, standingDM, STANDING_DM, STANDING_MAX, powerName, MARQUE_FEE, marqueNow, powers, cargoBase, prizeCourtHere, prizeAward, PRIZE_SHARE, outlawShare, condemnPrize, courtDice, courtTime, type Prize, jobOver, letPrizeGo } from "../shared/marque";
+import { marqueHere, marqueHand, standingDM, STANDING_DM, STANDING_MAX, powerName, MARQUE_FEE, marqueNow, powers, cargoBase, prizeCourtHere, prizeAward, PRIZE_SHARE, LETTER_SHARE, sharePct, outlawShare, condemnPrize, courtDice, courtTime, type Prize, jobOver, letPrizeGo } from "../shared/marque";
 import { S } from "./session";
 import { polityName, partOfMore, realmName } from "../shared/polity";
-import { authorityOf, nameDM, nameText, lawIds, lawNow, piracySeverity, violenceOf, circumstanceOf, beatenFalls, heavierShips, letGo, PRI_TOP, quarterText, honourTitle } from "../shared/law";
+import { authorityOf, nameDM, nameText, lawIds, lawNow, piracySeverity, violenceOf, circumstanceOf, beatenFalls, heavierShips, letGo, PRI_TOP, RAID_PC, RAID_TOP, RAID_WEEKS, quarterText, honourTitle } from "../shared/law";
 import { HONOUR_AT, jobsIn, levelIn, TOGETHER, favoursIn, freeFuelAtBase, baseOpenTo, priorityDocking, freeBerthing, freeYard, heroAt, friendlyTransponder, scoutIntelIn, jobTime, escortDue, type Service } from "../shared/honours";
 import { favourCallsOn, setFavourCalls, noticesIn, wipeNotices, navyBarIn, liftNavyBar } from "../shared/favours";
 import { chance as chance2D } from "../shared/skills";
@@ -67,7 +67,7 @@ function prizesSection(g: GameState, u: Universe, here: World): string {
   const lost = running(g).filter((p) => p.mission.rescue?.crewed).map((p) => `<p class="note">The ${esc(p.mission.rescue!.ship.name)} is with us too, brought in by ${esc(andList(p.mission.rescue!.crewed!))} for ${esc(p.who)}: handed over on reporting at ${esc(p.where)} (Comms, Contacts).</p>`).join("");
   return `<h3>Prizes in company</h3>${lost}
     ${prizes.length ? `<table class="trade"><tr><th>Prize</th><th class="num">Award</th><th></th></tr>${prizeRows}</table>` : `<p class="note">${lost ? "No prizes" : "None"}. A merchant that strikes to an attack a letter covers can be taken whole (Sensors, after the fight): two of the crew sail her as the prize crew. So can one robbed with no letter, to be sold at a corsair base.</p>`}
-    <details class="why how"><summary>How this works</summary><p class="note">House rules after the Drinaxian Companion: a prize court of the power whose letter she was taken under (a class A or B starport) condemns her, paying ${Math.round(PRIZE_SHARE * 100)}% of her value new for her damage, and ${Math.round(PRIZE_SHARE * 100)}% of what her cargo fetches there, in 1D days, rolled again at a naval or scout base and again for each level of your standing with the power there (Navy or Scouts), the lowest roll taken. One taken with no letter sells only at a corsair base, for ${Math.round(outlawShare(g) * 100)}% of the same. Caught by the enemy, a letter is DM−2 on the sentence (not in the Imperium's courts).</p></details>`;
+    <details class="why how"><summary>How this works</summary><p class="note">House rules after the Drinaxian Companion: a prize court of the power whose letter she was taken under (a class A or B starport) condemns her, paying ${sharePct(LETTER_SHARE)} of her value new for her damage, and ${sharePct(LETTER_SHARE)} of what her cargo fetches there (a captured pirate, at any starport, ${sharePct(PRIZE_SHARE)} of each), in 1D days, rolled again at a naval or scout base and again for each level of your standing with the power there (Navy or Scouts), the lowest roll taken. One taken with no letter sells only at a corsair base, for ${sharePct(outlawShare(g))} of the same. Caught by the enemy, a letter is DM−2 on the sentence (not in the Imperium's courts).</p></details>`;
 }
 
 /** How much longer a service's jobs have to run: "half as long again", "twice as long", "no time limit". */
@@ -151,6 +151,8 @@ export function lawSection(g: GameState, u: Universe, here: World): string {
     if (l.wanted) row("Extradition", `${possessive(esc(l.wanted.where))} request, to the worlds within ${l.wanted.parsecs} parsecs that have an extradition treaty with it, until ${l.wanted.until}${l.wanted.bounty ? `; a ${cr(l.wanted.bounty)} bounty` : ""}${l.wanted.agents ? `; ${plural(l.wanted.agents, "agent")}${l.wanted.taskForce ? " (a task force)" : ""}` : ""}${l.warning ? "" : ` <span class="m">it's out for the crew, not this ship: this power's own ports in reach arrest us for it too</span>`}`);
     if (l.hunters?.length) row("Hunters", l.hunters.map((h) => `${h.tons.toLocaleString()} t searching from ${esc(h.where)}, until ${h.until}`).join("<br>") + (letGo(l) ? ` <span class="m">they have inspected us and let us go: they leave us be until another attack</span>` : ""));
     row("PRI", `${l.pri} <span class="m">the Piracy Response Indicator, added to their response to each attack; one attack can add up to 6; it drops by 1 every 2D weeks without one, and goes no higher than ${PRI_TOP}</span>${quarterText(l) ? `<br><span class="loss">${quarterText(l)}</span>` : ""}`);
+    const raids = l.raids?.length ?? 0;
+    if (raids) row("Ships attacked", `${raids} in the last ${RAID_WEEKS} weeks, reported or not <span class="m">an attack within ${RAID_PC} parsecs of them is answered as if the PRI were at least 1 for each, up to ${RAID_TOP}</span>`);
     if (l.beaten) {
       const b = l.beaten, heavier = heavierShips(l);
       const falls = beatenFalls(g, id);
@@ -160,7 +162,7 @@ export function lawSection(g: GameState, u: Universe, here: World): string {
     // The offences on record (law.ts), each marked if a mission's: a pardon covers only those.
     if (l.offences?.length) row("Offences", l.offences.map((o) => `${esc(o.why)} <span class="m">until ${o.until}${o.mission ? `; <span class="mission-note">a mission's (${esc(g.ship.patrons?.find((p) => p.id === o.mission)?.who ?? "a patron")})</span>` : ""}</span>`).join("<br>"));
     if (l.pardons?.length) row("Pardons", l.pardons.map((x) => `<span class="gain">${x.date}, from ${esc(x.who)}</span>${x.wiped.length ? ` <span class="m">wiped: ${esc(x.wiped.join(", "))}</span>` : ""}`).join("<br>"));
-    const anything = l.warning || l.advisory || l.wanted || l.hunters?.length || l.pri || l.beaten || l.pardons?.length;
+    const anything = l.warning || l.advisory || l.wanted || l.hunters?.length || l.pri || raids || l.beaten || l.pardons?.length;
     return anything ? `<h4>${esc((l.name ?? id).replace(/^the /, "The "))}</h4><dl>${rows.join("")}</dl>` : "";
   }).join("");
   // At ports: a case waiting, arrangements with the police, exiles.

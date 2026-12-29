@@ -134,7 +134,7 @@ export interface Contact {
   /** Her TL, for the sensors (High Guard p76): the system's own (house rule: the book gives traffic no TL). */
   tl?: number;
   /** A trader working a lane (lanes.ts): the same ship from system to system, the lane's two worlds (hexes), where she is bound. */
-  fleet?: { lane: string; bound: string; from: string };
+  fleet?: { lane: string; bound: string; from: string; /** Her home world: the lane's first, wherever she is met (her name is of its people). */ home?: string };
   /** G of thrust in use now (0 coasting, in orbit or docked). */
   thrust: number;
   /** A targeted ship (chase.ts): her course, fixed, which every screen reads in place of `place`. */
@@ -407,6 +407,8 @@ export function contactsIn(u: Universe, w: World, bodies: readonly Body[], g: Ga
 
 /** The mark in ship.gone of a contact that jumped out on game day `day`: gone for a week, as a mission's ship keeps her id and may come back. */
 export const jumpedOut = (id: string, day: number): string => `${id}@${day}`;
+/** The ships gone from the traffic, with one more: enough of them kept for years of fights (the play-tests, 29 December 2026: past the fortieth, ships taken came back). */
+export const goneWith = (gone: readonly string[] | undefined, id: string): string[] => [id, ...(gone ?? []).filter((x) => x !== id)].slice(0, 1_000);
 
 /**
  * A ship we fought is gone from the traffic (combat/game.ts). But a mission's target that struck to us and is still
@@ -608,6 +610,26 @@ function traderKind(l: Lane, r: () => number): ContactKind {
 
 interface Trader { id: string; name: string; kind: ContactKind; thrust: number; transponder: boolean; mission: string; place: Contact["place"]; runFrom?: number; fleet: Contact["fleet"]; hoursIn: number }
 
+const namesOf = new WeakMap<Universe, Map<string, string[]>>();
+/** The names of a lane's traders, no two alike: one that comes up again is rolled again apart (the play-tests, 29 December 2026). */
+function laneNames(u: Universe, l: Lane, lane: string, n: number): string[] {
+  let all = namesOf.get(u);
+  if (!all) namesOf.set(u, all = new Map());
+  const had = all.get(lane);
+  if (had?.length === n) return had;
+  const used = new Set<string>(), out: string[] = [];
+  for (let k = 0; k < n; k++) {
+    // Her own dice, as fleetAt throws them: when she sails, her kind, her name.
+    const r = rng(lane, k, "trader");
+    r(); traderKind(l, r);
+    let name = shipName(r, l.a.allegiance);
+    for (let i = 0; i < 20 && used.has(name); i++) name = shipName(rng(lane, k, "another name", i), l.a.allegiance);
+    used.add(name); out.push(name);
+  }
+  all.set(lane, out);
+  return out;
+}
+
 /**
  * The lanes' traders in this system now (house rule on GURPS Far Trader's numbers): each lane keeps enough ships
  * shuttling between its two worlds to carry its traffic (ships a day x the round trip), each on a schedule of her
@@ -620,7 +642,7 @@ function fleetAt(u: Universe, w: World, hours: number, runFor: (thrust: number, 
   const high = starportOf(w.uwp, w.seed).highport;
   for (const l of lanesOf(u, w)) {
     const lane = `${l.a.at}-${l.b.at}`, n = Math.max(1, Math.round(l.ships * CYCLE));
-    const here = l.a === w ? 0 : STAY + JUMP, other = otherEnd(l, w);
+    const here = l.a === w ? 0 : STAY + JUMP, other = otherEnd(l, w), names = laneNames(u, l, lane, n);
     for (let k = 0; k < n; k++) {
       const r = rng(lane, k, "trader");
       const at = ((hours / 24 + r() * CYCLE) % CYCLE + CYCLE) % CYCLE - here;
@@ -630,7 +652,8 @@ function fleetAt(u: Universe, w: World, hours: number, runFor: (thrust: number, 
       const k0 = traderKind(l, r), kind: ContactKind = k0 === "Far Trader" && rng(lane, k, "mithgiladan")() < MITHGILADAN_SHARE ? "Mithgiladan Trader"
         : k0 === "Subsidised Merchant" && l.btn >= 10 && rng(lane, k, "swan")() < 0.25 ? "Swan" : k0;
       const spec = KINDS[kind], hoursIn = at * 24;
-      const name = shipName(r, l.a.allegiance), transponder = r() >= spec.dark;
+      shipName(r, l.a.allegiance);
+      const name = names[k]!, transponder = r() >= spec.dark;
       // In: from the jump limit to the port; out: from the port to the jump limit, leaving in time to reach it as her
       // stay ends (her own Thrust, as far as the limit is): no trader vanishes before she gets where she is going.
       // Where the limit is so far out that both runs and a few hours at the port won't fit her stay, she is already
@@ -643,7 +666,7 @@ function fleetAt(u: Universe, w: World, hours: number, runFor: (thrust: number, 
       else if (hoursIn >= outStart) { place = { from: berth, to: { body: "main", mode: "clear" }, along: 0, period: 30, phase: 0, once: true }; mission = `outbound for ${other.name}`; runFrom = hoursIn - outStart; }
       else { place = { body: "main", mode: berth.mode, km: high ? 5 + r() * 200 : 500 + r() * 30_000, bearing: r() * Math.PI * 2 }; mission = high ? `docked at the highport, bound for ${other.name}` : `in orbit, bound for ${other.name}`; }
       out.push({ id: `fleet|${lane}|${k}`, name, kind, thrust: hoursIn < inEnd || hoursIn >= outStart ? spec.thrust : 0, transponder, mission, place, ...(runFrom !== undefined ? { runFrom } : {}),
-        fleet: { lane, bound: other.at, from: w.at }, hoursIn });
+        fleet: { lane, bound: other.at, from: w.at, home: l.a.at }, hoursIn });
     }
   }
   // Those here longest first: where there's only room for so many, it's a newcomer who waits to be shown, never one
@@ -686,10 +709,10 @@ export const contactAt = (g: GameState, c: Contact, system: StarSystem, bodies: 
 /**
  * Who makes the sensor checks: whoever aboard is best at Electronics (sensors), wherever they sit (Help: Sensors; the
  * user's, 11 December 2026: it was the best of the sensor operators, passing over an engineer better at it). Of those as
- * good, whose post it is (crew.ts sensorPost).
+ * good, whose post it is (crew.ts sensorPost). `stats`: the characteristics the check goes by.
  */
-export function sensorOperator(crew: readonly CrewMember[]): CrewMember | undefined {
-  const byPost = [...crew].sort((a, b) => sensorPost(a) - sensorPost(b)), way = { skill: "Electronics", spec: "sensors", stats: ["EDU" as const] };
+export function sensorOperator(crew: readonly CrewMember[], stats: readonly ("INT" | "EDU")[] = ["EDU"]): CrewMember | undefined {
+  const byPost = [...crew].sort((a, b) => sensorPost(a) - sensorPost(b)), way = { skill: "Electronics", spec: "sensors", stats };
   const dm = Math.max(...byPost.filter(canAct).map((m) => handOf(m, way).dm));
   return byPost.find((m) => canAct(m) && handOf(m, way).dm === dm);
 }

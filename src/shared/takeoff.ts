@@ -19,6 +19,9 @@ import { fastForwardTo, holds, tasksLeft } from "./tasks";
 import { fastForwarding } from "./fastforward";
 import { clockUp, refineRate, setPaused } from "./gameclock";
 import { waitBlock } from "./waituntil";
+import { COMPLAINT_HOLDS, complaintHolds } from "./course";
+import { LONG_JUMP_HOURS } from "./jumping";
+import { plural } from "./text";
 
 export interface Preparation {
   /** The fuel she should have, tons, and the jump it is for: to a system marked, or (null) the longest she can make. */
@@ -34,6 +37,13 @@ export interface Preparation {
   why: string | null;
 }
 
+/** Few days' fuel for the plant once a jump has taken its own and a long week in Jump Space has gone by: how few, to say, or "" (playtest, 29 December 2026: "Ready", and the power failed a day short of port with eleven in the low berths). */
+function plantAfter(g: GameState, need: number): string {
+  if (!SHIP.plantFuelPerHour) return "";
+  const days = Math.floor(((g.ship.fuel - need) / SHIP.plantFuelPerHour - LONG_JUMP_HOURS) / 24);
+  return days >= 7 ? "" : days < 1 ? ". But the power plant may run dry before she makes port there: aim for somewhere with fuel close by" : `. But the power plant has only about ${plural(days, "day")} of fuel after it: aim for somewhere with fuel close by`;
+}
+
 /** What there is to do before she leaves; null when she is neither docked nor landed. `picked`: the system picked in Astrogation (a hex). */
 export function preparation(g: GameState, u: Universe, here: World, at: Body, main: Body | undefined, picked: string | null): Preparation | null {
   if (g.ship.trip || g.ship.jump || (g.ship.loc.mode !== "docked" && g.ship.loc.mode !== "landed")) return null;
@@ -47,7 +57,8 @@ export function preparation(g: GameState, u: Universe, here: World, at: Body, ma
   const why = waitBlock(g)
     ?? (fuel ? null
     : holding.length ? (fastForwarding(g).busy && (g.ship.busy!.ffUntil ?? 0) >= holding.at(-1)!.end - 1e-3 ? "Getting ready now" : null)
-    : !short ? `Ready: enough fuel for ${what}, and nothing holding her`
+    : complaintHolds(g) ? COMPLAINT_HOLDS
+    : !short ? `Ready: enough fuel for ${what}, and nothing holding her${plantAfter(g, jumpFuel(pc))}`
     : `Not enough fuel for ${what} (${Math.floor(g.ship.fuel)} of ${need} t), and ${offers[0]?.blocked ? `none to be had: ${offers[0].blocked}` : "none to be had here"}`);
   return { need, pc, to, fuel, held: holding.map((t) => t.label), hours: holding.at(-1)?.left ?? 0, why };
 }

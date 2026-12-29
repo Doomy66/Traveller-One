@@ -367,7 +367,7 @@ function heardAfter(ship: ShipState, done: readonly Task[]): Partial<ShipState> 
   const rumours = done.flatMap((k) => (k.heard?.rumour ? [k.heard.rumour] : []));
   // Each patron's id unique: takeJob finds the job by it, so two alike would take one job with the other's terms.
   const ids = new Set((ship.patrons ?? []).map((p) => p.id));
-  const patrons = done.flatMap((k) => (k.heard?.patron ? [k.heard.patron] : [])).map((p) => {
+  const patrons = done.flatMap((k) => [k.heard?.patron, k.heard?.also].filter((p) => !!p)).map((p) => {
     let id = p.id;
     for (let n = 2; ids.has(id); n++) id = `${p.id}#${n}`;
     ids.add(id);

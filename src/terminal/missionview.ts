@@ -13,7 +13,7 @@
  * The right panel adds the briefing, the goals with their pay, and the kind's own section (the search, the target
  * ship, the area).
  */
-import { isBerthed } from "../shared/travel";
+import { isBerthed, tripHours } from "../shared/travel";
 import { tonsOf } from "../shared/trade/cargo";
 import { missionShipId } from "../shared/contactid";
 import { cap, cr, andList, possessive, plural } from "../shared/text";
@@ -29,8 +29,9 @@ import { isGone } from "../shared/traffic";
 import type { CrewMember } from "../shared/crew";
 import { escortHeld } from "../shared/escort";
 import { actButton, type Act } from "./html";
-import { basesAt, BASE_MARK, servesIn, type Station } from "../shared/bases";
-import type { Universe, World } from "../shared/universe";
+import { jumpTargets } from "../shared/jumping";
+import { basesAt, bodiesFor, BASE_MARK, servesIn, type Station } from "../shared/bases";
+import { systemOfWorld, type Universe, type World } from "../shared/universe";
 import { S } from "./session";
 import { inspectionBlock } from "../shared/tasks";
 
@@ -102,10 +103,10 @@ export function missionViews(c: MissionContext) {
   const goalText = (p: Patron, x: Goal) => linked(p, goalMet(x) && !x.aboard ? x.text.replace(/ \([^)]*\)$/, "") : x.text);
   const goalList = (p: Patron, pay: boolean) => `<ul class="goals">${goalsOf(g, p).map((x) => {
     const w = where(x, pastDue(p));
-    return `<li class="${state(x)}">${mark(x)} ${goalText(p, x)}${w ? ` <span class="m">${w}</span>` : ""}${pay ? ` <span class="m">${cr(x.pay)}${x.need ? " each" : ""}</span>` : ""}</li>`; }).join("")}</ul>`;
+    return `<li class="${state(x)}">${mark(x)} ${goalText(p, x)}${w ? ` <span class="m">${w}</span>` : ""}${pay ? ` <span class="m">${cr(x.pay)}${x.need && !x.all ? " each" : ""}</span>` : ""}</li>`; }).join("")}</ul>`;
   const goalTable = (p: Patron) => `<table class="trade goals"><tr><th>Goal</th><th class="num">Pay</th><th></th></tr>${goalsOf(g, p).map((x) =>
     `<tr class="${state(x)}"><td>${goalText(p, x)}${x.part ? ` <span class="m">(if nothing better)</span>` : ""}</td>
-      <td class="num">${cr(x.pay)}${x.need ? ` <span class="m">each, ${x.need}</span>` : ""}</td><td>${p.taken && !p.done ? `${mark(x)} ${where(x, pastDue(p))}` : ""}</td></tr>`).join("")}</table>`;
+      <td class="num">${cr(x.pay)}${x.need ? ` <span class="m">${x.all ? `for all ${x.need}` : `each, ${x.need}`}</span>` : ""}</td><td>${p.taken && !p.done ? `${mark(x)} ${where(x, pastDue(p))}` : ""}</td></tr>`).join("")}</table>`;
   const payNote = (p: Patron) => {
     const m = p.mission;
     if (!m.goals) return `Paid in full ${handInOf(p).who ? "on reporting back" : "on delivery"}, if on time. ${lateRule(p)}`;
@@ -122,15 +123,31 @@ export function missionViews(c: MissionContext) {
     return `the ${p.where} ${base?.title ?? (p.station === "naval" ? "Naval Base" : "Scout Base")}`;
   };
   const head = (p: Patron) => `<b>${esc(p.who)}${baseMark(p, regularOf(g.ship.regulars, p)?.done)}</b><span class="m">${esc(p.title)}${p.mission.official && !p.station ? `, an official of ${esc(officialName(p.mission.official, p.where))}` : ""}${p.regular ? `, a regular${p.rate ? ` (${p.rate} times the pay)` : ""}` : ""}; ${p.regular ? "called on" : "met"} at ${esc(metAt(p))} on ${p.met}</span>`;
+  /** What to know of getting there and back that the briefing leaves out: how far out the place is, and room for whoever is brought away. */
+  const wayText = (p: Patron): string => {
+    const m = p.mission, s = m.site, u = S.universe, w = s && u?.byHex.get(s.at), out: string[] = [];
+    if (s && u && w && s.body !== "main" && !p.done) {
+      const { system, names } = systemOfWorld(u, w, g.date), bodies = bodiesFor(system, names, w), to = { mode: "orbit" as const, body: s.body };
+      if (bodies.some((b) => b.key === s.body)) {
+        const here = g.at === s.at && !g.ship.jump && !g.ship.trip, days = tripHours(here ? g.ship.loc : { mode: "orbit", body: "main" }, to, system, bodies) / 24;
+        if (days >= 1) out.push(here ? `${s.bodyName} is ${plural(Math.ceil(days), "day")} from where we are, at our Thrust.` : `${s.bodyName} is ${plural(Math.ceil(days), "day")} from the main world at our Thrust${jumpTargets(u, w, g.date).some((b) => b.key === s.body) ? `: aim the jump at ${s.bodyName} itself` : ""}.`);
+      }
+    }
+    if (!p.done && (m.target?.goal === "person" || s?.does === "rescue" || m.goals?.some((x) => x.id === "leader"))) out.push("Whoever is brought back needs somewhere to go aboard: a brig, a free stateroom, a low berth, or 2 t of free hold.");
+    return out.join(" ");
+  };
   /** What its crime means, for the mark's hover and the right panel. */
   const crimeText = (p: Patron) => {
+    // Where the law is that of those who ask it, it counts nothing (fights.ts ownJob).
+    const ownSpace = (p: Patron): string => { const o = p.mission.official, at = o ? (p.mission.target?.route ?? []).filter((s) => { const w = c.world?.(s.at); return !!w && authorityOf(w).id === o; }).map((s) => s.name) : [];
+      return at.length ? ` But not at ${andList([...new Set(at)])}: that is ${possessive(officialName(o!, p.where))} own space, and an attack made for them there is no offence.` : ""; };
     const m = p.mission, k = crimeOf(m);
     if (!k) return "";
     const what = k === "smuggling" ? "A crime: smuggling. The goods would not pass a search: found, they are seized and the captain goes before the court."
       : k === "theft" ? "A crime: theft. Unseen and with nobody hurt, nobody is the wiser. Anyone left hurt, stunned or dead is found and it is reported, though if nobody saw us nobody can name us. Once the alarm is given it is reported, and we may be known again."
       : m.site && (k === "murder" || k === "sabotage" || k === "jailbreak" || k === "poaching") ? `A crime: ${CRIME_NAME[k]}. It is reported once it is found, but if nobody saw us nobody can name us.`
       : k === "raid" ? `A crime to ${powerName(m.site!.enemy!)}, not to those who ask it. Once the alarm is given it is reported there.`
-      : `A crime: ${k}. An attack on a lawful ship is reported if she gets word out, survives to tell it or other ships see it.`;
+      : `A crime: ${k}. An attack on a lawful ship is reported if she gets word out, survives to tell it or other ships see it.${ownSpace(p)}`;
     const covered = k === "piracy" ? coveredStops(p) : [];
     const letter = covered.length ? ` Our letter covers her at ${covered.join(" and ")}: no crime there, with the transponder on, and she can be taken as a prize.` : "";
     return `${what}${letter}${m.pardon && m.official ? ` ${cap(officialName(m.official, p.where))} offers a pardon for it on success.` : ""}`;
@@ -335,7 +352,7 @@ export function missionViews(c: MissionContext) {
   const side = (p: Patron) => {
     const m = p.mission;
     return [
-      `<div class="contact">${head(p)}</div>${crimeOf(m) ? `<p class="loss">${crimeMark(p)}${esc(crimeText(p))}</p>` : ""}<p>${linked(p, m.brief ?? `${missionText(p)}.`)}</p>`,
+      `<div class="contact">${head(p)}</div>${crimeOf(m) ? `<p class="loss">${crimeMark(p)}${esc(crimeText(p))}</p>` : ""}<p>${linked(p, m.brief ?? `${missionText(p)}.`)}</p>${wayText(p) ? `<p class="m">${esc(wayText(p))}</p>` : ""}`,
       `<h3>Goals and pay</h3>${goalTable(p)}<p class="m">${payNote(p)}</p>`,
       m.pardon ? `<p>${p.pardoned ? pardonedText(p) : `A pardon from ${esc(officialName(m.official!, p.where))} for any success: the Warning, the Advisory and an extradition request, for this mission's attacks only.`}</p>` : "",
       m.official && p.taken && !p.done ? `<p class="gain">Safe conduct at ${p.station ? `the ${p.station} base at ` : "the starport at "}${esc(p.where)} while the contract runs: no arrest, and no check or search on arriving.</p>` : "",

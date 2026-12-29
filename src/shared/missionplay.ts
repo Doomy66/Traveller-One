@@ -35,7 +35,7 @@ import { repairerFor, repairDM, repairDMs, sparesFree, mendChance, mendSpares } 
 import { moraleDM } from "./payroll";
 import { atStarport, servesIn, stationHere, type BaseKind, type Station } from "./bases";
 import { aboutAboard, wreckFind, beatenFind, damaged, salvageFind, salvageHours, withFind } from "./encounters";
-import { pirateBounty, takePrize, type PrizeOffer } from "./marque";
+import { paidForSunk, pirateBounty, takePrize, type PrizeOffer } from "./marque";
 import { BAND_KM, kmText, kmBetween } from "./distance";
 import { asDisabled, boardAndLoot, cargoLeft, lootPrize, lostOf, transferring } from "./combat/game";
 import { kindStats } from "./combat/targets";
@@ -765,7 +765,7 @@ export function missionAfterFight(g: GameState, c: CombatState, crew: readonly C
         // The cargo wanted goes aboard first: what our boarders took besides makes way for it.
         let hold = [...g.ship.hold];
         const room = () => SHIP.cargoCapacity - tonsOf(hold);
-        for (let i = hold.length - 1; i >= 0 && room() < t.cargo.tons; i--) { const l = hold[i]!; if (l.kind === "goods" && (l.stolen || l.marque) && !l.mission && l.bought === today) hold.splice(i, 1); }
+        for (let i = hold.length - 1; i >= 0 && room() < t.cargo.tons; i--) { const l = hold[i]!; if (l.kind === "goods" && (l.stolen || l.marque) && !l.mission && l.bought === today) { hold.splice(i, 1); lines.push(`${l.tons} t of ${l.name} put back aboard her, to make room for the cargo we came for.`); } }
         const tons = Math.max(0, Math.min(t.cargo.tons, Math.floor(room())));
         if (tons) came = true;
         if (tons) hold = [...hold, { kind: "goods", d66: t.cargo.d66, name: t.cargo.name, tons, paid: 0, from: g.at, bought: today, stolen: true, raid: c.seed, mission: job.id }];
@@ -888,7 +888,9 @@ export function sinkBeaten(g: GameState): GameState | string {
   const today = logDate(g), line = `We opened fire on the ${o.name} where she lay: she is destroyed, as ${job.who} wanted. ${loss(targetSunk(g, job.id, today), job)}`;
   const law = destroyedAfter({ ...g, ship: { ...g.ship, event: undefined } }, o.raid);
   const next = targetSunk(withFind(law.g, { ...wreckFind(g, `${ev.id}|w`, { ...o, ...aboutAboard(o.tons) }, { stolen: true, raid: o.raid }, BAND_KM.adjacent), aim: true }), job.id, today);
-  return withHud({ ...next, ship: { ...next.ship, log: loggedInOrder(next, line, ...law.lines) } }, [missionLine(line)]);
+  // Half the bounty on a pirate's crew, as for one destroyed in the fight; not on any held aboard us for a job.
+  const sunk = paidForSunk(next.ship, o.name, (o.pirates ?? 0) - (o.held ?? 0), ev.id);
+  return withHud({ ...next, ship: { ...(sunk?.ship ?? next.ship), log: loggedInOrder(next, line, ...(sunk ? [sunk.line] : []), ...law.lines) } }, [missionLine(line)]);
 }
 
 /** Take the beaten ship on offer as a prize (marque.ts takePrize), any captives a job wants taken off her first. A renowned pirate we were sent after is dealt with once our prize crew are aboard her. */
@@ -1012,7 +1014,7 @@ export function goalsOf(g: GameState, p: Patron): Goal[] {
   // A system survey: every world and moon there, counted off as each is scanned.
   if (m.seeds) {
     const have = m.seeds.filter((s) => scannedOn(s)).length;
-    return [{ id: "scan", text: `a Detailed Scan of every world and moon in the ${m.toName} system (Sensors)`, pay: m.pay, need: m.seeds.length, have }];
+    return [{ id: "scan", text: `a Detailed Scan of every world and moon in the ${m.toName} system (Sensors)`, pay: m.pay, need: m.seeds.length, have, all: true }];
   }
   // A Scout job's work there (scoutjobs.ts), done at Piloting.
   if (m.kind === "beacon" || m.kind === "monitor") {
@@ -1288,7 +1290,7 @@ export function overdueJobs(g: GameState): { g: GameState; lines: string[]; back
     if (p.lateBarred) { lines.push(`${possessive(p.who)} job (${m.text}) is over: it fell due on ${p.due}.`); continue; }
     const d = serviceLetDown({ ...g, ship: { ...g.ship, navyFails, regulars, ...(navyServed ? { navyServed } : {}) } }, p);
     navyFails = d.g.ship.navyFails; regulars = d.g.ship.regulars; navyServed = d.g.ship.navyServed; dropped.push(p);
-    lines.push(`${possessive(p.who)} job (${m.text}) fell due on ${p.due}${m.goals ? " with nothing done" : ""}, and is over.`, d.line);
+    lines.push(`${possessive(p.who)} job (${m.text}) fell due on ${p.due}${m.goals ? " with none of it done" : ""}, and is over.`, d.line);
   }
   if (!closed.size) return null;
   const patrons = dropped.reduce(markDropped, (g.ship.patrons ?? []).map((p) => (closed.has(p.id) ? { ...p, done: closed.get(p.id)!, lateBarred: true as const, until: addDays(g.date, 28) } : p)));

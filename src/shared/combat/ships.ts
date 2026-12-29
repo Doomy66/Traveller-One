@@ -821,11 +821,12 @@ export function crewedShip(text: string, name: string, foe: Foe, r: () => number
 
 /**
  * A rough measure of a ship's fighting strength (house rule, for sizing a group: foes.ts): her firepower (dice of
- * damage a round, a missile rack counted as 4) and one, times what it takes to stop her (her hull, and ten for each
+ * damage a round, a missile rack counted as 4; each further weapon of a kind in a turret adds a point a die to the one
+ * attack, Core p169, not an attack of its own) and one, times what it takes to stop her (her hull, and ten for each
  * point of armour, which turns light weapons away).
  */
 export function strengthOf(sh: Pick<CombatShip, "mounts" | "hullMax" | "armour">): number {
-  const fp = sh.mounts.reduce((t, m) => t + m.groups.reduce((u, g) => u + (g.sand ? 0 : g.missile ? 4 * g.count : g.dice * g.count * g.multiple), 0), 0);
+  const fp = sh.mounts.reduce((t, m) => t + m.groups.reduce((u, g) => u + (g.sand ? 0 : g.missile ? 4 * g.count : g.dice * (1 + (g.count - 1) / 3.5) * g.multiple), 0), 0);
   return (fp + 1) * (sh.hullMax + 10 * sh.armour);
 }
 

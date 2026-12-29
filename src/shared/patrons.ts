@@ -57,7 +57,7 @@ import { isReserve } from "./installations";
 import { nativeMet } from "./peoples";
 import type { Regular } from "./missionplay";
 import { heroAt, jobTime, levelAt, type Service } from "./honours";
-import { newMission, navalMission, stillAbout, reportedAt, FIRST, LAST, corsairMission, officialOf, targetAt, goalsPay, type NavalJob, type Goal, type Rescue, type TargetShip, type AntiPiracy, type Offerer, type NewMission } from "./missions";
+import { newMission, navalMission, stillAbout, reportedAt, strangerAt, corsairMission, officialOf, targetAt, goalsPay, type NavalJob, type Goal, type Rescue, type TargetShip, type AntiPiracy, type Offerer, type NewMission } from "./missions";
 import { escortHeld, escortJob, escortMission, navyEscort, type Escort } from "./escort";
 import { type Lot, tonsOf } from "./trade/cargo";
 import { logged, loggedInOrder } from "./shiplog";
@@ -384,15 +384,6 @@ export function lateCut(p: Patron): { pay: number; tenths: number } {
   return { tenths, pay: Math.round((p.mission.pay * (10 - tenths)) / 10) };
 }
 
-/** A patron's name, nobody's we know already (playtest, 17 December 2026: two Zev Pryces). `d` rolls it, as always; a clash is rolled again apart from it. */
-function strangerAt(g: GameState, d: Dice, seed: string): string {
-  const name = (from: Dice) => `${pickOf(from, FIRST)} ${pickOf(from, LAST)}`;
-  const known = new Set([...(g.ship.regulars ?? []), ...(g.ship.patrons ?? [])].map((p) => p.who)), again = dice(seed, "another name");
-  let who = name(d);
-  for (let k = 0; k < 20 && known.has(who); k++) who = name(again);
-  return who;
-}
-
 /** A patron met here, with a job, rolled from `seed`; null if no job here fits (nowhere to send it). A scout base's job has the Scouts' time (timed). */
 export function patronAt(u: Universe, g: GameState, here: World, seed: string, scoutBase = false, route: readonly World[] = [],
   regular?: { roll: number; who: string; title: string }, level?: Match): Patron | null {
@@ -541,13 +532,23 @@ type Row = "courier" | "dangerous" | "person" | "secret" | "survey" | "escort" |
 /** The Scouts' own (the user's picks, 21 December 2026): a dispatch or survey further out, a whole system, a beacon, a watch. */
 type ScoutRow = "farCourier" | "beacon" | "system" | "farSurvey" | "monitor" | "farSystem";
 // Raids on foot (sitejobs.ts) at 10, 14 and 20 (the user's pick 1a, 25 December 2026).
+// Corsair bases to be found and beaten at 12 and 15 (the user's, 29 December 2026: a year hunting pirates was offered one, on its last day); it was 13 alone.
 // The surveys and the rescues went to the Scouts' table (the user's, 18 December 2026): each such row is the next job down.
 const NAVAL_ROWS: readonly Row[] = [
   /* 3 or less */ "courier", /* 4 */ "dangerous", /* 5 */ "person", /* 6 */ "secret", /* 7 */ "data", /* 8 */ "data",
-  /* 9 */ "agent", /* 10 */ "raid", /* 11 */ "destroy", /* 12 */ "ship", /* 13 */ "anti", /* 14 */ "raid", /* 15 */ "escort",
+  /* 9 */ "agent", /* 10 */ "raid", /* 11 */ "destroy", /* 12 */ "anti", /* 13 */ "ship", /* 14 */ "raid", /* 15 */ "anti",
   /* 16 */ "destroy", /* 17 */ "ship", /* 18 */ "escort", /* 19 */ "pirate", /* 20 */ "raid", /* 21 */ "escort", /* 22 */ "pirate",
   /* 23 */ "ship", /* 24 or more */ "pirate",
 ];
+
+/**
+ * How strong a ship (combat/game.ts defenceOf; Match.guns) Naval Intelligence sends against an escort, or after pirates: a quarter of a
+ * Patrol Corvette's strength. Any less, and her targets have no escort, and no pirates or convoys are offered her (the user's, 29
+ * December 2026: a prospector was offered corvettes to fight).
+ */
+export const ESCORT_FIT = 1_600;
+/** The hardest place the Navy sends a crew to on foot, by our level with it (the user's, 29 December 2026: strangers were given Cr5.2M raids): strongly guarded from the first, a fortress from the second. */
+const raidMost = (level: number): Match["most"] => Math.min(3, 1 + level) as Match["most"];
 
 /**
  * The Scout Service's table at a scout base (the user's, 18 December 2026; it was 1D, a survey or a rescue): 2D plus
@@ -632,7 +633,9 @@ function serviceRolled(service: Service, u: Universe, g: GameState, here: World,
   const farOff = () => (farMemo ??= new Map([...jobSystems(u, g, here, FAR_JUMPS)].filter(([, n]) => n > 2)));
   const ours = (m: Mission): Patron => ({ id: `${seed}|${service === "naval" ? "n" : "s"}`, at: here.at, where: here.name, who, title, met: g.date,
     until: addDays(g.date, CONTACT_DAYS), mission: m, station: berth, ...(lent ? { service: "scout" as const } : {}), ...(service === "naval" ? { navy } : {}), polity: navy, ...(regular ? { regular: true } : {}) });
+  const weak = service === "naval" && level?.guns !== undefined && level.guns < ESCORT_FIT, trusted = service === "naval" && level ? { ...level, most: Math.min(level.most, raidMost(levelAt(g, u, here, "naval"))) as Match["most"] } : level;
   const job = (row: Row): Patron | null => {
+    if (weak && (row === "anti" || row === "pirate" || row === "escort")) return null;
     if (row === "courier" || row === "farCourier") {
       const long = row === "farCourier", pool = long ? farOff() : twoJumps;
       const bases = u.worlds.filter((w) => w !== here && baseHere(w) && pool.has(w));
@@ -704,7 +707,7 @@ function serviceRolled(service: Service, u: Universe, g: GameState, here: World,
       const to = pickOf(d, suspects);
       return ours({ kind: "hunt", text: "Find a suspected corsair base", to: to.at, toName: to.name, days: jobDays(42, twoJumps.get(to) ?? 2, 5, true), pay: Math.round(d.roll(4) * 20_000 / 100) * 100 });
     }
-    const nm = navalMission(u, g, here, d, row, { roll: 0, title, official: navy, station: service, ...(lent ? { berth: "naval" as const } : {}), level, trap: false });
+    const nm = navalMission(u, g, here, d, row, { roll: 0, title, official: navy, station: service, ...(lent ? { berth: "naval" as const } : {}), ...(weak ? { weak } : {}), level: trusted, trap: false });
     if (!nm || (nm.anti && hunted.has(nm.anti.base))) return null;
     return patronFor(nm, { seed, here, g, who, title, roll: 0, station: berth, ...(lent ? { service: "scout" as const } : {}), regular: !!regular });
   };

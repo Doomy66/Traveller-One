@@ -78,10 +78,10 @@ export function paxRepDM(g: GameState): number {
   return Math.trunc(paxRepNow(g));
 }
 
-/** Words for the reputation. */
+/** Words for the reputation, one for each point of its DM. */
 export function paxRepText(g: GameState): string {
-  const v = paxRepNow(g);
-  return v >= 2.5 ? "excellent" : v >= 1.5 ? "very good" : v >= 0.5 ? "good" : v > -0.5 ? "unremarkable" : v > -1.5 ? "poor" : v > -2.5 ? "bad" : "dreadful";
+  const v = paxRepDM(g);
+  return ["dreadful", "bad", "poor", "unremarkable", "good", "very good", "excellent"][v + 3]!;
 }
 
 function withRep(g: GameState, change: number): GameState {

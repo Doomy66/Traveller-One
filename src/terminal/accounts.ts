@@ -69,7 +69,7 @@ export function mortgageHtml(g: GameState): string {
          ${mg.canPay ? "" : `<p class="note">The account is ${cr(mg.owed - g.ship.credits)} short.</p>`}`
       : `<p class="pay">Next payment ${mg.due}, in ${plural(mg.days, "day")}: ${cr(mg.payment)}.</p>`}
     <dl>
-      <dt>Price</dt><dd>${cr(mg.price)} <span class="m">the ${esc(loanShip(g).type)}${loanParked(g.ship) ? `, laid up at ${esc(loanParked(g.ship)!.port)}` : ", new"}</span></dd>
+      <dt>Price</dt><dd>${cr(mg.price)} <span class="m">the ${esc(loanShip(g).type)}${loanParked(g.ship) ? `, laid up at ${esc(loanParked(g.ship)!.port)}` : ""}</span></dd>
       <dt>Ship shares</dt><dd>${mg.shares ? `${mg.shares}, ${cr(mg.sharesCr)} off <span class="m">the crew's, pooled while they are aboard</span>` : `none <span class="m">${readSettings().poolShipShares ? "nobody aboard has any to spend" : "pooling ship shares is off (Settings)"}</span>`}</dd>
       <dt>Lent</dt><dd>${cr(mg.lent)} <span class="m">to be repaid twice over${mg.refinanced ? " with what refinancing added" : ""}, ${cr(mg.total)}${mg.refinanced ? "" : `, in ${MORTGAGE_PAYMENTS} payments`}</span></dd>
       <dt>Repaid</dt><dd>${cr(mg.repaid)}</dd>

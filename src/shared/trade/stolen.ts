@@ -52,7 +52,7 @@ export function cleanGoods(g: GameState, u: Universe, w: World, crew: readonly C
   const held = inspectionBlock(g), why = held ? `${held}.` : shutAway(g, lot) ?? cantAfford(g, cost);
   if (why) return why;
   // What the cleaning cost is part of what the lot cost us, for its profit when sold.
-  const { stolen: _s, ...bare } = lot, clean = { ...bare, paid: Math.round(lot.paid + cost / lot.tons) };
+  const { stolen: _s, ...bare } = lot, clean = { ...bare, paid: Math.round(lot.paid + cost / lot.tons), cleaned: true as const };
   return addTask({ ...g, ship: { ...g.ship, credits: g.ship.credits - cost, books: booked(g.ship, "law", -cost), hold: g.ship.hold.map((l, i) => (i === index ? clean : l)),
     log: logged(g, `Had ${lot.tons} t of stolen ${lot.name} cleaned on the black market at ${w.name} for ${cr(cost)}: it no longer counts as stolen.`) } },
     { kind: "clean", label: `Cleaning ${lot.name}`, hours: spanD(1) });

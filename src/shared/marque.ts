@@ -24,7 +24,7 @@
  *   first): they are off the bridge and out of fights until she is delivered. As many prizes as the crew can spare
  *   (the user's, 15 December 2026, adventure run 2 Q9: two at most until then, even for an 800 t warship), at least two
  *   crew left aboard. She keeps company with the ship wherever it goes.
- * - At a class A or B starport of the issuing power, the prize court condemns her (the lowest of so many 1D days: courtDice): PRIZE_SHARE of her value
+ * - At a class A or B starport of the issuing power, the prize court condemns her (the lowest of so many 1D days: courtDice): LETTER_SHARE of her value
  *   new for the damage she took, and of what her cargo fetches there. The prize crew come back aboard.
  * - A pirate that surrenders is taken the same way, with no letter (the user's, 15 December 2026: she was paid for on
  *   the spot, with nobody sailing her): handed in at any starport (not a corsair base), the ship condemned there for
@@ -72,20 +72,39 @@ export const STANDING_DM = -5, STANDING_MAX = 5;
 const MARQUE_DAYS = 365, RETRY_DAYS = 28;
 export const PRIZE_CREW = 2;
 /**
- * The prize court's award: this share of her value new, for her damage, and the same share of what her cargo fetches
- * (the user's, 15 December 2026: 5% for every prize; a tenth before, half at first).
+ * What handing in a captured pirate pays, or a derelict crewed home: this share of her value new, for her damage, and of
+ * what a pirate's cargo fetches (the user's, 15 December 2026: 5% for every prize; a tenth before, half at first).
  */
 export const PRIZE_SHARE = 0.05;
 /**
- * What a corsair base pays for a ship stolen with no letter, and for her cargo: 2%, two fifths of a prize court's share. The
+ * What a prize court awards for a ship taken under a letter, and her cargo: 2% (the user's, 29 December 2026, after a
+ * privateer's year made Cr277m; 5% before).
+ */
+export const LETTER_SHARE = 0.02;
+/**
+ * What a corsair base pays for a ship stolen with no letter, and for her cargo: 1%, half a prize court's share (the user's, 29
+ * December 2026, after a pirate's year made Cr210m; 2% before, and 3% while the corsairs like us). The
  * books give no figure (the Drinaxian Companion only says stolen ships need a lot of work before they can land openly); the
  * buyer has new papers and a new transponder to find, and nobody else is buying. It should never beat holding a letter.
  */
-const OUTLAW_SHARE = 0.02, LIKED_SHARE = 0.03;
+const OUTLAW_SHARE = 0.01, LIKED_SHARE = 0.015;
 /** What it pays us: more while the corsairs like us (corsairstanding.ts). */
 export const outlawShare = (g: GameState): number => (corsairsLike(g) ? LIKED_SHARE : OUTLAW_SHARE);
+/** The share a prize pays, by what she is. */
+export const prizeShare = (g: GameState, p: { outlaw?: boolean; pirates?: number; salvage?: boolean }): number => (p.outlaw ? outlawShare(g) : p.pirates || p.salvage ? PRIZE_SHARE : LETTER_SHARE);
+/** A share as the screens show it: "1.5%". */
+export const sharePct = (share: number): string => `${Math.round(share * 1000) / 10}%`;
 /** The bounty on a proven pirate, a head (the Drinaxian Companion's run Cr2D x 2,000 to x 5,000): Cr2D x 5,000. */
 export const pirateBounty = (seed: string) => { const d = dice(seed, "bounty"); return (d() + d()) * 5_000; };
+/**
+ * Half of it on each of the crew of a pirate we destroy, on our own recordings (the user's, 29 December 2026: she paid nothing).
+ */
+export const sunkBounty = (n: number, seed: string): number => (n > 0 ? (n * pirateBounty(seed)) / 2 : 0);
+/** That paid, and said. The ship's state with it, and the line for the log. */
+export function paidForSunk(ship: GameState["ship"], name: string, n: number, seed: string): { ship: GameState["ship"]; line: string } | null {
+  const pay = sunkBounty(n, seed);
+  return pay ? { ship: { ...ship, credits: ship.credits + pay, books: booked(ship, "bounties", pay) }, line: `Half the bounty on ${n === 1 ? "the one" : `the ${n}`} aboard the ${name}, destroyed: ${cr(pay)}.` } : null;
+}
 const PRIZE_COURT = "Before the prize court";
 
 export interface Marque { issuer: string; name: string; against: string[]; granted: string; until: string }
@@ -247,14 +266,14 @@ export function marqueWait(g: GameState): number | null {
   return Math.max(0, a.dueH - clockHours(n));
 }
 
-/** Whose a contact is: a lane trader's home world's power, else the power whose system she is met in. */
-export function ownerOf(c: { fleet?: { from: string } }, here: World, u: Universe): Authority {
-  const home = c.fleet ? u.byHex.get(c.fleet.from) : undefined;
+/** Whose a contact is: a lane trader's home world's power (not where she is met: the play-tests, 29 December 2026), else the power whose system she is met in. */
+export function ownerOf(c: { fleet?: { from: string; home?: string } }, here: World, u: Universe): Authority {
+  const home = c.fleet ? u.byHex.get(c.fleet.home ?? c.fleet.from) : undefined;
   return authorityOf(home ?? here);
 }
 
 /** Whether a letter covers an attack on a contact here, now: whose letter and against whom, or null. */
-export function coverOf(g: GameState, u: Universe, here: World, c: { fleet?: { from: string } }): { issuer: string; enemy: string } | null {
+export function coverOf(g: GameState, u: Universe, here: World, c: { fleet?: { from: string; home?: string } }): { issuer: string; enemy: string } | null {
   const m = marqueNow(g);
   if (!m || g.ship.dark) return null;
   const space = authorityOf(here).id, owner = ownerOf(c, here, u).id;
@@ -265,7 +284,7 @@ export function coverOf(g: GameState, u: Universe, here: World, c: { fleet?: { f
  * What the letter held makes of a contact, for Sensors: whether it covers an attack on her, and why or why not. Null
  * with no letter.
  */
-export function coverText(g: GameState, u: Universe, here: World, c: { fleet?: { from: string }; kind: string; derelict?: string; job?: string }): { covered: boolean; text: string } | null {
+export function coverText(g: GameState, u: Universe, here: World, c: { fleet?: { from: string; home?: string }; kind: string; derelict?: string; job?: string }): { covered: boolean; text: string } | null {
   const m = marqueNow(g);
   // Nothing to say of a wreck, a pirate (nobody's law protects her), or a ship a job sends us after (playtest, 17 December 2026).
   if (!m || c.derelict || c.kind === "Unknown" || c.job) return null;
@@ -298,7 +317,7 @@ export function prizeCrewFrom(crew: readonly CrewMember[]): CrewMember[] | null 
   // aboard, all at consoles, and it sent the only pilot and the sensors hand), holding no post it can't do without, the
   // least skilled (the sensors with them: the user's, 17 December 2026).
   const needed = new Set(["piloting", "astrogation", "engineering", "sensors"]);
-  const vital = new Set(["sensor-operator", "captain", "pilot", "astrogator", "engineer", "medic", "pilot-astrogator", "astrogator-engineer", "captain-pilot"]);
+  const vital = new Set(["sensor-operator", "captain", "pilot", "astrogator", "engineer", "medic", "steward", "pilot-astrogator", "astrogator-engineer", "captain-pilot"]);
   const posts = (m: CrewMember) => [m.post, ...(m.posts ?? [])];
   const worth = (m: CrewMember) => (needed.has(seat.get(m) ?? "") ? 100 : seat.has(m) ? 10 : 0) + (posts(m).some((p) => vital.has(p)) ? 20 : 0)
     + Math.max(0, skillOf(m, "Pilot")) + Math.max(0, skillOf(m, "Engineer")) + Math.max(0, skillOf(m, "Gunner")) + Math.max(0, skillOf(m, "Electronics"));
@@ -392,7 +411,7 @@ export function prizeCourtHere(g: GameState, w: World, p: Prize): string | null 
 export const prizeWorth = (value: number, condition: number, share = PRIZE_SHARE) => Math.round(value * share * Math.max(0.2, condition) / 1000) * 1000;
 
 export function prizeAward(g: GameState, p: Prize, cargoValue: (c: Prize["cargo"][number]) => number): { ship: number; cargo: number; total: number } {
-  const pays = p.outlaw ? outlawShare(g) : PRIZE_SHARE, ship = prizeWorth(p.value, p.condition, pays);
+  const pays = prizeShare(g, p), ship = prizeWorth(p.value, p.condition, pays);
   // A prize's cargo at the court's share too (the user's, 15 December 2026: the pirate run was paid Cr493M in a year,
   // her cargo in full). A derelict's, crewed home, is ours whole, as salvage taken off her is.
   const share = p.salvage ? 1 : pays;

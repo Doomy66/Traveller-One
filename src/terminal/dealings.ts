@@ -97,7 +97,7 @@ export function dealings(g: GameState, u: Universe, here: World) {
     .map(({ w, jumps }): Prospect | null => {
       // Banned at a stop: only its black market buys it, at the black market's price (none, no sale).
       if (banOf(good, w.profile.law) !== null) return blackProspectAt(here, w, jumps, good, paid, ours);
-      return prospectAt(u, here, w, jumps, good, paid, sellerFor(good.d66)(w), spoiled);
+      return prospectAt(u, g, here, w, jumps, good, paid, sellerFor(good.d66)(w), spoiled);
     })
     .filter((p): p is Prospect => !!p && p.profit > 0)
     .sort((a, b) => b.profit - a.profit || a.jumps - b.jumps);

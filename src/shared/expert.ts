@@ -29,8 +29,8 @@ export const EXPERT_SKILLS: readonly string[] = [
 const RULE = [undefined, { tl: 11, cost: 1_000 }, { tl: 12, cost: 10_000 }, { tl: 13, cost: 100_000 }] as const;
 export const EXPERT_LEVELS = [1, 2, 3] as const;
 
-/** Whether the ship's computer can run Expert software: it needs the Intellect package (an Intelligent Interface). */
-export const canRunExperts = (): boolean => SHIP.software.some((x) => x.software === "intellect");
+/** Whether the ship's computer can run Expert software: it needs the Intellect package (an Intelligent Interface), which costs nothing and takes no bandwidth from TL11 (Core p110), so any ship built at that has it. */
+export const canRunExperts = (): boolean => SHIP.tl >= 11 || SHIP.software.some((x) => x.software === "intellect");
 
 /** The Expert packages owned, by skill. */
 export const expertsOwned = (g: GameState): Record<string, number> => g.ship.experts ?? {};

@@ -564,7 +564,12 @@ export const elsewhere = (s: CombatState): Meet | undefined => (wardIn(s) ? s.wa
 const herToo = (s: CombatState): string => (wardIn(s) ? `. The ${s.ward!.ship.name} is given up to them too` : "");
 
 /** What heaving to them means, for the buttons: inspectors who take no prisoners fire on a ship that fits instead of arresting her crew. */
-const complyText = (s: CombatState): string => { const f = foeOf(s.foe); return (s.noQuarter && f.complyNoQuarter) || f.comply; };
+const complyText = (s: CombatState): string => {
+  const f = foeOf(s.foe);
+  // On a job for the power whose law it is, no court tries it (game.ts applyOutcome): only what they already want us for.
+  if (s.foe === "patrol" && s.orderedBy && s.orderedBy === s.law?.auth?.id) return `They board and arrest the crew, but no court will try us for a job done for ${s.law.auth.name}${s.law.charge ? ", only for what we are wanted for here already" : ""}`;
+  return (s.noQuarter && f.complyNoQuarter) || f.comply;
+};
 
 /** How long a round is, minutes: six seconds in a dogfight. */
 export const roundMinutes = (s: CombatState): number => (s.dogfight?.on ? 0.1 : 6);
@@ -1073,7 +1078,7 @@ export function actions(s: CombatState): Action[] {
   if (s.step === "hail") {
     out.push({ id: "hail:comply", label: "Give in: heave to", detail: complyText(s) + herToo(s), group: "step", ...noSurrender(s) });
     out.push({ id: "hail:run", label: "Run", detail: "Open the range and try to lose them", group: "step" });
-    out.push({ id: "hail:fight", label: "Fight", detail: "Stand and fight", group: "step" });
+    out.push({ id: "hail:fight", label: "Fight", detail: foeOf(s.foe).take.inspect ? "Stand and fight. They have only a description: firing on them first is a crime" : "Stand and fight", group: "step" });
     if (canLure(s)) out.push({ id: "hail:lure", ...lureText(s), group: "step" });
     return out;
   }

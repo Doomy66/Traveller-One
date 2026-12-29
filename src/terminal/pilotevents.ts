@@ -31,7 +31,7 @@ import { hoursText, d6 } from "../shared/rules";
 import { prizeBar, prizeCrewFrom, letPrizeGo } from "../shared/marque";
 import { holdNote, prizeNote } from "./contacts";
 import { handInPrize } from "./lawview";
-import { answerDistress, ignoreEvent, leaveFind } from "../shared/encounters";
+import { answerDistress, findName, ignoreEvent, leaveFind } from "../shared/encounters";
 import { startFight } from "../shared/fights";
 import type { CrewMember } from "../shared/crew";
 import { herKm, interceptFind, interceptHer, stopByFind } from "../shared/pursuit";
@@ -87,7 +87,7 @@ export function eventsHtml(c: Chart, q: Courses): string {
   if (V.eventResult && ((V.eventResult.find && !find) || g.ship.combat)) V.eventResult = null;
   const resultHtml = !ev && V.eventResult ? `<div class="event"><p class="world"><b>${esc(V.eventResult.title)}</b></p>
     ${V.eventResult.lines.map((l) => `<p>${esc(l)}</p>`).join("")}
-    ${find ? `<button type="button" class="act" id="ev-closein"${isBerthed(loc) ? ` disabled title="From a berth: lift off or undock first"` : ""}>Close in on ${find.pod ? "it" : "her"}</button> <button type="button" class="small" id="ev-leavefind">Leave ${find.pod ? "it" : "her"}</button>`
+    ${find ? `<button type="button" class="act" id="ev-closein"${isBerthed(loc) ? ` disabled title="From a berth: lift off or undock first"` : ""}>Close in on the ${esc(findName(find))}</button> <button type="button" class="small" id="ev-leavefind">Leave ${find.pod ? "it" : "her"}</button>`
       : `<button type="button" class="small" id="ev-ok">OK</button>`}${V.eventResult.until !== undefined ? ` <span class="m">The clock moves on to the end of the ${esc(V.eventResult.work ?? "work")}${V.eventResult.hours ? `, ${hoursText(V.eventResult.hours)}` : ""}.</span>` : ""}</div>` : "";
   const eventHtml = resultHtml + (ev ? `<div class="event"><p class="world"><b>${esc(ev.title)}</b></p><p>${esc(ev.text)}</p>
     ${ev.prizeOffer ? (() => { const why = prizeBar(g, S.crew, ev.prizeOffer); return `<button type="button" class="act" id="ev-takeprize" ${why ? `disabled title="${esc(why)}"` : ""}>Take her as a prize</button>
@@ -190,7 +190,7 @@ export function wireEvents(side: HTMLElement, c: Chart): void {
   // Stranded: the SOS sent (sos.ts), charged now.
   side.querySelector<HTMLButtonElement>("#sos-send")?.addEventListener("click", () => {
     const g = S.game!, here = hereOf(u, g);
-    if (!strandedWhy(g, u, here)) return;
+    if (!strandedWhy(g, u, here) || !confirm(`Send an SOS?\n\n${cr(sosTerms(g, u, here).cost)} is taken from the account now, and she is a week or more coming.`)) return;
     if (did(sendSos(g, u, here, d6), (r) => writeGame(withHud(r.g, r.lines)))) show("piloting");
   });
   side.querySelector<HTMLButtonElement>("#tow-send")?.addEventListener("click", () => {

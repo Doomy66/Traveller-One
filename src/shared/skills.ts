@@ -215,6 +215,11 @@ export function bestHand(crew: readonly CrewMember[], ways: Way | readonly Way[]
   return best ?? nobody(list[0]!.skill);
 }
 
+/** The most skilled at something, whatever their characteristics add, for what goes by the skill alone (a price roll, Core p243): on a tie the better hand, then the first. */
+export function mostSkilled(crew: readonly CrewMember[], way: Way): Hand {
+  return crew.filter(canAct).map((m) => handOf(m, way)).sort((a, b) => b.level - a.level || byHand(a, b))[0] ?? nobody(way.skill);
+}
+
 /** The best of several hands (one skill's best against another's): on a tie the higher skill, then the first. */
 export function better(...hands: Hand[]): Hand {
   return hands.reduce((a, b) => (byHand(a, b) > 0 ? b : a));

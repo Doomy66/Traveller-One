@@ -8,6 +8,7 @@ import type { CrewMember } from "../crew";
 import type { GameState } from "../game";
 import { dayOf } from "../calendar";
 import { andList } from "../text";
+import { defenceOf } from "../combat/game";
 import { GRADES, type Grade, type Match } from "../sitejobs";
 import { ourOwn, type Fight } from "./fight";
 import { trained } from "./people";
@@ -33,7 +34,7 @@ export function companyName(g: GameState, crew: readonly CrewMember[]): number {
 /** The hardest grade of job a name brings. */
 export const mostFor = (name: number): Grade => ([3, 2, 1] as const).find((x) => name >= NAME_FROM[x]) ?? 0;
 /** What we are offered on foot: what we are a match for, and no harder than our name brings. */
-export const jobMatch = (g: GameState, crew: readonly CrewMember[]): Match => ({ level: jobLevel(g, crew), most: mostFor(companyName(g, crew)) });
+export const jobMatch = (g: GameState, crew: readonly CrewMember[]): Match => ({ level: jobLevel(g, crew), most: mostFor(companyName(g, crew)), guns: defenceOf(g, crew) });
 
 /** Said in the log when a job on foot has come off: what our name is now, and what it newly brings. */
 export function nameSaid(g: GameState, before: readonly CrewMember[], after: readonly CrewMember[]): string {

@@ -125,7 +125,7 @@ function seatsHtml(): string {
     const work = (m: CrewMember) => { const st = spare ? roleStation(m) : (seat as StationId); return st ? signed(rollFor(m, st)) : "no role"; };
     const auto = spare ? "Nobody" : `Automatic${chosen < 0 && i !== undefined ? `: ${esc(S.crew[i]!.name)}` : chosen < 0 ? ": nobody" : ""}`;
     const opts = [`<option value="auto"${chosen < 0 ? " selected" : ""}>${auto}</option>`,
-      ...S.crew.map((m, k) => `<option value="${k}"${chosen === k ? " selected" : ""}>${esc(m.name)}, ${esc(rolesText(m) || "no role")} (${spare ? `as ${esc(roleStation(m) ? station(roleStation(m)!).label : "nothing")}, ` : ""}${work(m)})</option>`)];
+      ...S.crew.map((m, k) => m.dead ? "" : `<option value="${k}"${chosen === k ? " selected" : ""}>${esc(m.name)}, ${esc(rolesText(m) || "no role")} (${spare ? `as ${esc(roleStation(m) ? station(roleStation(m)!).label : "nothing")}, ` : ""}${work(m)})</option>`)];
     const as = spare && i !== undefined ? roleStation(S.crew[i]!) : null;
     return `<tr><td>${esc(label)}${as ? `<span class="m">working as ${esc(station(as).label)}</span>` : ""}</td><td><select data-seat="${seat}">${opts.join("")}</select></td><td class="num">${i === undefined ? "" : work(S.crew[i]!)}</td></tr>`;
   };

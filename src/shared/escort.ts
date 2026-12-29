@@ -253,6 +253,12 @@ export function navyEscortAsk(g: GameState, u: Universe): { auth: string; why: s
     : escortDue(g, auth) ? null : `Once a year: last given ${last}` };
 }
 
+/** The Navy would give us its escort if we went to its base in this system and asked. */
+export function navyEscortHere(g: GameState, u: Universe): boolean {
+  const w = u.byHex.get(g.at);
+  return !!w && hasNavalBase(w) && friendlyTransponder(g, u, w) && !navyEscort(g) && !escortJob(g) && escortDue(g, authorityOf(w).id);
+}
+
 /** The Navy's escort, asked for and given (navyEscortAsk): a Patrol Corvette, and the year's escort used. */
 export function askNavyEscort(g: GameState, u: Universe): GameState {
   const a = navyEscortAsk(g, u);

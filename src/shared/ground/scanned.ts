@@ -62,5 +62,5 @@ export function darkIn(f: Field, known: ReadonlySet<number>): Set<number> {
 export function scanText(x: Scan, deep = false): string {
   if (x.cameras) return "Our own cameras show anyone in the corridors, the hold and the common areas. There are none in the staterooms or the engine rooms.";
   const has = [x.plan === "all" ? "the whole floor plan" : x.plan ? "the floor plan of the level we go in by" : "", ...(x.minds === "each" ? ["everyone there, indoors and out"] : [x.open ? "the open ground and anyone on it" : "", x.minds ? "which rooms have somebody in them" : ""])].filter(Boolean);
-  return has.length ? `The ship's sensors show ${has.length > 1 ? `${has.slice(0, -1).join(", ")}, and ${has.at(-1)}` : has[0]}${deep ? ", but nothing under the ground" : ""}.` : "The ship's sensors make nothing of the place.";
+  return has.length ? `The ship's sensors show ${has.length > 1 ? `${has.slice(0, -1).join(", ")}, and ${has.at(-1)}` : has[0]}${deep ? ", but nothing under the ground" : ""}.` : `The ship's sensors can't see into the place from here${deep ? ": it is under the ground" : ""}.`;
 }

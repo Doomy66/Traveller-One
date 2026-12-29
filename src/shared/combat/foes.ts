@@ -174,7 +174,7 @@ export const FOES: Readonly<Record<FoeId, Foe>> = {
     id: "pirates", label: "Pirates", they: "the pirates", craft: "the pirate ship",
     hail: "Heave to and prepare to be boarded. Hand over your cargo and nobody gets hurt.",
     refuse: "No answer: she comes about, guns run out.",
-    comply: "They take as much cargo as they can carry and the cash aboard; no shots fired",
+    comply: "They take as much cargo as they can carry and the petty cash aboard (never the account); no shots fired",
     ships: PIRATE_SHIPS, names: ["Black Margin", "Lucky Strike", "Fair Wind", "Quiet Profit", "Red Ledger", "Last Chance", "Rimward Wolf", "Silent Partner", "Cutthroat Bargain", "Night Errand"],
     skill: 1, better: 0.4, veterans: 0.2, temper: { holdAt: 0.7, stopAt: 0.4, breakOff: 2 / 3 }, take: { cargo: true, credits: 0.18 },
     group: { budget: 1.5, more: [0.25, 0.1], craft: true },
@@ -182,7 +182,7 @@ export const FOES: Readonly<Record<FoeId, Foe>> = {
   vargr: {
     id: "vargr", label: "Vargr corsairs", they: "the corsairs", craft: "the corsair",
     hail: "Cut your drive and open your hold. Do it now, or we open you.",
-    comply: "They take as much cargo as they can carry and the cash aboard; no shots fired",
+    comply: "They take as much cargo as they can carry and the petty cash aboard (never the account); no shots fired",
     ships: [{ name: "Corsair", weight: 3 }, { name: "Free Trader", weight: 2 }, { name: "Far Trader", weight: 1 }],
     names: [], space: "V",
     skill: 1, better: 0.5, veterans: 0.2, temper: { holdAt: 0.6, stopAt: 0.3, breakOff: 0.5, volley: 2 }, take: { cargo: true, credits: 0.24 },
@@ -192,7 +192,7 @@ export const FOES: Readonly<Record<FoeId, Foe>> = {
   raiders: {
     id: "raiders", label: "Raiders", they: "the raiders", craft: "the raider",
     hail: "You're carrying something we want. Heave to, or we'll take it off your wreck.",
-    comply: "They take as much cargo as they can carry and the cash aboard; no shots fired",
+    comply: "They take as much cargo as they can carry and the petty cash aboard (never the account); no shots fired",
     ships: [{ name: "Corsair", weight: 2 }, { name: "Free Trader", weight: 2 }, { name: "Far Trader", weight: 2 }, { name: "Safari Ship", weight: 1 }],
     names: ["Iron Debt", "Grey Hound", "Harrow", "Starless", "Takeback", "Wolf's Share", "Unpaid Bill"],
     skill: 1, better: 0.5, veterans: 0.2, temper: { holdAt: 0.6, stopAt: 0.3, breakOff: 0.5, volley: 2 }, take: { cargo: true, credits: 0.24 },
@@ -221,7 +221,7 @@ export const FOES: Readonly<Record<FoeId, Foe>> = {
   rebels: {
     id: "rebels", label: "Rebels", they: "the rebels", craft: "the rebel ship",
     hail: "In the name of the free people, heave to. We need fuel and parts, not your lives.",
-    comply: "They take the spare parts, half the fuel and the cash aboard; no shots fired",
+    comply: "They take the spare parts, half the fuel and the petty cash aboard (never the account); no shots fired",
     ships: [{ name: "Free Trader", weight: 3 }, { name: "Far Trader", weight: 2 }, { name: "Safari Ship", weight: 1 }],
     names: ["Liberty", "Free Voice", "Long March", "Dawn Rising", "The People's Due", "Unbowed"],
     skill: 1, better: 0.25, temper: { holdAt: 0.7, stopAt: 0.4, breakOff: 0.75 }, take: { cargo: false, credits: 0.18, spares: true, fuel: 0.5 },
@@ -230,7 +230,7 @@ export const FOES: Readonly<Record<FoeId, Foe>> = {
   terrorists: {
     id: "terrorists", label: "Terrorists", they: "the terrorists", craft: "the terrorists' ship",
     hail: "Your ship is ours. Heave to, or we burn it out of the sky.",
-    comply: "They board and take hostages: the cash aboard paid in ransom",
+    comply: "They board and take hostages: the petty cash aboard (never the account) paid in ransom",
     complied: "The ship heaved to; the terrorists came aboard and took hostages.",
     ships: [{ name: "Free Trader", weight: 2 }, { name: "Scout/Courier", weight: 2 }, { name: "Far Trader", weight: 1 }],
     names: ["Ashfall", "The Reckoning", "Cinder", "Last Word", "Martyr's Torch"],

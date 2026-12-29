@@ -12,7 +12,7 @@ import { ourShip } from "./combat/ourship";
 import { type GameState } from "./game";
 import { parsecs, type Universe } from "./universe";
 import { clockHours } from "./calendar";
-import { authorityOf, chargeAt, lawShips, lawNow, lawless, noQuarter, huntHome, reportAttack, countBeaten } from "./law";
+import { authorityOf, chargeAt, lawShips, lawNow, lawless, noQuarter, huntHome, raidsNear, reportAttack, countBeaten } from "./law";
 import { hereOf, stopHere, shipShadow, systemNow } from "./whereabouts";
 import { jumpReady, engageJump } from "./jumping";
 import { jumpFuel } from "./route";
@@ -335,7 +335,7 @@ export function standDown(g0: GameState, crew0: CrewMember[], u: Universe): { g:
     // Firing back at the law of a power our letter of marque is against: the letter covers it, as it would an attack.
     const cover = shotLaw ? coverOf(after, u, here, {}) : null;
     const r = reportAttack(after, { auth, at: here.at, where: here.name, port: starportOf(here.uwp, here.seed).cls, victim: victimOf(c), fight: c.seed,
-      survived: left.length > 0, reporters: victimOf(c, left.map((x) => x.key)), distress, witnesses: witnesses.length, ...(tower === null ? {} : { tower: true }), named, ...(tale ? { sighting: tale } : {}), look: looks.length ? Math.max(...looks) : -2, circumstance: fightCircumstance(c), ...(lawfulHit.some((x) => ofTheLaw(c, x.kind)) ? { onLaw: true } : {}), ...(c.marque ? { marque: true, marqueBy: c.marque.issuer } : shotLaw && cover ? { marque: true, marqueBy: cover.issuer } : {}), ...(lastAt ? { parsecs: parsecs(here, lastAt) } : {}),
+      survived: left.length > 0, reporters: victimOf(c, left.map((x) => x.key)), distress, witnesses: witnesses.length, ...(tower === null ? {} : { tower: true }), named, ...(tale ? { sighting: tale } : {}), look: looks.length ? Math.max(...looks) : -2, circumstance: fightCircumstance(c), ...(lawfulHit.some((x) => ofTheLaw(c, x.kind)) ? { onLaw: true } : {}), ...(c.marque ? { marque: true, marqueBy: c.marque.issuer } : shotLaw && cover ? { marque: true, marqueBy: cover.issuer } : {}), ...(lastAt ? { parsecs: parsecs(here, lastAt) } : {}), raids: raidsNear(after, auth, here, u),
       lawLevel: here.profile.law, ...(mission ? { mission } : {}), ...(official ? { jobFor: official } : {}), ...(lawless(here) ? { lawless: true } : {}) });
     after = { ...r.g, ship: { ...r.g.ship, log: loggedOn(r.g, logDate(after), ...[...r.lines].reverse()) } };
     reported = r.known;

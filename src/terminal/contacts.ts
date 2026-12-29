@@ -2,6 +2,7 @@
  * The ships round us and what is done about them, as both Piloting and Sensors have it: the chase, hailing, finds,
  * prizes and a mission's ships.
  */
+import { holdRoom } from "../shared/trade/market";
 import { derelictById } from "../shared/byid";
 import { tonsOf } from "../shared/trade/cargo";
 import { missionShipOf } from "../shared/contactid";
@@ -15,7 +16,7 @@ import { type Universe, type World } from "../shared/universe";
 import { clockHours } from "../shared/calendar";
 import { nearestBase } from "../shared/corsair";
 import { corsairsHate } from "../shared/corsairstanding";
-import { coverOf, cargoBase, prizeWorth, PRIZE_SHARE, outlawShare, prizeBar, prizeCrewFrom, crewFind, type PrizeOffer } from "../shared/marque";
+import { coverOf, cargoBase, prizeWorth, prizeShare, sharePct, prizeBar, prizeCrewFrom, crewFind, type PrizeOffer } from "../shared/marque";
 import { S } from "./session";
 import { attackShip, warnShip, hailShip } from "../shared/fights";
 import { switchTo, showMessage, did, written } from "./shell";
@@ -169,9 +170,9 @@ export function holdNote(o: PrizeOffer): string {
 export function prizeNote(o: PrizeOffer, party: readonly CrewMember[]): string {
   const tons = tonsOf(o.cargo), base = Math.round(o.cargo.reduce((t, x) => t + cargoBase(x), 0));
   const bounty = (o.pirates ?? 0) - (o.held ?? 0) - (S.game ? captivesIn(S.game, o) : 0);
-  const share = o.outlaw && S.game ? outlawShare(S.game) : PRIZE_SHARE, near = o.outlaw && S.game && S.universe ? nearestBase(S.game, S.universe) : null;
+  const share = prizeShare(S.game!, o), near = o.outlaw && S.game && S.universe ? nearestBase(S.game, S.universe) : null;
   const where = !o.outlaw ? "" : near ? `<p class="m">The nearest corsair base we know of is at ${esc(near.w.name)}, ${plural(near.pc, "parsec")} away.${corsairsHate(S.game!) ? ` <span class="loss">The corsairs hate us, and won't let us land.</span>` : ""}</p>` : `<p class="loss">We know of no corsair base to sell her at: a rumour or a Detailed Scan finds one.</p>`;
-  return `${where}<p class="m">Prize crew: ${esc(andList(party.map((m) => m.name)))}. She's worth about ${cr(prizeWorth(o.value, o.condition, share))} to a ${o.outlaw ? "corsair base" : "prize court"}, and her cargo (${tons} t) about ${cr(base * share)} (${Math.round(share * 100)}% of its ${cr(base)} at base prices)${o.purse ? `; her safe's ${cr(o.purse)} is ours now` : ""}${o.pirates ? `; ${bounty ? `${bounty === 1 ? "one of her crew goes" : `${bounty} of her crew go`} for the bounty now, and ` : ""}she can go to any starport` : ""}.</p>`;
+  return `${where}<p class="m">Prize crew: ${esc(andList(party.map((m) => m.name)))}. ${o.looted || !tons ? "" : "Loot her first for what our hold will carry, and she can still be taken. "}She's worth about ${cr(prizeWorth(o.value, o.condition, share))} to a ${o.outlaw ? "corsair base" : "prize court"}, and her cargo (${tons} t) about ${cr(base * share)} (${sharePct(share)} of its ${cr(base)} at base prices)${o.purse ? `; her safe's ${cr(o.purse)} is ours now` : ""}${o.pirates ? `; ${bounty ? `${bounty === 1 ? "one of her crew goes" : `${bounty} of her crew go`} for the bounty now, and ` : ""}she can go to any starport` : ""}.</p>`;
 }
 
 /** Things that can be done with a ship, under a heading: the buttons, and what to know before pressing one. */
@@ -206,7 +207,7 @@ export function findOf(g: GameState, c: Contact, km: number): { group: ActGroup;
   }
   const dm = salvageDM(d);
   return { html: `${title}
-    <p class="m">${esc(cap(d.what))}, ${esc(d.hurt)}.${d.pod ? "" : ` Her tanks hold up to ${d.fuel} t and her hold ${d.hold} t: the most the Salvage table's fuel and cargo can come to.`}</p>
+    <p class="m">${esc(cap(d.what))}, ${esc(d.hurt)}.${d.pod ? "" : ` Her tanks hold up to ${d.fuel} t and her hold ${d.hold} t: the most the Salvage table's fuel and cargo can come to.`}${d.pod || !d.hold ? "" : ` Our hold has room for <b>${holdRoom(g)} t</b>${holdRoom(g) ? "" : `<span class="loss">: any cargo in her will be left</span>`}.`}</p>
     <p class="note">The Salvage table (Core p156): once, 2D DM${signed(dm)}${dm > 0 ? ", at least 5" : ""}, D3 rolls on 8+; a Hazard ends the work and damages us. A 12 on a ship: she can be repaired.</p>`,
     group: { title: "Salvage", note: why ?? undefined, acts: [
       { label: d.pod ? "Take it aboard · 1 hour" : `Salvage her · ${hoursText(salvageHours(d))}`, data: `data-findwork="${id}"`, why }, leave] } };
@@ -290,7 +291,12 @@ export function chaseNow(g: GameState, c: Contact) {
     next = { label: `Close in · ${travelLabel(closeHours(Math.hypot(...ch.off)))}`, data: `data-closein="1"` };
     after = `<p class="m">To a kilometre off.${c.derelict || nobodyAboard(g, c.id) ? "" : " She may not like it, and hail us."}</p>`;
   } else if (stage === "closing") before = `<p>Closing in on her.</p>`;
-  else if (stage === "close") before = `<p>A kilometre off her, keeping station.</p>`;
+  else if (stage === "close") {
+    // Met where she hailed us, there is still the last of the way to go.
+    const km = Math.hypot(...ch.off);
+    before = `<p>${km > 10 ? kmText(km) : "A kilometre"} off her, keeping station.</p>`;
+    if (km > 10) next = { label: `Close in · ${travelLabel(closeHours(km))}`, data: `data-closein="1"` };
+  }
   else if (stage === "hailed") before = `<p>She has hailed us, and waits for our answer.</p>`;
   const off: Act = ch ? { label: "Break off the chase", data: `data-chaseoff="1"` } : { label: "Drop the target", data: `data-targetdrop="1"` };
   return { target: null, next, off, stage, before, after: `${after}<p class="m">${ends}</p>` };
@@ -312,8 +318,8 @@ export function hailNow(g: GameState): ActGroup & { words: string } | null {
   // A lost ship found (missionplay.ts): her crew want rescuing, not an encounter.
   if (lostShipJob(g, tg.id)) return { title, words, acts: [{ label: "We're here to help · close in", data: `data-answer="help"` }],
     note: "To a kilometre off her. Then take her crew or cargo aboard, or put a prize crew aboard to bring her in." };
-  return { title, words, acts: [{ label: "Let her go", data: `data-answer="letgo"` }, { label: "Begin the encounter", data: `data-answer="encounter"` }],
-    note: "Letting her go ends the chase here. The encounter is at Sensors: hail her, demand she heave to, or open fire." };
+  return { title, words, acts: [{ label: "Let her go", data: `data-answer="letgo"` }, { label: "Close in anyway", data: `data-closein="1"` }, { label: "Begin the encounter", data: `data-answer="encounter"` }],
+    note: `Letting her go ends the chase here. Closing in takes us to a kilometre off her, where she is likelier to heave to if we demand it. The encounter is at Sensors, from where we are (${kmText(Math.hypot(...ch.off))}): hail her, demand she heave to, or open fire.` };
 }
 
 /** The same on Piloting. */
