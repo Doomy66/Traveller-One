@@ -48,7 +48,7 @@ export type Lot =
       mission?: string; dangerous?: boolean }
   | { kind: "mail"; id: string; tons: number; containers: number; from: string; to: string; fee: number };
 
-/** A market glutted by our sales of a good (trade/market.ts buyerAt): DM-1 to its offers for each buyer filled, halving every four weeks. */
+/** A market glutted by our sales of a good (trade/market.ts buyerAt): DM-1 to its offers for each buyer filled, halving every four weeks (dear goods', twelve: glutHalf). */
 export interface Glut {
   /** The glut on `day`: buyers' worth, not yet recovered. */
   glut: number;

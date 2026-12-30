@@ -247,6 +247,8 @@ export interface Offence {
   level?: number;
   /** The fight's own number, for what was taken in it (trade/cargo.ts raid). */
   fight?: number;
+  /** What the Response table's roll came to, where nothing came of it: worse done to her afterwards goes on it (worsened). */
+  rolled?: number;
   /** Not named: how good a description went out, as a DM to know us by it (sensing.ts sightDM). */
   look?: number;
   /** A letter of marque covered it (marque.ts), and whose. */
@@ -574,7 +576,7 @@ export interface Attack {
 export function reportAttack(g: GameState, a: Attack): { g: GameState; lines: string[]; known: boolean } {
   // The day it happened: the stored date is the day a trip under way began (logDate).
   const today = logDate(g);
-  const { cleared: _c, ...law }: Law = lawNow(g, a.auth), lines: string[] = [], their = possessive(a.auth.name), who = cap(their);
+  const { cleared: _c, ...law }: Law = lawNow(g, a.auth), lines: string[] = [], their = possessive(a.auth.name);
   const r = rng(a.at, today, g.hour.toFixed(3), a.victim, "law");
   if (a.lawless) return { g, known: false, lines: [`Nobody lives at ${a.where}, and no power claims it: there is no law to report the attack on the ${a.victim} to.`] };
   const known = a.survived || a.distress || a.witnesses > 0 || !!a.tower;
@@ -623,10 +625,17 @@ export function reportAttack(g: GameState, a: Attack): { g: GameState; lines: st
   law.lastAttack = { at: a.at, date: today };
   law.since = today;
   if (total < 12) {
+    law.offences = law.offences!.map((x) => (x.id === offence.id ? { ...x, rolled: total } : x));
     lines.push(`No hunters sent and ${law.advisory || law.warning ? "nothing more" : "no Advisory"} posted: ${their} authorities go no further (${response}).`);
     return { g: withLaw(g, a.auth, law), lines, known };
   }
-  const priWas = law.pri, act = twoDice(r) + priWas;
+  lines.push(...answered(law, a, today, r, response));
+  return { g: withLaw(g, a.auth, law), lines, known };
+}
+
+/** An attack that provokes a response (p69): the Action table's roll, and what comes of it. Lines for the log; `law` is changed. */
+function answered(law: Law, a: Pick<Attack, "at" | "where" | "auth">, today: string, r: ReturnType<typeof rng>, response: string): string[] {
+  const lines: string[] = [], priWas = law.pri, act = twoDice(r) + priWas;
   const hunt = (tons: number, months: number) => {
     law.hunters = [...(law.hunters ?? []), { tons, until: addDays(today, months * PERIOD_DAYS), near: a.at, where: a.where }];
   };
@@ -649,10 +658,10 @@ export function reportAttack(g: GameState, a: Attack): { g: GameState; lines: st
     what = `${tons.toLocaleString()} tons of warships assigned to hunt the pirates for ${m} months`;
   }
   // The roll that decided it is the Action table's; the Response table's only says there is one (playtest, 17 December 2026).
-  lines.push(`${who} response (2D ${act - priWas} + PRI ${priWas} = ${act} on the Action table; on the Response table ${response}): ${what}. Its PRI is now ${law.pri}.`);
+  lines.push(`${cap(possessive(a.auth.name))} response (2D ${act - priWas} + PRI ${priWas} = ${act} on the Action table; on the Response table ${response}): ${what}. Its PRI is now ${law.pri}.`);
   const quarter = quarterText(law);
   if (quarter && !wasHunted) lines.push(quarter);
-  return { g: withLaw(g, a.auth, law), lines, known };
+  return lines;
 }
 
 /**
@@ -685,19 +694,33 @@ function nameMoved(g: GameState, circumstance: number, today: string, lines: str
   return after;
 }
 
+/** Worse than the fight itself that can be done to a ship that struck to us, as the Circumstance table has it (p70). */
+const AFTERWARDS = { destroyed: { dm: 4, said: "destroyed" }, stolen: { dm: 2, said: "taken" } } as const;
+/** The attack on her on an authority's record that it would make worse: a ship taken under a letter of marque is what the letter is for. */
+const madeWorse = (law: Law, fight: number, what: keyof typeof AFTERWARDS): Offence | undefined =>
+  law.offences?.find((x) => x.fight === fight && (x.circumstance ?? 0) < AFTERWARDS[what].dm && !(what === "stolen" && x.marque));
+/** Whether any record would be the worse for it. */
+export const worseFor = (g: GameState, fight: number | undefined, what: keyof typeof AFTERWARDS): boolean => fight !== undefined && lawIds(g).some((id) => madeWorse(lawNow(g, id), fight, what));
 /**
- * A ship we fought and left struck, destroyed by us afterwards (missionplay.ts sinkBeaten): the attack on her, where it is on
- * record, counts as one that destroyed her, on the Warning it is part of and to our name. Nobody new hears of us by it.
+ * A ship we fought and left struck, destroyed by us afterwards (missionplay.ts sinkBeaten), or stolen (takeBeaten; the
+ * user's, 30 December 2026: the law had one that gave in politely as "nobody harmed, only cargo taken", DM-4, and never
+ * sent anybody). The attack on her, where it is on record, counts as one that did it, on the Warning it is part of and to
+ * our name; and the Response table's roll for it, if nothing came of it, is answered if that takes it to 12. Nobody new
+ * hears of us by it.
  */
-export function destroyedAfter(g0: GameState, fight: number | undefined): { g: GameState; lines: string[] } {
-  let g = g0; const lines: string[] = [], WORST = 4;
+export function worsened(g0: GameState, fight: number | undefined, what: keyof typeof AFTERWARDS): { g: GameState; lines: string[] } {
+  let g = g0; const lines: string[] = [], { dm, said } = AFTERWARDS[what];
   for (const id of fight === undefined ? [] : lawIds(g)) {
-    const law = lawNow(g, id), o = law.offences?.find((x) => x.fight === fight && (x.circumstance ?? 0) < WORST);
+    const { cleared: _c, ...law }: Law = lawNow(g, id), o = madeWorse(law, fight!, what);
     if (!o) continue;
-    const auth = { id, name: law.name ?? powerName(id) }, today = logDate(g);
-    g = withLaw(g, auth, { ...law, offences: law.offences!.map((x) => (x === o ? { ...o, circumstance: WORST } : x)), ...(law.warning && o.named ? { warning: { ...law.warning, violence: Math.max(law.warning.violence, WORST) } } : {}) });
-    lines.push(`${cap(possessive(auth.name))} record has her destroyed now.`);
-    if (o.named) g = nameMoved(g, WORST, today, lines);
+    const auth = { id, name: law.name ?? powerName(id) }, today = logDate(g), more = dm - (o.circumstance ?? 0), total = o.rolled === undefined ? 0 : o.rolled + more;
+    const { rolled: _r, ...was } = o;
+    law.offences = law.offences!.map((x) => (x === o ? { ...was, circumstance: dm, ...(total && total < 12 ? { rolled: total } : {}) } : x));
+    if (law.warning && o.named) law.warning = { ...law.warning, violence: Math.max(law.warning.violence, dm) };
+    lines.push(`${cap(possessive(auth.name))} record has her ${said} now: circumstances ${dm > 0 ? "+" : ""}${dm}.`);
+    if (total >= 12) lines.push(...answered(law, { at: g.at, where: o.where ?? "", auth }, today, rng(o.id ?? o.why, what, "response"), `the ${o.rolled} it was + ${more} for a ship ${said} = ${total}; 12+ provokes one`));
+    g = withLaw(g, auth, law);
+    if (o.named) g = nameMoved(g, dm, today, lines);
   }
   return { g, lines };
 }
@@ -773,7 +796,7 @@ export function piracySeverity(violence: number, crime?: FootCrime): { name: str
   // The same steps, in the crime's own words.
   if (crime) { const s = piracySeverity(violence); return crime === "theft" && violence < 4 ? s : { ...s, what: violence >= 4 ? "mass murder" : `${CRIME_NAME[crime]}${violence >= 3 && crime !== "murder" ? ", with harm done" : ""}` }; }
   if (violence >= 4) return { name: "Appalling", dm: 2, what: "mass murder, a crewed ship destroyed" };
-  if (violence >= 3) return { name: "Very Serious", dm: 0, what: "armed robbery with harm done, two steps worse than plain robbery" };
+  if (violence >= 3) return { name: "Very Serious", dm: 0, what: "armed robbery with harm done or the ship taken, two steps worse than plain robbery" };
   if (violence >= 1) return { name: "Serious", dm: -1, what: "armed robbery with shots fired, a step worse than plain robbery" };
   return { name: "Moderate", dm: -2, what: "armed robbery" };
 }

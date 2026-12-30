@@ -22,7 +22,7 @@ import { cap, andList, possessive, cr, plural } from "./text";
 import type { GameState } from "./game";
 import type { Universe, World } from "./universe";
 import { dayOf, addDays, clockHours, PERIOD_DAYS } from "./calendar";
-import { destroyedAfter, pardon } from "./law";
+import { pardon, worsened } from "./law";
 import { authorityOf, namedAt } from "./polity";
 import { SHIP } from "./ship";
 import { fillHold, holdRoom } from "./trade/market";
@@ -881,23 +881,25 @@ export function scuttleWanted(g: GameState): Patron | undefined {
 export const huntedFor = (g: GameState, o: PrizeOffer): Patron | undefined =>
   running(g).find((p) => { const t = p.mission.target; return !!t && t.name === o.name && t.taken && !t.destroyed && (p.mission.goals ?? []).some((x) => x.id === "destroy" && !x.done); });
 
-/** Destroy her instead, from Sensors (encounters.ts asEvent): for the law, the same as destroying her in the fight (law.ts destroyedAfter). Her wreck is left. */
+/** Destroy her instead, from Sensors (encounters.ts asEvent): for the law, the same as destroying her in the fight (law.ts worsened). Her wreck is left. */
 export function sinkBeaten(g: GameState): GameState | string {
   const ev = g.ship.event, o = ev?.prizeOffer, job = o && huntedFor(g, o);
   if (!ev || !o || !job) return "No mission of ours wants her destroyed.";
   const today = logDate(g), line = `We opened fire on the ${o.name} where she lay: she is destroyed, as ${job.who} wanted. ${loss(targetSunk(g, job.id, today), job)}`;
-  const law = destroyedAfter({ ...g, ship: { ...g.ship, event: undefined } }, o.raid);
+  const law = worsened({ ...g, ship: { ...g.ship, event: undefined } }, o.raid, "destroyed");
   const next = targetSunk(withFind(law.g, { ...wreckFind(g, `${ev.id}|w`, { ...o, ...aboutAboard(o.tons) }, { stolen: true, raid: o.raid }, BAND_KM.adjacent), aim: true }), job.id, today);
   // Half the bounty on a pirate's crew, as for one destroyed in the fight; not on any held aboard us for a job.
   const sunk = paidForSunk(next.ship, o.name, (o.pirates ?? 0) - (o.held ?? 0), ev.id);
   return withHud({ ...next, ship: { ...(sunk?.ship ?? next.ship), log: loggedInOrder(next, line, ...(sunk ? [sunk.line] : []), ...law.lines) } }, [missionLine(line)]);
 }
 
-/** Take the beaten ship on offer as a prize (marque.ts takePrize), any captives a job wants taken off her first. A renowned pirate we were sent after is dealt with once our prize crew are aboard her. */
+/** Take the beaten ship on offer as a prize (marque.ts takePrize), any captives a job wants taken off her first. A renowned pirate we were sent after is dealt with once our prize crew are aboard her. One stolen, the law hears of (law.ts worsened). */
 export function takeBeaten(g: GameState, crew: readonly CrewMember[]): ReturnType<typeof takePrize> {
-  const o = g.ship.event?.prizeOffer, r = takePrize(captivesOff(g, crew), crew);
+  const o = g.ship.event?.prizeOffer, taken = takePrize(captivesOff(g, crew), crew);
+  if (typeof taken === "string") return taken;
+  const law = worsened(taken.g, o?.raid, "stolen"), r = law.lines.length ? { ...taken, g: withHud({ ...law.g, ship: { ...law.g.ship, log: loggedInOrder(law.g, ...law.lines) } }, law.lines) } : taken;
   const job = o && huntedFor(g, o);
-  if (typeof r === "string" || job?.mission.target!.goal !== "pirate") return r;
+  if (job?.mission.target!.goal !== "pirate") return r;
   const line = `The pirate ${o!.name} is taken: report it to ${job.who}.`, next = withPatron(r.g, job.id, (p) => tick(p, "destroy", logDate(g)));
   return { ...r, g: withHud({ ...next, ship: { ...next.ship, log: loggedInOrder(next, line) } }, [missionLine(line)]) };
 }

@@ -31,7 +31,7 @@ export type SiteWork = "take" | "steal" | "recover" | "rescue" | "explore" | "ki
 /** How hard a place is to get into (the user's picks 2a, 3a and 4a, 25 December 2026): how the offer puts it, and what it does to the pay. */
 export type Grade = 0 | 1 | 2 | 3;
 /** Work on foot pays three times what it first did (the user's, 29 December 2026: a year of it made mercenaries Cr0.6m an hour played, a miner Cr220m). */
-const FOOT_PAY = 3;
+export const FOOT_PAY = 3;
 export const GRADES: readonly { text: string; pay: number }[] = [{ text: "lightly guarded", pay: 1 / 3 }, { text: "guarded", pay: 1 }, { text: "strongly guarded", pay: 2 }, { text: "guarded like a fortress", pay: 4 }];
 /** The grade of job we are a match for, and the hardest our name brings us (ground/company.ts); and how strong our ship is, for the Navy's targets (patrons.ts ESCORT_FIT). */
 export interface Match { level: Grade; most: Grade; guns?: number }

@@ -16,6 +16,7 @@ import { type Universe, type World } from "../shared/universe";
 import { clockHours } from "../shared/calendar";
 import { nearestBase } from "../shared/corsair";
 import { corsairsHate } from "../shared/corsairstanding";
+import { worseFor } from "../shared/law";
 import { coverOf, cargoBase, prizeWorth, prizeShare, sharePct, prizeBar, prizeCrewFrom, crewFind, type PrizeOffer } from "../shared/marque";
 import { S } from "./session";
 import { attackShip, warnShip, hailShip } from "../shared/fights";
@@ -172,7 +173,7 @@ export function prizeNote(o: PrizeOffer, party: readonly CrewMember[]): string {
   const bounty = (o.pirates ?? 0) - (o.held ?? 0) - (S.game ? captivesIn(S.game, o) : 0);
   const share = prizeShare(S.game!, o), near = o.outlaw && S.game && S.universe ? nearestBase(S.game, S.universe) : null;
   const where = !o.outlaw ? "" : near ? `<p class="m">The nearest corsair base we know of is at ${esc(near.w.name)}, ${plural(near.pc, "parsec")} away.${corsairsHate(S.game!) ? ` <span class="loss">The corsairs hate us, and won't let us land.</span>` : ""}</p>` : `<p class="loss">We know of no corsair base to sell her at: a rumour or a Detailed Scan finds one.</p>`;
-  return `${where}<p class="m">Prize crew: ${esc(andList(party.map((m) => m.name)))}. ${o.looted || !tons ? "" : "Loot her first for what our hold will carry, and she can still be taken. "}She's worth about ${cr(prizeWorth(o.value, o.condition, share))} to a ${o.outlaw ? "corsair base" : "prize court"}, and her cargo (${tons} t) about ${cr(base * share)} (${sharePct(share)} of its ${cr(base)} at base prices)${o.purse ? `; her safe's ${cr(o.purse)} is ours now` : ""}${o.pirates ? `; ${bounty ? `${bounty === 1 ? "one of her crew goes" : `${bounty} of her crew go`} for the bounty now, and ` : ""}she can go to any starport` : ""}.</p>`;
+  return `${where}<p class="m">Prize crew: ${esc(andList(party.map((m) => m.name)))}. ${o.looted || !tons ? "" : "Loot her first for what our hold will carry, and she can still be taken. "}She's worth about ${cr(prizeWorth(o.value, o.condition, share))} to a ${o.outlaw ? "corsair base" : "prize court"}, and her cargo (${tons} t) about ${cr(base * share)} (${sharePct(share)} of its ${cr(base)} at base prices)${o.purse ? `; her safe's ${cr(o.purse)} is ours now` : ""}${o.pirates ? `; ${bounty ? `${bounty === 1 ? "one of her crew goes" : `${bounty} of her crew go`} for the bounty now, and ` : ""}she can go to any starport` : ""}.</p>${worseFor(S.game!, o.raid, "stolen") ? `<p class="loss">The attack on her is known. Take her, and the law counts it as a ship stolen (circumstances DM+2), however politely she gave in: that can bring hunters. Loot her and let her go, and it stays as it is.</p>` : ""}`;
 }
 
 /** Things that can be done with a ship, under a heading: the buttons, and what to know before pressing one. */

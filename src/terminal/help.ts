@@ -223,7 +223,9 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         markets nearby, or along your plotted route. Pick the tons with the slider. Your cargo is listed below, with
         what it would sell for here. Goods can't be sold back at the world they were bought at (its highport or
         downport) for a month; another world or moon in the system will do. A local broker gets a better deal, for a
-        cut; without one, whoever aboard has the highest Broker skill deals, on the skill alone.</li>
+        cut; without one, whoever aboard has the highest Broker skill deals, on the skill alone. Each buyer who takes all
+        they want of a good puts later offers for it at that port down a step (DM−1). Half of that wears off every four
+        weeks, or every twelve for goods with a base price of Cr100,000 a ton or more.</li>
         <li><b>Freight and mail:</b> contracts to worlds a jump away, paid on delivery. Freight is due within three
         weeks; mail is taken all or none. Loading takes 10D minutes. Deliver late or dump it, and the shippers
         remember.</li>
@@ -370,7 +372,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         <li><b>Ruins:</b> about one system in ten has ruins on one of its worlds or moons. A scan with Effect 4+ finds them, and rumours tell which world to scan, though not all are true. Found ones are marked <b>Π</b> on the maps and stay so.
         Land out near them from Piloting, then <b>Choose who goes</b>. Animals live in them where there is air and water, robots guard them where there isn't, and now and then there are looters, or nobody. How many, and what kind, is matched to our crew when we first go in and stays so.
         Animals bite, can't open doors and don't tell each other about us, and run once they are badly hurt; one with no way out turns and fights. A few never leave the lair, whatever they hear, so what is in there has to be fetched. Robots can't be stunned, and signal each other. What we bring out is a <b>relic</b>, kept at the top of Comms' Market:
-        the Scouts buy them at their bases, and collectors on worlds of Tech Level 12 or more. Harder ruins hold dearer ones. Once it is out there is no more to find there. A system the charts mark with a site of the <b>Ancients</b> always has ruins, and what is in them is worth three times as much. No two ruins are alike, and the ship's sensors show nothing of what is underground.</li>
+        the Scouts buy them at their bases, and collectors on worlds of Tech Level 12 or more. Harder ruins hold dearer ones. Once it is out there is no more to find there. A system the charts mark with a site of the <b>Ancients</b> always has ruins, and what is in them is worth three times as much again. No two ruins are alike, and the ship's sensors show nothing of what is underground.</li>
         <li><b>Search and rescue:</b> fly to the search area (shaded on Piloting; arriving, the map zooms in on it) and Search it from Piloting's panel, which fast-forwards the hours it takes:
         each sweep is an Average (8+) Electronics (sensors) check of 1D hours, covering a patch, or two on Effect 4+.
         Another ship may come to search too: a rival, shown in purple and labelled "rival", not in the mission's
@@ -784,7 +786,9 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         <li><b>The response</b> to each known attack can bring bounties, agents, and warships sent to hunt the ship.
         The power's Piracy Response Indicator (PRI) makes each response worse, and fades with time.
         Rob ships in one area for long and it answers sooner: the PRI counts as at least 1 for each ship attacked within 3
-        parsecs in the last 26 weeks, up to 3, whether anybody was hurt or reported it or not. It stops at 14, and
+        parsecs in the last 26 weeks, up to 3, whether anybody was hurt or reported it or not. Taking only the cargo of a
+        ship that gives in is the mildest there is (DM−4); stealing the ship herself is DM+2, however politely it was
+        done, unless a letter of marque covers it. The PRI stops at 14, and
         while it is there that power's hunters have given up on taking us alive: once sure who we are they open fire,
         with no hail and no surrender. Ports still arrest us. One attack can add up to 6 to it, so the log warns from
         PRI 8 that the next could take it to 14, and the Law tab says how close it is. Beat its ships, and

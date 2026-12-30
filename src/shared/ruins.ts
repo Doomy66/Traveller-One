@@ -13,7 +13,7 @@ import { lawBarsWild } from "./refuel";
 import { dice, hashByChar, mixedUnit, pickOf, type Dice } from "./seeded";
 import { loggedInOrder } from "./shiplog";
 import type { Patron } from "./patrons";
-import { FINDS, GRADES, siteWhere, type Site, type SiteJob } from "./sitejobs";
+import { FINDS, FOOT_PAY, GRADES, siteWhere, type Site, type SiteJob } from "./sitejobs";
 import { cap, cr } from "./text";
 import { tradesWithUs } from "./trade/market";
 import type { Universe, World } from "./universe";
@@ -63,8 +63,8 @@ export function ruinsFromScans(g: GameState, u: Universe): GameState | null {
 
 /** What the Ancients left, and what it is worth beside anybody else's. */
 const ANCIENT_FINDS = ["an Ancient device, still warm", "an Ancient machine part", "a plate of Ancient metal", "an Ancient seal"], ANCIENT_WORTH = 3;
-/** What it will fetch: 3D x Cr10,000, by how hard it was to come by, as a job to fetch one pays (sitejobs.ts); three times that for the Ancients'. */
-export const relicOf = (q: Site): Relic => ({ id: q.id, what: q.site.what!, from: `${q.site.name} on ${q.site.bodyName}`, worth: Math.round((dice(String(q.site.seed), "relic").roll(3) * 10_000 * (GRADES[q.site.n ? q.site.grade ?? 0 : 0]!.pay) * (q.site.ancient ? ANCIENT_WORTH : 1)) / 100) * 100 });
+/** What it will fetch: 3D x Cr10,000, by how hard it was to come by, and three times that as other work on foot is, as a job to fetch one pays (sitejobs.ts; the user's, 30 December 2026); three times it again for the Ancients'. */
+export const relicOf = (q: Site): Relic => ({ id: q.id, what: q.site.what!, from: `${q.site.name} on ${q.site.bodyName}`, worth: Math.round((dice(String(q.site.seed), "relic").roll(3) * 10_000 * (GRADES[q.site.n ? q.site.grade ?? 0 : 0]!.pay) * FOOT_PAY * (q.site.ancient ? ANCIENT_WORTH : 1)) / 100) * 100 });
 /** The least Tech Level of a world with anybody to buy one: its collectors, and its universities. */
 export const RELIC_TL = 12;
 /** Who would buy one where we are, or null: the Scouts at their base, or somebody on a world with the Tech Level for it. */

@@ -344,7 +344,7 @@ The user's picks 1a to 7a, 27 December 2026 (src/shared/ruins.ts, ground/dweller
 | Strongly guarded | 7-9 garinaembreights, 9-12 Thebun lions, 6-8 carthuses, 3-4 pseudosaurs, or 9-12 nightmares | 6-8 security robots or 11-15 guard robots |
 | Like a fortress | 11-14 carthuses or 6-8 pseudosaurs | 14-18 security robots |
 
-- **What is there** is a relic. The books don't price them, so it is worth 3D x Cr10,000, times what a job of that grade pays over an ordinary one. The Scouts buy them at a scout base, and collectors at the starport of a world of Tech Level 12 or more. It takes up no room.
+- **What is there** is a relic. The books don't price them, so it is worth 3D x Cr10,000, times what a job of that grade pays over an ordinary one, and three times that, as other work on foot is (the user's pick, 30 December 2026: ruins paid Cr30,000 to Cr270,000 for a fight). The Scouts buy them at a scout base, and collectors at the starport of a world of Tech Level 12 or more. It takes up no room.
 - **What they are like** (the user's, 27 December 2026: "Ruins should vary"; ground/dungeons.ts). Each has its own plan, always the same for the same body: one of seven kinds of ground on top, then one to three levels below, each rooms, galleries, caves, a ring, a buried town or chapels. Without air or water there is nothing growing.
   Those a patron sends us to are made the same way.
 - **Afterwards** they are empty, and stay on the maps. No patron offers ruins we know of, have been sent to or have emptied. Nobody hears of it, since there is no law out there.

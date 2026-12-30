@@ -341,10 +341,15 @@ export function salePct(u: Universe, w: World, period: number, good: Good, deale
  * - A buyer takes no more than the good's Tons figure (1D t of Radioactives, 1D x 5 t of Crystals & Gems). The next
  *   is found at once, on their own 3D.
  * - Each buyer filled leaves the market glutted: DM-1 to every later offer for that good at that port, cumulative.
- * - A glut halves every four weeks (GLUT_HALF_DAYS), so a market can take a couple of loads, and has mostly
- *   recovered by the time the ship has sold at others.
+ * - A glut halves every four weeks, so a market can take a couple of loads, and has mostly recovered by the time the
+ *   ship has sold at others. Dear goods', every twelve (the user's, 30 December 2026, after twenty-two play-tests: a
+ *   year's trade in them made Cr17m to Cr43m an hour played, and work on foot Cr1.5m).
  */
-export const GLUT_HALF_DAYS = 28;
+const GLUT_HALF_DAYS = 28, DEAR_HALF_DAYS = 84;
+/** Dear goods, Cr a ton at base. */
+export const DEAR_BASE = 100_000;
+/** How many days it takes half a good's glut to go. */
+export const glutHalf = (d66: number): number => ((GOODS.find((x) => x.d66 === d66)?.base ?? 0) >= DEAR_BASE ? DEAR_HALF_DAYS : GLUT_HALF_DAYS);
 
 export interface Buyer {
   /** Buyers filled at this port before this one (while the glut lasts). */
@@ -359,14 +364,13 @@ export interface Buyer {
 
 const glutKey = (port: string, d66: number) => `${port}|${d66}`;
 
-/** A port's glut of a good now: what it was, halved for every four weeks since; the buyers filled, and what the current one has taken. */
+/** A port's glut of a good now: what it was, halved for every glutHalf days since; the buyers filled, and what the current one has taken. */
 export function glutNow(g: GameState, port: string, d66: number): Glut {
   const r = g.ship.gluts?.[glutKey(port, d66)];
   if (!r) return { glut: 0, day: dayOf(g.date), n: 0, taken: 0 };
-  const day = dayOf(g.date);
+  const day = dayOf(g.date), half = glutHalf(d66), glut = r.glut * 0.5 ** (Math.max(0, day - r.day) / half);
   // Recovered: its buyers are new ones (those for stolen goods are only so many until then, stolenBuyers).
-  if (day - r.day >= GLUT_HALF_DAYS && r.glut * 0.5 ** ((day - r.day) / GLUT_HALF_DAYS) < 0.5) return { glut: 0, day, n: 0, taken: 0 };
-  return { ...r, glut: r.glut * 0.5 ** (Math.max(0, day - r.day) / GLUT_HALF_DAYS), day };
+  return day - r.day >= half && glut < 0.5 ? { glut: 0, day, n: 0, taken: 0 } : { ...r, glut, day };
 }
 
 /** The glut's DM against offers for a good at a port: the whole buyers' worth still unrecovered. */
