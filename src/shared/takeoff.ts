@@ -40,8 +40,9 @@ export interface Preparation {
 /** Few days' fuel for the plant once a jump has taken its own and a long week in Jump Space has gone by: how few, to say, or "" (playtest, 29 December 2026: "Ready", and the power failed a day short of port with eleven in the low berths). */
 function plantAfter(g: GameState, need: number): string {
   if (!SHIP.plantFuelPerHour) return "";
-  const days = Math.floor(((g.ship.fuel - need) / SHIP.plantFuelPerHour - LONG_JUMP_HOURS) / 24);
-  return days >= 7 ? "" : days < 1 ? ". But the power plant may run dry before she makes port there: aim for somewhere with fuel close by" : `. But the power plant has only about ${plural(days, "day")} of fuel after it: aim for somewhere with fuel close by`;
+  // With her tanks full there is no doing better: only said if it is a bare day or two, or it would be said at every jump and never read (playtest, 30 December 2026).
+  const left = (fuel: number) => Math.floor(((fuel - need) / SHIP.plantFuelPerHour - LONG_JUMP_HOURS) / 24), days = left(g.ship.fuel + fuelComing(g));
+  return days >= Math.min(7, Math.max(3, left(SHIP.fuelCapacity))) ? "" : days < 1 ? ". But the power plant may run dry before she makes port there: aim for somewhere with fuel close by" : `. But the power plant has only about ${plural(days, "day")} of fuel after it: aim for somewhere with fuel close by`;
 }
 
 /** What there is to do before she leaves; null when she is neither docked nor landed. `picked`: the system picked in Astrogation (a hex). */

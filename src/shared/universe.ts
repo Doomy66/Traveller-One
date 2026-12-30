@@ -428,7 +428,9 @@ const madeKey = (abbr: string) => `made:${abbr}`;
  * bases and naval depots among others. 3: the rest of what the map says of a world (survey.ts).
  */
 const EDITION = 3;
-const editionOf = (text: string, made?: number): number => made ?? (text.includes('"survey":{') ? 3 : text.includes('"publishedBases"') ? 2 : 1);
+/** A survey the site gave no list of peoples for: the sector is of use without it, and is asked for again another day. */
+const NO_PEOPLES = '"peoples":{}';
+const editionOf = (text: string, made?: number): number => made ?? (text.includes('"survey":{') && !text.includes(NO_PEOPLES) ? 3 : text.includes('"publishedBases"') ? 2 : 1);
 const CATALOGUE_KEY = "catalogue", CHARTED_KEY = "charted";
 
 /** travellermap.com's official sectors, fetched once and kept. */
@@ -473,7 +475,7 @@ async function chartedSpace(): Promise<ChartedSector[]> {
 /** A sector just fetched, kept with its edition. */
 async function keepSector(abbr: string, text: string): Promise<void> {
   await tx("readwrite", (s) => s.put(text, sectorKey(abbr)));
-  await tx("readwrite", (s) => s.put(EDITION, madeKey(abbr)));
+  await tx("readwrite", (s) => s.put(editionOf(text), madeKey(abbr)));
 }
 /** A sector kept from travellermap.com, or undefined. */
 const keptSector = (abbr: string) => tx("readonly", (s) => s.get(sectorKey(abbr)) as IDBRequest<string | undefined>).catch(() => undefined);
@@ -673,7 +675,7 @@ export async function fetchSectorAgain(sector: ChartedSector): Promise<string> {
   // The answers as they came as well, for what PlanetHex doesn't read of them (survey.ts).
   const came: Record<"table" | "meta", string> = { table: "", meta: "" };
   const keeping = (what: keyof typeof came) => async (url: string) => { const r = await fetch(url); came[what] = await r.clone().text(); return r; };
-  const [table, meta, peoples] = await Promise.all([fetchSectorTable(sector.abbreviation, keeping("table")), fetchMetadata(sector.abbreviation, keeping("meta")), fetchPeoples()]);
+  const [table, meta, peoples] = await Promise.all([fetchSectorTable(sector.abbreviation, keeping("table")), fetchMetadata(sector.abbreviation, keeping("meta")), fetchPeoples().catch(() => null)]);
   if (!table.rows.length) throw new Error(`travellermap.com gave no worlds for ${sector.name}`);
   const { doc } = importSector(table.rows, { origin: "travellermap", sector: sector.name, abbreviation: sector.abbreviation, x: sector.x, y: sector.y, milieu: MILIEU }, meta);
   return JSON.stringify({ ...doc, survey: readSurvey(came.table, JSON.parse(came.meta), peoples) });
@@ -690,7 +692,7 @@ function importedAlone(stored: { path: string; text: string } | null): string | 
 const SECTOR_WAIT = 12_000, AT_ONCE = 4;
 /**
  * Every sector kept from before today's edition (EDITION) fetched again as the game opens, in place: the same worlds, with what was
- * missing. Those of the player's own are left alone. One the site doesn't give stays as it was, to be tried again the next time.
+ * missing. Those of the player's own are left alone. One the site doesn't give stays as it was, to be tried again the next time; after a few in a row it is given up on for now.
  * One window does it, and the other waits for it.
  */
 async function upgradeSectors(say: (text: string) => void): Promise<void> {
@@ -710,14 +712,15 @@ async function upgradeSectors(say: (text: string) => void): Promise<void> {
     say("Bringing the star charts up to date from travellermap.com…");
     const soon = <T>(p: Promise<T>): Promise<T> => Promise.race([p, new Promise<never>((_, no) => setTimeout(() => no(new Error("no answer")), SECTOR_WAIT))]);
     const list = await soon(chartedSpace()), want = list.filter((s) => old.includes(s.abbreviation) || s.abbreviation === single), total = want.length;
-    let done = 0, lost = false;
+    let done = 0, missed = 0;
     const next = async (): Promise<void> => {
-      for (let s = want.shift(); s && !lost; s = want.shift()) try {
+      for (let s = want.shift(); s && missed < AT_ONCE; s = want.shift()) try {
         const { abbreviation: abbr } = s, text = await soon(fetchSectorAgain(s));
         if (old.includes(abbr)) await keepSector(abbr, text);
-        if (abbr === single) await tx("readwrite", (x) => x.put({ path: stored!.path, text, made: EDITION }, FILE));
+        if (abbr === single) await tx("readwrite", (x) => x.put({ path: stored!.path, text, made: editionOf(text) }, FILE));
         say(`Bringing the star charts up to date from travellermap.com: ${s.name}, ${++done} of ${total}…`);
-      } catch { lost = true; }
+        missed = 0;
+      } catch { missed++; }
     };
     await Promise.all(Array.from({ length: AT_ONCE }, next));
   };

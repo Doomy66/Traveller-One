@@ -15,7 +15,7 @@ import { chainDM, chance, handDMs, handOf, nobody, skillCheck, type DM, type Han
 import { check, dice, describeCheck, d6, spanD, hoursText, jumpOutcome } from "./rules";
 import { type Jump, type GameState } from "./game";
 import { addDays } from "./calendar";
-import type { Location } from "./travel";
+import { tripHours, type Location } from "./travel";
 import { SHIP } from "./ship";
 import { maintState, jumpDriveWorks, jumpPowerShort } from "./upkeep";
 import { moraleDM } from "./payroll";
@@ -40,6 +40,21 @@ export function jumpTargets(u: Universe, w: World, date: string): Body[] {
   const { system, names } = systemOfWorld(u, w, date);
   return bodiesFor(system, names, w)
     .filter((b) => b.kind === "world" || b.kind === "giant" || b.kind === "moon" || (b.kind === "belt" && b.main));
+}
+
+/**
+ * How far out a place we are bound for is, by days at our Thrust: from where we are, or from the main world with what to
+ * aim the jump at instead (said for every job and rumour since 30 December 2026, not only those on foot). Null if it is
+ * no great way, or we don't know the system.
+ */
+export function farOut(g: GameState, u: Universe, at: string, is: (b: Body) => boolean): string | null {
+  const w = u.byHex.get(at);
+  if (!w) return null;
+  const { system, names } = systemOfWorld(u, w, g.date), bodies = bodiesFor(system, names, w), b = bodies.find(is);
+  if (!b || b.main) return null;
+  const here = g.at === at && !g.ship.jump && !g.ship.trip, days = Math.ceil(tripHours(here ? g.ship.loc : { mode: "orbit", body: "main" }, { mode: "orbit", body: b.key }, system, bodies) / 24 - 1e-9);
+  if (days < 2) return null;
+  return here ? `${b.name} is ${days} days from where we are, at our Thrust.` : `${b.name} is ${days} days from the main world at our Thrust${jumpTargets(u, w, g.date).some((x) => x.key === b.key) ? `: aim the jump at ${b.name} itself` : ""}.`;
 }
 
 /** The astrogator plots the jump: Easy (4+) Astrogation, EDU, -1 per parsec. 1D x 10 minutes, as a span: 5 to 65 minutes. */

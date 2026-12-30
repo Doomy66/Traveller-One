@@ -193,7 +193,8 @@ export function fileListing(text: string): Listing {
  */
 export function paymentFor(g: GameState, price: number, extra = true): { payment: number; shares: number; sharesCr: number } {
   const s = sharesIn(g), shares = crewPooledShares(g) + (s.settled ? s.crew : 0) + (extra ? s.extra : 0), sharesCr = Math.min(price, shares * SHARE_CR);
-  return { payment: paymentOn(price - sharesCr), shares, sharesCr };
+  // For a second ship, only as many as she needs leave the first (fleet.ts secondShipTerms).
+  return { payment: paymentOn(price - sharesCr), shares: extra ? shares : Math.min(shares, Math.ceil(price / SHARE_CR)), sharesCr };
 }
 
 /**

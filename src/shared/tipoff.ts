@@ -44,8 +44,8 @@ const PIRATE = 600, PIRATE_POWER = 0.7;
 /** Days they wait for her to come out of a jump. */
 const WAIT_DAYS = 21;
 
-/** Word is out, or was rolled for and isn't: `visit`, the visit to port it was rolled on; with `where`, they are waiting. */
-export interface Tip { visit: string; at: string; where?: "out" | "in"; due?: number; until?: number; haul?: number }
+/** Word is out, or was rolled for and isn't: `visit`, the visit to port it was rolled on; `on`, the haul it came to nothing for (more taken on, it is worked out again on the same roll); with `where`, they are waiting. */
+export interface Tip { visit: string; at: string; on?: number; where?: "out" | "in"; due?: number; until?: number; haul?: number }
 
 /** What pirates could carry off: the dearest HAUL_TONS of the goods aboard, at base price. */
 export function haulOf(g: GameState): number {
@@ -66,6 +66,8 @@ const inPort = (l: Location): boolean => (l.mode === "docked" && l.body === "hig
 
 /** This visit to the system, for the one roll it has. */
 const visitOf = (g: GameState) => `${g.at}|${g.ship.arrivals?.[0]?.date ?? "start"}`;
+/** Whether this visit's roll is done with: they came for us, or it came to nothing for as much as we have now. */
+const settled = (g: GameState): boolean => { const t = g.ship.tip; return t?.visit === visitOf(g) && !t.where && haulOf(g) <= (t.on ?? Infinity); };
 
 /** What word of us in port comes to now: the haul, what is worth coming for on a ship like ours, the odds, and whether it has got out. Null with too little aboard. */
 export function noticed(g: GameState, crew: readonly CrewMember[], here: World, u: Universe): { haul: number; from: number; odds: number; out: boolean; warned: boolean } | null {
@@ -81,7 +83,7 @@ export function noticed(g: GameState, crew: readonly CrewMember[], here: World, 
 const WORD = "Word in port: somebody has been asking what we have aboard and when we sail.";
 /** In port, told that we have been asked about: what to say of it, while it holds. */
 export const askedAbout = (g: GameState, crew: readonly CrewMember[], here: World, u: Universe): string | null =>
-  !g.ship.trip && inPort(g.ship.loc) && noticed(g, crew, here, u)?.warned ? `${WORD} Pirates may be waiting for ${cr(haulOf(g))} of cargo. With less of it aboard they may not bother, though what we bought here can't be sold back here.${navyEscortHere(g, u) ? " The Navy will give us an escort if we ask at its base here, and that may put them off too." : ""}` : null;
+  !g.ship.trip && inPort(g.ship.loc) && !settled(g) && noticed(g, crew, here, u)?.warned ? `${WORD} Pirates may be waiting for ${cr(haulOf(g))} of cargo. With less of it aboard they may not bother, though what we bought here can't be sold back here.${navyEscortHere(g, u) ? " The Navy will give us an escort if we ask at its base here, and that may put them off too." : ""}` : null;
 
 /** What to do now about word of us: `g`, the game changed (a warning heard, the roll made as we leave, a wait ended), and `fight` when they come. Null if there is nothing. */
 export function tipStep(g: GameState, crew: readonly CrewMember[], u: Universe): { g: GameState; fight?: { want: number; seed: number; atH: number } } | null {
@@ -96,9 +98,9 @@ export function tipStep(g: GameState, crew: readonly CrewMember[], u: Universe):
     return { g: withHud({ ...g, ship: { ...s, askedAbout: visit, log: logged(g, WORD) } }, [{ alert: WORD }]) };
   }
   // Leaving port: the roll, once a visit.
-  if (s.trip && inPort(from) && tip?.visit !== visit) {
+  if (s.trip && inPort(from) && !tip?.where && !settled(g)) {
     const n = noticed(g, crew, hereOf(u, g), u);
-    if (!n?.out) return { g: set({ visit, at: g.at }) };
+    if (!n?.out) return { g: set({ visit, at: g.at, on: haulOf(g) }) };
     const d = dice(visit, "tip-off", "where"), way = s.trip.to.mode === "clear" && d.d6() <= 3;
     return { g: set({ visit, at: g.at, haul: n.haul, until: hour + WAIT_DAYS * 24, ...(way ? { where: "out", due: hour + s.trip.hours * (0.15 + 0.12 * d.d6()) } : { where: "in" }) }) };
   }

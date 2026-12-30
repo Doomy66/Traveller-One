@@ -1,6 +1,7 @@
 /**
  * What waits on the captain at Piloting: encounters, courts, searches, and being stranded.
  */
+import { stopLoading } from "../shared/basedefence";
 import { isBerthed } from "../shared/travel";
 import { cameOf } from "../shared/shiplog";
 import { cap, esc, possessive, cr, plural } from "../shared/text";
@@ -240,6 +241,7 @@ export function wireEvents(side: HTMLElement, c: Chart): void {
     const before = S.game!.ship.prizes ?? [];
     did(quash(S.game!, u), (next) => writeGame(next, crewBack(S, prizesLost(before, next))));
   });
+  side.querySelector("#stoploading")?.addEventListener("click", () => { if (S.game) written(stopLoading(S.game)); });
   side.querySelector<HTMLButtonElement>("#payfine")?.addEventListener("click", () => {
     written(payFine(S.game!));
   });

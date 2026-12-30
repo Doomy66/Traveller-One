@@ -194,7 +194,7 @@ export function findOf(g: GameState, c: Contact, km: number): { group: ActGroup;
     return { html: `${head}${wanted ? `<p class="m">${esc(captivesWanted(g)!.job.who)} wants captives: ${wanted} of her crew come${wanted === 1 ? "s" : ""} aboard us as we take her or loot her.</p>` : ""}${holdNote(o)}${pw ? "" : prizeNote(o, prizeCrewFrom(S.crew)!)}`, group: { title: "Prize", note: pw ?? undefined, acts: [
         { label: "Take her as a prize", data: `data-beatprize="${id}"`, why: pw },
         { label: "Loot her", data: `data-beatloot="${id}"`, why: why ?? (wanted ? null : o.looted ? "Looted already" : boardAndLoot(g, o).nothing ? (o.cargo.length ? "Our hold is full" : "She has nothing to take") : null) },
-        ...(huntedFor(g, o) ? [{ label: "Destroy her", data: `data-beatsink="${id}"`, why }] : []),
+        ...(huntedFor(g, o) ? [{ label: "Destroy her", data: `data-beatsink="${id}"`, why }, { label: "Let her crew off, then destroy her", data: `data-beatsink="${id}" data-off="1"`, why, title: `They go in her boats. The law counts it as taking her, not as killing them${o.pirates ? "; there is no bounty on them" : ""}` }] : []),
         { label: "Let her go", data: `data-beatleave="${id}"` }] } };
   }
   const title = `<h3>Salvage: the ${esc(findName(d))}</h3>`, leave = { label: d.pod ? "Leave it" : "Leave her", data: `data-findleave="${id}"` };
@@ -225,7 +225,7 @@ export function wireDerelict(root: HTMLElement): void {
       const g1 = asEvent(pickOne(stopByFind(g0, u), beat), beat);
       if (!g1) { showMessage("She isn't there any more."); return; }
       if (d.beatloot) salvageWork(eventWork(g1, lootBeaten(g1, S.crew)));
-      else if (d.beatsink) { if (confirmSink(g1.ship.event!.prizeOffer!.name)) did(sinkBeaten(g1), (r) => salvageWork(eventWork(g1, r))); }
+      else if (d.beatsink) { const o = g1.ship.event!.prizeOffer!; if (d.off || confirmSink(o.name, worseFor(g1, o.raid, "destroyed"))) did(sinkBeaten(g1, !!d.off), (r) => salvageWork(eventWork(g1, r))); }
       else did(takeBeaten(g1, S.crew), (r) => salvageWork(eventWork(g1, r.g), r.crew));
       return;
     }
@@ -267,7 +267,7 @@ export function wireMissionShip(root: HTMLElement): void {
 export function chaseNow(g: GameState, c: Contact) {
   const tg = g.ship.target, isTarget = tg?.id === c.id && tg.at === g.at;
   if (!isTarget) return { target: { label: "Target her", data: `data-target="${esc(c.id)}"` } as Act, next: null, off: null, stage: undefined, before: "",
-    after: `<p class="m">Her course from now on is fixed: she stays in our list, where she is, until she docks, lands or jumps out, or we drop her or set another course.</p>` };
+    after: `<p class="m">Her course from now on is fixed: she stays in our list, where she is, until she docks, lands or jumps out, or we drop her or set another course.${"mode" in c.place && c.place.mode === "docked" ? " She's docked at the highport: set an intercept once she's our target, and we wait off the port and follow her out when she undocks." : ""}</p>` };
   const { system, bodies, hr } = systemNow(g, S.universe!);
   const when = (h: number) => whenOf(later(now(g), Math.max(0, h - hr)));
   const ch = g.ship.chase, end = tg!.track.end, stage = ch?.stage;

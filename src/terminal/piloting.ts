@@ -34,6 +34,7 @@ import { contactAt, contactsIn } from "../shared/traffic";
 import { rangeBand, kmText, kmBetween } from "../shared/distance";
 import { atStation } from "./atstation";
 import { busyText, holdsShip, doing } from "../shared/tasks";
+import { comingText, loadingLoot } from "../shared/basedefence";
 import { whenOf, later, now } from "../shared/gameclock";
 import { writeGame } from "../shared/store";
 import { preparation, prepareForTakeOff, type Preparation } from "../shared/takeoff";
@@ -84,7 +85,7 @@ function portInfo(c: Chart): string {
       <dt>Watch lists</dt><dd>${(() => { const w = watchText(g, here); return w ? `<span class="loss">${esc(w)}</span>` : "not on them"; })()}${watchElsewhere(g, here).map((e) => `<br><span class="m">${esc(e.name.replace(/^the /, "The "))}: ${esc(e.text)}</span>`).join("")}</dd>
       ${g.ship.pirateName ? `<dt>Our name</dt><dd>${(() => { const dm = nameDM(g); return dm ? `<span class="${dm < 0 ? "gain" : "loss"}">${esc(nameText(g))}</span> <span class="m">DM${signed(dm)} on the authorities' response to an attack; merchants we call on to heave to are ${dm < 0 ? "readier" : "less ready"} to</span>` : `${esc(nameText(g))} <span class="m">as pirates: how our known attacks went decides it</span>`; })()}</dd>` : ""}
       <dt>Law Level</dt><dd>${here.profile.law}${exiledFrom(g, here) ? ` <span class="loss">we are exiled from ${esc(here.name)}</span>` : ""}</dd>
-      ${"ABCDE".includes(here.uwp.charAt(0)) ? `<dt>Port law</dt><dd>Law Level ${portLawOf(here)}, ${esc(portSecurityOf(here).name)}${portSecurityOf(here).force ? ` <span class="m">${Math.round(inspectionChance(g, here, u) * 100)}% chance of an inspection as we arrive, and ${Math.round(checkChance(g, here, u) * 100)}% of a police check</span>` : ""}</dd>` : ""}
+      ${"ABCDE".includes(here.uwp.charAt(0)) ? `<dt>Port law</dt><dd>Law Level ${portLawOf(here)}, ${esc(portSecurityOf(here).name)}${portSecurityOf(here).force ? ` <span class="m">${Math.round(inspectionChance(g, here, u) * 100)}% chance of an inspection each time we arrive, and ${Math.round(checkChance(g, here, u) * 100)}% of a police check</span>` : ""}</dd>` : ""}
     </dl>`;
 }
 
@@ -148,6 +149,8 @@ function actionsHere(c: Chart, q: Courses): string {
     g.ship.held ? `<p class="loss">Held by the port authority: the ship is on its black list.</p>
       <button type="button" class="act" id="payfine" ${g.ship.credits >= g.ship.held.fine ? "" : "disabled title=\"Not enough credits\""}>Pay the fine · ${cr(g.ship.held.fine)}</button>${favourFor(g, u) ? `
       <button type="button" class="act" id="favourfine" title="The hold ends and the fine is waived (one of our Admiral's favours in this polity)">Call in an Admiral's favour</button>` : ""}` : "",
+    comingText(g) ? `<p class="loss">${esc(comingText(g))}</p>` : "",
+    loadingLoot(g) ? `<button type="button" class="act" id="stoploading" title="What is aboard already is ours; the rest stays behind">Stop loading and leave the rest</button>` : "",
     g.ship.busy ? `<p class="note">Busy: ${esc(busyText(g))}. ${holdsShip(g) ? "The ship cannot leave until it is done; the bridge HUD can fast-forward." : "The plot is finished on the way if the ship sets off."}</p>` : "",
     fuelButtons(fuel),
   ].join(""));

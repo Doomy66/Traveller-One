@@ -184,7 +184,10 @@ export function astrogation(): () => void {
           })()}
           ${plotted ? `<p class="roll ${plotted.ok ? "ok" : "bad"}">${esc(plotted.check)}</p>` : ""}
           ${!enough ? `<p class="loss">Not enough fuel for this jump: it needs ${need} t and the tanks hold ${tenths(S.game!.ship.fuel)} t. The course can be plotted; buy fuel at Engineering, or skim or take on water at Piloting, before jumping.</p>` : arrivesDry(S.game!, need) ? `<p class="loss">After this jump the tanks hold ${tenths(S.game!.ship.fuel - need)} t, and the power plant burns ${tenths(LONG_JUMP_HOURS * SHIP.plantFuelPerHour)} t in a long week in Jump Space. The power can fail on the way: everyone aboard takes 1D damage a day, and she arrives adrift, with no drive and no guns. Take on more fuel first.${maintState(S.game!).risk > 1 ? " And her maintenance is overdue: a leak could lose a tenth of her tanks or more." : ""}</p>` : ""}
-          ${plotting && plotting.plot!.to === next.to.at && plotting.plot!.target === aim
+          ${S.game!.ship.combat && !S.game!.ship.plot
+              ? `<button type="button" class="act" disabled>Too late to plot</button>
+                 <p class="note">Jumping out of a fight takes a plot finished before it began: the clock stands still until the fight is over.</p>`
+            : plotting && plotting.plot!.to === next.to.at && plotting.plot!.target === aim
               ? `<button type="button" class="act" disabled>${esc(plotting.label)}…</button>
                  <button type="button" class="small" id="cancelplot">Cancel the plot</button>
                  <p class="note">Under way: ${esc(busyText(S.game!))}. The bridge HUD can fast-forward it.</p>`

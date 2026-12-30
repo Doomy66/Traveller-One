@@ -622,7 +622,10 @@ function landingHtml(b: Body, l: LandingView): string {
 function landingSite(b: Body, l: LandingView): string {
   const head = `<h3>Landing site</h3>`;
   // The law keeps ships out of the wilds, but not off a corsair base's field.
-  if (l.cannot && !l.mark?.base) return `${head}<p class="note">${esc(l.cannot)}.</p>`;
+  if (l.cannot && !l.mark?.base) {
+    const job = (l.places ?? []).find((q) => q.p && !q.site.got)?.site.name;
+    return `${head}<p class="note">${esc(l.cannot)}${job ? `, but for the job: Piloting's own landing near ${esc(job)}` : ""}.</p>`;
+  }
   if (l.reading) return `${head}<p class="soon">Reading the ground…</p>`;
   if (!l.mark) return `${head}<p class="m">Click the map to mark a landing site on ${esc(b.name)}, or pick a settlement the detailed scan found (Land near it). The pilot can then set down there (Piloting).</p>`;
   const t: SpotTerrain = l.mark;

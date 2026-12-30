@@ -8,6 +8,7 @@ import { periodOf } from "../shared/calendar";
 import { blackProspectAt, compartmentsOf } from "../shared/trade/contraband";
 import { S } from "./session";
 import { atMarket, canTrade, buysStolen, tradesWithUs, portAt, dealerAt, crewBroker, localBroker, cargoTons, crewDealerAt, glutDM, laneDM, prospectAt, routesFrom, type Prospect, type Route } from "../shared/trade/market";
+import { inPort } from "../shared/ashore";
 import { atCorsairBase } from "../shared/corsair";
 import { dockedBase, basesAt } from "../shared/bases";
 import { SHIP } from "../shared/ship";
@@ -44,7 +45,7 @@ export function dealings(g: GameState, u: Universe, here: World) {
   // This starport (the highport is its planet's): its own brokers, prices and local broker (market.ts portAt).
   const port = portAt(u, g, here);
   const dealer = dealerAt(g, here, S.crew, port);
-  const ours = crewBroker(S.crew);
+  const ours = crewBroker(inPort(g, S.crew));
   const local = localBroker(here, period, port);
   const hired = !!g.ship.market?.[`${port}|${period}|broker`];
   const used = cargoTons(g);

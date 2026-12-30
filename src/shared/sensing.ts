@@ -184,8 +184,8 @@ export function pictureOf(c: Seen, km: number, g: GameState, crew: readonly Crew
   return { level, by, lines };
 }
 
-/** Her class: a wreck's or a prize's is the ship she was; one listed as Unknown, the ship behind her. */
-export const classOf = (c: Seen, sh = shipBehind(c)) => (c.derelict && c.design ? c.design : c.kind === "Unknown" ? sh.type : c.kind);
+/** Her class: a wreck's or a prize's is the ship she was, or what it is if it was never one (an abandoned station, a cargo pod); one listed as Unknown, the ship behind her. */
+export const classOf = (c: Seen, sh = shipBehind(c)) => (c.derelict && c.design ? c.design : c.kind !== "Unknown" ? c.kind : c.derelict ? c.name : sh.type);
 /** Whether her name says her class already ("Derelict Free Trader", "Crooked Claw's pinnace"): not to be said twice. */
 export const classInName = (c: Seen): boolean => c.name.toLowerCase().endsWith(classOf(c).toLowerCase());
 /** Her class and name, as the log calls a ship it knows: "the Free Trader Fair Wind", but "the Derelict Free Trader". */

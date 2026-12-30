@@ -23,6 +23,7 @@ import { payDay } from "./payroll";
 import { autoPayMortgage, repossessIfDue } from "./mortgage";
 import { hereOf, stopHere, systemNow } from "./whereabouts";
 import { springBase } from "./basedefence";
+import { baseShips } from "./combat/game";
 import { tipStep } from "./tipoff";
 import { escortHeld, escortJob, springAmbush, navyEscortHome } from "./escort";
 import { parkedUpkeep } from "./fleet";
@@ -309,9 +310,9 @@ export function outThere(P: Play, on: Screens): void {
     if (rv) { keep(P, miningStopped(P.game, startFight(rv.g, P.crew, P.universe!, rv.seed, { cause: rv.cause, called: rv.name, range: "medium" }))); on.fight(); return; }
   }
   // A corsair base's ships come out for us (basedefence.ts), under way or not, but not at a berth.
-  if (!P.game.ship.combat && !P.game.ship.jump && !P.game.ship.event && !P.game.ship.court && (P.game.ship.trip || !isBerthed(P.game.ship.loc))) {
+  if (!P.game.ship.combat && !P.game.ship.jump && !P.game.ship.event && !P.game.ship.court && !P.game.ship.raid && (P.game.ship.trip || P.game.ship.baseRoused?.from || !isBerthed(P.game.ship.loc))) {
     const b = springBase(P.game, hereOf(P.universe!, P.game));
-    if (b?.fight) { const { seed, ...how } = b.fight; keep(P, miningStopped(P.game, startFight(b.g, P.crew, P.universe!, seed, { ...how, group: "force", strike: true }))); on.fight(); return; }
+    if (b?.fight) { const { seed, ...how } = b.fight; keep(P, miningStopped(P.game, startFight(b.g, P.crew, P.universe!, seed, { ...how, these: baseShips(b.g, P.crew, how.danger) }))); on.fight(); return; }
     if (b) { keep(P, b.g); }
     // Whoever is waiting for the ship in our charge (escort.ts): they see what they are up against first.
     const w = springAmbush(P.game);

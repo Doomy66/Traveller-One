@@ -111,15 +111,16 @@ function warningShot(s: CombatState): boolean {
   return hit;
 }
 
-/** Holding fire, they call again for the ship to heave to: once a round. */
-function demand(s: CombatState): void {
+/** Holding fire, they call again for the ship to heave to: once a round. `ion`: but for an ion cannon at our drive. */
+function demand(s: CombatState, ion: boolean): void {
   if (s.boarding) return;
   // Nor on top of the warning shot.
   if (s.calls?.round === s.round || s.warned === s.round) return;
   const asked = s.calls?.n ?? 0;
   s.calls = { n: asked + 1, round: s.round };
   // In full once; after that, shorter (the corners run: the same words ten rounds running).
-  s.log.push({ round: s.round, step: s.step, side: "pirate", text: asked ? `Holding fire, they ${asked % 3 ? "wait" : "call on us to heave to again"}.` : `Holding fire, they call again: "Heave to. You can't win this, and we don't want you dead."` });
+  const how = ion ? "All but their ion guns holding fire" : "Holding fire";
+  s.log.push({ round: s.round, step: s.step, side: "pirate", text: asked ? `${how}, they ${asked % 3 ? "wait" : "call on us to heave to again"}.` : `${how}, they call again: "Heave to. You can't win this, and we don't want you dead."` });
 }
 
 // ---- What any ship of theirs does ---------------------------------------------------
@@ -263,14 +264,11 @@ export const PIRATES: PirateMind = {
     if (hold === "away") return null;
     // An ion cannon stops us without a mark on the cargo: it goes on when the other guns hold their fire.
     const dark = !s.fleeing && !toKill(s) && thrustNow(s, "player") > 0 ? readyToFire(s).find((m) => m.groups[0]!.ion && inRange(m.groups[0]!, s.range) && !cantFire(s, "pirate", m, m.groups[0]!)) : undefined;
+    // Running, they don't call on us to heave to: they just don't shoot. Nor once her guns have been at work this round: no holding fire to speak of (playtest, 17 December 2026).
+    const asks = !!hold && !s.fleeing && !s.turns.pirate.used.length, warns = asks && !lawmen(s) && warningShot(s);
+    if (asks && !warns) demand(s, !!dark);
     if (dark) return { mount: dark.id, group: 0, called: canClamp(s) ? "weapon" : "mdrive" };
-    // Running, they don't call on us to heave to: they just don't shoot.
-    if (hold) {
-      if (s.fleeing) return null;
-      // Her guns have been at work this round: no holding fire to speak of (playtest, 17 December 2026).
-      if (s.turns.pirate.used.length) return null;
-      if (lawmen(s) || !warningShot(s)) { demand(s); return null; }
-    }
+    if (hold && !warns) return null;
     const sh = s.ships.pirate, { used } = s.turns.pirate, close = bandIndex(s.range) <= bandIndex("short");
     const driveOut = thrustNow(s, "player") === 0;
     // Once the target is hurt, those after a prize fire one aimed shot a round, not every turret: enough to stop it.

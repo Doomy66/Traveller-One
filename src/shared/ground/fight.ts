@@ -150,6 +150,8 @@ export interface Fight extends Doors {
   fetch?: { what: string; person?: true; /** Whoever is held there, until they are got to: then one of ours, and `by` is themself (house rule 62). */ who?: Fighter; /** They are dead. */ lost?: true; /** Nothing to bring away: a charge to be left there. */ charge?: true; by?: string; at?: number; out?: true };
   /** Whoever of theirs we came to kill: dead, or got away. */
   mark?: { id: string; done?: true; lost?: true };
+  /** Whoever of theirs our patron wants brought back alive: ours, left to themselves, take care not to kill them. */
+  alive?: string;
   /** Somebody of ours to be kept alive, who is no fighter: it is lost if they die. */
   ward?: string;
   /** More of theirs to come, the round the next of them do, and whether ours are still taking their places before any have. */
@@ -238,9 +240,9 @@ export const up = (f: Fighter): boolean => !f.down || !!f.ghost;
 /** Under how far off a laser sight helps, m (Core, Weapon Options). */
 const SIGHT_M = 50;
 export const able = (f: Fighter): boolean => up(f) && !f.stunned;
-/** One of theirs who has noticed nothing while others are fighting. */
 /** An animal that stays in its lair, by what we came for, until it sees one of us (house rule 48). */
 export const laired = (s: Fight, f: Fighter): boolean => s.aims[f.id]?.kind === "hold" && isAnimal(f);
+/** One of theirs who has noticed nothing while others are fighting. */
 export const unaware = (s: Fight, f: Fighter): boolean => f.team === 1 && !!s.calm?.unaware?.includes(f.id);
 /** An attack on somebody who has no idea of it goes where their armour doesn't cover (Companion p55, DM-2), unless they are sealed in. */
 const gap = (s: Fight, t: Fighter): boolean => { const a = armourOf(t.kit.armour); return unaware(s, t) && !!a?.protection && !a.sealed; };
@@ -319,9 +321,9 @@ export function burdens(g: Ground, f: Fighter, bodily: boolean): DMs {
     ...placeDMs(g.field, f, bodily, Math.max(w?.kg ?? 0, weightOf(f.kit))),
   ];
 }
-/** The part of it that what they wear and carry and the place itself make, known before anybody goes there. `kg`: all they have on them. */
 /** Past what a world of Size 9 has: the book's 1.4 G is the most a Size A world has, and PlanetHex rolls each of them somewhere under it. */
 const HIGH_G = 1.25;
+/** The part of it that what they wear and carry and the place itself make, known before anybody goes there. `kg`: all they have on them. */
 export const placeDMs = (at: Pick<Field, "gravity" | "aboard">, f: Fighter, bodily: boolean, kg = weightOf(f.kit)): DMs => [
   { label: "not used to the suit", dm: suitDM(f, f.kit.armour) }, { label: "high gravity", dm: at.gravity > HIGH_G ? -1 : 0 }, { label: "low gravity", dm: bodily && at.gravity <= 0.7 ? -1 : 0 },
   { label: "overloaded", dm: bodily && kg > canCarry(inArmour(f.chars, f.kit.armour), f) ? -2 : 0 }, { label: "bulky armour aboard ship", dm: bodily && at.aboard ? armourOf(f.kit.armour)?.cramped ?? 0 : 0 },
@@ -432,6 +434,7 @@ function wound(g: Ground, f: Fighter, h: Hit, by: string, roll?: Roll, who: Figh
     say(g, `${by} stuns ${f.name} for ${dmg}${out > 0 ? `: they're out of it for ${out} round${out > 1 ? "s" : ""}` : ""}.`, who, roll, h.fx);
     return;
   }
+  f.took = (f.took ?? 0) + dmg;
   hurtBy(g, f, dmg, `${by} hits ${f.name} for ${dmg}`, who, roll, h.fx);
 }
 /** Combat drugs (Core p115): they tell three rounds after they are taken and last ten minutes, then leave whoever took them fatigued. DM+4 to Initiative, a Reaction each round for nothing, and two points off all damage. */
@@ -447,7 +450,8 @@ function hurtBy(g: Ground, f: Fighter, dmg: number, text: string, who: Fighter[]
   // Hurt again since their first aid: a new wound, to be seen to in its turn (Core p82: once for each injury).
   const seen = f.aided; delete f.aided;
   f.fresh = { round: g.s.round, pts: (f.fresh && !seen && f.fresh.round >= g.s.round - 10 ? f.fresh.pts : 0) + dmg };
-  f.raw += dmg; f.took = (f.took ?? 0) + dmg;
+  // What wrecks their kit is what hit them (house rule 67), not a fall, rads or no air.
+  f.raw += dmg; f.took ??= 0;
   delete f.aim;
   // Where they were hit, as a belt may set them down elsewhere.
   if (!fx && roll?.effect !== undefined && who.length === 2 && who[0]!.team !== who[1]!.team) fx = { how: "blow", by: who[0]!.id, from: who[0]!.at, to: who[1]!.at, hit: true };
@@ -559,7 +563,7 @@ function react(g: Ground, t: Fighter, by: Fighter, w: Weapon, how: "shot" | "blo
 }
 
 /** In zero gravity a weapon with recoil, one thrown, or a blow, needs a check or it misses and sets them spinning (Core p81). */
-const sure = (g: Ground, w: Weapon): boolean => g.field.gravity >= 0.01 || (w.range > 0 && !!w.traits.zeroG);
+const sure = (g: Ground, w: Weapon): boolean => g.field.gravity > 0 || (w.range > 0 && !!w.traits.zeroG);
 const steadyDMs = (g: Ground, f: Fighter): DMs => [...skillDMs(f, "Athletics", "dexterity"), ...burdens(g, f, true)];
 /** The chance they keep steady using it. */
 export const steadyOdds = (g: Ground, f: Fighter, w: Weapon): number => (sure(g, w) ? 1 : chance(totalDM(steadyDMs(g, f)), 8));
@@ -691,9 +695,10 @@ export function overOrUnder(g: Ground, f: Fighter, rise: boolean): number | stri
 
 /** Carry out one order for whoever's turn it is. Null if done, else why not (and nothing has changed). */
 export function act(g: Ground, o: Order): string | null {
-  const f = fighter(g, g.s.now), aim = f?.aim, no = carryOut(g, o);
-  // Refused, the aim they had built up is theirs still.
+  const f = fighter(g, g.s.now), aim = f?.aim, drags = f?.drags, no = carryOut(g, o);
+  // Refused, the aim they had built up is theirs still, and whoever they were dragging.
   if (no !== null && f && aim) f.aim = aim;
+  if (no !== null && f && drags) f.drags = drags;
   return no;
 }
 function carryOut(g: Ground, o: Order): string | null {
@@ -1215,7 +1220,8 @@ export function takeUp(g: Ground): boolean {
   if (!there.some((f) => f.id !== s.ward) || there.some((f) => f.team !== 0)) return false;
   const by = x.at === undefined ? there[0]! : there.reduce((a, b) => (metres(field, b.at, x.at!) < metres(field, a.at, x.at!) ? b : a));
   x.by = by.id; delete x.at; delete s.goal;
-  if (x.who) freed(g, x.who);
+  // Their own record from now on, as it is once saved and loaded: what is kept of whoever was held there doesn't move with them.
+  if (x.who) freed(g, structuredClone(x.who));
   for (const f of s.fighters) if (f.team === 0) s.aims[f.id] = { kind: "leave" }; else if (!s.quiet && !unaware(s, f)) s.aims[f.id] = { kind: "hunt" };
   if (x.charge) { x.out = true; say(g, `${by.name} has set the charge. Now back the way we came in, before it goes.`, [by]); return true; }
   say(g, x.who ? `${by.name} has got to ${x.what}. Now back the way we came in, and them with us.` : `${by.name} has ${x.what}${x.person ? " with them" : ""}. Now back the way we came in.`, [by]);

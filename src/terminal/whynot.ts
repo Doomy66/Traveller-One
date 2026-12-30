@@ -9,6 +9,8 @@ import { current } from "./shell";
  * panel is drawn.
  */
 export function showWhyNot(root: ParentNode): void {
+  // A button that can be pressed again (a design picked in the yard) takes its reason away with it.
+  for (const s of root.querySelectorAll(".why-not")) { const b = s.previousElementSibling; if (b instanceof HTMLButtonElement && (!b.disabled || !b.title.trim())) s.remove(); }
   for (const b of root.querySelectorAll<HTMLButtonElement>("button[disabled][title]")) {
     if (b.closest("header, nav") || b.hasAttribute("data-quiet")) continue;
     const why = b.title.trim();

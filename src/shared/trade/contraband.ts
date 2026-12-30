@@ -69,6 +69,7 @@ import { later, now } from "../gameclock";
 import { atBaseStation, atStarport, hasNavalBase, portSecurityOf } from "../bases";
 import { GOODS, PURCHASE_PCT, SALE_PCT, pctFor, SUPPLIER_BROKER, banOf, type Good } from "./tables";
 import { buyLot, nearestPaying, dmFor, codesOf, canTrade, crewBroker, dealAll, glutDM, glutted, nextBuyer, cargoTons, prospectFrom, resaleBlock, shutAway, stolenBlock, type Dealer, type Offer, type Prospect } from "./market";
+import { inPort } from "../ashore";
 import { SHIP } from "../ship";
 import { jumpsWithin3, reachOf } from "../route";
 import { spanD, hoursText } from "../rules";
@@ -287,7 +288,7 @@ export function blackDealer(g: GameState, w: World, crew: readonly CrewMember[])
   const c = contactAt(g, w);
   if (c?.via === "fixer") return { name: `the fixer (Streetwise ${c.skill ?? 0})`, dm: (c.skill ?? 0) + FIXER.dm, cut: FIXER.cut };
   // Not their morale, nor the ship's name in the trade: the user's word (docs/design.md).
-  return crewBroker(crew);
+  return crewBroker(inPort(g, crew));
 }
 
 // ---- The black market ------------------------------------------------------------

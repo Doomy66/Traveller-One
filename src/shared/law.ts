@@ -695,7 +695,7 @@ function nameMoved(g: GameState, circumstance: number, today: string, lines: str
 }
 
 /** Worse than the fight itself that can be done to a ship that struck to us, as the Circumstance table has it (p70). */
-const AFTERWARDS = { destroyed: { dm: 4, said: "destroyed" }, stolen: { dm: 2, said: "taken" } } as const;
+const AFTERWARDS = { destroyed: { dm: 4, said: "destroyed" }, emptied: { dm: 2, said: "destroyed, her crew let off first" }, stolen: { dm: 2, said: "taken" } } as const;
 /** The attack on her on an authority's record that it would make worse: a ship taken under a letter of marque is what the letter is for. */
 const madeWorse = (law: Law, fight: number, what: keyof typeof AFTERWARDS): Offence | undefined =>
   law.offences?.find((x) => x.fight === fight && (x.circumstance ?? 0) < AFTERWARDS[what].dm && !(what === "stolen" && x.marque));

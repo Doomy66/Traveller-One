@@ -69,7 +69,7 @@ export function ruinRow(at: string, bodies: readonly Body[], here: boolean): str
 /** The corsair bases we found in a system, as a row for its Piloting panel ("" if none). */
 export function corsairRow(at: string, bodies: readonly Body[], here: boolean): string {
   const cb = (S.game!.ship.corsairs ?? []).filter((x) => x.at === at);
-  return cb.length ? `<dt>Corsair base</dt><dd><span style="color:${BASE_MARK.corsair.ink}">◆</span> ${cb.map((x) => `on ${esc(bodyByKey(bodies, x.body)?.name ?? x.name)}`).join(", ")} <span class="m">found ${cb.map((x) => x.date).join(", ")}${here ? "; land at its field from the courses" : ""}</span></dd>` : "";
+  return cb.length ? `<dt>Corsair base</dt><dd><span style="color:${BASE_MARK.corsair.ink}">◆</span> ${cb.map((x) => `on ${esc(bodyByKey(bodies, x.body)?.name ?? x.name)}`).join(", ")} <span class="m">found ${cb.map((x) => x.date).join(", ")}${!here ? "" : cb.some((x) => x.x !== undefined) ? "; land at its field from the courses" : `; show ${esc(bodyByKey(bodies, cb[0]!.body)?.name ?? cb[0]!.name)} on Sensors' Planet tab to find its field, and it joins the courses`}</span></dd>` : "";
 }
 
 /** The Piloting map's kept view, one for each system. */

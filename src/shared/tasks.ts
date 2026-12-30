@@ -63,6 +63,10 @@ export interface Task {
   scan?: { seed: string; ok: boolean; deep?: boolean; base?: FoundBase; ruin?: import("./ruins").Ruin };
   /** A Detailed Scan of a ship that told us who she is (sensing.ts scanShip), kept when done. */
   shipScan?: { id: string; inside: boolean };
+  /** What is being loaded, which can be stopped and the rest left (basedefence.ts stopLoading). */
+  loot?: { d66: number; name: string; tons: number }[];
+  /** Which of the crew is out on it (calls.ts), and so not to be had for anything else in port. */
+  who?: string;
   /** Can be finished on the way (plotting a jump): it doesn't stop the ship leaving, and is done when it sets off. */
   onTheWay?: boolean;
   fixFault?: string;

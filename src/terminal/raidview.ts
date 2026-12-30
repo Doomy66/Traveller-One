@@ -12,6 +12,8 @@ import { armourOf, type Kit } from "../shared/ground/kit";
 import { fighterOf, fightingWorth, trained } from "../shared/ground/people";
 import { FOES } from "../shared/ground/practice";
 import { beginRaid, begun, cameToNothing, lootSeen, prospect, raidable, raiders, raidNow, raidOver, raidUnderWay, type Prospect } from "../shared/ground/raid";
+import { baseDanger } from "../shared/basedefence";
+import { baseShipsText } from "../shared/combat/game";
 import { bringing, spoiled, siteCameToNothing, beginSite, leftUp, otherSeen, siteGround, siteResult, wardAway, siteOver, siteProspect, siteStop, siteUnderWay, type SiteProspect } from "../shared/ground/siteraid";
 import { scanOffer, siteBand } from "../shared/ground/shipscan";
 import type { RangeBand } from "../shared/distance";
@@ -141,7 +143,7 @@ const siteAim = (s: SiteJob, b: Built, job: boolean): string => {
   return s.does === "kill" ? `${They}, or was when we were told. Kill them, and get back to the way in. Whoever of ours gets to them once they are down makes sure of it. Once they know of us they make for the way out${out}, and two of theirs stay with them: if they get away, the job has failed.`
     : s.does === "sabotage" ? `Get somebody into ${where} with nobody of theirs there to stop them, and the charge is set. Then everybody back to the way in.`
     : s.does === "defend" ? (s.ward ? `${s.grade! >= 2 ? "They come in two waves. " : ""}Keep ${s.what} alive until the ${s.them} have had enough. They are no fighter: keep them out of sight, and ours between them and the doors. If they die, or are taken away from here, the job has failed.` : `${s.grade! >= 2 ? "They come in two waves. " : ""}Hold ${where} until the ${s.them} have had enough. If a round ends with some of them in it, and none of ours in it with them who can still fight, it is lost. Ours anywhere else don't count.`)
-    : s.does === "take" ? `Take ${where} and hold it: three rounds in a row that end with some of us in there and none of them in it who can still fight, and the rest give up. They will all come for it. Or beat them all.`
+    : s.does === "take" ? `Take ${where} and hold it: three rounds in a row that end with some of us in there and none of them in it who can still fight, and the rest give up. They will all come for it. Or beat them all.${job ? " Whoever leads them is wanted alive: left to themselves, ours leave them till last, then try to stun them or take hold of them." : ""}`
     : s.does === "rescue" ? `${s.what} is in ${where}. Get to them, and bring them out by the way in. They are no fighter, and have nothing on them: keep them between ours. If they go down they must be carried, if they are taken again they must be got to again, and if they are killed the job has failed.`
     : `${cap(s.what!)} ${isMany(s.what!) ? "are" : "is"} in ${where}. Get there, ${back} ${isMany(s.what!) ? "them" : "it"}. If whoever has ${isMany(s.what!) ? "them" : "it"} falls, another of us must take ${isMany(s.what!) ? "them" : "it"} up.${job && s.does === "explore" ? ` Have a look into ${b.goals[1 - s.room]!.name} as well: a record of it is worth something.` : ""}`;
 };
@@ -178,9 +180,11 @@ function siteDeck({ q, b, ground }: NonNullable<ReturnType<typeof siteUnderWay>>
 interface Going { title: string; /** How far off the ship is, for her sensors. */ band: RangeBand; outdoors: boolean; /** Whether some of it is under the ground, out of their reach. */ deep: boolean; /** Fought in the corridors of a station or a ship. */ aboard: boolean; ready: boolean; air: string; airless: boolean; gravity: number; lead: string; aim: string; them: string; loss: string; go: (names: readonly string[]) => Promise<GameState | string>; still: () => boolean; /** We are there first, and wait for them. */ waits: boolean }
 /** How good they are, by skill. */
 const TRAINED = ["untrained", "few of them trained", "mostly trained", "veterans", "the best there are"];
+/** Which ships the base has, and when they come (basedefence.ts). */
+const theirShips = (p: Prospect): string => (S.game!.ship.baseRoused?.met ? "Their ships have been out for us already." : `Their ships: ${baseShipsText(S.game!, S.crew, baseDanger(S.game!, p.base.at))}. They come 1D hours after the alarm, and don't catch us if we are on our way to somewhere else by then; Piloting shows how long we have. If we have killed any of theirs, and they know it was us, they come to kill us, not to rob us, and there is no giving in.`);
 const basePlan = (p: Prospect): Going => ({ ...p, band: "Adjacent", outdoors: true, deep: true, aboard: false, title: `Raid the corsair base on ${p.base.name}`, aim: AIM, waits: false,
   lead: p.ready ? "They know us for an enemy, and they are ready: there is no slipping off the ship." : "They take us for a customer. We can slip off the ship and be on them before they know it: most of them will be unarmed, or asleep.",
-  them: `It looks ${GRADES[p.grade]!.text}. ${cap(howMany(p.n))} corsairs, ${TRAINED[p.skill + 1]}, with ${FOES[p.foe].text}. Their ships come 1D hours after the alarm, and if we have killed any of theirs, and they know it was us, they come to kill us, not to rob us.`,
+  them: `It looks ${GRADES[p.grade]!.text}. ${cap(howMany(p.n))} corsairs, ${TRAINED[p.skill + 1]}, with ${FOES[p.foe].text}. ${theirShips(p)}`,
   loss: "Whoever doesn't get back is lost, unless we take the base. The corsairs won't forget it, unless none of them ever sees us.",
   go: (names) => beginRaid(S.game!, S.crew, p, names, peoplesAt(S.universe!, hereOf(S.universe!, S.game!))), still: () => !!S.game && !!raidable(S.game) });
 /** What is known of whoever is in ruins of our own finding, from outside. Robots and nobody look the same from there. */

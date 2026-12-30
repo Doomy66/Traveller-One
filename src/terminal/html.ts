@@ -173,5 +173,5 @@ export function zoomSlider(host: HTMLElement, cls = ""): { box: HTMLElement; sli
   return { box, slider: box.querySelector("input")!, times: box.querySelector("output")! };
 }
 
-/** Asked before we open fire on a ship whose crew have surrendered. */
-export const confirmSink = (name: string): boolean => confirm(`Open fire on the ${name} where she lies? Her crew have surrendered, and nobody aboard will live.`);
+/** Asked before we open fire on a ship whose crew have surrendered. `known`: the law has the attack on her on record (law.ts worseFor). */
+export const confirmSink = (name: string, known = false): boolean => confirm(`Open fire on the ${name} where she lies? Her crew have surrendered, and nobody aboard will live.${known ? " The attack on her is known, and the law will count her as destroyed (circumstances DM+4): that can bring hunters." : ""}`);

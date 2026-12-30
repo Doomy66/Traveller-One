@@ -57,6 +57,7 @@ import { foeOf } from "../combat/foes";
 import { logDate, logged } from "../shiplog";
 import { booked, cantAfford } from "../books";
 import { cancelTasks } from "../fastforward";
+import { inPort } from "../ashore";
 import { heroAt, favoursIn, spendFavour } from "../honours";
 import { authorityOf } from "../law";
 import { honouredBy, honouredHere, honourText } from "../honoured";
@@ -275,7 +276,7 @@ function quirkDM(g: GameState, w: World): number {
 
 /** The crew's broker dealing at a world: their skill, the ship's quirks there, and the crew's morale (unpaid crew deal badly). */
 export function crewDealerAt(g: GameState, w: World, crew: readonly CrewMember[]): Dealer {
-  const d = crewBroker(crew);
+  const d = crewBroker(inPort(g, crew));
   return { ...d, dm: d.dm + moraleDM(g) + quirkDM(g, w) };
 }
 
@@ -551,6 +552,8 @@ export function nearestPaying(within: (jumps: number) => Prospect[], max: number
 
 // ---- Buying and selling ---------------------------------------------------------
 
+/** Room left in the hold, to a tenth of a ton. */
+export const roomLeft = (g: GameState): number => tenths(SHIP.cargoCapacity - cargoTons(g));
 /** Whole tons free in the hold. */
 export const holdRoom = (g: GameState): number => Math.max(0, Math.floor(SHIP.cargoCapacity - cargoTons(g)));
 
@@ -558,8 +561,8 @@ export const holdRoom = (g: GameState): number => Math.max(0, Math.floor(SHIP.ca
  * Cargo taken aboard from another ship, the dearest first, as much as the hold will carry: each lot made by `lot`
  * (with its tons), the rest of each left where it was. With the words for what was taken ("12 t of Wood").
  */
-export function fillHold<C extends { d66: number; name: string; tons: number }>(g: GameState, cargo: readonly C[], lot: (c: C, tons: number) => Lot): { hold: Lot[]; took: string[]; rest: C[]; room: number } {
-  const room = holdRoom(g), hold = [...g.ship.hold], took: string[] = [], rest: C[] = [];
+export function fillHold<C extends { d66: number; name: string; tons: number }>(g: GameState, cargo: readonly C[], lot: (c: C, tons: number) => Lot): { hold: Lot[]; took: string[]; /** The same, as goods. */ loaded: C[]; rest: C[]; room: number } {
+  const room = holdRoom(g), hold = [...g.ship.hold], took: string[] = [], loaded: C[] = [], rest: C[] = [];
   let left = room;
   const worth = (c: C) => GOODS.find((x) => x.d66 === c.d66)?.base ?? 0;
   for (const c of [...cargo].sort((a, b) => worth(b) - worth(a))) {
@@ -569,8 +572,9 @@ export function fillHold<C extends { d66: number; name: string; tons: number }>(
     left = tenths(left - tons);
     hold.push(lot(c, tons));
     took.push(`${tons} t of ${c.name}`);
+    loaded.push({ ...c, tons });
   }
-  return { hold, took, rest, room };
+  return { hold, took, loaded, rest, room };
 }
 
 /** Tons in the hold. */
@@ -596,7 +600,7 @@ export function buyLot(g: GameState, w: World, o: Buying): GameState | string {
   const { offer, tons, dealer } = o;
   if (!offer || offer.tons <= 0) return "The supplier has none left.";
   if (tons > offer.tons) return `The supplier has only ${offer.tons} tons.`;
-  if (cargoTons(g) + tons > SHIP.cargoCapacity) return `The hold has room for ${SHIP.cargoCapacity - cargoTons(g)} tons.`;
+  if (tons > roomLeft(g)) return `The hold has room for ${roomLeft(g)} tons.`;
   const perTon = Math.round(offer.good.base * o.pct() / 100);
   const cost = Math.round(perTon * tons * (1 + dealer.cut));
   const short = cantAfford(g, cost);
@@ -810,7 +814,7 @@ export function routesFrom(u: Universe, here: World, g: GameState, crew: readonl
   const taken = g.ship.market ?? {};
   // Finding freight: Average (8+) Broker or Streetwise (Core p240); the mail: + the highest Naval or Scout rank and
   // the highest SOC DM, whatever it is (p241).
-  const finder = bestHand(crew, FREIGHT_FINDING);
+  const finder = bestHand(inPort(g, crew), FREIGHT_FINDING);
   const soc = crew.length ? Math.max(...crew.map((m) => m.dm.SOC)) : 0;
   const rank = Math.max(0, ...crew.map(serviceRank));
   const hereDM = freightWorldDM(here.profile.population, here.profile.starport, here.profile.tech, here.zone);
@@ -920,7 +924,7 @@ export function boardingBlock(g: GameState, crew: readonly CrewMember[], n: Reco
     ? `A level of Steward looks after 10 high or 100 middle passengers (Steward 0, 10 middle): the stewards' ${plural(b.service.levels, "level")}${b.service.zeros ? ` and ${b.service.zeros} at Steward 0` : ""} can't serve ${b.high + n.high} high and ${b.middle + n.middle} middle.`
     : "High and middle passengers need a steward: nobody holds the steward post (Admin can give someone the role).", basicHold };
   const luggage = Math.round((PASSAGES.reduce((s, p) => s + n[p] * LUGGAGE_TONS[p], 0) + basicHold * BASIC_HOLD_TONS) * 10) / 10;
-  if (cargoTons(g) + luggage + extraTons > SHIP.cargoCapacity) return { why: `They take ${luggage} t of the hold${basicHold ? ` (${plural(basicHold, "basic passenger")} bedded down there)` : ""}; it has room for ${SHIP.cargoCapacity - cargoTons(g) - extraTons}.`, basicHold };
+  if (luggage + extraTons > roomLeft(g)) return { why: `They take ${luggage} t of the hold${basicHold ? ` (${plural(basicHold, "basic passenger")} bedded down there)` : ""}; it has room for ${tenths(roomLeft(g) - extraTons)}.`, basicHold };
   return { why: null, basicHold };
 }
 
@@ -965,7 +969,7 @@ export function loadFreight(g: GameState, here: World, route: Route, freightTons
   if (ft > route.freight) return `There are only ${route.freight} tons of freight for ${route.to.name}.`;
   const mailTons = mail && route.mail ? route.mail.containers * MAIL.tonsPerContainer : 0;
   const tons = ft + mailTons;
-  if (cargoTons(g) + tons > SHIP.cargoCapacity) return `That is ${tons} tons; the hold has room for ${SHIP.cargoCapacity - cargoTons(g)}.`;
+  if (tons > roomLeft(g)) return `That is ${tons} tons; the hold has room for ${roomLeft(g)}.`;
   const period = periodOf(g.date);
   const market = prune(g.ship.market ?? {}, period);
   const due = addDays(now(g).date, FREIGHT_DAYS * Math.max(1, route.jumps));

@@ -73,10 +73,17 @@ own screen, on a second monitor or over the bridge.
 - **Ship-to-ship combat** from High Guard: ranges, thrust, initiative, turrets
   and bays, missiles, sandcasters, screens, critical hits, boarding parties who
   can be hurt or killed, and taking a beaten ship as a prize.
+- **Fights on foot**, by the Core Rulebook, on real floor plans: board a ship or
+  hold your own, raid a corsair base, and take jobs to raid, rescue, steal,
+  sabotage, kill or defend at homes, offices, laboratories, prisons and ports.
+  Sneak in and take the guards down quietly, or go in shooting, seen from above
+  or in 3D. Neither side sees what it couldn't, unless the ship's sensors show it.
+- **Ruins** to find with a scan or a rumour, each laid out differently, with
+  animals, robots or looters in some and artefacts to sell.
 - **A crew** of Travellers rolled by the
   [Traveller Generator](https://github.com/Doomy66/Traveller-Char-Gen): their
-  skills make the checks, they draw salaries, hold ship shares, get hurt, heal,
-  and can die. Hire new hands at any starport.
+  skills make the checks, they draw salaries, hold ship shares, carry arms and
+  armour of their own or from the ship's locker, get hurt, heal, and can die. Hire new hands at any starport.
 - **The ship** from the
   [Traveller Ship Designer](https://github.com/Doomy66/Traveller-Ship-Design):
   her fuel, cargo, staterooms, weapons and software; wear, faults, repairs,
@@ -85,7 +92,8 @@ own screen, on a second monitor or over the bridge.
   world, moon and gas giant of a system, with a map of each world's surface,
   its settlements, and the ground you land on.
 - **Every check shows its dice**, its DMs and what came of it, on the bridge and
-  in the ship's log.
+  in the ship's log. A setting lets you roll them yourself, or type in what your
+  own dice show.
 
 ## The rules
 

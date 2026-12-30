@@ -30,7 +30,7 @@ import { dungeon, oldRuins } from "./dungeons";
 import { withoutBackDoors, type Built } from "./layout";
 import { PLACES } from "./places";
 import { enemyOf, FOES, levelIn, noBetter, suited, theirKit } from "./practice";
-import { anyBack, seenBy, spent, unseen, untouched } from "./quiet";
+import { anyBack, radioChecks, seenBy, spent, unseen, untouched } from "./quiet";
 import { BREATHABLE, hurtsBefore, leftBehind, onPost, ruinedText, outThere, raiders, upIn, whatItCost, type Raid } from "./raid";
 import { nameSaid, wentWell } from "./company";
 import { scanFor, siteBand } from "./shipscan";
@@ -41,8 +41,9 @@ import { added, counted, listed } from "./things";
 export interface SiteProspect { q: Site; n: number; ready: boolean; /** What the air is like. */ air: string; gravity: number; airless: boolean; /** Nothing grows there: no air, or no water. */ barren: boolean; /** Laid out by its seed (places.ts varied). */ varied: 2 }
 export function siteProspect(g: GameState, q: Site, b: Body): SiteProspect {
   const s = q.site, out = outThere(b.uwp ?? "", b.seed);
-  // Aboard a station there is gravity and air; in a town there is air, under a dome if need be.
-  return { q, n: Math.max(Math.min(1, s.n), s.n - (s.dead ?? 0)), ready: !!s.roused && s.n > 0 && !isAnimal(s) && dayOf(g.date) - dayOf(s.roused) < ON_GUARD_DAYS, air: s.from === "orbit" ? BREATHABLE : s.from === "port" && out.airless ? "Nothing to breathe outside the town, but there is air where they are going." : out.air, gravity: s.from === "orbit" ? 1 : out.gravity, airless: s.from === "wild" && out.airless, barren: out.barren, varied: 2 };
+  // Aboard a station there is gravity and air; in a town there is air, under a dome if need be. A prison is out of it, its yard under the sky.
+  const town = s.from === "port" && s.place !== "prison";
+  return { q, n: Math.max(Math.min(1, s.n), s.n - (s.dead ?? 0)), ready: !!s.roused && s.n > 0 && !isAnimal(s) && dayOf(g.date) - dayOf(s.roused) < ON_GUARD_DAYS, air: s.from === "orbit" ? BREATHABLE : town && out.airless ? "Nothing to breathe outside the town, but there is air where they are going." : out.air, gravity: s.from === "orbit" ? 1 : out.gravity, airless: s.from !== "orbit" && !town && out.airless, barren: out.barren, varied: 2 };
 }
 
 let made: { key: string; b: Built } | null = null;
@@ -112,7 +113,7 @@ export async function siteFight(b: Built, s: SiteJob, o: { n: number; ready: boo
   const rooms = (kinds: readonly string[]) => field.rooms.filter((r) => kinds.includes(r.kind) && r.id !== goal && r.squares.some((i) => from.has(i) && hidden(i))).map((r) => r.id);
   const bunks = rooms(BUNKS), sat = rooms(ABOUT), about = sat.length ? sat : bunks, rounds = [...from.keys()].filter((i) => ROUNDS.test(field.rooms[field.squares[i]!.room]!.kind) && hidden(i));
   const any = <T,>(l: readonly T[]): T | undefined => l[Math.floor(random() * l.length)];
-  const shift = s.does === "steal", onWatch = Math.max(1, Math.min(3, Math.round(o.n / (shift ? 2 : 4)))), watch: Record<string, { beat: number[]; to: number }> = {}, asleep: string[] = [];
+  const shift = s.does === "steal", onWatch = Math.max(1, Math.min(3, Math.round(o.n / (shift ? 2 : 4)))), watch: Record<string, { beat: number[]; to: number }> = {}, asleep: string[] = [], duty: string[] = [];
   // A third of a pack of animals, or the only one, never leaves its lair, where what we came for is (the user's, 28 December 2026).
   const lair = isAnimal(s) ? Math.max(1, Math.round(o.n / 3)) : 0;
   rolled.slice(0, o.n).forEach((m, i) => {
@@ -144,6 +145,7 @@ export async function siteFight(b: Built, s: SiteJob, o: { n: number; ready: boo
     if (bare && !s.breed) { f.hand = -1; f.busy = upIn(random, asleep.includes(id)); }
     if (beat.length > 1) watch[id] = { beat, to: 1 };
     fighters.push(f); aims[id] = aim;
+    if (sentry || post) duty.push(id);
   });
   // Whoever we came for: where we were told, or as near it as may be; armed, if they are the kind; and two to stay by them.
   const kill = s.does === "kill", boss = !s.crime, flee = kill ? wayOff(b, from) : null;
@@ -158,6 +160,7 @@ export async function siteFight(b: Built, s: SiteJob, o: { n: number; ready: boo
     // No animal can open a door: theirs have stood open for years.
     ...(isAnimal(s) ? { open: field.doors.flatMap((d, i) => (d.outer ? [] : [i])) } : {}), ...(s.does === "take" || kill ? {} : { fetch: { what: s.what!, ...(s.does === "rescue" ? { person: true as const } : s.does === "sabotage" ? { charge: true as const } : {}) } }) });
   if (kill) g.s.mark = { id: MARK };
+  if (s.does === "take") g.s.alive = `them${o.n - 1}`;
   // Whoever is held there: in the room, no fighter, with nothing on them but what we have brought to breathe in.
   if (g.s.fetch?.person) {
     const [m] = await rollApplicants("steward", o.seed ^ 0x2c9, o.peoples ?? null, 1), at = somewhere(goal) ?? near(field.rooms[goal]!.squares[0]!, 1)[0]!;
@@ -170,7 +173,7 @@ export async function siteFight(b: Built, s: SiteJob, o: { n: number; ready: boo
     g.s.help = { who: who!, way: at, aims: Object.fromEntries(ids.map((id) => [id, { kind: "hunt" as const }])), fighters: rolledToo.map((m, i) => { const kit = theirKit(s.foe, i, o.tl); return enemyOf(noBetter(m, Math.min(4, s.skill)), { id: ids[i]!, name: `${s.called} ${s.n + i + 1}`, at, kit: suited(kit, o.airless), level: Math.min(4, s.skill), leads: false }); }) };
   }
   g.s.fallBack = true;
-  if (o.ready) opened(g); else { g.s.quiet = { tick: 0, watch, asleep, tried: {}, ...((s.breed ? isRobot(s) : FOES[s.foe].radio) ? { radio: true as const } : {}) }; look(g, [0]); }
+  if (o.ready) opened(g); else { g.s.quiet = { tick: 0, watch, asleep, tried: {}, ...((s.breed ? isRobot(s) : FOES[s.foe].radio) ? { radio: true as const, ...(s.breed ? {} : radioChecks(s.grade, duty, o.seed)) } : {}) }; look(g, [0]); }
   return g;
 }
 
@@ -180,7 +183,7 @@ const HELP = "help";
  * always somebody, and a base or a compound has people out; ruins, a station in orbit and a lightly held place have nobody near.
  */
 export const helpFor = (s: Pick<SiteJob, "from" | "place" | "breed" | "grade" | "does">): string | null =>
-  s.breed || s.does === "defend" || !s.grade ? null : s.from === "port" ? "a second party" : s.place === "secret" || s.place === "compound" || s.place === "prison" || s.place === "outpost" ? "a patrol" : null;
+  s.breed || s.does === "defend" || !s.grade ? null : s.from === "port" && s.place !== "prison" ? "a second party" : s.place === "secret" || s.place === "compound" || s.place === "prison" || s.place === "outpost" ? "a patrol" : null;
 
 /** Why it can't be begun now, or null: where the ship is, or no room aboard for whoever is to be brought out. */
 export function siteStop(g: GameState, crew: readonly CrewMember[], q: Site, bodies: readonly Body[]): string | null {
@@ -301,10 +304,11 @@ export function siteOver(g0: GameState, crew0: readonly CrewMember[], u: Univers
   // Nobody got away to tell of it: those in our hands go to whoever sent us (house rule 30).
   const silent = take && ours && !seen && !dead && !theirs.some((f) => f.down === "gone");
   if (p && site.crime && (seen || (harm && !silent))) {
+    // Come to kill, and nobody dead: an armed raid, no killing (the spy's second year, 30 December 2026).
     // Their word against us: named if one of ours was left there, or somebody would know our faces again.
     const left = cost.lost > 0, faces = !left && seen && dice(p.id, g.date, g.hour.toFixed(3), "faces").roll(2) >= KNOWN_ON, cover = site.crime === "raid" ? coverOf(g, u, w, {}) : null;
     const r = reportAttack(g, { auth: authorityOf(w), at: w.at, where: w.name, port: starportOf(w.uwp, w.seed).cls, victim: site.name.replace(/^(the|an?) /, ""), fight: raid.s.fighters.length * 1000 + s.round, survived: true, reporters: site.them, distress: false, witnesses: 0,
-      named: left || faces, crime: site.crime, ...(seen || left ? {} : { unseen: true as const }), ...(left ? { sighting: `${cost.lost === 1 ? "one of ours was" : `${cost.lost} of ours were`} left there` } : faces ? { sighting: "somebody there knew our faces" } : {}), circumstance: circumstance(dead, hurt), lawLevel: w.profile.law, mission: p.id,
+      named: left || faces, crime: site.crime === "murder" && !dead ? "raid" : site.crime, ...(seen || left ? {} : { unseen: true as const }), ...(left ? { sighting: `${cost.lost === 1 ? "one of ours was" : `${cost.lost} of ours were`} left there` } : faces ? { sighting: "somebody there knew our faces" } : {}), circumstance: circumstance(dead, hurt), lawLevel: w.profile.law, mission: p.id,
       ...(p.mission.official ? { jobFor: p.mission.official } : {}), ...(cover ? { marque: true, marqueBy: cover.issuer } : {}), ...(lawless(w) ? { lawless: true } : {}) });
     g = { ...r.g, ship: { ...r.g.ship, log: loggedOn(r.g, logDate(g), ...[...r.lines].reverse()) } };
   }

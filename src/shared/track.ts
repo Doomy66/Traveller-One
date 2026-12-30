@@ -37,7 +37,8 @@ export function trackState(t: Track, h: number): { p: Vec; v: Vec } | null {
   // The leg under way then (before the first: the first, as she was; after the last: where the last left her).
   let leg = legs[0]!;
   for (const l of legs) { if (h >= l.t0) leg = l; else break; }
-  const dt = Math.max(0, Math.min(h, leg.t1) - leg.t0);
+  // A leg for good (t1 Infinity) comes back from a save as null: without this a targeted ship in orbit stood still once it was loaded.
+  const t1 = leg.t1 ?? Infinity, dt = Math.max(0, Math.min(h, t1) - leg.t0);
   if ("circle" in leg) {
     const { r, th0, w } = leg.circle, th = th0 + w * dt;
     return { p: [r * Math.cos(th), r * Math.sin(th)], v: [-r * w * Math.sin(th), r * w * Math.cos(th)] };
@@ -45,5 +46,5 @@ export function trackState(t: Track, h: number): { p: Vec; v: Vec } | null {
   const p: Vec = [leg.p0[0] + leg.v0[0] * dt + (leg.a[0] * dt * dt) / 2, leg.p0[1] + leg.v0[1] * dt + (leg.a[1] * dt * dt) / 2];
   const v: Vec = [leg.v0[0] + leg.a[0] * dt, leg.v0[1] + leg.a[1] * dt];
   // Past a leg's end with nothing after it, she has come to the end of the run: there, at that speed's end (rest).
-  return h > leg.t1 && leg === legs[legs.length - 1] ? { p, v: [0, 0] } : { p, v };
+  return h > t1 && leg === legs[legs.length - 1] ? { p, v: [0, 0] } : { p, v };
 }

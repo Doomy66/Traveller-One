@@ -410,6 +410,18 @@ export const jumpedOut = (id: string, day: number): string => `${id}@${day}`;
 /** The ships gone from the traffic, with one more: enough of them kept for years of fights (the play-tests, 29 December 2026: past the fortieth, ships taken came back). */
 export const goneWith = (gone: readonly string[] | undefined, id: string): string[] => [id, ...(gone ?? []).filter((x) => x !== id)].slice(0, 1_000);
 
+const read = new WeakMap<readonly string[], { taken: ReadonlySet<string>; jumped: ReadonlyMap<string, number> }>();
+/** ship.gone read once, as it is asked of every ship there is, over and over: those gone for good, and the last day each of the rest jumped out. */
+function goneIn(gone: readonly string[]): { taken: ReadonlySet<string>; jumped: ReadonlyMap<string, number> } {
+  let r = read.get(gone);
+  if (!r) {
+    const jumped = new Map<string, number>(), taken = new Set<string>();
+    for (const x of gone) { const m = /^(.*)@(\d+)$/.exec(x); if (m) jumped.set(m[1]!, Math.max(jumped.get(m[1]!) ?? 0, Number(m[2]))); taken.add(x); }
+    read.set(gone, (r = { taken, jumped }));
+  }
+  return r;
+}
+
 /**
  * A ship we fought is gone from the traffic (combat/game.ts). But a mission's target that struck to us and is still
  * wanted destroyed stays, to be found and finished (the user's, 8 December 2026). A search's lost ship is gone once
@@ -418,8 +430,10 @@ export const goneWith = (gone: readonly string[] | undefined, id: string): strin
 export function isGone(g: GameState, id: string): boolean {
   const hers = missionShipOf(id), lost = hers?.part === "lost" ? (g.ship.patrons ?? []).find((p) => p.id === hers.job)?.mission.rescue : undefined;
   if (lost && !onSensors(lost)) return true;
-  if ((g.ship.gone ?? []).some((x) => x.startsWith(`${id}@`) && dayOf(g.date) - Number(x.slice(id.length + 1)) < 7)) return true;
-  if (!(g.ship.gone ?? []).includes(id)) return false;
+  if (!g.ship.gone?.length) return false;
+  const { taken, jumped } = goneIn(g.ship.gone), day = jumped.get(id);
+  if (day !== undefined && dayOf(g.date) - day < 7) return true;
+  if (!taken.has(id)) return false;
   return hers?.part !== "target" || !(g.ship.patrons ?? []).some((p) => p.id === hers.job && p.taken && !p.done && p.mission.target?.taken && stillAbout(p.mission));
 }
 

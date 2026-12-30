@@ -13,6 +13,7 @@
  */
 import { esc, signed, cr, plural } from "../shared/text";
 import { canHush, canSpare, hushCost } from "../shared/combat/game";
+import { HIJACK_CARGO_PAID } from "../shared/missionplay";
 import { STEP_NAME, outcomeText, MOVE_COST, thrustNow, wardThrust, ammoText, defencesText, enemiesOf, boardingBegun, boardingView, weGaveIn, type Action, type CombatState, type LogLine, type Pair, type Side } from "../shared/combat/engine";
 import { LOCATION_NAME, mountText, type Location } from "../shared/combat/ships";
 import { BAND_NAME, BAND_KM, BANDS } from "../shared/distance";
@@ -70,7 +71,7 @@ function footHtml(s: CombatState): string {
 }
 
 export function mountCombat(onAct: (id: string) => void, onClose: () => void, traffic: () => Bystander[] = () => [], credits: () => number = () => 0,
-  hushers: () => { pay: string; threat: string } = () => ({ pay: "", threat: "" }), wantedDead: () => { by: string; /** Whether a prize crew aboard her does as well (a pirate). */ prize: boolean } | null = () => null,
+  hushers: () => { pay: string; threat: string } = () => ({ pay: "", threat: "" }), wantedDead: () => { by: string; /** Whether a prize crew aboard her does as well (a pirate). */ prize: boolean; /** The job is to kill somebody aboard her. */ but: boolean } | null = () => null,
   nobodyThere: () => string | null = () => null): CombatView {
   const view = document.createElement("section");
   view.className = "view combat-view";
@@ -275,7 +276,9 @@ export function mountCombat(onAct: (id: string) => void, onClose: () => void, tr
     const who = s.outcome ? wantedDead() : null;
     return who ? `<p>${esc(who.by)} wants her destroyed.${who.prize ? " Taken as a prize once we stand down, she counts as well." : " Taking her as a prize doesn't count. Stand down, and she can still be destroyed at Sensors while we stay by her."}</p>
       <p><button type="button" class="small danger" data-act="scuttle">Destroy her</button>
-        <span class="m">For the law it is as if she was destroyed in the fight; she can no longer report it, though a distress call may have got out.</span></p>` : "";
+        <span class="m">For the law it is as if she was destroyed in the fight; she can no longer report it, though a distress call may have got out.</span></p>
+      <p><button type="button" class="small" data-act="scuttle:off">Let her crew off, then destroy her</button>
+        <span class="m">${who.but ? "All but the one we came for go" : "They go"} in her boats. For the law it is as if we had taken her, not killed them, but they will tell of it.${who.prize ? " There is no bounty on them." : ""}</span></p>` : "";
   };
   // A lawful ship that yielded to us: her crew can be paid off or threatened so she doesn't report it (combat/game.ts hushCrew).
   const hushHtml = (s: CombatState) => {
@@ -297,7 +300,7 @@ export function mountCombat(onAct: (id: string) => void, onClose: () => void, tr
     const pick = (id: string, label: string, on: boolean) => `<button type="button" class="small" data-act="spare:${id}" ${on ? `disabled title="Chosen"` : ""}>${label}</button>`;
     return `<p>Boarding her as we stand down, ${s.spare ? "we take only what the job wants, and leave her cargo and safe" : "we take her cargo and safe, as much as our hold will carry, with what the job wants"}:</p>
       <p>${pick("loot", "Loot her", !s.spare)} ${pick("job", "Take only what the job wants", !!s.spare)}</p>
-      <p class="m">Her goods would be stolen goods aboard.</p>`;
+      <p class="m">Her goods would be stolen goods aboard.${s.hijack ? ` Cargo left aboard her goes with her, and ${HIJACK_CARGO_PAID} of its worth is paid when she's handed in.` : ""}</p>`;
   };
   const button = (a: Action) => `<button type="button" class="${a.id === "done" ? "act" : a.id === "surrender" ? "small danger" : a.group === "react" ? "act react" : "small"}" data-act="${esc(a.id)}" ${a.disabled ? `disabled title="${esc(a.disabled)}"` : ""}>${esc(a.label)}${a.detail ? `<span class="m">${esc(a.detail)}</span>` : ""}</button>`;
 

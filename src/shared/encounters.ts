@@ -54,6 +54,9 @@ import { driveOut } from "./upkeep";
 /** The chance of an encounter in an hour, at the book's 1 in 6 a day. */
 export const HOURLY = 1 - Math.pow(5 / 6, 1 / 24);
 
+/** The most hunters' chance of finding us in an hour, however many tons of them there are (the user's, 30 December 2026: a big hunt was on us within hours, one after another). */
+const FOUND_MOST = 0.05;
+
 /** An encounter waiting on the captain: answer a distress call, or salvage a find. */
 export type PendingEvent = NonNullable<ShipState["event"]>;
 
@@ -197,9 +200,10 @@ export function resolveEncounters(stored: GameState, current: GameState, u: Univ
   const hunting = pirates ? huntersNear(s, w, (hex) => { const h = u.byHex.get(hex); return h ? parsecs(w, h) : 99; }) : 0;
   for (let hour = Math.max(last + 1, thisHour - 72); hour <= thisHour; hour++) {
     atHour = hour;
-    // House rule: an hour's chance of their finding us, 1% for each 100 tons of them (a 400-ton corvette: 4% an hour, about 62% a day).
+    // House rule: an hour's chance of their finding us, 1% for each 100 tons of them, 5% at most (a 400-ton corvette: 4% an hour, about 62% a day; the most, about 71%).
     const hr = rng(stored.at, hour, "hunters");
-    const found = hunting && hr() < hunting / 100 * 0.01 ? hour + hr() : Infinity;
+    // None in the day after a fight with some (fights.ts GRACE_HOURS).
+    const found = hunting && hour >= (s.ship.huntersFrom ?? 0) && hr() < Math.min(FOUND_MOST, hunting / 100 * 0.01) ? hour + hr() : Infinity;
     if (found <= nowH) {
       s = { ...s, ship: { ...s.ship, encounterHour: hour } };
       return { state: pirates!(s, found, "hunters"), happened: true, at: found };

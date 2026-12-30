@@ -126,11 +126,11 @@ export function leaveHer(g: GameState): GameState {
   return { ...left, ship: { ...left.ship, log: logged(left, `The ${p.mission.escort.name} waits here for us while we fetch what she needs.`) } };
 }
 
-/** Come back to where she waits: she is with us again. */
+/** Come back to where she waits: she is with us again. Beside a world it is our place by the world that counts, as the world has gone on round its sun (playtest, 30 December 2026). */
 export function rejoinHer(g: GameState): GameState {
   const p = escortJob(g), w = p?.mission.escort.waits, l = g.ship.loc;
   const at = (a?: { x: number; y: number }, b?: { x: number; y: number }) => Math.abs((a?.x ?? 0) - (b?.x ?? 0)) < 1e-9 && Math.abs((a?.y ?? 0) - (b?.y ?? 0)) < 1e-9;
-  if (!p || !w || w.mode !== l.mode || w.body !== l.body || (w.site ?? "") !== (l.site ?? "") || !at(w.rel, l.rel) || !at(w as { x: number; y: number }, l as { x: number; y: number })) return g;
+  if (!p || !w || w.mode !== l.mode || w.body !== l.body || (w.site ?? "") !== (l.site ?? "") || !at(w.rel, l.rel) || (!w.rel && !at(w as { x: number; y: number }, l as { x: number; y: number }))) return g;
   const { waits: _w, ...e } = p.mission.escort, back = withEscort(g, p.id, e);
   return { ...back, ship: { ...back.ship, log: logged(back, `Back with the ${e.name}.`) } };
 }

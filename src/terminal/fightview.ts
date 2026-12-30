@@ -68,13 +68,13 @@ export function showFight(fight: CombatState): void {
     // So does killing a crew that has surrendered (playtest, 17 December 2026).
     (id) => {
       if (id === "foot") { chooseFoot(S.game!.ship.combat!); show(current); return; }
-      void ((id !== "surrender" || confirm(`Surrender? ${combatActions(S.game!.ship.combat!).find((a) => a.id === id)?.detail ?? ""}.`)) && (id !== "scuttle" || confirmSink(S.game!.ship.combat!.ships.pirate.name)) && written(id.startsWith("hush:") ? hushCrew(S.game!, id.slice(5) as "pay" | "threat", S.crew) : id.startsWith("spare:") ? spareHer(S.game!, id === "spare:job") : id === "scuttle" ? scuttleHer(S.game!) : combatAct(S.game!, id)));
+      void ((id !== "surrender" || confirm(`Surrender? ${combatActions(S.game!.ship.combat!).find((a) => a.id === id)?.detail ?? ""}.`)) && (id !== "scuttle" || confirmSink(S.game!.ship.combat!.ships.pirate.name)) && written(id.startsWith("hush:") ? hushCrew(S.game!, id.slice(5) as "pay" | "threat", S.crew) : id.startsWith("spare:") ? spareHer(S.game!, id === "spare:job") : id === "scuttle" || id === "scuttle:off" ? scuttleHer(S.game!, id === "scuttle:off") : combatAct(S.game!, id)));
     },
     leaveFight,
     () => bystanders(S.game!, S.crew, S.universe!),
     () => S.game!.ship.credits,
     () => ({ pay: hushHand(S.crew, "pay")?.text ?? "nobody aboard (−3)", threat: hushHand(S.crew, "threat")?.text ?? "nobody aboard (−3)" }),
-    () => { const p = scuttleWanted(S.game!); return p ? { by: p.who, prize: p.mission.target?.goal === "pirate" } : null; },
+    () => { const p = scuttleWanted(S.game!); return p ? { by: p.who, prize: p.mission.target?.goal === "pirate", but: !!p.mission.target?.murder } : null; },
     // Fought before this was stopped: a mission's lost ship with nobody aboard, who can't report anything.
     () => { const c = S.game!.ship.combat; return c?.contact ? nobodyAboard(S.game!, c.contact) : null; },
   );

@@ -28,7 +28,7 @@ export function marqueAsk(g: GameState, u: Universe, here: World): string {
   const standing = standingDM(h.missions), dm = hand.dm + standing;
   return `<h3>Letters of marque</h3>
     <p><button type="button" class="act" id="mq-apply" ${h.why ? `disabled title="${esc(h.why)}"` : ""}>Ask ${esc(possessive(h.name))} Navy for a letter against ${esc(h.against.map(powerName).join(" and "))}</button>
-      <span class="m">${cr(MARQUE_FEE)} paid on asking, granted or not; the answer in 1D days, and the ship needn't wait for it. ${esc(hand.who?.name ?? "Nobody")}, ${hand.skill} ${signed(hand.dm)}; standing with the Navy ${signed(standing)} (${signed(STANDING_DM)}, +1 a naval mission done for it up to ${STANDING_MAX}: ${plural(h.missions, "mission")} done): ${Math.round(chance2D(dm, 8) * 100)}% to be granted</span></p>
+      <span class="m">${cr(MARQUE_FEE)} paid on asking, granted or not; the answer in 1D days, and the ship needn't wait for it. ${esc(hand.who?.name ?? "Nobody")}, ${hand.skill} ${signed(hand.dm)}; standing with the Navy ${signed(standing)} (${signed(STANDING_DM)}, +1 a naval mission done for it up to ${STANDING_MAX}: ${plural(h.missions, "mission")} done, those for officers no longer our contacts counted too): ${Math.round(chance2D(dm, 8) * 100)}% to be granted</span></p>
     ${h.why ? `<p class="note">${esc(h.why)}.</p>` : ""}`;
 }
 

@@ -37,7 +37,8 @@ import { rumourLine } from "./hudlines";
 import { parsecs, systemOfWorld, type Universe, type World } from "./universe";
 import { dayOf, addDays, periodOf, periodEnd, clockHours } from "./calendar";
 import { GOODS, FREIGHT_RATE, type Good } from "./trade/tables";
-import { dmFor, codesOf, tradesWithUs, cargoTons, lateTenths, TIP_DM, tipDM } from "./trade/market";
+import { dmFor, codesOf, marketOf, tradesWithUs, roomLeft, lateTenths, TIP_DM, tipDM } from "./trade/market";
+import { inPort } from "./ashore";
 import { dice, times31, type Dice, pickOf } from "./seeded";
 import { portEvent, type PortEvent } from "./ports";
 import { hasGround, hasHiddenBase } from "./corsair";
@@ -46,6 +47,7 @@ import { lawNow } from "./law";
 import { authorityOf, oneWorld, samePower } from "./polity";
 import { basesAt, hasNavalBase, hasScoutBase, bodiesFor, servesIn, stationHere, type BaseKind, type Station } from "./bases";
 import { SHIP } from "./ship";
+import { LUGGAGE_TONS } from "./trade/passengers";
 import { marqueNow, navalMissions } from "./marque";
 import { JOB_JUMP, JOB_THRUST, jobCourse, jobDays, jobSystems, reachOf } from "./route";
 import { clearOf, runHours } from "./travel";
@@ -250,7 +252,7 @@ export function workTries(g: GameState, w: World): number {
 }
 
 export function workDM(g: GameState, w: World, crew: readonly CrewMember[]): number {
-  return workHand(crew).dm - workTries(g, w);
+  return workHand(inPort(g, crew)).dm - workTries(g, w);
 }
 
 // ---- Rumours ------------------------------------------------------------------------
@@ -259,15 +261,16 @@ export function workDM(g: GameState, w: World, crew: readonly CrewMember[]): num
 function marketRumour(u: Universe, g: GameState, here: World, d: Dice): Rumour | null {
   const reach = reachOf(g) * 2;
   const near = u.worlds.filter((w) => w !== here && tradesWithUs(g, w) && parsecs(here, w) <= reach);
-  const tips: { w: World; good: Good; side: "buy" | "sell" }[] = [];
+  const tips: { w: World; good: Good; side: "buy" | "sell" }[] = [], now = periodOf(g.date), last = periodOf(addDays(g.date, CONTACT_DAYS));
   for (const w of near) {
     const codes = codesOf(w);
     for (const good of GOODS) {
       if (good.illegal) continue;
       const net = dmFor(good.sell, codes) - dmFor(good.buy, codes);
       if (net >= 2) tips.push({ w, good, side: "sell" });
-      const made = good.available === "all" || good.available.some((c) => codes.has(c));
-      if (made && -net >= 2) tips.push({ w, good, side: "buy" });
+      // Going cheap, there is some to be had for as long as the word holds (playtest, 30 December 2026: a week and more to Carse for Radioactives it hadn't got).
+      if (-net < 2 || !(good.available === "all" || good.available.some((c) => codes.has(c)))) continue;
+      if (Array.from({ length: last - now + 1 }, (_, i) => marketOf(w, now + i, g.ship.market)).every((m) => m.some((o) => o.good === good && o.tons > 0))) tips.push({ w, good, side: "buy" });
     }
   }
   if (!tips.length) return null;
@@ -279,11 +282,13 @@ function marketRumour(u: Universe, g: GameState, here: World, d: Dice): Rumour |
     d66: t.good.d66, side: t.side, until: addDays(date, CONTACT_DAYS) };
 }
 
-/** A corsair base said to be somewhere near (4 parsecs): true on 2D 5+, else a system without one. */
+/** A corsair base said to be somewhere near (4 parsecs): true on 2D 5+, else a system without one. None where there is no such base left to find: it could only be false
+ * (playtest, 30 December 2026: 18 of 19 were untrue). */
 function baseRumour(u: Universe, here: World, d: Dice, date: string, found: ReadonlySet<string>): Rumour | null {
   const near = u.worlds.filter((w) => parsecs(here, w) <= 4 && !found.has(w.at));
   const real = near.filter(hasHiddenBase), none = near.filter((w) => !hasHiddenBase(w) && w !== here);
-  const untrue = d.roll(2) < 5 || !real.length;
+  if (!real.length) return null;
+  const untrue = d.roll(2) < 5;
   const list = untrue ? none : real;
   if (!list.length) return null;
   const w = pickOf(d, list);
@@ -910,11 +915,13 @@ export function cannotTake(g: GameState, p: Patron, freeRooms: number): string |
   if (g.at !== p.at) return `Only at ${p.where}`;
   if (p.station && stationHere(g) !== p.station) return p.station === "corsair" ? "Only landed at the corsair base" : `Only docked at the ${p.station} base`;
   const m = p.mission;
-  if (m.tons && cargoTons(g) + m.tons > SHIP.cargoCapacity) return `It needs ${m.tons} t of the hold`;
+  if (m.tons && m.tons > roomLeft(g)) return `It needs ${m.tons} t of the hold`;
   const other = m.escort && escortJob(g)?.mission.escort;
   if (other) return `We have a ship in our charge already, the ${other.name}`;
   if (m.escort && navyEscort(g)) return "Not while the Navy's escort is with us";
   if (m.kind === "person" && freeRooms < 1) return "It needs a free stateroom";
+  // They travel as a high passenger does, a ton of luggage in the hold.
+  if (m.kind === "person" && LUGGAGE_TONS.high > roomLeft(g)) return `Their luggage needs ${LUGGAGE_TONS.high} t of the hold`;
   return null;
 }
 

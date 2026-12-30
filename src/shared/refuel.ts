@@ -26,6 +26,7 @@
  *   Pilot check to set down on unprepared ground (piloting.ts), a failure costing 1D hull points.
  */
 import { cr, possessive } from "./text";
+import { tenths } from "./trade/cargo";
 import { atBaseStation } from "./bases";
 import { SHIP, hullAir } from "./ship";
 import { starportOf } from "./starport";
@@ -142,27 +143,29 @@ export function fuelComing(g: GameState): number {
  */
 export function fuelOptions(g: GameState, loc: Location, at: Body, main: Body | undefined, surcharge = 1, free?: string | null): FuelOption[] {
   const room = Math.max(0, Math.round((SHIP.fuelCapacity - g.ship.fuel - fuelComing(g)) * 10) / 10);
+  // Half a ton short is full, unless that is a day's fuel for the plant (playtest, 30 December 2026: a Type CT stranded again for the half ton no port would sell her).
+  const wants = room > Math.min(0.5, Math.max(0.05, SHIP.plantFuelPerHour * 24)), said = (t: number) => (t < 1 ? tenths(t) : Math.round(t));
   const out: FuelOption[] = [];
   const sold = soldAt(loc, at, main).slice(0, free ? 1 : undefined);
-  if (sold.length && room > 0.5) {
+  if (sold.length && wants) {
     for (const kind of sold) {
       // As much as the account runs to, if it can't fill her.
-      const each = PRICE[kind] * surcharge, afford = free ? room : Math.floor(Math.max(0, g.ship.credits) / each), tons = afford >= 1 ? Math.min(room, afford) : room;
+      const each = PRICE[kind] * surcharge, afford = free ? room : Math.floor(Math.max(0, g.ship.credits) / each), tons = room < 1 || afford >= 1 ? Math.min(room, afford) : room;
       const cost = free ? 0 : Math.round(tons * each);
       const broke = cost > g.ship.credits ? { blocked: `Not enough credits: ${cr(g.ship.credits)}` } : {};
       out.push({
-        label: free ? `Take on ${Math.round(room)} t ${kind} · ${honourText(free)}` : `Buy: ${Math.round(tons)} t ${kind} · ${cr(cost)}${tons < room ? ` (of ${Math.round(room)} t: all we can afford)` : ""}`, task: "Refuelling", timeText: "1D hours", hours: () => spanD(1),
+        label: free ? `Take on ${said(room)} t ${kind} · ${honourText(free)}` : `Buy: ${said(tons)} t ${kind} · ${cr(cost)}${tons < room ? ` (of ${Math.round(room)} t: all we can afford)` : ""}`, task: "Refuelling", timeText: "1D hours", hours: () => spanD(1),
         cost, fuel: tons, unrefined: kind === "unrefined" ? tons : 0, ...broke, port: { kind, at, main }, ...(free ? { free } : {}),
       });
     }
   }
   // Landed in the wilds: water pumped aboard, or ice melted, a few tons an hour (Drinax p75).
-  if (loc.mode === "landed" && (loc.site === "shore" || loc.site === "ice" || loc.spot?.on) && room > 0.5) {
+  if (loc.mode === "landed" && (loc.site === "shore" || loc.site === "ice" || loc.spot?.on) && wants) {
     const ice = loc.site === "ice" || loc.spot?.on === "ice", n = ftu();
     const d3 = () => Math.floor(Math.random() * 3) + 1;
     const typical = (ice ? 3.5 : 6) * n;
     out.push({
-      label: `${ice ? "Melt ice" : "Pump water"}: ${Math.round(room)} t unrefined`, task: ice ? "Melting ice for fuel" : "Pumping water for fuel",
+      label: `${ice ? "Melt ice" : "Pump water"}: ${said(room)} t unrefined`, task: ice ? "Melting ice for fuel" : "Pumping water for fuel",
       timeText: `about ${Math.max(1, Math.round(room / typical))} hours (${ice ? "1D" : "3D3"} tons an hour${n > 1 ? ` for each of ${n} transfer units` : ""})`,
       hours: () => room / Math.max(1, (ice ? d6() : d3() + d3() + d3()) * n), cost: 0, fuel: room, unrefined: room,
     });

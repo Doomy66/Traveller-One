@@ -18,17 +18,27 @@ import { V } from "./view";
 import { jobOfContact, type WarnHow } from "../shared/missionplay";
 import { wireMissionShip, wireDerelict, wireChase, hailContact, scanContact, warnRival, attackContact, byRange, contactName } from "./contacts";
 import { shipActsHtml, shipNotesHtml } from "./shipacts";
-import { sensorOperator, trafficOf } from "../shared/traffic";
+import { sensorOperator, trafficOf, type Contact } from "../shared/traffic";
 import { classOf, classInName, pictureOf, switchTransponder } from "../shared/sensing";
 import { struckNear } from "../shared/pursuit";
 import { skillOf } from "../shared/skills";
 import { atStation } from "./atstation";
 import { coverText, coverOf } from "../shared/marque";
+import { hereOf } from "../shared/whereabouts";
+import { authorityOf } from "../shared/law";
 import { busyText, doing } from "../shared/tasks";
 import { writeGame } from "../shared/store";
 import { writeLive } from "./html";
 import type { Sighting, Desk } from "./desk";
 import { lastResult, dropResult } from "./fightview";
+
+/** What the law makes of calling on a ship to heave to: nothing where our letter of marque covers her, or a job is for the power whose space this is (fights.ts ownJob). */
+function crimeSaid(c: Contact, known: boolean): string {
+  const g = S.game!, here = hereOf(S.universe!, g), official = jobOfContact(g, c.id)?.mission.official;
+  return official && official === authorityOf(here).id ? "She is our job here, and the law won't count it against us."
+    : known && coverOf(g, S.universe!, here, c) ? "Our letter of marque covers her."
+    : "Against a lawful ship it is piracy, whatever she does.";
+}
 
 /** Lying in wait, at Sensors (lurk.ts): until a ship comes within range, or a day, or six hours. */
 function lurkHtml(): string {
@@ -105,7 +115,7 @@ function wireOrders(d: Desk, root: HTMLElement): void {
     const pick = d.contacts().find((x) => x.c.id === V.sensorsTarget);
     if (!pick || b.disabled) return;
     if (b.dataset.attack === "fire" && !confirm(`Open fire on ${pick.known ? `the ${pick.c.name}` : "the unidentified contact"} without warning?`)) return;
-    if (b.dataset.attack === "demand" && !confirm(`Order ${pick.known ? `the ${pick.c.name}` : "the unidentified contact"} to heave to? She may run or fight. Against a lawful ship it is piracy, whatever she does.`)) return;
+    if (b.dataset.attack === "demand" && !confirm(`Order ${pick.known ? `the ${pick.c.name}` : "the unidentified contact"} to heave to? She may run or fight. ${crimeSaid(pick.c, pick.known)}`)) return;
     attackContact(pick.c, pick.km, b.dataset.attack as "demand" | "fire", Math.atan2(pick.dy, pick.dx));
   });
 }

@@ -15,6 +15,7 @@ import type { Ending } from "./ending";
 import type { Busy } from "./tasks";
 import type { Background } from "./fastforward";
 import type { Books } from "./books";
+import type { Holding } from "./funds";
 
 /**
  * What belongs to each ship, and stays with her when she is laid up (fleet.ts): the rest of the record goes with the
@@ -195,7 +196,7 @@ export interface Money {
   /** Found by the bank's tracers: in which system, and when. */
   hunted?: { at: string; date: string };
   /** Each crew member's holding in the ship from their pooled benefits (funds.ts), by member. */
-  pooled?: Record<string, { units: number; paidIn: number; shares: number; /** Joined with no cash to pool (funds.ts). */ noCash?: true }>;
+  pooled?: Record<string, Holding>;
   /** The ship's own units of the pot (funds.ts): what the account held when pooling began. */
   fundUnits?: number;
   /** Ship shares each crew member has spent on a ship (pooled when it was paid off, sold or repossessed), by member (funds.ts). */
@@ -242,7 +243,7 @@ export interface LawRecord {
   /** The system where the inspection on coming in has been rolled (trade/inspection.ts): once a visit, cleared with lawSeen. */
   inspected?: string;
   /** The corsair base in this system has its ships out after us (basedefence.ts): the game hour they reach us, and whether they have, how many of them we have beaten, and whether they come for the blood of those we killed there. Until we jump out. */
-  baseRoused?: { due: number; met?: true; beaten?: number; blood?: true };
+  baseRoused?: { due: number; met?: true; beaten?: number; blood?: true; /** After a raid: the body it is on, which we can be away from before they come; and `over`, that they came while we were still there, and wait over the field. */ from?: string; over?: true };
   /** Those we have said aren't mending from their wounds (crewlife.ts), by name. */
   unmending?: string[];
   /** A raid on a corsair base being fought out on foot (ground/raid.ts). */
@@ -350,6 +351,8 @@ export interface Work {
 export interface Meetings {
   /** The last game hour (counted from the epoch) the space-encounter roll was made for (encounters.ts). */
   encounterHour?: number;
+  /** The hour from which pirate hunters can find us again: a day after a fight with some (fights.ts GRACE_HOURS). */
+  huntersFrom?: number;
   /** An encounter waiting on the captain: a distress call or a find to salvage. */
   event?: { id: string; kind: "distress" | "salvage"; title: string; text: string;
     /** A ship that yielded to an attack a letter of marque covered (marque.ts): to take as a prize, or loot. */

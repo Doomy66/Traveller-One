@@ -12,7 +12,7 @@ import { ourShip } from "./combat/ourship";
 import { type GameState } from "./game";
 import { parsecs, type Universe } from "./universe";
 import { clockHours } from "./calendar";
-import { authorityOf, chargeAt, lawShips, lawNow, lawless, noQuarter, huntHome, raidsNear, reportAttack, countBeaten } from "./law";
+import { authorityOf, chargeAt, lawShips, lawNow, lawless, noQuarter, huntHome, huntersNear, raidsNear, reportAttack, countBeaten } from "./law";
 import { hereOf, stopHere, shipShadow, systemNow } from "./whereabouts";
 import { jumpReady, engageJump } from "./jumping";
 import { jumpFuel } from "./route";
@@ -279,6 +279,9 @@ export function casualties(g: GameState, crew0: CrewMember[], o: { lost: Readonl
   return { g: after, crew };
 }
 
+/** How long after a fight with pirate hunters before any others can find us, hours. */
+const GRACE_HOURS = 24;
+
 /** The fight stood down at Sensors: its outcome applied; jumped out, the jump made. Both are the caller's to save. */
 export function standDown(g0: GameState, crew0: CrewMember[], u: Universe): { g: GameState; crew: CrewMember[] } {
   let crew = crew0;
@@ -308,10 +311,10 @@ export function standDown(g0: GameState, crew0: CrewMember[], u: Universe): { g:
   const lawfulHit = c ? theirShips(c).filter((x) => (c.by === "player" ? x.kind.lawful : shotLaw && ofTheLaw(c, x.kind))) : [];
   if ((c?.by === "player" || shotLaw) && !ownJob && lawfulHit.length && c.outcome && c.outcome !== "destroyed" && !nobodyAboard(after, c.contact ?? "")) {
     const here = hereOf(u, after);
-    // One of them left to report it: not destroyed, nor (the last of them) scuttled, nor any that struck paid off or
+    // One of them left to report it: not destroyed, nor (the last of them) scuttled with her crew aboard, nor any that struck paid off or
     // threatened into silence (combat/game.ts hushCrew).
     const final = c.focus ?? "e0", quiet = new Set(c.hush?.ok ? struckTo(c).map((x) => x.key) : []);
-    const left = lawfulHit.filter((x) => x.outcome !== "pirates destroyed" && !(x.key === final && c.scuttled) && !quiet.has(x.key));
+    const left = lawfulHit.filter((x) => x.outcome !== "pirates destroyed" && !(x.key === final && c.scuttled && !c.crewOff) && !quiet.has(x.key));
     // Her call for help, rolled as we attacked her (combat/distress.ts); one of the law's come for us and fired on makes hers now.
     const called = structuredClone(c);
     if (!called.call) callForHelp(called, !!after.ship.dark);
@@ -352,6 +355,12 @@ export function standDown(g0: GameState, crew0: CrewMember[], u: Universe): { g:
   // Not one the base itself gave us the job of (playtest, 17 December 2026).
   const forBase = jobOfContact(g0, c?.contact ?? "");
   if (c?.by === "player" && !(forBase?.station === "corsair" && forBase.at === after.at) && c.outcome !== "destroyed" && (firedOn(c) || c.outcome === "yielded" || c.outcome === "taken")) after = rouseBase(after, hereOf(u, after));
+  // A day before any other hunters can find us (the user's, 30 December 2026: three lots came one after another, with no time to plot a jump).
+  if (c && c.outcome !== "destroyed" && (c.foe === "hunters" || c.foe === "inspectors")) {
+    const w = hereOf(u, after);
+    after = { ...after, ship: { ...after.ship, huntersFrom: Math.ceil(clockHours(after) + GRACE_HOURS) } };
+    if (!after.ship.court && c.outcome !== "jumped" && huntersNear(after, w, (hex) => { const h = u.byHex.get(hex); return h ? parsecs(w, h) : 99; })) after = { ...after, ship: { ...after.ship, log: logged(after, "More hunters are looking for us near here. We have about a day before they can find us: time to plot a jump and go.") } };
+  }
   const plot = g.ship.plot;
   if (after.ship.court && !g.ship.court) {
     // Those who caught us go home; any others keep looking (the user's, 17 December 2026).

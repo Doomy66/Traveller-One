@@ -11,7 +11,7 @@
  *   the cargo their hold will take and the cash aboard (not the account).
  */
 import { findContactId, missionShipOf } from "../contactid";
-import { andList, possessive, cr, plural, cap } from "../text";
+import { anA, andList, possessive, cr, plural, cap } from "../text";
 import { ourShip } from "./ourship";
 import { type GameState, type ShipState } from "../game";
 import { marqueNow, voidMarque, powers, paidForSunk, PRIZE_SHARE, type PrizeOffer } from "../marque";
@@ -21,7 +21,7 @@ import { hullLost, type Fault, type FaultKind } from "../upkeep";
 import { GOODS } from "../trade/tables";
 import { act, actions, run, startCombat, outcomeText, boardFightText, playerOpens, cantMove, firepower, theirShips, thrustNow, sheIsBeaten, sheIsDown, weGaveIn, type CombatState, type ShipKind, roundMinutes } from "./engine";
 import { wardShip, standsOff, navyWard } from "../escort";
-import { foeOf, HEAVY_TEMPER, inDanger, companyOf, PACK_SHIPS, STRIKE_BOAT, type FoeId, type PirateDanger } from "./foes";
+import { foeOf, HEAVY_TEMPER, inDanger, companyOf, PACK_SHIPS, STRIKE_BOAT, type Foe, type FoeId, type PirateDanger } from "./foes";
 import { contactShip, mindOf, contactShipOf } from "./targets";
 import { callForHelp, callOurselves } from "./distress";
 import { wingOf, foeShipName, pirateShip, strengthOf, craftShip, crewedShip, shipCalled, type CombatShip } from "./ships";
@@ -107,6 +107,45 @@ export function defenceOf(g: GameState, crew: readonly CrewMember[]): number {
 }
 const defences = new WeakMap<GameState["ship"], { crew: readonly CrewMember[]; n: number }>();
 
+/** A Gremlin (foes.ts STRIKE_BOAT), whoever flies her. */
+const striker1 = (foe: Foe, r: () => number): CombatShip => pirateShip(r, { ...inDanger(foe, 1), ships: [{ name: STRIKE_BOAT.name, weight: 1 }] });
+/** One come for us, if we are near her match and the dice say so; once one is beaten here, there is no other. */
+function strikeBoat(g: GameState, foe: Foe, ours: number, r: () => number): CombatShip | null {
+  if ((g.ship.raiders ?? []).some((x) => x.type === STRIKE_BOAT.name && x.at === g.at && x.fate !== "at large")) return null;
+  const pirate = striker1(foe, r);
+  return strengthOf(pirate) <= STRIKE_BOAT.match * ours && r() < STRIKE_BOAT.chance ? pirate : null;
+}
+
+/** A corsair base's ships are at most this many times our strength, all together (the user's, 30 December 2026), as pirates met by chance are. */
+export const BASE_MOST = 1.5;
+/**
+ * The ships of the corsair base in this system: at least two where we are a match for two, the same whenever it is asked until some of them are beaten,
+ * we are stronger or weaker, or others move in. So a raid can say what will come, and that is what comes (basedefence.ts). `danger`: 2 for a base with a flagship.
+ */
+export function baseShips(g: GameState, crew: readonly CrewMember[], danger: PirateDanger): { pirate: CombatShip; wing: CombatShip[] } {
+  const base = (g.ship.corsairs ?? []).find((c) => c.at === g.at), beaten = (g.ship.raiders ?? []).filter((x) => x.at === g.at && x.fate !== "at large").length;
+  const ours = defenceOf(g, crew), foe = foeOf("pirates"), r = mulberry32(hashByChar(`${g.at}|${base?.seed ?? ""}|${base?.back ?? ""}|${beaten}|ships`)), most = BASE_MOST * ours, total = (x: { pirate: CombatShip; wing: CombatShip[] }) => strengthOfAll([x.pirate, ...x.wing]);
+  // The strongest of a couple of dozen that keeps within it; or for a ship too weak for any, the weakest alone.
+  let best: { pirate: CombatShip; wing: CombatShip[] } | null = null, least: CombatShip | null = null;
+  for (let i = 0; i < 24; i++) {
+    const pirate = pirateShip(r, inDanger(foe, danger)), x = { pirate, wing: wingOf(r, companyOf(foe, danger), pirate, ours, true) };
+    if (!least || strengthOf(pirate) < strengthOf(least)) least = pirate;
+    if (total(x) <= most) { best = x; break; }
+    if (strengthOf(pirate) <= most) best ??= { pirate, wing: [] };
+  }
+  const met = best ?? { pirate: least!, wing: [] }, boat = strikeBoat(g, foe, ours, r);
+  if (!boat) return met;
+  const wing: CombatShip[] = [];
+  for (const x of met.wing) if (strengthOfAll([boat, ...wing, x]) <= most) wing.push(x);
+  return { pirate: boat, wing };
+}
+/** Those ships in words, and how they stand to us: "a Corsair and a Far Trader, about 1.4 times our strength". */
+export function baseShipsText(g: GameState, crew: readonly CrewMember[], danger: PirateDanger): string {
+  const { pirate, wing } = baseShips(g, crew, danger), all = [pirate, ...wing], n = new Map<string, number>(), x = strengthOfAll(all) / Math.max(1, defenceOf(g, crew));
+  for (const s of all) n.set(s.type, (n.get(s.type) ?? 0) + 1);
+  return `${andList([...n].map(([t, k]) => (k === 1 ? anA(t) : `${k} ${t}s`)))}, ${x < 0.4 ? "far weaker than we are" : x < 0.8 ? "weaker than we are" : x < 1.15 ? "about as strong as we are" : `about ${tenths(x)} times our strength`}`;
+}
+
 /** One time in this many, pirates too weak for a ship they met come for her in strength. */
 const IN_STRENGTH = 4;
 
@@ -145,14 +184,8 @@ export function startPirates(g: GameState, crew: readonly CrewMember[], extra = 
   const ally = navy ?? (fights && !charge ? how.ally : undefined), ward = charge ?? ally?.ship;
   // They size up the ships flying with us; a Navy ship nearby only comes in once the fight has begun.
   const flying = charge ?? navy?.ship, ours = strengthOfAll(flying ? [player, flying] : [player]);
-  // The Gremlin (foes.ts STRIKE_BOAT) only comes for a ship near her match, back again or not; and once one is beaten here, there is no other.
-  const striker = () => pirateShip(pr, { ...inDanger(foe, 1), ships: [{ name: STRIKE_BOAT.name, weight: 1 }] });
-  const nearHers = (x: CombatShip) => strengthOf(x) <= STRIKE_BOAT.match * ours;
-  const strike = () => {
-    if (!how.strike || (g.ship.raiders ?? []).some((x) => x.type === STRIKE_BOAT.name && x.at === g.at && x.fate !== "at large")) return null;
-    const pirate = striker();
-    return nearHers(pirate) && pr() < STRIKE_BOAT.chance ? pirate : null;
-  };
+  // The Gremlin (foes.ts STRIKE_BOAT) only comes for a ship near her match, back again or not.
+  const strike = () => (how.strike ? strikeBoat(g, foe, ours, pr) : null), striker = () => striker1(foe, pr), nearHers = (x: CombatShip) => strengthOf(x) <= STRIKE_BOAT.match * ours;
   const about = (g.ship.raiders ?? []).filter((x) => x.type !== STRIKE_BOAT.name || nearHers(striker()));
   const back = isPirates ? returning(about, g.at, dayOf(logDate(g)), pr) : null;
   const backDesign = back ? DESIGNS.find((d) => d.name === back.type) : undefined;
@@ -164,7 +197,7 @@ export function startPirates(g: GameState, crew: readonly CrewMember[], extra = 
   const pack = (n: number) => { const [pirate, ...wing] = Array.from({ length: n }, () => pirateShip(rnd, { ...inDanger(foe, 1), ships: PACK_SHIPS })); return { pirate: pirate!, wing }; };
   const first = come(how.danger ?? 0, how.group === "force");
   if (back && backDesign) first.pirate = crewedShip(backDesign.text, back.name, foe, pr, true);
-  // At a corsair base she leads its ships; after a ship in our charge she comes alone, in place of those in strength.
+  // After a ship in our charge she comes alone, in place of those in strength (at a corsair base she leads its ships: baseShips).
   const boat = how.wary || how.these ? null : strike();
   if (boat) first.pirate = boat;
   // Told of us, they got together as near the strength wanted as there was time for: the nearest of a couple of dozen groups.
@@ -786,14 +819,16 @@ const offered = (c: CombatState): boolean => { const { ship } = workedOn(c); ret
  * hold will carry and her safe. Not one that is a prize to take or loot at Sensors: her cargo and safe were had twice (the
  * user's, 17 December 2026). Nor a hijack's target, taken whole.
  */
-function boardsHer(c: CombatState): boolean {
+const boardsHer = (c: CombatState): boolean => !c.hijack && struckToUs(c);
+/** Whether the ship in focus gave in to us with something aboard to take, and is no prize to take or loot at Sensors. */
+function struckToUs(c: CombatState): boolean {
   const { ship: them, kind: hers, outcome } = workedOn(c), o = asDisabled(outcome ?? null);
   const toWork = o === "yielded" && !(c.scuttled && them === c.ships.pirate) && struckPrize(hers);
-  return !offered(c) && !toWork && (o === "yielded" || (o === "pirates disabled" && foeOf(hers.foe).id === "merchant")) && !!them.cargo && !c.hijack;
+  return !offered(c) && !toWork && (o === "yielded" || (o === "pirates disabled" && foeOf(hers.foe).id === "merchant")) && !!them.cargo;
 }
 
 /** A mission's ship boarded at the stand-down: the player may loot her, or take only what the job wants (the user's, 18 December 2026). */
-export const canSpare = (c: CombatState): boolean => !c.training && !!c.contact && !!missionShipOf(c.contact) && boardsHer(c);
+export const canSpare = (c: CombatState): boolean => !c.training && !!c.contact && !!missionShipOf(c.contact) && (boardsHer(c) || (!!c.hijack && workedOn(c).key === "e0" && struckToUs(c)));
 
 /** The choice at the stand-down (canSpare): her cargo and safe left aboard (true), or taken. */
 export function spareHer(g: GameState, spare: boolean): GameState {
@@ -812,9 +847,9 @@ export const ofTheLaw = (c: CombatState, k: ShipKind): boolean => lawShip(k) && 
 export const lawLost = (c: CombatState): number =>
   theirShips(c).filter((b) => ofTheLaw(c, b.kind) && sheIsDown(b.outcome)).length;
 
-/** What is left of her cargo after the hits on her hold (the second outlaw run: "the cargo is lost", and we took 31 t of it). */
+/** What is left of her cargo after the hits on her hold, to the tenth of a ton where there is so little of it as Radioactives (the second outlaw run: "the cargo is lost", and we took 31 t of it). */
 export const cargoLeft = (w: CombatShip): { d66: number; name: string; tons: number }[] =>
-  (w.cargo ?? []).map((l) => ({ ...l, tons: Math.floor(l.tons * (1 - w.cargoLost) + 1e-6) })).filter((l) => l.tons > 0);
+  (w.cargo ?? []).map((l) => ({ ...l, tons: l.tons < 2 ? tenths(l.tons * (1 - w.cargoLost)) : Math.floor(l.tons * (1 - w.cargoLost) + 1e-6) })).filter((l) => l.tons > 0);
 
 /**
  * Board a ship that struck to us and take what our hold will carry, the most valuable first, and her safe. Under a
@@ -928,17 +963,17 @@ export const forTheDead = (n: number): number => Math.min(2, Math.floor((n - 1) 
 /**
  * The Circumstance DM (Drinaxian Companion p70) for what this fight did, by the worst-treated of the ships we fought,
  * the lead and any of her group that left it before the end (the user's, 15 December 2026, review 4.1a): destroyed or
- * scuttled +4 (significant casualties); taken by our boarders +2 ("ship taken", 4.4b); disabled or below half her hull
+ * scuttled +4 (significant casualties), or +2 with her crew let off first, as a ship taken; taken by our boarders +2 ("ship taken", 4.4b); disabled or below half her hull
  * +1 (badly damaged); damaged 0 (some violence); shots that missed −2 (minimal force); none −4 (very polite). The one
  * measure for the watch lists and the courts (law.ts violenceOf).
  */
 export function fightCircumstance(c: CombatState): number {
   const fired = firedOn(c);
   // And those killed aboard her on foot, as a job on foot counts them (ground/siteraid.ts).
-  const of = (ship: CombatShip, outcome: string | null, scuttled: boolean) => Math.max(ship.crew.slain ? forTheDead(ship.crew.slain) : -4,
-    outcome === "pirates destroyed" || scuttled ? 4 : outcome === "taken" ? 2 : outcome === "pirates disabled" || ship.hull < ship.hullMax / 2 ? 1
+  const of = (ship: CombatShip, outcome: string | null, scuttled: boolean, empty = false) => Math.max(ship.crew.slain ? forTheDead(ship.crew.slain) : -4,
+    outcome === "pirates destroyed" || (scuttled && !empty) ? 4 : scuttled ? 2 : outcome === "taken" ? 2 : outcome === "pirates disabled" || ship.hull < ship.hullMax / 2 ? 1
       : ship.hull < ship.hullMax ? 0 : fired ? -2 : -4);
-  return Math.max(of(c.ships.pirate, c.outcome, !!c.scuttled), ...(c.fallen ?? []).map((f) => of(f.ship, f.outcome, false)));
+  return Math.max(of(c.ships.pirate, c.outcome, !!c.scuttled, !!c.crewOff), ...(c.fallen ?? []).map((f) => of(f.ship, f.outcome, false)));
 }
 
 

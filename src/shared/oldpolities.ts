@@ -2,7 +2,8 @@
  * Saves from before a polity went by its name (polity.ts; 24 December 2026): what was kept under the map's codes ("AsTv",
  * "JuPr") moved to the polities' own ids. A code that covers several polities, or many a clan, goes to the one we dealt
  * with: that of the world it was kept with (a job's, an attack's), else of our best contact in space of that code, else
- * of the nearest world of it. Told by the codes left in the save, so it does nothing the second time.
+ * of the nearest world of it. Told by the codes left in the save, so it does nothing the second time. So with what was kept
+ * for a world that answered to nobody until its owner was read off the map (28 December 2026): it goes to the owner.
  */
 import type { GameState } from "./game";
 import { parsecs, type Universe, type World } from "./universe";
@@ -34,8 +35,9 @@ export function namedPolities(g: GameState, u: Universe): GameState | null {
   // A code whose worlds go by something else now, with those worlds.
   const worlds = new Map<string, World[]>();
   for (const w of u.worlds) if (w.allegiance && authorityOf(w).id !== w.allegiance) (worlds.get(w.allegiance) ?? worlds.set(w.allegiance, []).get(w.allegiance)!).push(w);
+  for (const w of u.worlds) if (w.owner && authorityOf(w).id !== `@${w.at}`) worlds.set(`@${w.at}`, [w]);
   // The great powers' ids are codes, and stay.
-  const old = (id: unknown): id is string => typeof id === "string" && worlds.has(id) && powerName(id) === id;
+  const old = (id: unknown): id is string => typeof id === "string" && worlds.has(id) && (id.startsWith("@") || powerName(id) === id);
   const here = u.byHex.get(g.at), contacts = [...(g.ship.regulars ?? [])].filter((r) => servesIn(r)).sort((a, b) => b.done - a.done);
   const worldFor = (code: string, at?: string): World => {
     const from = [at, ...contacts.map((r) => r.at), g.ship.pri?.[code]?.lastAttack?.at, g.at].map((x) => (x ? u.byHex.get(x) : undefined));

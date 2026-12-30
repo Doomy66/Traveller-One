@@ -220,7 +220,7 @@ export function outcomeText(s: CombatState): string {
   const foe = foeOf(s.foe);
   if (s.outcome === "complied" && foe.complied) return foe.complied;
   const own = s.outcome ? foe.outcomes?.[s.outcome] : undefined;
-  const after = s.scuttled ? ` Then we destroyed her where she lay.` : s.outcome === "pirates fled" && s.ward?.fate === "taken" ? ` They have the ${s.ward.ship.name}.` : "";
+  const after = s.scuttled ? s.crewOff ? " Then we let her crew off in her boats, and destroyed her." : " Then we destroyed her where she lay." : s.outcome === "pirates fled" && s.ward?.fate === "taken" ? ` They have the ${s.ward.ship.name}.` : "";
   if (own) return own.replace(/\{ship\}/g, s.ships.pirate.name) + after;
   return s.outcome ? outcomeWords(OUTCOME_TEXT[s.outcome], foe) + after : "";
 }
@@ -391,6 +391,8 @@ export interface CombatState {
    * for the law and the mission she was destroyed.
    */
   scuttled?: boolean;
+  /** Her crew were let off in her boats first (the user's, 30 December 2026): nobody killed by it, and they can tell of it. */
+  crewOff?: true;
   /** The ship we escort, in the fight with us. */
   ward?: Ward;
   /** She is standing in our place just now (inWard): `ships.player` and the rest of ours are hers. */
@@ -465,7 +467,7 @@ const WHOSE = {
   cause: "fight", seed: "fight", rolls: "fight", round: "fight", step: "fight", order: "fight", wing: "fight", target: "fight", fallen: "fight",
   hijack: "fight", call: "fight", ourCall: "fight", calls: "fight", warned: "fight", knewUs: "fight", fired: "fight", first: "fight", acting: "fight", salvos: "fight", struck: "fight", pending: "fight", log: "fight", surrendered: "fight", lure: "fight",
   jumpFuel: "fight", canJump: "fight", minutes: "fight", roundTimed: "fight", jumpbreaker: "fight",
-  scuttled: "fight", reviewDue: "fight", outcome: "fight", ward: "fight", forWard: "fight", plan: "fight", orders: "fight",
+  scuttled: "fight", crewOff: "fight", reviewDue: "fight", outcome: "fight", ward: "fight", forWard: "fight", plan: "fight", orders: "fight",
 } as const satisfies { [K in keyof CombatState]-?: "fight" | "key" | "kind" | "repairs" | "hers" | "between" | { hers: string } };
 type Whose = typeof WHOSE;
 type Between = { [K in keyof Whose]: Whose[K] extends "between" ? K : never }[keyof Whose];
@@ -1118,6 +1120,7 @@ export function actions(s: CombatState): Action[] {
       detail: `If ${me.crew.pilot.name} wins the round at Adjacent, we dock and ${partyText(me, true)} go across. The guns they leave fire at DM−2 until they're back`, group: "step", ...(why ? { disabled: why } : {}) });
   }
   if (s.step === "attack" && !s.docked) {
+    if (powerDead(me) && me.mounts.length) out.push({ id: "none:power", label: "No power for the weapons", detail: "The power plant is out: they can't fire until it is patched", group: "step", disabled: "The power plant is out" });
     for (const [i, m] of me.mounts.entries()) {
       const g = me.crew.gunners[i];
       if (turn.used.includes(m.id)) continue;
@@ -1215,7 +1218,7 @@ export function actions(s: CombatState): Action[] {
   // Worded for who came after whom: pirates who came for us and now break off aren't being chased (playtest: "Stop the
   // chase: they get away" read as if we'd been the chasers).
   if (anyFleeing(s) && !(s.by === "player" && allStill(s, "merchant"))) out.push({ id: "letgo", label: s.wing?.length ? "Let those running go" : "Let them go",
-    detail: s.by === "player" ? "Stop the chase: they get away" : "They're breaking off: no pursuit, and the fight ends here", group: "always" });
+    detail: s.by === "player" ? "Stop the chase: they get away" : `They're breaking off: no pursuit${(!s.fleeing || (s.wing ?? []).some((p) => !p.fleeing)) ? ". The others fight on" : ", and the fight ends here"}`, group: "always" });
   if (s.by === "player" && allStill(s, "merchant")) out.push({ id: "calloff", label: "Break off the attack", detail: `Let the ${s.ships.pirate.name} go`, group: "always" });
   else if (!s.surrendered) out.push({ id: "surrender", label: "Surrender", detail: theirShips(s).some((x) => x.key === captorKey(s) && foeOf(x.kind.foe).take.arrest) ? `Cut the drive. ${complyText(s)}` : `Heave to: they board and take what they want${herToo(s)}`, group: "always", ...noSurrender(s) });
   return out;

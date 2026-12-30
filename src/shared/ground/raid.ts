@@ -4,7 +4,7 @@
  * the ship unnoticed (quiet.ts); if they know us for an enemy they are ready. Won by taking the power plant or beating them
  * all. The raid is kept in the game (`ship.raid`), so it is saved half way; what it came to is given back here.
  */
-import { baseHostile, rouseBase } from "../basedefence";
+import { baseHostile, comingText, rouseBase, rouseFrom } from "../basedefence";
 import { booked } from "../books";
 import { withPatron } from "../byid";
 import { addDays, dayOf } from "../calendar";
@@ -20,6 +20,7 @@ import type { Peoples } from "../peoples";
 import { spanD } from "../rules";
 import { dice, hashByChar, rng } from "../seeded";
 import { SHIP } from "../ship";
+import { withHud } from "../hudlines";
 import { logDate, loggedInOrder } from "../shiplog";
 import { addTask } from "../tasks";
 import { andList, cr, plural } from "../text";
@@ -29,7 +30,7 @@ import { planetDetail } from "@planethex/gen/detail";
 import { parseUwp } from "@planethex/planet";
 import type { World } from "../universe";
 import { baseGround, type BaseGround } from "./baseground";
-import { anyBack, roused, seenBy, spent, unseen, untouched } from "./quiet";
+import { anyBack, radioChecks, roused, seenBy, spent, unseen, untouched } from "./quiet";
 import { HOLD, look, opened, ourOwn, setDown, type Aim, type Fight, type Fighter, type Ground } from "./fight";
 import { armouryTons, issue } from "./locker";
 import { armourOf, weaponOf, type Kit } from "./kit";
@@ -69,7 +70,7 @@ const airOf = (code: number): string => (AIRLESS.has(code) ? "Nothing to breathe
   : code === 2 ? "Very thin, tainted air: they wear respirators and filters out of doors." : code === 3 ? "Very thin air: they wear respirators out of doors."
   : code === 4 || code === 7 || code === 9 ? "Tainted air: they wear filter masks out of doors." : BREATHABLE);
 /** `seed`, the world's or moon's own: its gravity is then what the Planet map says. */
-export function outThere(uwp: string, seed?: string): { air: string; gravity: number; airless: boolean; /** Nothing grows: no air, or no water. */ barren: boolean } { const p = parseUwp(uwp), airless = AIRLESS.has(p?.atmosphere ?? 6); return { air: airOf(p?.atmosphere ?? 6), gravity: Math.round(((seed && p ? planetDetail(seed, uwp).gravityG : null) ?? GRAVITY[Math.min(10, p?.size ?? 5)]!) * 100) / 100, airless, barren: airless || !(p?.hydrographics ?? 0) }; }
+export function outThere(uwp: string, seed?: string): { air: string; gravity: number; airless: boolean; /** Nothing grows: no air, or no water. */ barren: boolean } { const p = parseUwp(uwp), airless = AIRLESS.has(p?.atmosphere ?? 6); return { air: airOf(p?.atmosphere ?? 6), gravity: (seed && p ? planetDetail(seed, uwp).gravityG : null) ?? GRAVITY[Math.min(10, p?.size ?? 5)]!, airless, barren: airless || !(p?.hydrographics ?? 0) }; }
 export function prospect(g: GameState, base: FoundBase, uwp: string, crew: readonly CrewMember[]): Prospect {
   // As strong as we are when we first go for it, near enough, as a job on foot is (the user's, 27 December 2026).
   const d = dice(base.seed, "garrison", base.back ?? ""), near = gradeNear(d, jobLevel(g, crew)), grade = base.grade ?? near, { n, skill } = HELD[grade]!(d), job = running(g).find((x) => x.mission.anti?.base === base.at);
@@ -101,12 +102,12 @@ export const onPost = (n: number): number => (n >= 8 ? 2 : 1);
 export const upIn = (random: () => number, asleep: boolean): number => (asleep ? 2 + Math.floor(random() * 6) + Math.floor(random() * 6) : 1 + Math.floor(random() * 6));
 
 /** Both sides set down: ours at the foot of the ramp; theirs at their posts if they are ready for us, else two or three on watch and the rest about the place or asleep. */
-export async function raidFight(b: BaseGround, { foe = "pirates", skill = 1, ...o }: { foe?: FoeKind; skill?: number; n: number; ready: boolean; airless: boolean; seed: number; ours: readonly CrewMember[]; kits: readonly Kit[]; peoples?: Peoples | null }): Promise<Ground> {
+export async function raidFight(b: BaseGround, { foe = "pirates", skill = 1, ...o }: { foe?: FoeKind; skill?: number; grade?: Grade; n: number; ready: boolean; airless: boolean; seed: number; ours: readonly CrewMember[]; kits: readonly Kit[]; peoples?: Peoples | null }): Promise<Ground> {
   const { field } = b, random = rng("raid", o.seed), rolled = await rollApplicants("marine", o.seed, o.peoples ?? null, o.n), { near, somewhere } = posts(field, random), inside = (room: number) => (j: number) => field.squares[j]!.room === room;
   const starts = near(b.ramp, o.ours.length), aims: Record<string, Aim> = {}, fighters: Fighter[] = o.ours.map((m, i) => fighterOf(m, 0, starts[i]!, o.kits[i]!, `us${i}`));
   for (const f of fighters) aims[f.id] = { kind: "take", room: b.power };
   const out = (x: number, y: number) => near(b.spot(x, y) >= 0 && !field.squares[b.spot(x, y)]!.thing?.solid ? b.spot(x, y) : b.ramp, 1, (j) => b.outside.has(field.squares[j]!.room))[0]!;
-  const onWatch = Math.max(2, Math.min(3, Math.round(o.n / 4))), watch: Record<string, { beat: number[]; to: number }> = {}, asleep: string[] = [];
+  const onWatch = Math.max(2, Math.min(3, Math.round(o.n / 4))), watch: Record<string, { beat: number[]; to: number }> = {}, asleep: string[] = [], duty: string[] = [];
   const stores = b.stores[0]!;
   rolled.slice(0, o.n).forEach((m, i) => {
     const id = `them${i}`, kit = theirKit(foe, i, THEIR_TL), leads = i === o.n - 1, level = levelIn(skill, i, leads), sentry = i < onWatch, name = leads ? "Their leader" : `Corsair ${i + 1}`;
@@ -130,10 +131,11 @@ export async function raidFight(b: BaseGround, { foe = "pirates", skill = 1, ...
     if (bare) { f.hand = -1; f.busy = upIn(random, asleep.includes(id)); }
     if (sentry) watch[id] = { beat, to: 1 };
     fighters.push(f); aims[id] = aim;
+    if (sentry || aim.post) duty.push(id);
   });
   const g = setDown(field, fighters, o.seed, { aims, morale: [null, { mrl: Math.max(FOES.pirates.mrl + 1, FOES[foe].mrl), leader: `them${o.n - 1}`, tested: 0 }], exits: [b.ramp, null], goal: { team: 0, room: b.power, hold: HOLD } });
   g.s.fallBack = true;
-  if (o.ready) opened(g); else { g.s.quiet = { tick: 0, watch, asleep, tried: {}, radio: true }; look(g, [0]); }
+  if (o.ready) opened(g); else { g.s.quiet = { tick: 0, watch, asleep, tried: {}, radio: true, ...radioChecks(o.grade, duty, o.seed) }; look(g, [0]); }
   return g;
 }
 
@@ -143,7 +145,7 @@ export async function beginRaid(g: GameState, crew: readonly CrewMember[], p: Pr
   const { going, kits, why } = raiders(g, crew, names, p.airless);
   if (why) return `${why}.`;
   const r = { at: g.at, body: p.base.body, name: p.base.name, seed: p.base.seed, tons: SHIP.tons, gravity: p.gravity, airless: p.airless, varied: 2 as const, ready: p.ready };
-  const ground = await raidFight(raidGround(r), { foe: p.foe, skill: p.skill, n: p.n, ready: p.ready, airless: p.airless, seed: hashByChar(`${p.base.seed}|raid|${g.date}|${g.hour.toFixed(3)}`), ours: going, kits: going.map((m) => kits.get(m)!), peoples });
+  const ground = await raidFight(raidGround(r), { foe: p.foe, skill: p.skill, grade: p.grade, n: p.n, ready: p.ready, airless: p.airless, seed: hashByChar(`${p.base.seed}|raid|${g.date}|${g.hour.toFixed(3)}`), ours: going, kits: going.map((m) => kits.get(m)!), peoples });
   scanFor(ground, g, crew, going, "Adjacent", ground.s.dice);
   const raid: Raid = { ...r, s: ground.s, before: hurtsBefore(ground.s) };
   // They stay as strong as we found them, whatever we hire or buy before we come back.
@@ -238,7 +240,7 @@ export function raidOver(g0: GameState, crew0: readonly CrewMember[], w: World):
   let g = setPaused(bare, false);
   g = passTime(g, spent(s) / 600);
   // Unseen, but with some of theirs down: they are missed soon enough. And whoever saw us tells the rest once we are gone.
-  if (roused(s) || seenBy(s) || theirs.some((f) => f.down)) g = rouseBase(g, w);
+  if (roused(s) || seenBy(s) || theirs.some((f) => f.down)) g = rouseFrom(g, w, raid.body);
   // Theirs: the dead, and those in our hands; when the base is taken the rest give up.
   const dead = theirs.filter((f) => f.down === "dead").length, held = won ? theirs.length - dead : 0;
   lines.push(won ? `The corsair base on ${raid.name} is taken: ${plural(dead, "corsair")} dead, ${held} taken.` : `The raid on the corsair base on ${raid.name} is over, and the base is still theirs.`);
@@ -262,7 +264,7 @@ export function raidOver(g0: GameState, crew0: readonly CrewMember[], w: World):
     if (load.took.length) prizes.push(`${andList(load.took)} from the stores`);
     g = { ...g, ship: { ...g.ship, hold: load.hold } };
     if (load.rest.length) said.push(`Our hold had no room for the other ${load.rest.reduce((t, x) => t + x.tons, 0)} t in the stores.`);
-    if (load.took.length) g = addTask(g, { kind: "transfer", label: "Loading what was in their stores", hours: spanD(1), hud: true });
+    if (load.took.length) g = addTask(g, { kind: "transfer", label: "Loading what was in their stores", hours: spanD(1), hud: true, loot: load.loaded });
     // A job here wants captives first; the rest are handed over for the bounty, as a pirate ship's crew is.
     const took = takeCaptives(g, after.crew, held, s.dice), rest = held - took.taken, paid = handedOver(took.g, rest, raid.seed + g.date), { bounty } = paid;
     g = paid.g; said.push(...took.lines);
@@ -291,6 +293,8 @@ export function raidOver(g0: GameState, crew0: readonly CrewMember[], w: World):
   if (won) said.push("The base stands empty. Others of their kind will move in, in a few months at most.");
   const crew = won ? wentWell(after.crew, s, base.grade) : after.crew;
   if (won) said.push(nameSaid(g, after.crew, crew));
+  const coming = comingText(g);
+  if (coming) { said.push(coming); g = withHud(g, [coming]); }
   return { g: { ...g, ship: { ...g.ship, log: loggedInOrder(g, ...said) } }, crew };
 }
 /** Down on their field as an enemy, not a customer. */

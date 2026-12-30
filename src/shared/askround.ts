@@ -6,6 +6,7 @@ import type { CrewMember } from "./crew";
 import type { Universe, World } from "./universe";
 import { jobMatch } from "./ground/company";
 import { workHand, workTries, WORK_TARGET, rumourAt, navalPatronAt, servicePatronAt, corsairPatronAt, patronAt, workKey, rumourHud } from "./patrons";
+import { inPort } from "./ashore";
 import { baseWorkDM, scoutsAtNaval, stationHere } from "./bases";
 import { dice } from "./seeded";
 import { andList } from "./text";
@@ -29,7 +30,7 @@ export const nobodyToAsk = (g: GameState, here: World): boolean => !here.profile
  */
 export function askRound(g0: GameState, crew: readonly CrewMember[], u: Universe, here: World, picked: string | null): GameState {
   if (nobodyToAsk(g0, here)) return g0;
-  const hand = workHand(crew), tries = workTries(g0, here);
+  const hand = workHand(inPort(g0, crew)), tries = workTries(g0, here);
   // The tries this month in the seed: two asks queued at the same hour (the clock not yet moved on) gave the same
   // seed, and two patrons the same id, so taking one took the other's job (Rhea Strand's for Corin Dellacroix's).
   const seed = `${g0.ship.crewSeed}|${here.at}|${g0.date}|${g0.hour.toFixed(3)}|ask${tries ? `|${tries}` : ""}`;

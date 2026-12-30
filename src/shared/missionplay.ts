@@ -132,7 +132,6 @@ export function pirateAtLarge(g: GameState): GameState | null {
   }
   return null;
 }
-/** Its target ship destroyed: that goal met too. */
 /** What her loss leaves of the job, once she is marked sunk. */
 function loss(g: GameState, job: Patron): string {
   const goal = job.mission.target!.goal, how = goal === "destroy" || goal === "pirate" ? "full" : reportOutlook(g, job.id)?.how;
@@ -785,7 +784,10 @@ export function missionAfterFight(g: GameState, c: CombatState, crew: readonly C
       // this was kept (no c.hijack) was boarded by combat/game.ts closeCombat already.
       let left: { d66: number; name: string; tons: number }[] = [];
       const her = c.ships.pirate.name === t.name ? c.ships.pirate : (c.fallen ?? []).find((f) => f.ship.name === t.name)?.ship;
-      if (t.goal === "ship" && c.hijack && her?.cargo) {
+      if (t.goal === "ship" && c.hijack && her?.cargo && c.spare) {
+        left = cargoLeft(her);
+        lines.push(`We left the ${t.name}'s cargo and safe aboard her.${left.length ? ` ${job.who} pays ${HIJACK_CARGO_PAID} of her cargo's worth when she's handed in.` : ""}`);
+      } else if (t.goal === "ship" && c.hijack && her?.cargo) {
         const b = boardAndLoot(g, { name: t.name, cargo: cargoLeft(her), purse: her.purse ?? 0, raid: c.seed, ...lostOf(her) });
         g = { ...g, ship: b.ship }; left = b.rest; lines.push(b.line);
       }
@@ -881,15 +883,17 @@ export function scuttleWanted(g: GameState): Patron | undefined {
 export const huntedFor = (g: GameState, o: PrizeOffer): Patron | undefined =>
   running(g).find((p) => { const t = p.mission.target; return !!t && t.name === o.name && t.taken && !t.destroyed && (p.mission.goals ?? []).some((x) => x.id === "destroy" && !x.done); });
 
-/** Destroy her instead, from Sensors (encounters.ts asEvent): for the law, the same as destroying her in the fight (law.ts worsened). Her wreck is left. */
-export function sinkBeaten(g: GameState): GameState | string {
+/** Who leaves a ship to be destroyed when her crew are let off first: all but whoever the job is to kill. */
+const letOff = (job: Patron): string => (job.mission.target!.murder ? "all but the one we came for" : "her crew");
+/** Destroy her instead, from Sensors (encounters.ts asEvent): for the law, the same as destroying her in the fight (law.ts worsened), or as taking her if her crew are let off (`off`) in her boats first. Her wreck is left. */
+export function sinkBeaten(g: GameState, off = false): GameState | string {
   const ev = g.ship.event, o = ev?.prizeOffer, job = o && huntedFor(g, o);
   if (!ev || !o || !job) return "No mission of ours wants her destroyed.";
-  const today = logDate(g), line = `We opened fire on the ${o.name} where she lay: she is destroyed, as ${job.who} wanted. ${loss(targetSunk(g, job.id, today), job)}`;
-  const law = worsened({ ...g, ship: { ...g.ship, event: undefined } }, o.raid, "destroyed");
+  const today = logDate(g), line = `${off ? `We let ${letOff(job)} off in her boats, then` : "We"} opened fire on the ${o.name} where she lay: she is destroyed, as ${job.who} wanted. ${loss(targetSunk(g, job.id, today), job)}`;
+  const law = worsened({ ...g, ship: { ...g.ship, event: undefined } }, o.raid, off ? "emptied" : "destroyed");
   const next = targetSunk(withFind(law.g, { ...wreckFind(g, `${ev.id}|w`, { ...o, ...aboutAboard(o.tons) }, { stolen: true, raid: o.raid }, BAND_KM.adjacent), aim: true }), job.id, today);
   // Half the bounty on a pirate's crew, as for one destroyed in the fight; not on any held aboard us for a job.
-  const sunk = paidForSunk(next.ship, o.name, (o.pirates ?? 0) - (o.held ?? 0), ev.id);
+  const sunk = off ? null : paidForSunk(next.ship, o.name, (o.pirates ?? 0) - (o.held ?? 0), ev.id);
   return withHud({ ...next, ship: { ...(sunk?.ship ?? next.ship), log: loggedInOrder(next, line, ...(sunk ? [sunk.line] : []), ...law.lines) } }, [missionLine(line)]);
 }
 
@@ -904,12 +908,12 @@ export function takeBeaten(g: GameState, crew: readonly CrewMember[]): ReturnTyp
   return { ...r, g: withHud({ ...next, ship: { ...next.ship, log: loggedInOrder(next, line) } }, [missionLine(line)]) };
 }
 
-/** Destroy a target that struck to us, as her mission wants: our guns finish her where she lies. */
-export function scuttleHer(g: GameState): GameState | string {
+/** Destroy a target that struck to us, as her mission wants: our guns finish her where she lies, her crew let off in her boats first if we will (`off`). */
+export function scuttleHer(g: GameState, off = false): GameState | string {
   const job = scuttleWanted(g), c = g.ship.combat;
   if (!job || !c) return "No mission of ours wants her destroyed.";
-  const text = `We open fire on the ${c.ships.pirate.name} where she lies, helpless: she is destroyed, as ${job.who} wanted.`;
-  return { ...g, ship: { ...g.ship, combat: { ...c, scuttled: true, ships: { ...c.ships, pirate: { ...c.ships.pirate, hull: 0 } }, log: [...c.log, { round: c.round, step: c.step, side: "player", text, fx: "end" }] } } };
+  const her = c.ships.pirate, text = `${off ? `We let ${letOff(job)} off in her boats, then` : "We"} open fire on the ${her.name} where she lies, helpless: she is destroyed, as ${job.who} wanted.`;
+  return { ...g, ship: { ...g.ship, combat: { ...c, scuttled: true, ...(off ? { crewOff: true as const } : {}), ships: { ...c.ships, pirate: { ...her, hull: 0, ...(off ? { crew: { ...her.crew, aboard: 0 } } : {}) } }, log: [...c.log, { round: c.round, step: c.step, side: "player", text, fx: "end" }] } } };
 }
 
 /** Captives aboard for a mission. */
@@ -1115,6 +1119,8 @@ export function deliveriesHere(g: GameState, here: World): { g: GameState; lines
 
 /** The share of a hijacked ship's cargo the patron pays when she's handed in (the user's pick 6d): a cargo retrieved's quarter. */
 export const HIJACK_CARGO_SHARE = 0.25;
+/** The same, in words. */
+export const HIJACK_CARGO_PAID = `${HIJACK_CARGO_SHARE * 100}%`;
 
 /** The goods in our hold for a mission. */
 export const heldFor = (g: GameState, id: string) => g.ship.hold.flatMap((l) => (l.kind === "goods" && l.mission === id ? [{ d66: l.d66, name: l.name, tons: l.tons }] : []));
@@ -1174,7 +1180,9 @@ export function reportOutlook(g: GameState, id: string): { how: "full" | "partia
   const m = inTime(g, deliveredNow(g, p0, true));
   // Done, but only after the due date: late, as reportMission closes it, not failed (a lost crew found a day late).
   const late = successOf(m) === "none" && successOf(deliveredNow(g, p0, true).mission) !== "none";
-  return { how: late ? "late" : successOf(m), missing: (m.goals ?? []).filter((x) => !goalMet(x) && !(m.rescue && x.part)).map((x) => x.text) };
+  // Some of a cargo wanted is a goal met, but paid by the ton: the rest is lost with the job (playtest, 30 December 2026: 37 of 60 t reported without a word).
+  const short = (m.goals ?? []).filter((x) => x.id === "cargo" && goalMet(x) && x.tons && (x.got ?? 0) < x.tons), how = successOf(m);
+  return { how: late ? "late" : how === "full" && short.length ? "partial" : how, missing: [...(m.goals ?? []).filter((x) => !goalMet(x) && !(m.rescue && x.part)).map((x) => x.text), ...short.map((x) => `${tenths(x.tons! - (x.got ?? 0))} of the ${tenths(x.tons!)} t of cargo`)] };
 }
 
 /**
@@ -1273,14 +1281,14 @@ export function overdueJobs(g: GameState): { g: GameState; lines: string[]; back
   const lines: string[] = [];
   // The let-down contact's jobs still count with the Navy (patrons.ts navyLetDown's navyServed; N1's playtest: dropped here).
   let navyFails = g.ship.navyFails, regulars = g.ship.regulars, navyServed = g.ship.navyServed;
-  const closed = new Map<string, "late" | "failed">(), dropped: Patron[] = [];
+  const closed = new Set<string>(), dropped: Patron[] = [];
   for (const p of g.ship.patrons ?? []) {
     if (!p.taken || p.done || !p.due || dayOf(p.due) >= today) continue;
     const m = p.mission;
-    const auth = m.goals ? ((navysJob(p) || servesIn(p) === "scout") && m.official && successOf(inTime(g, deliveredNow(g, p, false))) === "none" ? m.official : null) : p.navy ?? (servesIn(p) === "scout" ? p.polity ?? null : null);
+    const auth = m.goals && successOf(inTime(g, deliveredNow(g, p, false))) !== "none" ? null : serviceOf(p);
     if (!auth) {
       if (today - dayOf(p.due) < GIVEN_UP_DAYS || !nothingInIt(g, p)) continue;
-      closed.set(p.id, "failed");
+      closed.add(p.id);
       const left = dropRegular(regulars, p), was = (regulars ?? []).length > left.length;
       regulars = left;
       lines.push(`${possessive(p.who)} job (${m.text}) fell due on ${p.due}, and is over: unpaid.${was ? ` ${p.who} won't be calling on us again.` : ""}`);
@@ -1288,24 +1296,46 @@ export function overdueJobs(g: GameState): { g: GameState; lines: string[]; back
     }
     // A delivery or dispatch never made is a failure, not a late one (docs/missions.md: only a complete failure ends a
     // regular's standing; the naval rerun kept a patron whose dispatch never arrived).
-    closed.set(p.id, "failed");
+    closed.add(p.id);
     if (p.lateBarred) { lines.push(`${possessive(p.who)} job (${m.text}) is over: it fell due on ${p.due}.`); continue; }
     const d = serviceLetDown({ ...g, ship: { ...g.ship, navyFails, regulars, ...(navyServed ? { navyServed } : {}) } }, p);
     navyFails = d.g.ship.navyFails; regulars = d.g.ship.regulars; navyServed = d.g.ship.navyServed; dropped.push(p);
     lines.push(`${possessive(p.who)} job (${m.text}) fell due on ${p.due}${m.goals ? " with none of it done" : ""}, and is over.`, d.line);
   }
   if (!closed.size) return null;
-  const patrons = dropped.reduce(markDropped, (g.ship.patrons ?? []).map((p) => (closed.has(p.id) ? { ...p, done: closed.get(p.id)!, lateBarred: true as const, until: addDays(g.date, 28) } : p)));
+  const patrons = dropped.reduce(markDropped, g.ship.patrons ?? []);
+  return shutFailed({ ...g, ship: { ...g.ship, navyFails, patrons, ...(regulars ? { regulars } : {}), ...(navyServed ? { navyServed } : {}) } }, closed, lines);
+}
+/** Jobs over as failed, with what is to be said of it: their cargo ours, their ruins ruins like any others, and any prize crew aboard a lost ship back with us. */
+function shutFailed(g: GameState, closed: ReadonlySet<string>, lines: string[]): { g: GameState; lines: string[]; back: string[] } {
+  const patrons = (g.ship.patrons ?? []).map((p) => (closed.has(p.id) ? { ...p, done: "failed" as const, lateBarred: true as const, until: addDays(g.date, 28) } : p));
   // Its cargo, no longer the job's: ours, as stolen goods.
   const hold = oursNow(g.ship.hold, (id) => closed.has(id));
   // Ruins a job was about, as in reportMission.
   for (const p of g.ship.patrons ?? []) if (closed.has(p.id)) { const r = ruinKept(g, p, false); g = r.g; lines.push(...r.lines); }
   // A ship in our charge isn't ours to see in any more.
   for (const p of g.ship.patrons ?? []) if (closed.has(p.id) && p.mission.escort && !p.mission.escort.lost) lines.push(`The ${p.mission.escort.name} goes on without us.`);
-  const next = { ...g, ship: { ...g.ship, navyFails, patrons, hold, ...(regulars ? { regulars } : {}), ...(navyServed ? { navyServed } : {}), log: loggedInOrder(g, ...lines) } };
+  const next = { ...g, ship: { ...g.ship, patrons, hold, log: loggedInOrder(g, ...lines) } };
   // A lost ship's prize crew come back aboard: the owners' people take her from here.
   const back = (g.ship.patrons ?? []).filter((p) => closed.has(p.id)).flatMap((p) => p.mission.rescue?.crewed ?? []);
   return { g: withHud(next, lines.map(missionLine)), lines, back };
+}
+
+/** The service whose job it is, to be let down by its failing: a power's Navy or Scouts. */
+const serviceOf = (p: Patron): string | null => (p.mission.goals ? ((navysJob(p) || servesIn(p) === "scout") && p.mission.official) || null : p.navy ?? (servesIn(p) === "scout" ? p.polity ?? null : null));
+/** Why a job can't be given up just now, or null. */
+export const giveUpBlock = (g: GameState): string | null => (g.ship.jump ? "Not in Jump Space" : g.ship.combat ? "Not in a fight" : g.ship.raid ? "Not with our people out there" : null);
+/**
+ * A job given up (the user's, 30 December 2026: any of them, not escorts alone): failed and unpaid, as one never handed in
+ * is when it runs out (overdueJobs), whatever is done of it. Whoever gave it won't call on us again. Those aboard for it
+ * go ashore at the next port (deliveriesHere).
+ */
+export function giveUpJob(g: GameState, id: string): { g: GameState; back: string[] } {
+  const p = patronOf(g, id);
+  if (!p?.taken || p.done || giveUpBlock(g)) return { g, back: [] };
+  if (p.mission.escort) return { g: escortLost(g, id, "given up"), back: [] };
+  const regulars = dropRegular(g.ship.regulars, p), let1 = serviceOf(p) ? serviceLetDown(g, p) : { g: { ...g, ship: { ...g.ship, regulars } }, line: (g.ship.regulars ?? []).length > regulars.length ? `${p.who} won't be calling on us again.` : "" };
+  return shutFailed(let1.g, new Set([id]), [`We give up ${possessive(p.who)} job (${p.mission.text}): it has failed, and is unpaid.`, ...(let1.line ? [let1.line] : [])]);
 }
 
 // ---- Regulars ------------------------------------------------------------------------------
@@ -1395,14 +1425,14 @@ export function spentThisMonth(g: GameState, r: Regular, u?: Universe): boolean 
 
 /**
  * Why a regular can't be called on now, or null: once in each 28-day period, and not when they have nothing; but again
- * at once after a job done for them (the user's, 18 December 2026). A job declined, or one wanted instead, waits.
+ * at once after a job done for them (the user's, 18 December 2026). A job declined, or one wanted instead, waits. `goes`: who would make the call (calls.ts whoCalls).
  */
-export function callBlock(g: GameState, r: Regular, u?: Universe): string | null {
+export function callBlock(g: GameState, r: Regular, u?: Universe, goes: CrewMember | "us" | null = "us"): string | null {
   if (calledLately(g, r)) return `Called on already this month: again from ${nextPeriod(g, r)}`;
   if (r.station === "corsair" && corsairsShun(g)) return "The corsairs dislike us: no work from their people for now";
   const c = callRolls(g, r, u);
   if (!c.work && !c.news) return `Nothing for us this month, no work and no news: try again from ${nextPeriod(g, r)}`;
-  if (doing(g, "call")) return "Already calling on someone";
+  if (!goes) return "We are out on a call ourselves, and there is nobody free with the skill to make this one";
   return null;
 }
 
@@ -1410,7 +1440,7 @@ export function callBlock(g: GameState, r: Regular, u?: Universe): string | null
  * Call on a regular (house rule, the user's): no check, 1D hours. New work on 1D 4+, DM+1 for each further mission
  * done for them (at most +4), rolled by their own title and paid more the more done (regularPay); else a rumour on 1D 4+, as a Contact passes one on (CRB p91).
  */
-export function callOn(g: GameState, r: Regular, work: (seed: string) => Patron | string | null, rumour: (seed: string) => import("./patrons").Rumour | null, u?: Universe): GameState {
+export function callOn(g: GameState, r: Regular, work: (seed: string) => Patron | string | null, rumour: (seed: string) => import("./patrons").Rumour | null, u?: Universe, goes: CrewMember | "us" = "us"): GameState {
   const { seed, hours, work: hasWork, news } = callRolls(g, r, u);
   const got = hasWork ? regularWork(r, seed, work) : null;
   const patron = typeof got === "string" ? null : got;
@@ -1420,7 +1450,7 @@ export function callOn(g: GameState, r: Regular, work: (seed: string) => Patron 
     : patron ? `${r.who} has work for us: ${patron.mission.text.toLowerCase()} (Comms, Contacts).`
     : heard ? `${r.who} had no work, but passed on some news: ${heard.text}` : `${r.who} had no work for us this time, and no news.`;
   const g2 = { ...g, ship: { ...g.ship, regulars: (g.ship.regulars ?? []).map((x) => (x.id === r.id ? { ...x, calledOn: g.date, again: undefined } : x)) } };
-  return addTask(g2, { kind: "call", label: `Calling on ${r.who}`, hours, log: `${logDate(g)} Called on ${r.who} (${r.title}), ${hoursText(hours)}: ${text}`,
+  return addTask(g2, { kind: "call", label: `Calling on ${r.who}${goes === "us" ? "" : ` (${goes.name})`}`, hours, ...(goes === "us" ? {} : { who: goes.name }), log: `${logDate(g)} ${goes === "us" ? "Called" : `${goes.name} called`} on ${r.who} (${r.title}), ${hoursText(hours)}: ${text}`,
     heard: { ...(patron ? { patron } : {}), ...(heard ? { rumour: heard } : {}), hud: text } });
 }
 

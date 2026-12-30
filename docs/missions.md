@@ -270,6 +270,8 @@ counter-espionage.
   government or the Navy. She may be on the Navy's wanted list already.
 - **Disabled instead of destroyed**: for a police action, a pirate taken as a prize, our prize crew aboard her,
   counts as a full success (the user's, 17 December 2026: not merely disabled). For revenge and the rest, she must be destroyed.
+- **Her crew let off first** (the user's pick, 30 December 2026: a spy had no way to spare a crew who had surrendered). A ship that struck to us or lies crippled, wanted destroyed, can be destroyed with her crew aboard, or once they have gone in her boats. The law
+  then counts it as a ship taken, circumstances +2 and not +4, but they live to report it, unless they were paid off or frightened. There is no bounty on a pirate's crew let go. Where the job is to kill somebody aboard her, that one stays.
 - **Proof**: the game knows when she is destroyed, so no proof is asked for.
 
 ## Anti-piracy (the user's description, 4 December 2026)
@@ -373,6 +375,13 @@ The book's 63, Protect a target (Core p93); it gives no fee.
   lost ship's. A hull mended is whole again. A shipyard does all of it in 1D days at her owners' cost, and is the only
   cure for a destroyed jump drive. While she can't go on, neither can we.
 - **Giving her up** (Comms, Contacts): the job has failed. Her crew come off with us if she is stuck.
+
+## Giving a job up (the user's pick, 30 December 2026)
+
+- **Give the job up** is on every job's page (Comms, Contacts), not only an escort's. It asks first, and says so if some of it is done and would be paid for if it were reported.
+- It has failed and is unpaid, as a job never handed in is when it runs out: whoever gave it won't call on us again, and the Navy or the Scouts count it as letting them down.
+- Whatever we have aboard for it is ours, as stolen goods. Passengers, survivors and captives go ashore at the next port, and a prize crew aboard a lost ship come back to us (missionplay.ts `giveUpJob`).
+- Not in Jump Space, in a fight, or with our people out on foot.
 
 ## How missions are offered (agreed 4 December 2026)
 

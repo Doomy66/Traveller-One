@@ -13,7 +13,7 @@
  * The right panel adds the briefing, the goals with their pay, and the kind's own section (the search, the target
  * ship, the area).
  */
-import { isBerthed, tripHours } from "../shared/travel";
+import { isBerthed } from "../shared/travel";
 import { tonsOf } from "../shared/trade/cargo";
 import { missionShipId } from "../shared/contactid";
 import { cap, cr, andList, possessive, plural } from "../shared/text";
@@ -21,7 +21,7 @@ import { type GameState } from "../shared/game";
 import { dayOf, clockHours, dateAtHour } from "../shared/calendar";
 import { missionText, crimeOf, lateDelivery, reportsAt, regularOf, type Patron } from "../shared/patrons";
 import { SALVAGE_SHARE, salvageOf, goalsPay, goalsEarned, hourText, contractWith, cargoWorth, cargoInHer, type Goal } from "../shared/missions";
-import { goalsOf, handInOf, heldFor, missionComplete, reportHere, reportLate, reportPay, captivesOf, rescuedOf, uncovered, fitToMove, besideBlock, wreckOf, neverMoved, TOO_FAR, HER_FAULT, targetWhere, scoutWord } from "../shared/missionplay";
+import { HIJACK_CARGO_PAID, giveUpBlock, goalsOf, handInOf, heldFor, missionComplete, reportHere, reportLate, reportPay, captivesOf, rescuedOf, uncovered, fitToMove, besideBlock, wreckOf, neverMoved, TOO_FAR, HER_FAULT, targetWhere, scoutWord } from "../shared/missionplay";
 import { letterCoversStop, prizeCrewFrom } from "../shared/marque";
 import { authorityOf, CRIME_NAME, honourTitle, lawNow, officialName, powerName } from "../shared/law";
 import { honourOf } from "../shared/honours";
@@ -29,9 +29,9 @@ import { isGone } from "../shared/traffic";
 import type { CrewMember } from "../shared/crew";
 import { escortHeld } from "../shared/escort";
 import { actButton, type Act } from "./html";
-import { jumpTargets } from "../shared/jumping";
-import { basesAt, bodiesFor, BASE_MARK, servesIn, type Station } from "../shared/bases";
-import { systemOfWorld, type Universe, type World } from "../shared/universe";
+import { farOut } from "../shared/jumping";
+import { basesAt, BASE_MARK, servesIn, type Station } from "../shared/bases";
+import type { Universe, World } from "../shared/universe";
 import { S } from "./session";
 import { inspectionBlock } from "../shared/tasks";
 
@@ -125,14 +125,11 @@ export function missionViews(c: MissionContext) {
   const head = (p: Patron) => `<b>${esc(p.who)}${baseMark(p, regularOf(g.ship.regulars, p)?.done)}</b><span class="m">${esc(p.title)}${p.mission.official && !p.station ? `, an official of ${esc(officialName(p.mission.official, p.where))}` : ""}${p.regular ? `, a regular${p.rate ? ` (${p.rate} times the pay)` : ""}` : ""}; ${p.regular ? "called on" : "met"} at ${esc(metAt(p))} on ${p.met}</span>`;
   /** What to know of getting there and back that the briefing leaves out: how far out the place is, and room for whoever is brought away. */
   const wayText = (p: Patron): string => {
-    const m = p.mission, s = m.site, u = S.universe, w = s && u?.byHex.get(s.at), out: string[] = [];
-    if (s && u && w && s.body !== "main" && !p.done) {
-      const { system, names } = systemOfWorld(u, w, g.date), bodies = bodiesFor(system, names, w), to = { mode: "orbit" as const, body: s.body };
-      if (bodies.some((b) => b.key === s.body)) {
-        const here = g.at === s.at && !g.ship.jump && !g.ship.trip, days = tripHours(here ? g.ship.loc : { mode: "orbit", body: "main" }, to, system, bodies) / 24;
-        if (days >= 1) out.push(here ? `${s.bodyName} is ${plural(Math.ceil(days), "day")} from where we are, at our Thrust.` : `${s.bodyName} is ${plural(Math.ceil(days), "day")} from the main world at our Thrust${jumpTargets(u, w, g.date).some((b) => b.key === s.body) ? `: aim the jump at ${s.bodyName} itself` : ""}.`);
-      }
-    }
+    const m = p.mission, s = m.site, r = m.rescue, out: string[] = [];
+    const far = !u || p.done ? null : s ? farOut(g, u, s.at, (b) => b.key === s.body)
+      : r && !r.found && r.mode !== "clear" ? farOut(g, u, r.at, (b) => b.key === r.body)
+      : m.body ? farOut(g, u, m.to, (b) => b.seed === m.seed) : null;
+    if (far) out.push(far);
     if (!p.done && (m.target?.goal === "person" || s?.does === "rescue" || m.goals?.some((x) => x.id === "leader"))) out.push("Whoever is brought back needs somewhere to go aboard: a brig, a free stateroom, a low berth, or 2 t of free hold.");
     return out.join(" ");
   };
@@ -196,6 +193,7 @@ export function missionViews(c: MissionContext) {
       live ? aboardFor(p) : "",
       m.kind === "secret" ? "don't ask what it is: it would not pass a search" : m.kind === "dangerous" ? "hazardous: it may damage the ship" : m.kind === "person" ? "a stateroom for the passenger" : "",
       salvageNote(p),
+      live && m.target?.goal === "ship" ? `${HIJACK_CARGO_PAID} of the worth of the cargo still aboard her is paid as well, when she's handed in` : "",
       // The service's time (patrons.ts timed): said, so the longer days read as theirs.
       p.span ? `${servesIn(p) === "naval" ? "the Navy's" : "the Scouts'"} time: ${p.noLimit ? "no time limit" : `${m.days} days`}, not the usual ${p.span} days` : "",
       m.pardon ? `a pardon offered from ${officialName(m.official ?? "", p.where)} for any success` : "",
@@ -341,7 +339,7 @@ export function missionViews(c: MissionContext) {
     return `<h3>The ${esc(e.name)}</h3><p>${esc(e.kind)}, ${e.tons} t, crew ${e.crew}, worth ${cr(e.value)}.</p>
       ${p.done ? "" : `<p class="m">She keeps us company, and jumps with us: no more than Jump-${e.jump} at a time. Attackers may be waiting for her at any system on the way. Lost, destroyed or taken, the job has failed; damaged, the pay is the same. She stays out of fights we start.</p>`}
       ${p.taken && !p.done ? `${e.faults?.length ? `<p class="loss">Damaged: ${e.faults.map((x) => `${HER_FAULT[x.kind]} ${x.destroyed ? "destroyed" : `Severity ${x.severity}`}`).join(", ")}. Mended at Engineering.</p>` : ""}${held ? `<p class="loss">${esc(held)}.</p>` : ""}
-        <p>${actButton({ label: "Give her up", data: `data-giveup="${esc(p.id)}"`, why: g.ship.jump ? "Not in Jump Space" : g.ship.combat ? "Not in a fight" : null }, false)}</p>` : ""}`;
+        <p>${actButton({ label: "Give her up", data: `data-giveup="${esc(p.id)}"`, why: giveUpBlock(g) }, false)}</p>` : ""}`;
   };
   /** What its pardon wiped (law.ts pardon): only what it did (playtest, 18 December 2026: it listed all three regardless). */
   const pardonedText = (p: Patron) => {
@@ -352,12 +350,12 @@ export function missionViews(c: MissionContext) {
   const side = (p: Patron) => {
     const m = p.mission;
     return [
-      `<div class="contact">${head(p)}</div>${crimeOf(m) ? `<p class="loss">${crimeMark(p)}${esc(crimeText(p))}</p>` : ""}<p>${linked(p, m.brief ?? `${missionText(p)}.`)}</p>${wayText(p) ? `<p class="m">${esc(wayText(p))}</p>` : ""}`,
+      `<div class="contact">${head(p)}</div>${crimeOf(m) ? `<p class="loss">${crimeMark(p)}${esc(crimeText(p))}</p>` : ""}<p>${linked(p, m.brief ?? `${missionText(p)}.`)}</p>${((way) => (way ? `<p class="m">${esc(way)}</p>` : ""))(wayText(p))}`,
       `<h3>Goals and pay</h3>${goalTable(p)}<p class="m">${payNote(p)}</p>`,
       m.pardon ? `<p>${p.pardoned ? pardonedText(p) : `A pardon from ${esc(officialName(m.official!, p.where))} for any success: the Warning, the Advisory and an extradition request, for this mission's attacks only.`}</p>` : "",
       m.official && p.taken && !p.done ? `<p class="gain">Safe conduct at ${p.station ? `the ${p.station} base at ` : "the starport at "}${esc(p.where)} while the contract runs: no arrest, and no check or search on arriving.</p>` : "",
       rescueSection(p), targetSection(p), areaSection(p), escortSection(p),
-      p.done ? `<p>${ended(p)}</p>` : p.taken ? `<p>${status(p, true)}</p>` : notes(p) ? `<p>${notes(p)}</p>` : "",
+      p.done ? `<p>${ended(p)}</p>` : p.taken ? `<p>${status(p, true)}</p>${m.escort ? "" : `<p>${actButton({ label: "Give the job up", data: `data-giveup="${esc(p.id)}"`, why: giveUpBlock(g) }, true)}</p>`}` : notes(p) ? `<p>${notes(p)}</p>` : "",
     ].join("");
   };
 

@@ -80,7 +80,7 @@ export const SITE_SEARCH = 10;
  */
 export function siteFound(result: number, size: number, d6: () => number): { far: string } | { none: string } {
   const sz = Math.max(1, size), two = () => d6() + d6();
-  if (result <= 0) return { none: `no safe site within ${(100 * sz).toLocaleString("en-GB")} km` };
+  if (result <= 0) return { none: `no safe site found within ${(100 * sz).toLocaleString("en-GB")} km` };
   if (result <= 3) return { far: `${(two() * 10 * sz).toLocaleString("en-GB")} km` };
   if (result <= 7) return { far: `${two() * sz} km` };
   if (result <= 11) return { far: `${two()} km` };
@@ -120,21 +120,22 @@ export function wildLanding(result: number, afloat = false): WildLanding {
   return o("a perfect landing", 0, 0, 0);
 }
 
-/** The chances of a landing on unprepared ground at so much of a DM, against its target: that somebody is hurt, and that she crashes. */
-export function wildRisk(dm: number, target: number): { hurt: number; crash: number } {
-  let hurt = 0, crash = 0;
+/** The chances of a landing on unprepared ground at so much of a DM, against its target: that her hull is damaged, that somebody is hurt, and that she crashes. */
+export function wildRisk(dm: number, target: number): { hull: number; hurt: number; crash: number } {
+  let hull = 0, hurt = 0, crash = 0;
   // Two rolls of 2D: the Pilot check's, for its Effect, and the table's.
   for (let a = 2; a <= 12; a++) for (let b = 2; b <= 12; b++) {
     const ways = (6 - Math.abs(a - 7)) * (6 - Math.abs(b - 7)), w = wildLanding(a + dm - target + b);
+    if (w.hullDice) hull += ways;
     if (w.hurtDice) hurt += ways;
     if (w.stuck) crash += ways;
   }
-  return { hurt: hurt / 1296, crash: crash / 1296 };
+  return { hull: hull / 1296, hurt: hurt / 1296, crash: crash / 1296 };
 }
 /** The same in words. */
-export function riskText(r: { hurt: number; crash: number }): string {
+export function riskText(r: { hull: number; hurt: number; crash: number }): string {
   const pc = (x: number) => (x > 0 && x < 0.01 ? "under 1%" : `${Math.round(x * 100)}%`);
-  return r.hurt ? `${pc(r.hurt)} chance of a landing that hurts the crew${r.crash ? `, ${pc(r.crash)} of a crash` : ""}` : "no chance of anybody hurt";
+  return r.hurt ? `${pc(r.hurt)} chance of a landing that hurts the crew${r.hull ? `, ${pc(r.hull)} of damage to the hull` : ""}${r.crash ? `, ${pc(r.crash)} of a crash` : ""}` : "no chance of anybody hurt";
 }
 
 /** Digging a stuck ship free (house rule: the book says only "significant work"): 2D days. */

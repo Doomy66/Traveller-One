@@ -46,6 +46,8 @@ export interface Holding {
   paidIn: number;
   /** Ship shares pooled. */
   shares: number;
+  /** How many of them came out of a ship we had before: they go on to the next, whether or not shares are pooled now. */
+  carried?: number;
   /** They joined with no cash to pool: what they put by from their pay since stays theirs, as it does for the rest. */
   noCash?: true;
 }
@@ -152,7 +154,7 @@ export function spendShares(g: GameState): { state: GameState; spent: number } {
       paidShares[key] = (paidShares[key] ?? 0) + h.shares;
     }
     // Someone who had nothing to pay in stays marked so (noCash), or what they put by since would be paid in.
-    if (h.units || h.noCash) pooled[key] = { ...h, shares: 0 };
+    if (h.units || h.noCash) { const { carried: _c, ...left } = h; pooled[key] = { ...left, shares: 0 }; }
   }
   return spent ? { state: { ...g, ship: { ...g.ship, pooled, spentShares, paidShares } }, spent } : { state: g, spent: 0 };
 }
@@ -160,14 +162,14 @@ export function spendShares(g: GameState): { state: GameState; spent: number } {
 /** How many shares a set of stakes (paidShares) comes to. */
 export const stakesIn = (stakes: Record<string, number> | undefined): number => Object.values(stakes ?? {}).reduce((s, n) => s + n, 0);
 
-/** Stakes in a paid-off ship that is gone, back with their owners as ship shares, and pooled again (syncPooled takes them out where pooling is off). */
+/** Stakes in a paid-off ship that is gone, back with their owners as ship shares, and pooled again (those stay in though pooling is off: Holding.carried). */
 export function sharesBack(ship: ShipState, stakes: Record<string, number> | undefined): Pick<ShipState, "spentShares" | "pooled"> {
   const spentShares = { ...(ship.spentShares ?? {}) }, pooled = { ...(ship.pooled ?? {}) };
   for (const [k, n] of Object.entries(stakes ?? {})) {
     if (!n) continue;
     spentShares[k] = Math.max(0, (spentShares[k] ?? 0) - n);
     const h = pooled[k] ?? { units: 0, paidIn: 0, shares: 0 };
-    pooled[k] = { ...h, shares: h.shares + n };
+    pooled[k] = { ...h, shares: h.shares + n, carried: (h.carried ?? 0) + n };
   }
   return { spentShares, pooled };
 }
@@ -303,7 +305,7 @@ export function syncPooled(g: GameState, everyone: readonly CrewMember[], cashed
   for (const [key, h] of Object.entries(old)) {
     const m = aboard.get(key);
     const keepCash = !!m && s.poolCredits && h.units > 0;
-    const keepShares = !!m && s.poolShipShares && h.shares > 0;
+    const shares = !m ? 0 : s.poolShipShares ? h.shares : Math.min(h.shares, h.carried ?? 0);
     if (!keepCash && h.units > 0) {
       const took = Math.round(h.units * value);
       credits -= took;
@@ -313,8 +315,8 @@ export function syncPooled(g: GameState, everyone: readonly CrewMember[], cashed
       if (who) cashedOut?.set(key, took + Math.max(0, (who.benefits?.cash ?? 0) - h.paidIn));
       cashLines.push(`${logDate(g)} ${key.split("|")[0]} took ${cr(took)}, their part of the ship's account${m ? " (pooled credits turned off)" : ", on leaving"}.`);
     }
-    if (!keepShares && h.shares > 0) changed = true;
-    const kept: Holding = { units: keepCash ? h.units : 0, paidIn: keepCash ? h.paidIn : 0, shares: keepShares ? h.shares : 0, ...(m && s.poolCredits && h.noCash ? { noCash: true as const } : {}) };
+    if (shares !== h.shares) changed = true;
+    const kept: Holding = { units: keepCash ? h.units : 0, paidIn: keepCash ? h.paidIn : 0, shares, ...(shares && h.carried ? { carried: h.carried } : {}), ...(m && s.poolCredits && h.noCash ? { noCash: true as const } : {}) };
     if (kept.units || kept.shares || kept.noCash) next[key] = kept;
   }
   const paidIn: string[] = [];

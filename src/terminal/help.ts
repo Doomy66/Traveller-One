@@ -402,7 +402,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         the rumour you hear on landing or asking round is word of where she is now and where she goes next. Her escort may be bigger than the
         patron said. A cargo, data or a person taken from her is handed over where the patron said, on docking there.
         If she strikes to us, or is crippled or stormed, but is wanted destroyed, Destroy her on the fight's outcome finishes her where she lies, and so does Destroy her at Sensors, alongside her, if her escort fought on after she struck (a renowned pirate taken as a prize counts too); for
-        the law that is the same as destroying her in the fight. Left struck and not destroyed, she sails on and can be
+        the law that is the same as destroying her in the fight. Or let her crew off in her boats first: the law counts it as taking her, and they live to tell of it. Left struck and not destroyed, she sails on and can be
         found again.</li>
         <li><b>Anti-piracy:</b> the patron names an area of systems; pirates come and go there, and their base is hidden
         nearby. Beat the pirate ships the job asks for, take captives if wanted (from a pirate crippled or stormed at once, and from
@@ -422,7 +422,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         power plant out, nor jump with her jump drive out, and a destroyed jump drive needs a shipyard. With her drive
         out and no spares aboard, set off within her system to fetch them: she waits where you left her, and
         Piloting's "Back to her" brings you to her again. Give her up from
-        the mission's page (Comms, Contacts). You can have one ship in your charge at a time.</li>
+        the mission's page (Comms, Contacts), as any job can be given up: it has failed, and whoever gave it won't call on us again. You can have one ship in your charge at a time.</li>
         <li><b>Officials</b> (a police officer, a naval officer, an Imperial agent, Naval Intelligence) can offer a
         pardon for any success on a job that means an attack: it wipes what that power has on record for the mission's own attacks, and only those.
         An attack for the job in that same power's own space counts for no law at all, its escort beaten included, nor
@@ -437,7 +437,9 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         dispatch, quiet cargo, reconnaissance, freight, passengers or data delivered in time. At their world, call on
         them from Contacts (no check, 1D hours, once a month, or again at once after a job done for them; a job declined waits for the month) for more of their kind of work or some news. Each
         mission done for them after the first adds DM+1 to their having work, up to +4. From 3 done they pay more: 1.25 times from 3 done, 1.5 from 5, twice from 10. A regular
-        with nothing for you this month is greyed out, with the date to try again.</li>
+        with nothing for you this month is greyed out, with the date to try again. You make one call yourself. Each more at the same time takes one of the crew
+        with a skill for it at 1 or better, out until it is over: Diplomat, Admin or Leadership for the Navy and the Scouts, Broker, Admin, Diplomat or Persuade for business
+        and officials, Streetwise, Deception or Carouse for the shady ones and the corsairs.</li>
       </ul>`,
   },
   {
@@ -657,7 +659,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         click where to go, with no turns until somebody sees us (their Recon against our Stealth) or we strike. Most of them will
         be unarmed or asleep. Pick one person to go ahead, or everyone. Take the power plant on the lower level and hold it for three rounds, or beat them all, and the base is ours: stolen goods,
         cash, arms for the locker, the bounty on whoever gives up, and sometimes captives to free. Whoever doesn't get back aboard is lost unless we win. Their ships come 1D hours
-        after the alarm, to kill us if any of theirs died and they know who did it, and the corsairs think 4 less of us, won or lost, unless we were never seen and only robbed them. They are about as strong as we are when we first raid them, and the page before you go says how strong. A base we take stands empty for 2D+6 weeks: no market, yard or work there until others move in.
+        after the alarm, to kill us if any of theirs died and they know who did it, and the corsairs think 4 less of us, won or lost, unless we were never seen and only robbed them. Those in the base are about a match for those of us who fight on foot when we first raid them, and the page before you go says how strong. It says which ships the base has too, and how strong they are beside ours: up to one and a half times. They come 1D hours after the alarm; Piloting shows how long is left. On our way to somewhere else by then, we aren't caught, and loading can be stopped to go sooner. A base we take stands empty for 2D+6 weeks: no market, yard or work there until others move in.
         Where there is no air, everyone who goes needs a sealed suit. On a Size 0 world there is no gravity: a blow, a throw, or a gun without the Zero-G trait may miss and set them spinning.</li>
         <li><b>The ship's sensors, for those on foot:</b> as people go in on a raid, a job or a boarding, the best sensor operator left aboard scans the place, once: Electronics (sensors) 6+. What it shows lasts the whole fight. A <b>diamond</b>
         is somebody the sensors show whom nobody of ours can see, where they are now. Any ship's sensors show people out of doors. Improved or Advanced ones also lay out the plan indoors; without that, the map shows only what your people have seen, and fills in as they go. Advanced ones show people through walls: each of them
@@ -673,7 +675,11 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         at once, and a shot from any distance with a stunner or a gun with a suppressor. If the guard drops, nobody else knows. If not, only that guard does: ours nearby usually act first, and then the guard spends
         a turn calling for help. Guards, soldiers, marines, elite troops and corsairs have radios and tell everyone at once; the rest can only shout, to 30 metres. A guard held in a grapple can't call. An ordinary gunshot
         tells the whole place; a blow, a struggle or a quiet shot only those within 9 metres with no shut door between, or who can see it.
+        Where it is strongly guarded, those on duty also answer a radio check every 15 minutes, or 10 at a fortress, and one who can't gives the alarm. You aren't told when the next is until you see one of them answer.
+        <b>Wait</b>, while we sneak, lets a minute go by, or less if somebody comes in sight or a check is heard.
         <b>Strike first</b> is for attacking everybody at once.</li>
+        <li><b>A leader wanted alive:</b> on a raid that pays more for one, ours left to themselves leave the leader till last, then
+          use a stunner or run up and grapple them. Your own orders are carried out as given.</li>
         <li><b>Corsair bases:</b> a scan with Effect 4+ finds a corsair base hidden on that body, if there is one (the
         book has them at class D, E and X ports). One that works with less says it was too rough to show a base,
         whether there is one or not. A base rumour reads "searched: none found" once every world and moon in its
@@ -710,7 +716,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         a merchant decides whether to yield (8+, DM+2) and anyone else whether to surrender (10+), once for each ion hit;
         alongside her, boarding takes only Pilot 6+. When it ends, stand down to see what
         came of it. Boarding a job's ship that struck to us, you choose there: loot her (her cargo and safe, as stolen
-        goods), or take only what the job wants. A hijack takes her whole. A ship destroyed leaves a wreck to salvage; one that strikes, or is crippled and her crew surrender, is a prize: the bounty
+        goods), or take only what the job wants. A hijack takes her whole; cargo left aboard her is paid for at a quarter of its worth when she's handed in. A ship destroyed leaves a wreck to salvage; one that strikes, or is crippled and her crew surrender, is a prize: the bounty
         on each of her crew (half of it if she is destroyed) and the cash in her safe at once, and two of our crew (never our last pilot) sail her to any starport, naval base or scout base (not a
         corsair base), where she is condemned for 5% of her value new and of her cargo's, so taking her pays better. She stays on
         the sensors where the fight ended: pick her at Sensors and, alongside her, salvage her, take her or let her go. She
@@ -794,7 +800,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         PRI 8 that the next could take it to 14, and the Law tab says how close it is. Beat its ships, and
         it sends heavier ones: one beaten, escorts and a mercenary cruiser; three, frigates and battle cruisers; five, a
         light cruiser. The count falls by 1 every 2D months without another of its ships beaten; Admin's Law tab
-        says when.</li>
+        says when. After a fight with hunters, no others can find us for a day.</li>
         <li><b>Extradition:</b> the world where it happened can ask its neighbours to hand the crew over. A world of
         another power with a treaty then arrests us on arrival; so do the power's own worlds in reach, if we have moved
         to a ship with no Warning on her.</li>

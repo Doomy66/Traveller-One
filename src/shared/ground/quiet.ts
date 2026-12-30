@@ -10,6 +10,7 @@
 import type { Roll } from "../combat/engine";
 import { totalDM } from "../skills";
 import { unasked } from "../rolling";
+import { rng } from "../seeded";
 import { SCUFFLE, able, act, blowDMs, blowWith, burdens, check, fighter, gotIt, inOrder, letFall, look, markNow, opened, ourOwn, say, setDown, shotDMs, skillDMs, takeUp, tellUs, timePasses, unaware, laired, type Fight, type Fighter, type Ground, type Order } from "./fight";
 import { isAnimal } from "./breeds";
 import { above, inAir, under } from "./field";
@@ -39,7 +40,23 @@ export interface Quiet {
   bold?: true;
   /** We went in fighting, not creeping: turns go on, whether they know of us or not. */
   openly?: true;
+  /** Those on duty are called up by radio every so often, and one who can't answer gives the alarm (house rule 72). */
+  calls?: Calls;
 }
+/** Radio checks: the steps between them, the step of the next, who answers, and whether we have overheard one, and so know when the next is. */
+export interface Calls { every: number; next: number; duty: string[]; heard?: true }
+/** Minutes between radio checks at places strongly guarded, and guarded like a fortress (the user's, 30 December 2026: never more often than every 10 to 15). */
+const CHECKS: Partial<Record<number, number>> = { 2: 15, 3: 10 };
+/** Ten six-second steps to a minute. */
+const MINUTE = 10;
+/** The radio checks at a place of that grade, the first of them at any moment from now; nothing where there are none. */
+export function radioChecks(grade: number | undefined, duty: string[], seed: number): Pick<Quiet, "calls"> {
+  const every = (CHECKS[grade ?? 0] ?? 0) * MINUTE;
+  return every && duty.length ? { calls: { every, next: 1 + Math.floor(rng("radio checks", seed)() * every), duty } } : {};
+}
+/** Minutes between a place's radio checks, and to the next if we have overheard one. */
+export const checksText = (q: Quiet): string => { const c = q.calls; if (!c) return ""; const left = Math.max(1, Math.ceil((c.next - q.tick) / MINUTE));
+  return `Those on duty answer a radio check every ${c.every / MINUTE} minutes, and one who can't answer gives the alarm. ${c.heard ? `The next is in ${left === 1 ? "a minute or less" : `about ${left} minutes`}.` : "We won't know when the next is until we see one of them answer it."}`; };
 
 /** Metres in six seconds: ours, somebody dragging a body, and a sentry. A shout carries so far, and a scuffle so far with no shut door between. */
 const WALK = 6, DRAG = 3, STROLL = 3, NEAR = 10, AGAIN = 10, SHOUT = 30;
@@ -120,6 +137,21 @@ function found(g: Ground): string[] {
     say(g, `${e.name} finds ${b.name} lying there.`, [e]); out.push(e.id);
   }
   return out;
+}
+/** A radio check, when one is due: whether somebody on duty hasn't answered it, with any of theirs left up to know. */
+function unanswered(g: Ground): boolean {
+  const { s } = g, q = (s.quiet ?? s.calm)!, c = q.calls;
+  if (!c || q.tick < c.next) return false;
+  c.next += c.every;
+  const duty = c.duty.flatMap((id) => fighter(g, id) ?? []), lost = duty.find((f) => !able(f) && f.down !== "gone");
+  if (lost) {
+    if (!watching(g).some((f) => f !== lost)) return false;
+    tellUs(g, `There is a radio check, and ${lost.name} doesn't answer it. The alarm goes.`);
+    return true;
+  }
+  const seen = duty.find((f) => s.known[0][f.id]?.now);
+  if (seen) { c.heard = true; tellUs(g, `${seen.name} answers a radio check. The next is in ${c.every / MINUTE} minutes.`); }
+  return false;
 }
 /** Those of theirs on watch, a little farther on their rounds. */
 function patrol(g: Ground): void {
@@ -258,7 +290,7 @@ function playCalm(g: Ground, o: Order, f: Fighter): string | null {
     learn(g, [...at.filter((t) => t.team === 1).map((t) => t.id), ...watching(g).filter((e) => notices(g, e, [f, ...at], near)).map((e) => e.id)], by);
   } else if (f.team === 0 && (o.do === "move" || o.do === "door")) learn(g, noticed(g), by);
   if (s.goal?.held && s.calm.unaware!.length) learn(g, s.calm.unaware!, null);
-  if (s.round !== round) { s.calm.tick++; patrol(g); look(g, [0]); learn(g, [...noticed(g), ...found(g)], null); }
+  if (s.round !== round) { s.calm.tick++; patrol(g); look(g, [0]); learn(g, unanswered(g) ? s.calm.unaware! : [...noticed(g), ...found(g)], null); }
   if (!s.calm.unaware!.some((id) => !fighter(g, id)!.down)) allKnow(s);
   else if ((attack || s.round !== round) && settled(g)) hush(g);
   return null;
@@ -369,7 +401,7 @@ export function creep(g: Ground, to: number, who: readonly string[], dark?: Read
     tellUs(g, `We are in ${field.rooms[s.goal.room]!.name}, and the alarm goes.`);
     begin(g, s.fighters.filter((f) => f.team === 1).map((f) => f.id)); return "seen";
   }
-  const knows = [...new Set([...noticed(g), ...found(g)])];
+  const knows = unanswered(g) ? s.fighters.filter((f) => f.team === 1 && !f.down).map((f) => f.id) : [...new Set([...noticed(g), ...found(g)])];
   if (knows.length) { begin(g, knows); return "seen"; }
   return fresh.length ? "sighted" : moved ? null : "there";
 }

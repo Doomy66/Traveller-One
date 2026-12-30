@@ -214,7 +214,8 @@ export function sosTick(g: GameState, u: Universe, date = logDate(g)): { g: Game
     // Its police read the watch lists as for any arrival (contraband.ts lawArrives). The power out ends at the port (tick.ts rescueTick: its line, and healing from that day).
     const { sos: _s, trip: _t, target: _tg, chase: _c, ...ship } = g.ship;
     const line = `The ${s.rescuer} has brought us to ${s.port}, and set us down in its care.`;
-    const arrivals = [{ at: s.at, date: g.date }, ...(ship.arrivals ?? [])].slice(0, 40);
+    // Towed in from the same system, it is the same visit still (playtest, 30 December 2026: tipped-off pirates came twice in one call).
+    const been = ship.arrivals ?? [], arrivals = s.at === g.at ? been : [{ at: s.at, date: g.date }, ...been].slice(0, 40);
     return { g: { ...g, at: s.at, ship: { ...ship, loc: s.loc, arrivals, lawDue: true, log: loggedOn(g, s.due, line) } }, lines: [line], arrived: true };
   }
   return null;
