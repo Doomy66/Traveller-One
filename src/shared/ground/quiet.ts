@@ -276,11 +276,20 @@ export function play(g: Ground, o: Order): string | null {
   if (!no) markNow(g);
   return no;
 }
+/** One of ours firing from cover: who, at whom, and the square they show themselves on. */
+export interface CoverShot { by: string; id: string; at: number }
+/** The first shot from cover an enemy's order would draw from ours, found on a copy, so that they can be shown before the dice are rolled. */
+export function coverShot(g: Ground, o: Order): CoverShot | null {
+  if (o.do === "done" || !g.s.fighters.some((f) => f.team === 0 && f.watch)) return null;
+  const drawn: CoverShot[] = [], copy: Ground = { ...g, s: structuredClone(g.s), cover: (by, at) => { if (by.team === 0) drawn.push({ by: by.id, id: at.id, at: at.at }); } };
+  unasked(() => play(copy, o));
+  return drawn[0] ?? null;
+}
 function playCalm(g: Ground, o: Order, f: Fighter): string | null {
   const { s } = g;
   const round = s.round, gun = f.kit.arms[f.hand], held = f.grip, attack = o.do === "shoot" || o.do === "strike" || o.do === "grapple" || o.do === "grenade", told = o.do === "call" ? reached(g, f) : [];
   const loud = (o.do === "shoot" && !hushed(gun)) || (o.do === "grenade" && !weaponOf(o.id).cloud), lines = s.log.length, no = act(g, o);
-  // Somebody waiting for it may have fired (fight.ts challenge), on either side.
+  // Somebody on cover may have fired (fight.ts challenge), on either side.
   const shots = s.log.slice(lines).some((l) => l.fx && GUNS.has(l.fx.how) && !l.fx.hush);
   if (no || s.over !== undefined || !s.calm) return no;
   const by = s.round === round ? f : null;

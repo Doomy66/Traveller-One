@@ -24,13 +24,15 @@ import { look, setDown, startFight, type Aim, type Fight, type Fighter, type Gro
 export interface Place { name: string; field: Field; main: ReadonlySet<number>; fault: string | null;
   /** For a place built, not a ship: where people come in, and the two rooms worth taking. */ built?: { ways: number[]; goals: { name: string; room: number }[] } }
 const places = new Map<string, Place | null>();
+/** The biggest ship laid out as ground, tons, as if a bigger one had no plan: a dreadnought of 500,000 takes half a minute, with the game stopped. */
+const BIGGEST = 100_000;
 /** A design's plan (its text) as ground, by the name asked for, worked out once; null with no plan. */
 export function placeOf(name: string, text: string): Place | null {
   const key = `${name}\n${text}`, had = places.get(key);
   if (had !== undefined) return had;
   let p: Place | null = null;
   try {
-    const field = shipField(name, parse(text)?.floorPlan);
+    const design = parse(text), field = design && design.hull.tons <= BIGGEST ? shipField(name, design.floorPlan) : null;
     if (field) {
       const free = field.squares.filter((s) => !s.thing?.solid), done = new Set<number>();
       let main = new Set<number>();
@@ -72,7 +74,7 @@ export function boardingPlace(her?: { name: string; design: string; tons: number
   return { place: other, note: other ? `There is no good floor plan of a ${her.design}: the ${other.name}'s decks stand in for hers.` : `There is no floor plan of a ${her.design}.` };
 }
 /** The designs with a floor plan, by name, whether or not it is fit to fight on (placeOf says): quick, as reading every plan is not. */
-export const withPlans = (): string[] => DESIGNS.filter((d) => /"cells":\s*\{\s*"/.test(d.text)).map((d) => d.name);
+export const withPlans = (): string[] => DESIGNS.filter((d) => d.tons <= BIGGEST && /"cells":\s*\{\s*"/.test(d.text)).map((d) => d.name);
 /** A design of the catalogue as ground. */
 export const placeNamed = (name: string): Place | null => { const d = DESIGNS.find((x) => x.name === name); return d ? placeOf(name, d.text) : null; };
 /** Those fit to fight on, and those whose plan has something wrong with it: for testing plans, as it reads them all. */

@@ -205,7 +205,7 @@ function fetchOurs(g: Ground, f: Fighter): Order | null {
 /** Those of ours who could see whoever we have freed out of there, carried if they can't walk. */
 const minders = (g: Ground, held: Fighter): Fighter[] => ourOwn(g.s).filter((x) => able(x) && !x.shaken && (!held.down || x.bears === held.id || cantBear(g, x, held) === null));
 /** Holding back, to fire at whoever shows; or done, if they haven't the actions for it. */
-const onWatch = (f: Fighter): Order => (f.big && f.small > 0 && !f.stride && !f.waited ? { do: "wait", watch: true } : { do: "done" });
+const onWatch = (f: Fighter): Order => (f.big && f.small > 0 && !f.stride ? { do: "wait", watch: true } : { do: "done" });
 /** Whether they are the one to stay by whoever we have freed, or to carry them: the nearest of ours who can. The rest go on ahead. */
 function minds(g: Ground, f: Fighter, held: Fighter): boolean {
   if (f.team !== 0 || f === held || f.bears) return false;

@@ -78,7 +78,7 @@ export interface Fighter extends Skilled {
   took?: number; neat?: true;
   /** Acting at the same moment as whoever brought them down (Core p73): what they had when it began. */
   ghost?: Record<Phys, number>;
-  /** Waiting to act later in the round; `watch`, to fire at the first enemy to show. */
+  /** On cover: until their next turn, they fire at the first enemy to show. */
   watch?: true; /** They held back this round, and it is their turn again: now or not at all. */ waited?: true;
   /** Rounds before they have a weapon in hand: roused with nothing on them (a raid that took them by surprise). */
   busy?: number;
@@ -185,7 +185,7 @@ export interface Fight extends Doors {
   over?: Team | "nobody";
   log: Line[];
 }
-export interface Ground { field: Field; s: Fight }
+export interface Ground { field: Field; s: Fight; /** On a copy being tried out: told of each shot from cover, before it is fired (quiet.ts coverShot). */ cover?: (by: Fighter, at: Fighter) => void }
 
 // ---- Dice and checks ----
 
@@ -1018,11 +1018,11 @@ function carryOut(g: Ground, o: Order): string | null {
     }
     case "wait": {
       // At any point in their turn, with whatever they have left of it at the end of the round (the user's, 29 December 2026).
-      if (f.waited) return "The round is ending: now or not at all.";
-      if (o.watch && !f.big) return NO_BIG;
+      if (f.waited && !o.watch) return "The round is ending: now or not at all.";
+      // Cover is their turn over, the shot held until their next one (the user's, 31 December 2026).
+      if (o.watch) { if (!f.big) return NO_BIG; f.watch = true; finish(g, f); return null; }
       delete f.ghost;
       s.waiting.push(f.id);
-      if (o.watch) f.watch = true;
       s.now = null; next(g);
       return null;
     }
@@ -1044,19 +1044,19 @@ function mend(f: Fighter, pts: number): number {
 
 /** Somebody who has dived in the middle of their own turn: it is the rest of that they forgo, not the next (Core p76). */
 function flat(f: Fighter): boolean { if (!f.forgo) return false; delete f.forgo; f.big = false; f.small = 0; f.stride = 0; return true; }
-/** Those waiting for an enemy to show who can see this one already: they show themselves to the others. */
-const onWatch = (g: Ground, mover: Fighter): ReadonlySet<string> => new Set(g.s.waiting.filter((id) => { const f = fighter(g, id); return f?.watch && f.team !== mover.team && sees(g, f, mover); }));
-/** Those waiting for an enemy to show fire at one who does: their held action, taken now (Core p73). `had`: who saw them before (onWatch). */
+/** Those on cover who can see this one already: they show themselves to the others. */
+const onWatch = (g: Ground, mover: Fighter): ReadonlySet<string> => new Set(g.s.fighters.filter((f) => f.watch && f.team !== mover.team && sees(g, f, mover)).map((f) => f.id));
+/** Those on cover fire at an enemy who shows: their held action, taken now (Core p73). `had`: who saw them before (onWatch). */
 function challenge(g: Ground, mover: Fighter, had: ReadonlySet<string>): void {
   const s = g.s;
-  for (const id of [...s.waiting]) {
-    const f = fighter(g, id);
-    if (!f?.watch || had.has(id) || f.team === mover.team || !able(f) || f.down || f.forgo || f.grip || f.spinning || mover.down) continue;
+  for (const f of s.fighters.filter((x) => x.watch).sort((a, b) => inOrder(s, a, b))) {
+    if (!f.watch || had.has(f.id) || f.team === mover.team || !able(f) || f.down || f.forgo || f.grip || f.spinning || mover.down) continue;
     const w = inHand(f), gun = f.kit.arms[f.hand];
     if (!gun || wanted(s, mover) || w.range === 0 || (f.bears && !w.oneHanded) || (w.magazine && gun.shots < 1) || !sees(g, f, mover) || (lockedWith(g, f).length && !(w.oneHanded && lockedWith(g, f).includes(mover)))) continue;
     const mode: Mode = w.traits.auto && gun.shots >= roundsFor(w, "burst") ? "burst" : "single";
     if (typeof shotDMs(g, f, mover, w, mode) === "string" || ownCaught(g, f, mover.at, w)) continue;
-    s.waiting = s.waiting.filter((x) => x !== id); delete f.watch;
+    g.cover?.(f, mover);
+    delete f.watch;
     if (w.magazine) gun.shots -= roundsFor(w, mode);
     f.big = false; f.small = 0; delete f.hidden; f.blows = 0; reacted(s, f);
     if (w.traits.blast) lob(g, f, mover, w, mode); else shot(g, f, mover, w, mode);
@@ -1102,7 +1102,8 @@ function next(g: Ground): void {
   for (let n = 0; n < 200 && s.now === null && !over(g); n++) {
     const id = s.queue.shift();
     if (id !== undefined) {
-      const f = fighter(g, id)!;
+      const f = fighter(g, id)!, held = f.watch;
+      delete f.watch;
       if (f.down && !f.ghost) continue;
       if (f.stunned) { delete f.ghost; continue; }
       // Not armed yet, but with a voice.
@@ -1110,6 +1111,8 @@ function next(g: Ground): void {
       if (f.busy) { delete f.ghost; if (!--f.busy) { delete f.busy; f.hand = f.kit.arms.length ? 0 : -1; say(g, `${f.name} is armed.`, [f]); } continue; }
       if (f.arc && f.arc.n >= ARC_ROUNDS && f.built === ARC_CLAWS) { f.built = SPENT_CLAWS; say(g, `${f.name}'s claws have used up their arc-field.`, [f]); }
       f.tired = 0; reacted(s, f); f.moved = 0; f.stride = 0; delete f.waited;
+      // Diving while on cover cost them the shot they were holding: that is what they forgo, not this turn as well.
+      if (f.forgo && held) delete f.forgo;
       if (f.forgo) { delete f.forgo; delete f.ghost; f.tired = 0; say(g, `${f.name} is still down behind cover.`, [f]); continue; }
       f.big = true; f.small = 1; s.now = id;
       if (isAnimal(f)) temper(g, f);
@@ -1119,7 +1122,7 @@ function next(g: Ground): void {
     }
     if (s.waiting.length) {
       const f = s.waiting.map((x) => fighter(g, x)!).sort((a, b) => inOrder(s, a, b))[0]!;
-      s.waiting = s.waiting.filter((x) => x !== f.id); delete f.watch;
+      s.waiting = s.waiting.filter((x) => x !== f.id);
       if (!able(f) || f.down) continue;
       if (f.forgo) { delete f.forgo; f.reacts = 0; f.tired = 0; say(g, `${f.name} is still down behind cover.`, [f]); continue; }
       reacted(s, f); f.waited = true; s.now = f.id;
@@ -1279,6 +1282,7 @@ function newRound(g: Ground): void {
   arrive(g);
   lieInWait(g);
   relieve(g);
+  for (const f of s.fighters) if (f.down) delete f.watch;
   s.queue = s.fighters.filter((f) => !f.down && !unaware(s, f)).sort((a, b) => inOrder(s, a, b)).map((f) => f.id);
   look(g);
 }
