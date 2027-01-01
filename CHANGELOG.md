@@ -1,5 +1,116 @@
 # Changelog
 
+## 2.3.0, 2027-01-01
+
+**The big changes, in brief**
+
+- **Fights on foot**, on real floor plans, from above or in 3D. Board a ship or hold your own, raid a corsair base, or sneak in and never be seen.
+- **Jobs on foot**: raid, rescue, steal, recover, sabotage, kill or defend, at homes, offices, laboratories, prisons and more.
+- **Ruins** to find, each different, with animals, robots or looters in some.
+- **Kit for the crew**: weapons, armour and equipment of their own or from the ship's locker.
+- **Pirates who board**, and who hear about a rich cargo.
+- **More of the published map**: army bases, prisons, research stations, sites of the Ancients, and main worlds that are moons.
+- **Roll your own dice**, if you like, for every check the crew make.
+- **Over two hundred faults mended**, from code reviews and more than twenty play-tests.
+
+Games saved in earlier versions still load.
+
+### Fights on foot
+
+- **By the Core Rulebook**: Initiative, Minor and Significant Actions, cover,
+  grappling, grenades and wounds, in six-second rounds. Neither side sees what it
+  couldn't. House rules are in
+  [docs/ground-combat.md](docs/ground-combat.md).
+- **Sneak in or go in fighting.** Pick who goes ahead. Guards can be taken down
+  quietly, and bodies dragged out of sight. Well guarded places make radio checks,
+  and a guard who doesn't answer gives the alarm.
+- **Wait** puts somebody last in the round with the actions they have left.
+  **Cover** ends their turn and holds a shot for the first enemy to show.
+- **The ship's sensors** scan the place once before you go in. Nothing shows
+  underground.
+- **The wounded can be carried**, with one hand left free.
+- **Boarding** can be fought on foot or settled by the quick roll, as you choose.
+- **Combat training** has practice fights: pick the ship, the aim and the enemy.
+- **Leave them to it** lets the crew fight it out, after saying how things stand.
+
+### Jobs on foot and ruins
+
+- **Jobs** come in four grades, set by how well your crew fight and by the
+  company's name for this work. Deaths and new hands wear the name away. Time
+  doesn't.
+- **Ruins** are in about one system in ten. A close scan finds them, or a rumour
+  names a world to scan. Relics sell to the Scouts or on worlds of TL12 and up.
+- **Corsair bases** you have found can be raided from their own landing field. Their
+  ships come after you if you kill their people.
+- **Loot** has to survive the fight. The more a weapon's or suit's owner was hurt,
+  the less likely it is to be worth taking.
+
+### Kit
+
+- **Admin's Kit page** shows what everybody carries, what it does for them, and who
+  has each thing. Share out the best aboard picks for you, and you can change it.
+- **The ship buys it for the locker**, or the crew buy their own and keep it.
+- **Standing with the Navy or the Scouts** gets you arms the law or the local Tech
+  Level would refuse.
+- **Claws, bites and implanted weapons** are used in close combat. Expert programs
+  run in a wafer jack or neural jack.
+- **The Traveller Generator** can buy and sell kit for your crew, and it comes back
+  with them.
+- **Encumbrance** is a setting: by the book, double, or ignored.
+
+### Pirates and the law
+
+- **Pirates would sooner board than shoot**, and use ion cannon first. You can cut
+  the drive and draw them in.
+- **Leave a class A or B port with dear goods** and pirates may be told. What tempts
+  them depends on how strong your ship is, and half the time you are warned.
+- **Navy and Scout standing** goes by the polity a world belongs to. Levels come from
+  jobs for one contact, or from twice as many for all of a service's contacts.
+- **Strongly guarded naval raids** are offered only to those in good standing with
+  the Navy.
+- **A ship stolen after she gave in** counts with the law as a ship taken.
+- **Hunters** find you at 5% an hour at most, and not for a day after a fight.
+
+### Worlds
+
+- **Published sectors** bring in army bases, prisons, research stations, owners,
+  native peoples and reserves. Sectors you already have are fetched again as the
+  game opens.
+- **A main world that is a gas giant's moon** goes round it, with the giant in its
+  sky.
+- **Astrogation** can colour systems by Tech Level.
+
+### Trade, jobs and crew
+
+- **Dangerous goods** are named, with what may go wrong and how to guard against it.
+  There are six kinds, from explosives to live animals.
+- **Goods worth Cr100,000 a ton or more** sell slower: a port you have filled takes
+  twelve weeks to halve its glut, not four. Mined and looted radioactives come in
+  much smaller lots.
+- **A pirate destroyed** pays half the bounty it did. Prizes and stolen ships fetch
+  less too.
+- **Ship shares** only ever reduce a mortgage, and go on to your next ship.
+- **New crew** sign on for three months at least. Let one go sooner and you pay the
+  rest.
+- **Any job can be given up** from its page.
+- **Several contacts** can be called on at once, each with one of the crew who has a
+  skill for it.
+
+### Flying and the game
+
+- **A tow** from the system's own port, if you are stranded.
+- **Wild refuelling** is offered from a landing elsewhere on the same world.
+- **Roll Dice**, in Settings: each check opens a window with two red dice. Roll them
+  there, or type in what your own dice show.
+- **The clock stops** while the game is shut. The first time you open this version,
+  it catches up once with the days since you last played.
+- **Fewer freezes**, as sounds, clothes and portraits load.
+
+### Ships
+
+- **Floor plans from the Ship Designer** have their doors put right, so the
+  catalogue's ships can be walked through.
+
 ## 2.2.3, 2026-12-24
 
 **The big changes, in brief**
