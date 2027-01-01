@@ -238,6 +238,10 @@ export function overhauling(g: GameState): boolean {
   return doing(g, "overhaul");
 }
 
+/** Whether she has a weapon to go wrong: not with every mount destroyed (playtest, 14 December 2026: the fault then landed on the first new turret bought). */
+export const weaponsLeft = (faults: readonly Fault[] = []): boolean =>
+  SHIP.armed && new Set(faults.filter((f) => f.kind === "weapon" && f.destroyed).map((f) => f.mount)).size < SHIP.mounts;
+
 /**
  * The Poor Maintenance rolls for every period that has passed with maintenance
  * skipped (the first skipped period itself is free): 2D + DM on 8+ breaks
@@ -263,10 +267,7 @@ export function rollPoorMaintenance(g: GameState): GameState | null {
       continue;
     }
     const kind: FaultKind = r <= 7 ? (d(1) <= 3 ? "mdrive" : "jdrive") : r <= 9 ? "weapon" : "power";
-    // Not a weapon when none is left to break: every mount destroyed (playtest, 14 December 2026: the fault then landed
-    // on the first new turret bought).
-    const gone = new Set(s.faults.filter((f) => f.kind === "weapon" && f.destroyed).map((f) => f.mount)).size;
-    if (kind === "weapon" && (!SHIP.armed || gone >= SHIP.mounts)) continue;
+    if (kind === "weapon" && !weaponsLeft(s.faults)) continue;
     s.faults.push({ id: `${g.date}-${k}`, kind, text: FAULT_TEXT[kind], since: g.date });
     if (kind === "power") s.condition = Math.max(0, s.condition - d(1) / SHIP.hullPoints);
     log = [`${logDate(g)} Poor maintenance broke ${kind === "weapon" ? "a weapon" : `the ${FAULT_NAME[kind]}`}.`, ...log];

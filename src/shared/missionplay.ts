@@ -1037,7 +1037,7 @@ export function goalsOf(g: GameState, p: Patron): Goal[] {
     const done = c ? (dayOf(c.date) >= dayOf(since) ? c.date : since) : undefined;
     return [{ id: "base", text: `the suspected base in the ${m.toName} system found (a Detailed Scan finds it)`, pay: m.pay, ...(done ? { done } : {}) }];
   }
-  const what = m.escort ? `the ${m.escort.name} brought safely` : m.kind === "person" ? "the passenger" : m.kind === "data" ? "the data package" : m.kind === "courier" ? "the pouch, unopened," : `the ${m.tons} t`;
+  const what = m.escort ? `the ${m.escort.name} brought safely` : m.kind === "person" ? "the passenger" : m.kind === "data" ? "the data package" : m.kind === "courier" ? "the pouch, unopened," : `the ${m.tons} t${m.danger ? ` of ${m.danger.name}` : ""}`;
   const aboard = live && !m.escort && (NOTHING_ABOARD.has(m.kind) || g.ship.hold.some((l) => lotMission(l) === p.id) || (g.ship.passengers ?? []).some((x) => x.mission === p.id));
   return [{ id: "deliver", text: m.escort ? `${what} to ${m.toName}` : `${what} delivered to ${m.kind === "courier" ? `the ${p.station ?? "naval"} base at ` : ""}${m.toName}`, pay: m.pay, ...(aboard ? { aboard: true } : {}) }];
 }

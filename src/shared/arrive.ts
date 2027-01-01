@@ -12,6 +12,7 @@ import { SHIP } from "./ship";
 import { logWith } from "./logarchive";
 import { withHud, type HudLine, alertIf, hullLoss } from "./hudlines";
 import type { Lot } from "./trade/cargo";
+import { shaken } from "./trade/dangers";
 import { endTaskNow, fastAgain } from "./fastforward";
 import { inDateOrder, doneOn, loggedInOrder } from "./shiplog";
 import type { ShipState } from "./shipstate";
@@ -210,14 +211,15 @@ function settle(g: GameState): GameState | null {
     // Arrivals kept (the last 40), for skipping on debts (mortgage.ts); found by the bank's tracers, they know where she is.
     const arrivals = [{ at: a.at, date: moved.date }, ...(ship.arrivals ?? [])].slice(0, 40);
     const found = a.hunted ? { hunted: { at: a.at, date: moved.date }, skip: { ...(ship.skip ?? { from: g.at, name: SHIP.name }), found: a.at } } : {};
-    // A patron's dangerous cargo (patrons.ts, house rule): on 2D of 2 in a jump it does the hull 1D damage. Seeded by the jump.
-    const hazard = ship.hold.some((l) => l.kind === "freight" && l.dangerous) ? jumpHazard(j.seed) : 0;
+    // A dangerous cargo from before they were named: on 2D of 2 in a jump it does the hull 1D damage, seeded by the jump. The rest: hazards.ts.
+    const hazard = ship.hold.some((l) => l.kind === "freight" && l.dangerous && !l.hazard) ? jumpHazard(j.seed) : 0;
     const hazardLine = hazard ? `The dangerous cargo broke loose in jump: ${hullLoss(hazard)}.` : "";
     const log0 = a.hunted ? [`${moved.date} The bank's tracers have found the ship at this system: berthing at any starport here, she will be repossessed.`, ...(ship.log ?? [])] : (ship.log ?? []);
+    const { shocks } = shaken(ship, ship.hold, "jump");
     return escortArrives(withHud({
       ...moved, at: a.at,
       // Work carried through the jump, or begun in it: what it had of the week is in the date already.
-      ship: { ...ship, ...(ship.busy ? { busy: fromNow(ship.busy, j.hours * (1 - jumpProgress(j, ship.busy.originReal))) } : {}), ...found, arrivals, cameIn: moved.date, encounterHour: searchedTo(moved), loc: a.loc, lastJump: { outcome: a.outcome, summary: a.summary, checks: a.checks },
+      ship: { ...ship, ...(ship.busy ? { busy: fromNow(ship.busy, j.hours * (1 - jumpProgress(j, ship.busy.originReal))) } : {}), ...found, arrivals, cameIn: moved.date, encounterHour: searchedTo(moved), loc: a.loc, lastJump: { outcome: a.outcome, summary: a.summary, checks: a.checks }, ...(shocks ? { shocks } : {}),
         ...(hazard ? { condition: Math.max(0, ship.condition - hazard / SHIP.hullPoints) } : {}),
         // The jump in the log too, not only on the HUD (the user's playtest, 14 December 2026: plotted, then nothing
         // until the landing at the far end).
@@ -270,6 +272,7 @@ function settle(g: GameState): GameState | null {
     // Prospecting done (prospect.ts): a belt's sites, a survey, the ore mined and what went wrong.
     const pa = prospectAfter({ ...g.ship, ...results } as ShipState, done, when, g.at, SHIP.hullPoints);
     Object.assign(results, landingsSearched({ ...g.ship, ...results } as ShipState, done));
+    if (done.some((k) => k.kind === "skim")) Object.assign(results, { shocks: shaken(g.ship, g.ship.hold, "skim").shocks });
     if (pa) Object.assign(results, pa.ship, { log: logWith(results.log, ...pa.log) });
     const hudDone: HudLine[] = [...hudOf(done), ...done.flatMap((k) => (k.heard?.hud ? [k.heard.hud] : [])), ...found, ...(pa?.hud ?? [])];
     const shown = (s: GameState) => (hudDone.length ? withHud(s, hudDone, true) : s);
@@ -311,7 +314,9 @@ function settle(g: GameState): GameState | null {
   const { tilt: _tilt, stuck: _stuck, ...rest } = ship;
   const ground = t.to.mode === "landed" ? { ...(w?.tilt ? { tilt: w.tilt } : {}), ...(w?.stuck ? { stuck: true } : {}),
     ...(w?.hurtDice ? { hurt: { dice: w.hurtDice, how: `in the landing (${w.text})` } } : {}) } : {};
-  let arrived: GameState = rejoinHer({ ...moved, ship: { ...rest, ...ground, loc: t.to, cameIn: moved.date, condition, log, hold, ...(known?.court ? { court: known.court } : {}),
+  // A hard landing, or a crash, shakes what is in the hold (hazards.ts).
+  const jolt = t.docking || t.liftoff ? null : w?.stuck ? "crash" : w?.hurtDice || t.damage ? "hard" : null, { shocks } = jolt ? shaken(ship, ship.hold, jolt) : ship;
+  let arrived: GameState = rejoinHer({ ...moved, ship: { ...rest, ...ground, ...(shocks ? { shocks } : {}), loc: t.to, cameIn: moved.date, condition, log, hold, ...(known?.court ? { court: known.court } : {}),
     ...(toll ? { credits: ship.credits - toll, books: booked(ship, "berthing", -toll) } : {}),
     ...(t.lawDue ? { lawDue: t.lawDue } : {}) } });
   // On the HUD, in place of the last action's: the landing's Pilot check, and the law's checks on arrival.

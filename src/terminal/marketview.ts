@@ -113,7 +113,7 @@ export function holdHtml(d: Dealings): string {
     const job = l.kind === "freight" && l.mission ? patronOf(g, l.mission) : undefined;
     // A job's that is over (missionplay.ts overdueJobs): nobody's now, worth nothing, and free to dump.
     const lapsed = l.kind === "freight" && !job && !l.fee;
-    const what = l.kind === "mail" ? `Mail, ${plural(l.containers, "container")}` : job ? `${possessive(job.who)} cargo${l.kind === "freight" && l.dangerous ? " (dangerous)" : ""}` : lapsed ? "Cargo of a job that is over" : "Freight";
+    const what = l.kind === "mail" ? `Mail, ${plural(l.containers, "container")}` : job ? `${possessive(job.who)} ${l.kind === "freight" && l.hazard ? l.hazard.name : "cargo"}${l.kind === "freight" && l.dangerous ? " (dangerous)" : ""}` : lapsed ? "Cargo of a job that is over" : "Freight";
     const late = l.kind === "freight" && dayOf(g.date) > dayOf(l.due);
     return `<tr><td>${esc(what)}<span class="m">for ${esc(to)}</span></td><td class="num">${l.tons}</td><td class="num">${cr(job ? job.mission.pay : l.fee)}<span class="m">${job ? "the job's pay" : "on delivery"}</span></td>
       <td>${lapsed ? "Nobody is waiting for it: dump it" : l.kind === "freight" && job?.noLimit ? "No time limit" : l.kind === "freight" ? `<span class="${late ? "loss" : ""}">Due ${l.due}${late ? (job ? ": late, the patron pays less (1D+4 tenths off)" : ": late, pays less") : ""}</span>` : "Flat fee, no deadline"}</td>

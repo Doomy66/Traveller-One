@@ -15,6 +15,7 @@
  */
 import { isBerthed } from "../shared/travel";
 import { tonsOf } from "../shared/trade/cargo";
+import { DANGERS } from "../shared/trade/dangers";
 import { missionShipId } from "../shared/contactid";
 import { cap, cr, andList, possessive, plural } from "../shared/text";
 import { type GameState } from "../shared/game";
@@ -191,7 +192,7 @@ export function missionViews(c: MissionContext) {
     const m = p.mission, live = !!p.taken && !p.done;
     return [
       live ? aboardFor(p) : "",
-      m.kind === "secret" ? "don't ask what it is: it would not pass a search" : m.kind === "dangerous" ? "hazardous: it may damage the ship" : m.kind === "person" ? "a stateroom for the passenger" : "",
+      m.kind === "secret" ? "don't ask what it is: it would not pass a search" : m.danger ? `hazardous: ${DANGERS[m.danger.kind].risk}. ${DANGERS[m.danger.kind].guard}` : m.kind === "dangerous" ? "hazardous: it may damage the ship" : m.kind === "person" ? "a stateroom for the passenger" : "",
       salvageNote(p),
       live && m.target?.goal === "ship" ? `${HIJACK_CARGO_PAID} of the worth of the cargo still aboard her is paid as well, when she's handed in` : "",
       // The service's time (patrons.ts timed): said, so the longer days read as theirs.

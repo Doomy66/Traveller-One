@@ -36,6 +36,7 @@ import { attackId, honoursLetters, lawNow, noQuarter, powerName, withLaw, nameYi
 import { inspection } from "./inspect";
 import { hashByChar, mulberry32, shuffled, diceFrom, twoDice } from "../seeded";
 import { tenths, type Lot, tonsOf } from "../trade/cargo";
+import { shaken } from "../trade/dangers";
 import { withHud } from "../hudlines";
 import { setPaused, passTime } from "../gameclock";
 import { logDate, logged } from "../shiplog";
@@ -549,6 +550,8 @@ export function applyOutcome(g: GameState, c: CombatState): GameState {
     ship = r.ship;
     if (r.lost) lines.push(`${r.lost} t of cargo lost to the hits: ${andList(r.what)}.`);
   }
+  // What the hits did to dangerous goods (hazards.ts), from the hold as it was.
+  if (o !== "destroyed") ship = shaken(ship, g.ship.hold, ...(me.lasered ? ["laser" as const] : []), ...(me.cargoLost > 0 ? ["hold" as const] : []));
   const worst = (l: string) => Math.max((me.crits as Record<string, number>)[l] ?? 0, (me.patched as Record<string, number> | undefined)?.[l] ?? 0);
   const patchedUp = ["sensors", "bridge", "armour", "mdrive", "jdrive", "fuel"].filter((l) => l === "mdrive" || l === "jdrive" ? worst(l) === 1 : l === "fuel" ? worst(l) > 0 && worst(l) < 4 : worst(l) > 0);
   if (patchedUp.length && o !== "destroyed") lines.push(`The crew patched up the ${patchedUp.map((l) => l === "bridge" ? "bridge systems" : l === "mdrive" ? "manoeuvre drive's handling" : l === "jdrive" ? "jump drive" : l === "fuel" ? "fuel leak" : l).join(" and ")} after the fight.`);

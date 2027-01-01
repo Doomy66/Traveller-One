@@ -44,9 +44,14 @@ export type Lot =
       /** Mined (prospect.ts), at the belt of this name: paid nothing. */
       mined?: string }
   | { kind: "freight"; id: string; tons: number; from: string; to: string; /** Where it is bound, by name. */ toName?: string; fee: number; due: string;
-      /** A patron's cargo (patrons.ts), paid by the job, not the freight rate; dangerous, it may damage the ship in jump. */
-      mission?: string; dangerous?: boolean }
+      /** A patron's cargo (patrons.ts), paid by the job, not the freight rate; dangerous, and what it is (dangers.ts; none on a job from before they were named: it may only damage the ship in jump). */
+      mission?: string; dangerous?: boolean; hazard?: Hazard }
   | { kind: "mail"; id: string; tons: number; containers: number; from: string; to: string; fee: number };
+
+/** The dangerous goods a patron may have us carry (dangers.ts). */
+export type HazardKind = "explosives" | "radioactives" | "cultures" | "corrosives" | "volatile" | "animals";
+/** Dangerous goods aboard: what they are, since when, the weeks they have been looked to, and whether they have done their worst (cultures that got out). */
+export interface Hazard { kind: HazardKind; name: string; since: string; weeks: number; spent?: true }
 
 /** A market glutted by our sales of a good (trade/market.ts buyerAt): DM-1 to its offers for each buyer filled, halving every four weeks (dear goods', twelve: glutHalf). */
 export interface Glut {

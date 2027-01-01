@@ -305,7 +305,7 @@ function onward(): void {
   const prey = fighter(V.g, V.stalk);
   if (prey && s.known[0][prey.id]?.now) V.heading = prey.at;
   const heard = who[0] ? listen(who[0]) : null, now = creep(V.g, V.heading, who.map((f) => f.id), V.dark);
-  if (now === "no way") { V.heading = null; V.note = "There is no way there that we know of."; panels(); draw(); return; }
+  if (now === "no way") { V.note = who.length && who.every((f) => inAir(V!.g.field, f.at)) && above(V.g.field, under(V.g.field, V.heading)) < 0 ? ALOFT_YET : "There is no way there that we know of."; V.heading = null; panels(); draw(); return; }
   heard?.(); chart();
   seen(s.log.slice(lines).filter((l) => l.known[0]));
   // Whoever is there first, where they are going to another level: the rest wait at the way till they are taken on.
@@ -340,11 +340,13 @@ function lurk(left = LURK): void {
 
 /** Said of a square nobody knows a way to. */
 const UNSEEN = "Nobody has seen what is there yet.";
+/** Said of a place under the ground, or up a floor, to somebody in the air. */
+const ALOFT_YET = "They're in the air. They must come down first.";
 /** Walk to a square, opening doors on the way, until there, out of actions, or an enemy comes into sight. */
 function goTo(to: number): void {
   const f = ordered();
   if (!V || !f) return;
-  if (inAir(V.g.field, f.at)) to = above(V.g.field, to);
+  if (inAir(V.g.field, f.at)) { to = above(V.g.field, to); if (to < 0) { V.note = ALOFT_YET; words(); return; } }
   if (V.dark.has(to)) { V.note = UNSEEN; words(); return; }
   const { g } = V, sighted = () => Object.entries(g.s.known[0]).filter(([, c]) => c.now).map(([id]) => id), before = new Set(sighted());
   for (let i = 0; i < 12 && f.at !== to && ordered() === f; i++) {
@@ -695,7 +697,7 @@ function written(): void {
   }
   const free = !f.grip && !f.spinning;
   if (free && s.exits[0] !== null && (f.at === s.exits[0] || beside(g.field, s, f.at, s.exits[0]))) b(g.field.squares.some((q) => isShip(g.field, q.i)) ? "Back aboard our ship" : g.field.rooms.some((r) => r.kind === "bridge") ? "Leave the ship" : "Leave by the way in", "away", few, "Out by the way we came in, and out of the fight");
-  if (free && f.kit.belt) { const up = !inAir(g.field, f.at), to = overOrUnder(g, f, up); if (g.field.sky) b(up ? "Up on the grav belt" : "Come down", up ? "rise" : "set", few ?? (typeof to === "string" ? to : null), up ? "Fifteen metres up: 55 metres to a Minor Action, over anything; nothing on the ground is cover from there, and there is none there. The faster either flies, the harder both are to hit" : "Down on the ground under them"); }
+  if (free && f.kit.belt) { const up = !inAir(g.field, f.at), to = overOrUnder(g, f, up); if (g.field.sky) b(up ? "Up on the grav belt" : "Come down", up ? "rise" : "set", few ?? (typeof to === "string" ? to : null), up ? "Fifteen metres up: 55 metres to a Minor Action, over anything; nothing on the ground is cover from there, and there is none there. The faster either flies, the harder both are to hit" : to === under(g.field, f.at) ? "Down on the ground under them" : "Down on the nearest open ground, by the way in if they are over a roof"); }
   b("End turn", "done", null);
   writeLive(side, `${head}<p class="world"><b>${badge(f)} ${esc(f.name)}</b> <span class="m">Round ${s.round}</span></p>
     ${s.calm ? `<p class="note">${s.fighters.some((x) => x.team === 1 && !x.down && !unaware(s, x)) ? "The others haven't noticed." : "None of them has noticed us."} ${wild() ? "Animals don't tell each other: only what they see and hear for themselves rouses them." : `${s.calm.radio ? "Whoever has can tell them all by radio" : "Whoever has can shout to those within thirty metres"}, given a turn; held in a grapple they can't.`} ${w.range && !hushed(gun) ? "A shot from this gun would tell everyone." : "Keep it quiet: only those close by would hear."}</p>` : ""}
@@ -999,8 +1001,9 @@ function plan(): void {
   }
   if (!f || !q || s.quiet || f.grip || f.spinning || i === under(field, f.at) || (q.thing?.solid && !inAir(field, f.at)) || s.fighters.some((x) => !x.down && markedAt(x) === i)) return;
   if (v.dark.has(i)) { v.hint = UNSEEN; return; }
+  if (inAir(field, f.at) && above(field, i) < 0) { v.hint = ALOFT_YET; return; }
   const p = stroll(v.g, f, inAir(field, f.at) ? above(field, i) : i, v.dark);
-  if (p.way.length < 2 || (inAir(field, f.at) && above(field, i) < 0)) { v.hint = "No way there."; return; }
+  if (p.way.length < 2) { v.hint = "No way there."; return; }
   if (!p.reach) { v.hint = "No actions left to walk with."; return; }
   const end = p.way[p.reach]!, all = p.reach === p.way.length - 1, then = { open: { ...s.open, ...Object.fromEntries(p.doors.map((d) => [d, true as const])) }, locked: s.locked };
   // Only of those we can see: anybody else is a surprise.

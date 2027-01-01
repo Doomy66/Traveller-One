@@ -17,7 +17,7 @@ import { ABOARD_DM, ARC_CLAWS, ARC_ROUNDS, armourOf, bulkDM, canCarry, inArmour,
 import { loadName } from "./things";
 import { breedOf, isAnimal, isRobot, paceOf } from "./breeds";
 import { above, inAir, METRES, outdoors, under, type Field } from "./field";
-import { atDoor, beside, coverAt, coverNear, line, metres, nearestFirst, reachedFrom, stepsFrom, viewFrom, waysFrom, wayTo, type Cover, type Doors } from "./sight";
+import { atDoor, beside, coverAt, coverNear, FLIGHT, line, metres, nearestFirst, reachedFrom, stepsFrom, viewFrom, waysFrom, wayTo, type Cover, type Doors } from "./sight";
 
 /** Ours, theirs. */
 export type Team = 0 | 1;
@@ -431,7 +431,7 @@ function wound(g: Ground, f: Fighter, h: Hit, by: string, roll?: Roll, who: Figh
     const gone = !g.s.quiet && hasActed(g.s, f) ? 1 : 0;
     if (dmg > left) { f.stunned = Math.max(f.stunned ?? 0, dmg - left + gone); letGo(g, f); }
     const out = f.stunned ? f.stunned - gone : 0;
-    say(g, `${by} stuns ${f.name} for ${dmg}${out > 0 ? `: they're out of it for ${out} round${out > 1 ? "s" : ""}` : ""}.`, who, roll, h.fx);
+    say(g, out > 0 ? `${by} stuns ${f.name}: ${dmg} stun damage, and they're out of it for ${out} round${out > 1 ? "s" : ""}.` : `${by} hits ${f.name} for ${dmg} stun damage, not enough to stun them.`, who, roll, h.fx);
     return;
   }
   f.took = (f.took ?? 0) + dmg;
@@ -480,11 +480,18 @@ function irradiate(g: Ground, f: Fighter, rads: number): void {
   const n = got > 800 ? 8 : got > 500 ? 6 : got > 300 ? 4 : got > 150 ? 2 : got > 50 ? 1 : 0;
   if (n) hurtBy(g, f, sum(throwDice(g.s, n)), `${f.name} takes ${got} rads`);
 }
-/** The nearest open ground to somebody in the air with nobody on it; the belt sets them down there if they pass out (house rule 27). */
+/** Where can be walked to from a side's way in, doors and all, worked out once for a place: a gap shut in by crags is nowhere to land. */
+const walked = new WeakMap<Field, ReadonlyMap<number, number>>();
+function landings(g: Ground): ReadonlyMap<number, number> | undefined {
+  const from = g.s.exits[0] ?? g.s.exits[1] ?? g.s.fighters.find((x) => !inAir(g.field, x.at))?.at;
+  if (!walked.has(g.field) && from !== undefined) walked.set(g.field, reachedFrom(g.field, from));
+  return walked.get(g.field);
+}
+/** The nearest open ground to somebody in the air with nobody on it, and a way off it on foot; the belt sets them down there if they pass out (house rule 27). */
 export function comeDown(g: Ground, f: Fighter, near = f.at): number {
-  const { field } = g, at = field.squares[near]!, held = new Set(g.s.fighters.filter((x) => x !== f && !x.down).map((x) => x.at));
+  const { field } = g, at = field.squares[near]!, ways = landings(g), held = new Set(g.s.fighters.filter((x) => x !== f && !x.down).map((x) => x.at));
   let best = f.at, d = Infinity;
-  for (const s of field.squares) { const far = Math.hypot(s.x - at.x, s.y - at.y); if (s.level === field.sky?.over && far < d && !s.thing?.solid && field.rooms[s.room]!.open && !held.has(s.i)) { best = s.i; d = far; } }
+  for (const s of field.squares) { const far = Math.hypot(s.x - at.x, s.y - at.y); if (s.level === field.sky?.over && far < d && !s.thing?.solid && field.rooms[s.room]!.open && !held.has(s.i) && (!ways || ways.has(s.i))) { best = s.i; d = far; } }
   return best;
 }
 function letGo(g: Ground, f: Fighter): void { const o = fighter(g, f.grip); delete f.grip; if (o) delete o.grip; }
@@ -683,13 +690,21 @@ function breakOff(g: Ground, f: Fighter): boolean { if (!wanted(g.s, f)) for (co
 /** Rounds a mode uses. */
 export const roundsFor = (w: Weapon, mode: Mode): number => (mode === "single" ? 1 : mode === "burst" ? w.traits.auto ?? 1 : 3 * (w.traits.auto ?? 1));
 
-/** The square over somebody with a grav belt, or under them, if they can go there; else why not. */
+/** Where somebody in the air comes down by choice: under them, or over a roof the open ground nearest on foot to what is under it, by its way in; failing that, the nearest. */
+function landing(g: Ground, f: Fighter): number {
+  const { field } = g, below = under(field, f.at), near = comeDown(g, f);
+  if (near === below || field.rooms[field.squares[below]!.room]!.open || !landings(g)?.has(below)) return near;
+  const held = new Set(g.s.fighters.filter((x) => x !== f && !x.down).map((x) => x.at));
+  return nearestFirst(reachedFrom(field, below, FLIGHT)).find((i) => { const s = field.squares[i]!; return s.level === field.sky!.over && field.rooms[s.room]!.open && !s.thing?.solid && !held.has(i); }) ?? near;
+}
+/** The square over somebody with a grav belt, or where they would come down, if they can go there; else why not. */
 export function overOrUnder(g: Ground, f: Fighter, rise: boolean): number | string {
-  const { field, s } = g, aloft = inAir(field, f.at), to = rise ? above(field, f.at) : under(field, f.at), sq = field.squares[rise ? f.at : to];
+  const { field, s } = g, aloft = inAir(field, f.at), to = rise ? above(field, f.at) : landing(g, f);
   if (!f.kit.belt) return "They have no grav belt.";
   if (aloft === rise) return rise ? "They're in the air." : "They're on the ground.";
-  if (to < 0 || !field.rooms[sq!.room]!.open) return rise ? "No sky over them." : "Nowhere to come down there.";
-  if (field.squares[to]!.thing?.solid || s.fighters.some((x) => x !== f && !x.down && x.at === to)) return rise ? "Somebody is over them." : "Nowhere to come down there.";
+  if (!rise) return inAir(field, to) ? "Nowhere to come down." : to;
+  if (to < 0 || !field.rooms[field.squares[f.at]!.room]!.open) return "No sky over them.";
+  if (s.fighters.some((x) => x !== f && !x.down && x.at === to)) return "Somebody is over them.";
   return to;
 }
 

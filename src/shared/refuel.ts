@@ -85,6 +85,9 @@ export function wildWater(b: Body, system: StarSystem, portSells = true): { kind
   return { kind: tempK >= 273 ? "water" : "ice" };
 }
 
+/** Down in the wilds where there is water to pump or ice to melt: not just anywhere away from a port. */
+export const atWater = (loc: Location): boolean => loc.mode === "landed" && (loc.site === "shore" || loc.site === "ice" || !!loc.spot?.on);
+
 export interface FuelOption {
   /** What the button says, and what the HUD calls it while it runs. */
   label: string;
@@ -160,7 +163,7 @@ export function fuelOptions(g: GameState, loc: Location, at: Body, main: Body | 
     }
   }
   // Landed in the wilds: water pumped aboard, or ice melted, a few tons an hour (Drinax p75).
-  if (loc.mode === "landed" && (loc.site === "shore" || loc.site === "ice" || loc.spot?.on) && wants) {
+  if (atWater(loc) && wants) {
     const ice = loc.site === "ice" || loc.spot?.on === "ice", n = ftu();
     const d3 = () => Math.floor(Math.random() * 3) + 1;
     const typical = (ice ? 3.5 : 6) * n;

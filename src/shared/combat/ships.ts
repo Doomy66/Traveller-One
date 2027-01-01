@@ -302,6 +302,8 @@ export interface CombatShip {
   /** What its parts cost new, Cr (the player's ship): for replacing what is destroyed. */
   prices?: { jump: number; mounts: Record<string, number> };
   cargoLost: number;
+  /** Her hull hit by a laser: what may be burning in the hold (trade/dangers.ts). */
+  lasered?: true;
   hurt: number;
   /** What a ship out of the traffic carries (combat/targets.ts): her cargo by good, and the cash in her safe. */
   cargo?: { d66: number; name: string; tons: number }[];

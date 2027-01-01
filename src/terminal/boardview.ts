@@ -6,7 +6,6 @@ import { errText, esc } from "../shared/text";
 import { SHIP } from "../shared/ship";
 import { writeGame } from "../shared/store";
 import type { CombatState } from "../shared/combat/engine";
-import type { CrewMember } from "../shared/crew";
 import { aboardNow, fightOnFoot, fitNow, footLost, footNow, footOver, footUnderWay, type Aboard } from "../shared/ground/boarding";
 import { armouryTons, issue } from "../shared/ground/locker";
 import type { Ground } from "../shared/ground/fight";
@@ -17,7 +16,7 @@ import { fightingWorth } from "../shared/ground/people";
 import { S } from "./session";
 import { content, current, show } from "./shell";
 import { beginGround, dropGround, groundIs, groundSide, mountGround } from "./groundview";
-import { goersHtml, groundHelp, kitText } from "./groundsetup";
+import { goersHtml, groundHelp } from "./groundsetup";
 import { actButton, sidePanel } from "./html";
 
 /** The boarding we are choosing people for (the fight's seed and the ship), who goes, by name, and anything that went wrong. */
@@ -79,12 +78,11 @@ function choose(c: CombatState, a: Aboard): void {
   strip.innerHTML = `<p class="m">The fight between the ships waits. Whatever happens to them here is real: wounds, and deaths.</p>`;
   const draw = () => {
     const pick = choosing!, going = people.filter((m) => pick.going.has(m.name)), had = issue(S.game!.ship.locker, all, SHIP.tl, armouryTons(), going, false, true).of;
-    const carrying = (m: CrewMember) => kitText(had.get(m)?.kit);
     const f = FOES[a.kind];
     sheet.innerHTML = `<h3 class="top">${esc(titleOf(a))}</h3>
       <p>${esc(aimOf(a))}</p>${a.ready ? `<p class="note">They think we have given in. Fight it out on foot, and you put everybody where you want them before they come aboard; the quick rule takes no account of it.</p>` : ""}${a.note ? `<p class="note">${esc(a.note)}</p>` : ""}
       <fieldset><legend>Them</legend><p>${a.n} of ${a.ours ? "hers who can fight" : `them ${a.ready ? "are coming" : "came"} aboard`}: ${esc((a.called ? `${a.called}s` : f.name).toLowerCase())}, ${esc(STRENGTHS[a.strength]!.name.toLowerCase())}, with ${esc(f.text)}.</p></fieldset>
-      <fieldset><legend>Us</legend>${goersHtml(people, going, (m) => (going.includes(m) ? carrying(m) : ""))}
+      <fieldset><legend>Us</legend>${goersHtml(people, going, (m) => had.get(m)?.kit)}
       ${a.ours ? `<p class="m">${esc(scanOffer(S.game!, fit, going, "Adjacent", false, false, [sensorsHit(c.ships.player)]))}</p>` : ""}
       <p class="m">Kit as they are fitted out (Admin, Kit).${a.ours ? " If it is lost, whoever doesn't get back is lost with her." : ""}</p></fieldset>
       ${pick.note ? `<p class="note">${esc(pick.note)}</p>` : ""}

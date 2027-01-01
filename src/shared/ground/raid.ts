@@ -81,7 +81,7 @@ export function prospect(g: GameState, base: FoundBase, uwp: string, crew: reado
 
 /** Those of ours who can go, and what each has; out where there is no air, only those with a sealed suit. Somebody stays with the ship. */
 export function raiders(g: GameState, crew: readonly CrewMember[], names: readonly string[] | null, airless: boolean, aboard = false): { fit: CrewMember[]; going: CrewMember[]; kits: Map<CrewMember, Kit>; why: string | null } {
-  const fit = canGo(crew), want = names ? fit.filter((m) => names.includes(m.name)) : fit, had = issue(g.ship.locker, crew, SHIP.tl, armouryTons(), want, airless, aboard).of, kits = new Map(want.map((m) => [m, had.get(m)!.kit]));
+  const fit = canGo(crew), want = names ? fit.filter((m) => names.includes(m.name)) : fit, had = issue(g.ship.locker, crew, SHIP.tl, armouryTons(), want, airless, aboard).of, kits = new Map(fit.map((m) => [m, had.get(m)!.kit]));
   const bare = airless ? want.filter((m) => !armourOf(kits.get(m)!.armour)?.sealed) : [];
   return { fit, going: want, kits, why: !want.length ? "Nobody is going" : want.length >= crew.filter((m) => !m.dead && !m.away).length ? "Somebody has to stay with the ship" : bare.length ? `No air out there, and no sealed suit for ${andList(bare.map((m) => m.name))}` : null };
 }

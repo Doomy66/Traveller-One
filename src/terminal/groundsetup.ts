@@ -12,6 +12,7 @@ import type { CrewMember } from "../shared/crew";
 import { S } from "./session";
 import { beginGround } from "./groundview";
 import { actButton } from "./html";
+import { kitIcons } from "./kiticons";
 
 /** The choices, kept while the game runs. `ship`: "" for ours, a design's name, or "@" and one of the places that aren't ships, laid out by `seed`. `going`: who goes, by name; null until changed (the best six). */
 const pick: { ship: string; seed: number; objective: Objective; foe: FoeKind; strength: number; count: number; arms: "fitted" | "armoury"; going: string[] | null; note: string } =
@@ -26,7 +27,7 @@ function kitsAt(place: Place, going: readonly CrewMember[]): Map<CrewMember, Kit
   return new Map(going.map((m) => [m, had.get(m)!.kit]));
 }
 /** What somebody has with them, for a list of who goes. */
-export const kitText = (k: Kit | undefined): string => (k ? [...k.arms.map((x) => weaponOf(x.weapon).name), armourOf(k.armour)?.name ?? "no armour", ...(k.belt ? ["grav belt"] : [])].join(", ") : "");
+const kitText = (k: Kit | undefined): string => (k ? [...k.arms.map((x) => weaponOf(x.weapon).name), armourOf(k.armour)?.name ?? "no armour", ...(k.belt ? ["grav belt"] : [])].join(", ") : "");
 function ground(): { place: Place | null; note: string } {
   if (!pick.ship) return ourPlace();
   if (pick.ship.startsWith("@")) return { place: placeBuilt(pick.ship.slice(1), pick.seed, SHIP.tons), note: "" };
@@ -52,13 +53,13 @@ export function groundSetupHtml(): string {
     </fieldset>
     <fieldset><legend>Us</legend>
       <label class="row">Arms <select data-gs="arms">${opt("fitted", "As they are fitted out (Admin, Kit)", pick.arms)}${tons ? "" : opt("armoury", "As if we had an armoury", pick.arms)}</select></label>
-      ${goersHtml(all, going, (m) => kitText(kits?.get(m)))}
+      ${goersHtml(all, going, (m) => kits?.get(m))}
     </fieldset>
     ${pick.note ? `<p class="note">${esc(pick.note)}</p>` : ""}
     <p>${actButton({ label: "Start the practice", data: `data-gs-go`, why: !where.place ? "No floor plan to fight on" : !going.length ? "Nobody is going" : null })}</p>`;
 }
-/** The crew to pick from, each with a tick if they are going, their skills, and what they carry. */
-export const goersHtml = (all: readonly CrewMember[], going: readonly CrewMember[], carrying: (m: CrewMember) => string): string => `<ul class="ground-goers">${all.map((m) => { const has = carrying(m); return `<li><label><input type="checkbox" data-gs-who="${esc(m.name)}"${going.includes(m) ? " checked" : ""}> ${esc(m.name)}</label> <span class="m">${esc(m.postName)} · Gun Combat ${lv(skillNow(m, "Gun Combat"))}, Melee ${lv(skillNow(m, "Melee"))}${has ? ` · ${esc(has)}` : ""}</span></li>`; }).join("")}</ul>
+/** The crew to pick from, each with a tick if they are going, the pictures of any special kit, their skills, and what those going carry. */
+export const goersHtml = (all: readonly CrewMember[], going: readonly CrewMember[], kitOf: (m: CrewMember) => Kit | undefined, more: (m: CrewMember) => string = () => ""): string => `<ul class="ground-goers">${all.map((m) => { const kit = kitOf(m), has = [more(m), going.includes(m) ? kitText(kit) : ""].filter(Boolean).join(". "); return `<li><label><input type="checkbox" data-gs-who="${esc(m.name)}"${going.includes(m) ? " checked" : ""}> ${esc(m.name)}</label> ${kit ? kitIcons(kit) : ""} <span class="m">${esc(m.postName)} · Gun Combat ${lv(skillNow(m, "Gun Combat"))}, Melee ${lv(skillNow(m, "Melee"))}${has ? ` · ${esc(has)}` : ""}</span></li>`; }).join("")}</ul>
       <p class="m">${going.length} going.</p>`;
 const lv = (n: number): string => (n < 0 ? "none" : String(n));
 

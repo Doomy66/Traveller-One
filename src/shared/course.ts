@@ -11,7 +11,7 @@ import { type World, type Universe } from "./universe";
 import { type Body } from "./bodies";
 import { SHIP, hullAirDMs, hullAir } from "./ship";
 import { exiledFrom, departureLaw } from "./trade/contraband";
-import { systemNow, systemAtStart } from "./whereabouts";
+import { liftoffSettled, systemNow, systemAtStart } from "./whereabouts";
 import { pilotCheck, WILD_LANDING, LANDING, UNHURRIED, DOCKING, pilotDMs } from "./piloting";
 import { wildLanding, onWater, riskText, wildRisk } from "./landing";
 import { lawBarsWild } from "./refuel";
@@ -133,6 +133,11 @@ export function courseTo(g0: GameState, crew: readonly CrewMember[], u: Universe
   // A failed check's extra time, in game hours and in real time alike (as the berth hold above): game hours alone ran
   // the clock fast through the trip, and the HUD took it for a fast-forward.
   const longer = (t: typeof trip, h: number) => ({ hours: t.hours + h, realMs: t.realMs + h * 3_600_000, pad: (t.pad ?? 0) + h });
+  // Lifting off a tilted ship (landing.ts): Routine (6+) with the tilt's DM; a failure costs an hour and a hull point.
+  const tilted = loc.mode === "landed" && gNow.ship.tilt && !tNow ? pilotCheck(gNow, crew, LANDING, [{ label: "ship tilted", dm: -gNow.ship.tilt }, ...hullAirDMs(atmOf(gNow, u, loc.body))]) : null;
+  if (tilted) trip = { ...trip, check: tilted.text, liftoff: true, ...(tilted.ok ? {} : { damage: 1, ...longer(trip, 1) }) };
+  // On a hop to another landing it is settled as she goes, the trip's check being the landing's.
+  if (tilted && to.mode === "landed") { gNow = { ...gNow, ship: liftoffSettled(gNow.ship, trip, gNow.date) }; const { check: _c, liftoff: _l, damage: _d, ...rest } = trip; trip = rest; }
   // Landing at a starport is a Pilot check, rolled now: a failure costs an hour and a hull point (piloting.ts).
   // On unprepared ground (a Wild Refuel) it is Average (8+); at a site marked on the Planet map, as the ground there
   // makes it (landing.ts: Average, Difficult or Very Difficult, CRB p152), and its Effect goes on the Companion's
@@ -154,11 +159,6 @@ export function courseTo(g0: GameState, crew: readonly CrewMember[], u: Universe
     } else trip = { ...trip, check: c.text, ...(c.ok ? {} : { damage: 1, ...longer(trip, 1) }) };
   }
   if (to.spot?.base && !to.spot.raid && corsairToll(gNow)) trip = { ...trip, toll: corsairToll(gNow) };
-  // Lifting off a tilted ship (landing.ts): Routine (6+) with the tilt's DM; a failure costs an hour and a hull point.
-  if (loc.mode === "landed" && to.mode !== "landed" && gNow.ship.tilt && !tNow) {
-    const c = pilotCheck(gNow, crew, LANDING, [{ label: "ship tilted", dm: -gNow.ship.tilt }, ...hullAirDMs(atmOf(gNow, u, loc.body))]);
-    trip = { ...trip, check: c.text, liftoff: true, ...(c.ok ? {} : { damage: 1, ...longer(trip, 1) }) };
-  }
   // Docking at the highport: Routine (6+) Pilot (Core p152); a failure, a second approach (house rule).
   if (to.mode === "docked") {
     const c = pilotCheck(gNow, crew, DOCKING);

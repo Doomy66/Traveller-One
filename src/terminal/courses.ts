@@ -19,7 +19,7 @@ import { courseBlock, cannotLandOn, wildRiskOn } from "../shared/course";
 import { fuelLacks, navyWantedAt, wantedAt } from "../shared/trade/contraband";
 import { travelLabel } from "@planethex/gen/travel";
 import { TARGET_NAME, onWater, type LandingTarget, townKm } from "../shared/landing";
-import { wildWater, ftu, fuelOptions } from "../shared/refuel";
+import { atWater, wildWater, ftu, fuelOptions } from "../shared/refuel";
 import { portFeature } from "../shared/ports";
 import { parseUwp } from "@planethex/planet";
 import { setCourse } from "./helm";
@@ -129,9 +129,9 @@ export function coursesFrom(c: Chart) {
         : `Land on dry ground at the shoreline and pump water aboard: about ${6 * n} t an hour (3D3 an hour${n > 1 ? ` for each of ${n} transfer units` : ""})`}, unrefined. Setting down on unprepared ground is an Average (8+) Pilot check, its Effect on the Wilderness Landing table (Companion p92): a bad one tilts the ship, hurts the crew, or crashes her. As we are, ${wildRiskOn(g, S.crew, S.universe!, b.key)}.</p>`;
   };
   const wildOk = (b: Body) => { const w = wildWater(b, system, !(b.main && fuelLacks(g, here) === "fuel")); return !!w && "kind" in w; };
-  /** The Wild Refuel button for the quick actions, without its note; nothing once landed there. */
+  /** The Wild Refuel button for the quick actions, without its note; nothing once down at water or ice there. From anywhere else in the wilds it is a hop (the user's report, 1 January 2027: down at a ruin, she had to go up to orbit first). */
   const wildHere = (b: Body | null | undefined) => {
-    if (!b || (loc.mode === "landed" && loc.site && loc.body === b.key)) return "";
+    if (!b || (atWater(loc) && loc.body === b.key)) return "";
     const ice = (wildWater(b, system, !(b.main && fuelLacks(g, here) === "fuel")) as { kind: string }).kind === "ice";
     return go({ mode: "landed", body: b.key, site: ice ? "ice" : "shore" }, `Wild refuelling: land on ${esc(b.name)}${ice ? "'s ice" : ""} (Average 8+: ${wildRiskOn(g, S.crew, S.universe!, b.key)})`);
   };

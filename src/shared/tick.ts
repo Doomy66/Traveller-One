@@ -20,6 +20,7 @@ import { applyFaults, driveOut, unpowered, autoPayMaintenance, rollPoorMaintenan
 import { hurtInLanding, postsPaid, pooledInLine, termsServed, healed, refusersLeave, walkOff, powerTick, type TermServed } from "./crewlife";
 import type { TermPlan, AnagathicsPay } from "./ageing";
 import { payDay } from "./payroll";
+import { hazardsDue } from "./hazards";
 import { autoPayMortgage, repossessIfDue } from "./mortgage";
 import { hereOf, stopHere, systemNow } from "./whereabouts";
 import { springBase } from "./basedefence";
@@ -70,9 +71,11 @@ export function put(P: Play, r: { g: GameState; crew?: CrewMember[] } | null): b
   return true;
 }
 
-/** After every write of the game: hurt crew first, then the faults, what is delivered here and what is owed. False: hurt crew were seen to, whose own write has run the rest. */
+/** After every write of the game: hurt crew first, then the dangerous goods, the faults, what is delivered here and what is owed. False: one of the first two was seen to, whose own write has run the rest. */
 export function settle(P: Play, on: Screens): boolean {
   if (P.game?.ship.hurt) { landingHurt(P); return false; }
+  // The dangerous goods aboard (hazards.ts), before any of them come off her.
+  if (P.game && put(P, hazardsDue(P.game, P.crew))) return false;
   applyFaults(P.game!);
   arrivals(P, on);
   fallingDue(P);
@@ -233,6 +236,7 @@ function rescueTick(P: Play): void {
     keep(P, g);
   }
   put(P, powerTick(P.game, P.crew, P.universe));
+  if (P.game) put(P, hazardsDue(P.game, P.crew));
 }
 
 /**

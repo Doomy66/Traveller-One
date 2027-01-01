@@ -8,7 +8,7 @@ import { cr, possessive, plural } from "./text";
 import { logWith } from "./logarchive";
 import { type GameState } from "./game";
 import { asPost, rolesText, type CrewMember, payUnsalaried } from "./crew";
-import { d6 } from "./rules";
+import { d6, dice } from "./rules";
 import { applyWounds, firstAid, healCrew, mending, careFor, surgeonFor, placesFor, wound, markDead, deathOf, deathLine, withDeaths, type Death } from "./injury";
 import { estateOfTheDead, stakeOf, SHARE_CR, canLeave, holdingOf, ownCash, takesAlong, worth, memberKey, rekeyMember, syncPooled } from "./funds";
 import { newlyDead } from "./fights";
@@ -39,15 +39,19 @@ export interface Both { g: GameState; crew: CrewMember[] }
 export function hurtInLanding(g: GameState, crew: CrewMember[]): Both | null {
   const h = g.ship.hurt;
   if (!h) return null;
-  const roll = (n: number) => Array.from({ length: n }, d6).reduce((a, b) => a + b, 0);
   // Those aboard: not a prize crew sailing another ship (playtest, 14 December 2026: hurt in our landing on Iron).
-  const hits = crew.filter((m) => !m.dead && !m.away).map((m) => ({ name: m.name, dmg: roll(h.dice) }));
-  const w = applyWounds(crew, hits, g.date, h.how);
+  const hits = crew.filter((m) => !m.dead && !m.away).map((m) => ({ name: m.name, dmg: dice(h.dice) }));
+  const { hurt: _done, ...ship } = g.ship;
+  return crewHurt({ ...g, ship }, crew, hits, h.how, true);
+}
+
+/** Crew hurt at once: the wounds, the dead's shares and credits seen to, first aid where it helps (`aid`), all in the log and on the HUD. */
+export function crewHurt(g: GameState, crew: CrewMember[], hits: readonly { name: string; dmg: number }[], how: string, aid: boolean): Both {
+  const w = applyWounds(crew, hits, g.date, how);
   let after = estateOfTheDead(g, newlyDead(crew, w.crew), mortgageState(g).paidOff);
-  const fa = firstAid(w.crew, hits, after.date, roll, moraleDM(after));
+  const fa = aid ? firstAid(w.crew, hits, after.date, dice, moraleDM(after)) : { crew: w.crew, lines: [] };
   const lines = [...w.lines, ...fa.lines];
-  const { hurt: _done, ...ship } = after.ship;
-  after = withHud({ ...after, ship: { ...ship, log: logWith(ship.log, ...lines.map((l) => `${logDate(after)} ${l}`).reverse()) } }, [...w.lines.map((l) => ({ alert: l })), ...fa.lines]);
+  after = withHud({ ...after, ship: { ...after.ship, log: logWith(after.ship.log, ...lines.map((l) => `${logDate(after)} ${l}`).reverse()) } }, [...w.lines.map((l) => ({ alert: l })), ...fa.lines]);
   return { g: withDeaths(after, w.deaths), crew: fa.crew };
 }
 

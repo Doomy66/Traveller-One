@@ -9,7 +9,8 @@ import type { GameState } from "../shared/game";
 import { writeGame } from "../shared/store";
 import type { CrewMember } from "../shared/crew";
 import { armourOf, type Kit } from "../shared/ground/kit";
-import { fighterOf, fightingWorth, trained } from "../shared/ground/people";
+import { fighterOf, fightingWorth } from "../shared/ground/people";
+import { PARTY, wouldSend } from "../shared/ground/strength";
 import { FOES } from "../shared/ground/practice";
 import { beginRaid, begun, cameToNothing, lootSeen, prospect, raidable, raiders, raidNow, raidOver, raidUnderWay, type Prospect } from "../shared/ground/raid";
 import { baseDanger } from "../shared/basedefence";
@@ -34,7 +35,7 @@ import { totalDM } from "../shared/skills";
 import { hereOf, systemNow } from "../shared/whereabouts";
 import { page } from "./boardview";
 import { cameThrough } from "./fightview";
-import { goersHtml, groundHelp, kitText } from "./groundsetup";
+import { goersHtml, groundHelp } from "./groundsetup";
 import { beginGround, dropGround, groundIs, groundSide, mountGround, type Real } from "./groundview";
 import { actButton } from "./html";
 import { S } from "./session";
@@ -203,28 +204,25 @@ const sitePlan = (q: SiteProspect, bodies: readonly Body[]): Going => {
     go: (names) => beginSite(S.game!, S.crew, q, names, bodies, hereOf(S.universe!, S.game!), peoplesAt(S.universe!, hereOf(S.universe!, S.game!))), still: () => !!S.game && sitesHere(S.game).some((x) => x.id === id) && !S.game.ship.raid };
 };
 
-/** The most who are ticked to begin with, of those who can use a weapon. */
-const PARTY = 8;
 function choose(p: Going): void {
   const g = S.game!, { title } = p, { sheet, strip, side } = page(title);
   side.innerHTML = groundHelp();
   strip.innerHTML = `<p class="m">Whatever happens to them out there is real: wounds, and deaths. The game waits while it is fought.</p>`;
   const people = [...raiders(g, S.crew, null, false).fit].sort((x, y) => fightingWorth(y) - fightingWorth(x)), stealth = (m: CrewMember, k: Kit) => { const f = fighterOf(m, 0, 0, k); return totalDM([...skillDMs(f, "Stealth"), ...placeDMs(p, f, true)]); };
   if (!choosing!.going) {
-    // The best fighters who can go out there, somebody left aboard.
-    const fitted = raiders(g, S.crew, null, p.airless, p.aboard).kits, suited = p.airless ? people.filter((m) => armourOf(fitted.get(m)?.armour)?.sealed) : people;
-    const able = suited.filter(trained);
-    choosing!.going = new Set((able.length ? able : suited).slice(0, Math.min(PARTY, S.crew.filter((m) => !m.dead && !m.away).length - 1)).map((m) => m.name));
+    // The strongest who can go out there as they are armed (strength.ts: whoever has the fusion gun goes), somebody left aboard; with nobody trained, the toughest.
+    const sent = wouldSend(g, S.crew, p.airless, p.aboard).map((x) => x.m), fitted = raiders(g, S.crew, null, p.airless, p.aboard).kits;
+    choosing!.going = new Set((sent.length ? sent : people.filter((m) => !p.airless || armourOf(fitted.get(m)?.armour)?.sealed).slice(0, Math.min(PARTY, S.crew.filter((m) => !m.dead && !m.away).length - 1))).map((m) => m.name));
   }
   const draw = () => {
     const { going, kits, why } = raiders(g, S.crew, [...choosing!.going!], p.airless, p.aboard);
-    const carrying = (m: CrewMember) => { const k = kits.get(m); return `Stealth DM${signed(stealth(m, k ?? { arms: [], spare: {}, grenades: {} }))}${k ? `. ${kitText(k)}` : ""}`; };
+    const sneaks = (m: CrewMember) => `Stealth DM${signed(stealth(m, kits.get(m)!))}`;
     sheet.innerHTML = `<h3 class="top">${esc(title)}</h3>
       <p>${esc(p.lead)}</p>
       <p>${esc(p.aim)}</p>
       <fieldset><legend>Them</legend><p>${esc(p.them)}</p></fieldset>
       <fieldset><legend>Out there</legend><p>${p.airless || p.air ? esc(p.air) : ""} ${p.gravity ? `Gravity ${p.gravity < 0.1 ? `next to nothing, ${p.gravity.toFixed(2)} G` : `${p.gravity.toFixed(2)} G`}.` : "No gravity to speak of: a blow, a throw, or a gun without the Zero-G trait takes an Athletics (dexterity) check, or it misses and sets them spinning."}</p></fieldset>
-      <fieldset><legend>Us</legend>${goersHtml(people, going, carrying)}
+      <fieldset><legend>Us</legend>${goersHtml(people, going, (m) => kits.get(m), sneaks)}
       <p class="m">${esc(scanOffer(g, S.crew, going, p.band, p.outdoors, p.deep))}</p>
       <p class="m">${p.ready ? "" : "Once there, tick which of them sneak ahead: the rest wait out of sight by the way in, and join in if the alarm goes. "}Whoever isn't ticked here stays aboard. Kit as they are fitted out (Admin, Kit). ${esc(p.loss)}</p></fieldset>
       ${choosing!.note ? `<p class="note">${esc(choosing!.note)}</p>` : ""}

@@ -37,7 +37,7 @@ export const SECTIONS: readonly (readonly [name: string, is: (m: CrewMember) => 
 ];
 export const sectionOf = (m: CrewMember): number => SECTIONS.findIndex(([, is]) => is(m));
 /** Wounded down to 2 or less in something; not somebody born that weak. */
-const badlyHurt = (m: CrewMember): boolean => { const p = physOf(m), now = currentPhys(m); return (["STR", "DEX", "END"] as const).some((k) => now[k] <= 2 && now[k] < p[k]); };
+export const badlyHurt = (m: CrewMember): boolean => { const p = physOf(m), now = currentPhys(m); return (["STR", "DEX", "END"] as const).some((k) => now[k] <= 2 && now[k] < p[k]); };
 /** Who picks their kit before whom, the highest first: by section, then the best fighters; the badly hurt after everybody. */
 export const pickWorth = (m: CrewMember): number => fightingWorth(m) + (badlyHurt(m) ? 0 : (SECTIONS.length - 1 - sectionOf(m)) * 200);
 

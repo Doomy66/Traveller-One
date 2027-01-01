@@ -61,7 +61,8 @@ import type { Regular } from "./missionplay";
 import { heroAt, jobTime, levelAt, type Service } from "./honours";
 import { newMission, navalMission, stillAbout, reportedAt, strangerAt, corsairMission, officialOf, targetAt, goalsPay, type NavalJob, type Goal, type Rescue, type TargetShip, type AntiPiracy, type Offerer, type NewMission } from "./missions";
 import { escortHeld, escortJob, escortMission, navyEscort, type Escort } from "./escort";
-import { type Lot, tonsOf } from "./trade/cargo";
+import { type HazardKind, type Lot, tonsOf } from "./trade/cargo";
+import { DANGERS, dangerFor, MUNITIONS } from "./trade/dangers";
 import { logged, loggedInOrder } from "./shiplog";
 import { laidUp } from "./laidup";
 import { booked } from "./books";
@@ -116,6 +117,8 @@ export interface Mission {
   days: number;
   pay: number;
   tons?: number;
+  /** Dangerous goods: what they are (trade/dangers.ts); none on a job from before they were named. */
+  danger?: { kind: HazardKind; name: string };
   /** A secret cargo: what it really is (an illegal good's d66). */
   d66?: number;
   /** Roll 66: the patron means to betray us. */
@@ -436,7 +439,7 @@ function rolledPatron(u: Universe, g: GameState, here: World, seed: string, scou
 }
 
 /** A transport job or a survey from the book's table (CRB p93): where to, the pay and the days. Null if nowhere fits. */
-function transportMission(u: Universe, g: GameState, here: World, d: Dice, m: { kind: MissionKind; text: string }, route: readonly World[], trap: boolean): Mission | null {
+function transportMission(u: Universe, g: GameState, here: World, d: Dice, m: Pick<Mission, "kind" | "text" | "danger">, route: readonly World[], trap: boolean): Mission | null {
   // By the fuelled course, not a straight line: two jump-2s on the map can be four jumps with nothing between, or
   // nowhere to refuel (route.ts jobSystems).
   const inReach = jobSystems(u, g, here, m.kind === "survey" ? 2 : 1);
@@ -458,7 +461,7 @@ function transportMission(u: Universe, g: GameState, here: World, d: Dice, m: { 
   const secret = k === "secret" ? GOODS.filter((x) => x.illegal)[d.roll(1) % 5]!.d66 : undefined;
   // A survey is of any world or moon in the system (the user's, 4 December 2026), the main world one time in three.
   const surveyed = k === "survey" ? surveyBody(u, to, g.date, d) : undefined;
-  const mission: Mission = { kind: k, text: m.text, to: to.at, toName: to.name, days, pay, ...(tons ? { tons } : {}), ...(secret ? { d66: secret } : {}), ...(trap ? { trap: true } : {}),
+  const mission: Mission = { kind: k, text: m.text, to: to.at, toName: to.name, days, pay, ...(tons ? { tons } : {}), ...(k === "dangerous" ? { danger: m.danger ?? dangerFor(`${here.seed}|${g.date}|${to.at}|${pay}`) } : {}), ...(secret ? { d66: secret } : {}), ...(trap ? { trap: true } : {}),
     ...(surveyed ? { seed: surveyed.seed, ...(surveyed.name ? { body: surveyed.name } : {}) } : {}) };
   return mission;
 }
@@ -700,7 +703,7 @@ function serviceRolled(service: Service, u: Universe, g: GameState, here: World,
     // Munitions to an outpost, an agent put in or a defector brought out: the book's transport jobs, at the services'
     // half as much again.
     if (row === "dangerous" || row === "person") {
-      const m = transportMission(u, g, here, d, row === "dangerous" ? { kind: "dangerous", text: "Carry munitions" } : { kind: "person", text: service === "scout" ? "Carry a surveyor or a contact specialist" : "Carry an agent or a defector" }, route, false);
+      const m = transportMission(u, g, here, d, row === "dangerous" ? { kind: "dangerous", text: "Carry munitions", danger: MUNITIONS } : { kind: "person", text: service === "scout" ? "Carry a surveyor or a contact specialist" : "Carry an agent or a defector" }, route, false);
       return m ? ours({ ...m, pay: Math.round(m.pay * 1.5 / 100) * 100 }) : null;
     }
     if (row === "escort") { const m = escortMission(u, g, here, d, true); return m ? ours(m) : null; }
@@ -832,6 +835,7 @@ export function missionText(p: Patron): string {
     : m.kind === "hunt" ? `the one suspected in the ${m.toName} system: find it (a Detailed Scan finds a hidden base) and report it ${back}`
     : m.escort ? `the ${m.escort.kind} ${m.escort.name} (${m.escort.tons} t, Jump-${m.escort.jump}) seen safely to ${m.toName}`
     : m.kind === "person" ? `a passenger to ${m.toName} (a stateroom)` : m.kind === "data" ? `a data package to ${m.toName}`
+    : m.danger ? `${m.tons} t of ${m.danger.name} to ${m.toName} (hazardous: ${DANGERS[m.danger.kind].risk})`
     : `${m.tons} t to ${m.toName}${m.kind === "secret" ? " (don't ask what: it would not pass a search)" : m.kind === "dangerous" ? " (hazardous: it may damage the ship)" : ""}`;
   return `${m.text}: ${what}, ${within(p)}, for ${cr(m.pay)}`;
 }
@@ -935,7 +939,7 @@ export function takeJob(g: GameState, id: string): GameState {
     const good = GOODS.find((x) => x.d66 === m.d66)!;
     ship = { ...ship, hold: [...ship.hold, { kind: "goods", d66: good.d66, name: good.name, tons: m.tons!, paid: 0, from: g.at, bought: today, mission: p.id }] };
   } else if (m.tons) {
-    ship = { ...ship, hold: [...ship.hold, { kind: "freight", id: `${p.id}|lot`, tons: m.tons, from: g.at, to: m.to, toName: m.toName, fee: 0, due: lotDue(g, due), mission: p.id, ...(m.kind === "dangerous" ? { dangerous: true } : {}) }] };
+    ship = { ...ship, hold: [...ship.hold, { kind: "freight", id: `${p.id}|lot`, tons: m.tons, from: g.at, to: m.to, toName: m.toName, fee: 0, due: lotDue(g, due), mission: p.id, ...(m.kind === "dangerous" ? { dangerous: true } : {}), ...(m.danger ? { hazard: { ...m.danger, since: today, weeks: 0 } } : {}) }] };
   } else if (m.kind === "person") {
     ship = { ...ship, passengers: [...(ship.passengers ?? []), { id: `${p.id}|pax`, passage: "high", count: 1, from: g.at, to: m.to, fare: 0, boarded: today, mission: p.id }] };
   }

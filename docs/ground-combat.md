@@ -121,7 +121,7 @@ Core Rulebook 2022 unless said.
     Those we kill in a raid that fails are made up after eight weeks.
 26. **A base taken** stands empty for 2D+6 weeks, then others move in. The corsairs think 4 less of us, won or lost, unless we were never seen, left nobody there and didn't take it. If any of theirs were killed and they know it was us, the base's ships that come after us come to kill (the user's, 28 December 2026: they robbed us as if nothing had happened): no giving in, and they break off at half their hull.
 27. **Grav belts.** The book gives the speed and the skill, not the height. Whoever goes up is 15 metres up, and sees over everything but what is close behind our ship or the block. There
-    is no cover up there, and rocks and crates are none against somebody above. Going up or coming down is a Minor Action. A belt sets down
+    is no cover up there, and rocks and crates are none against somebody above. Going up or coming down is a Minor Action. Over a rock or somebody else, they come down on the nearest open ground they could walk off again; over a roof, outside the nearest way in (the user's report, 1 January 2027: one was stuck over a cave mouth). A belt sets down
     whoever passes out in it. Only out of doors, and only ours have them.
 28. **Who holds a place.** The book doesn't say, so it goes by the job's grade (below). Those we kill are not made up. Untrained people have the book's DM-3.
 29. **On their guard.** Once the alarm has been given at a place they are ready for us for 14 days.
@@ -220,6 +220,7 @@ Core Rulebook 2022 unless said.
     their rounds till something happens. A quiet raid takes about three minutes, so one in five runs into a check, or one in three at a fortress. quiet.ts `unanswered`.
 73. **A leader wanted alive** (the user's pick, 30 December 2026: a gauss rifle killed one worth Cr225,000 to the job). On a raid somebody pays for, ours left to themselves leave whoever leads them till last. Then they use a stunner that would get through, or run up to 24 metres to take hold of them: the weapon first, then the wind out of them.
     No grenade is thrown where it would catch them, but a stun grenade. Anyone hurt to half their END, or the last of ours up, shoots as before. Of 38 fights won at strongly guarded places the leader lived through 28, against 17 of 35 before, with no more of ours lost. brain.ts `prized`.
+74. **Who is ticked to go** (1 January 2027; the user's fusion gun was left aboard at a ruin). The eight ticked to begin with are the strongest as they are armed (strength.ts `wouldSend`, the same eight the company's name and the grade of job go by), so whoever was given a heavy weapon goes; it was the eight best with a gun or a blade, whatever they carried. The list shows the pictures of special kit for everybody, going or not.
 
 An armoury holds a cutlass, a club, a snub pistol, a laser pistol (a stunner below its Tech Level), and cloth armour (a jack
 below that). Each marine aboard can have a gauss rifle too, or an accelerator rifle below TL12 (High Guard p58). A ton of it serves 25 of the

@@ -93,7 +93,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         (quickest, Pilot DM-2), the Shallows (twice as long, DM-1) or the Extreme Shallows (ten times as long, no DM).
         Each layer crossed is a Pilot check, and a ship bounced back can be damaged. On a world or moon with water or
         ice, no good port and a Law Level of 5 or less, "Wild refuelling: land on" sets down in the wilds to pump water aboard, from orbit or
-        straight from its starport; once landed, the
+        straight from its starport, or from anywhere else she is landed there; once landed, the
         pumping is started at Piloting or Engineering. Both give unrefined fuel. A ship exiled from a world's port can do
         this there too.</li>
         <li><b>Army bases</b> stand away from the starport. If someone aboard served in an army or the Marines, or we are in good standing there with the Navy or the Scouts, the Kit page sells their surplus arms and armour at three quarters of the price,
@@ -395,6 +395,14 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         what the patron said she carried is taken with Take her cargo and isn't lost to a Hazard. Salvaged and her cargo
         taken, she has broken up and goes from the sensors. Her crew live 2D+7
         days from when she was lost.</li>
+        <li><b>Dangerous goods</b> pay well, and the patron says what they are and what they may do. Explosives go off
+        (2D hull points) if the hold is hit in a fight, or in a crash landing. Radioactives need an engineer to see to
+        the casks each week (Engineer (power) 4+), or a leak gives one of the crew a dose. Live cultures make people ill if their cold store
+        fails, in a hard landing or with the power out: a medic helps (Medic 8+), and it goes by END. Corrosives
+        leak in one jump in twelve, and damage one of the ship's systems. Volatile fuel may burn when you skim a gas giant
+        or a laser hits the hull: 1D hull points, and some of the cargo. Live animals get loose one week in twelve, and hurt
+        somebody unless they are caught (Animals (handling) 8+). None of it kills anyone who was unhurt. The Navy's and
+        the Scouts' munitions are explosives. Cargo lost on the way isn't paid for.</li>
         <li><b>A target ship</b> runs a route of her own, given in the briefing: be in the system when she is, find her
         on Piloting or Sensors, and attack, board or destroy her as the job asks. She stays a day and a half and 1D days
         at each stop; with too short a stay to run in, make port and run out again, she waits at the jump limit. Missed,
@@ -583,7 +591,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         Rounds, grenades and drugs used in a fight are all back when it ends, so there is no need to buy more. The crew are in three sections, each folded with a click on its name: marines, gunners with gun skills, and others. Kit nobody was given by hand goes round in that order, the best fighters of each first, and guns by where the fight is: rifles in the open, smaller guns in the corridors of a ship or a station (<b>Shown for a fight</b> shows either). Heavy weapons are only yours to give, melee weapons go only to those with the skill, anybody with no gun skill has a stunner or no gun at all, and what you choose for somebody goes with them everywhere. You can give anybody something that has only been shared out: the list says who it would come from, and they have the next best. Pick somebody to choose what they
         wear and carry; the first weapon on their list is in hand as a fight begins. <b>Share out the best aboard</b> does it for everybody.
         Guns are listed as small, medium, long and heavy, by how awkward they are aboard a ship (none, DM−1, −2 and −4). A Bulky weapon wants STR 9 and a Very Bulky one STR 12: with less, every attack is at the difference between
-        their STR DM and +1, or +2, shown by a red weight beside it on the Kit page (battle dress counts). The same weight beside a name is somebody whose STR gives a negative DM. Small pictures mark who has a heavy weapon, a medikit or a grav belt, there and in the list of a fight. Medikits are shared out to everybody with Medic 1 or better. An energy weapon's power packs fit only that weapon. The advanced blades (static, monofilament, arc-field) cut through armour, and some can't be parried. An implant that is a weapon (razor claws, a cyber-claw, an implanted dagger or stunstick) is bought for one person in Char-Gen and stays theirs: it is never ship's kit. It is always ready in close combat, whatever gun they hold. An Aslan's dewclaw and a Vargr's bite are too, but not in a sealed suit. Advanced razor claws have ten rounds of arc-field in a fight, then are basic ones.
+        their STR DM and +1, or +2, shown by a red weight beside it on the Kit page (battle dress counts). The same weight beside a name is somebody whose STR gives a negative DM. Small pictures mark who has a heavy weapon, a medikit or a grav belt, there, where you choose who goes, and in the list of a fight. Medikits are shared out to everybody with Medic 1 or better. An energy weapon's power packs fit only that weapon. The advanced blades (static, monofilament, arc-field) cut through armour, and some can't be parried. An implant that is a weapon (razor claws, a cyber-claw, an implanted dagger or stunstick) is bought for one person in Char-Gen and stays theirs: it is never ship's kit. It is always ready in close combat, whatever gun they hold. An Aslan's dewclaw and a Vargr's bite are too, but not in a sealed suit. Advanced razor claws have ten rounds of arc-field in a fight, then are basic ones.
         Buy arms, armour, grenades, medikits, laser sights and suppressors for the locker at a starport's shops, up to the world's Tech Level. Its Law Level bans some of them:
         good standing with the Navy or the Scouts eases both, and opens their bases' own stores to you (see Honours from the Navy and the Scouts), and
         a black market contact sells what is banned at double. A suppressor (TL8, Cr250) fits any slug thrower that isn't automatic. A corsair base has no such law. What the ship sells fetches half its price. A suit

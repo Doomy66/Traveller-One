@@ -1845,6 +1845,7 @@ function resolvePending(s: CombatState, re: Reaction, p0?: Pending): void {
   if (screen) before = Math.max(0, before - screen.cut);
   const dmg = before * g.multiple;
   say(s, side, `${side === "player" ? "Our" : "Their"} ${g.label.toLowerCase()} hits: ${sum(dice)}${extra ? ` + ${extra}` : ""} + ${r.effect} Effect${g.meson ? " (armour no use against it)" : pct ? ` − ${pct}% for armour` : ` − ${armour} armour${sandArmour ? ` (${target.armour} + ${sandArmour} sand${g.ap ? `, less ${g.ap} AP` : ""})` : ""}`}${screen ? ` − ${screen.cut} screened` : ""} = ${dmg} damage${g.multiple > 1 ? ` (×${g.multiple})` : ""}.`, r, dmg ? "hit" : "miss", { what: "fire", beam: true, ...(dmg ? { struck: true, dmg } : {}) });
+  if (g.laser && dmg > 0) target.lasered = true;
   damage(s, tgt, dmg, r.effect! >= 6 && dmg > 0 ? r.effect! - 5 : 0, p.called ?? null, g.radiation && !screen?.clean ? (g.meson ? "meson" : "radiation") : undefined);
 }
 

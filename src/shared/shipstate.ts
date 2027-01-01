@@ -211,6 +211,8 @@ export interface CrewRecord {
   crewSeed: number;
   /** Crew hurt in a rough landing, to be put on the crew (the terminal does it, it keeps them): dice each, and how. */
   hurt?: { dice: number; how: string };
+  /** What the dangerous goods aboard have been through, to be seen to (hazards.ts). */
+  shocks?: import("./trade/dangers").Shock[];
   /** Crew killed, the last few (injury.ts Death): the bridge gives each a notice (bridge/obituary.ts). */
   deaths?: import("./injury").Death[];
   /** Roles added to the ship's own (the design's), from the standard list: post ids. */
