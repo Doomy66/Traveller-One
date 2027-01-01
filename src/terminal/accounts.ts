@@ -164,14 +164,14 @@ export function ledgerHtml(g: GameState): string {
   const diff = (n: number) => `<span class="${n >= 0 ? "gain" : "loss"}">${n >= 0 ? "+" : ""}${cr(n)}</span>`;
   const h0 = pts[0]!.h, span = Math.max(1, nowH - h0);
   const lo = Math.min(0, ...pts.map((p) => p.credits)), hi = Math.max(...pts.map((p) => p.credits), 1);
-  const { l, r, t, b } = LEDGER_PAD;
+  // Three gridlines: the bottom, middle and top of the range, with room on the left for the longest of their labels.
+  const ticks = [lo, (lo + hi) / 2, hi];
+  const { r, t, b } = LEDGER_PAD, l = Math.max(LEDGER_PAD.l, 8 + 6.5 * Math.max(...ticks.map((v) => cr(v).length)));
   const x = (h: number) => l + ((h - h0) / span) * (LEDGER_W - l - r);
   const y = (c: number) => t + (1 - (c - lo) / (hi - lo)) * (LEDGER_H - t - b);
   let d = `M${x(h0).toFixed(1)},${y(pts[0]!.credits).toFixed(1)}`;
   for (const p of pts.slice(1)) d += `H${x(p.h).toFixed(1)}V${y(p.credits).toFixed(1)}`;
   d += `H${x(nowH).toFixed(1)}`;
-  // Three gridlines: the bottom, middle and top of the range, in round numbers.
-  const ticks = [lo, (lo + hi) / 2, hi];
   return `
     <p>Balance <b>${cr(total)}</b>${split} · last 4 weeks ${diff(change(28))} · since ${esc(pts[0]!.date)} ${diff(total - pts[0]!.credits)}</p>
     <p class="note">The graph covers everything recorded: every change to the account (cash, and cargo at what it cost) since ${esc(pts[0]!.date)}${pts.length >= 600 ? " (the last 600 changes)" : ""}.</p>
@@ -200,7 +200,7 @@ export function wireLedger(root: HTMLElement, g: GameState): void {
   const dot = svg.querySelector<SVGCircleElement>(".dot")!, tip = root.querySelector<HTMLElement>(".ledger .tip")!;
   const path = svg.querySelector<SVGPathElement>(".line")!;
   const h0 = Number(hit.dataset.h0), span = Number(hit.dataset.span);
-  const { l, r } = LEDGER_PAD;
+  const { r } = LEDGER_PAD, l = Number(hit.getAttribute("x"));
   hit.addEventListener("pointermove", (e) => {
     const box = svg.getBoundingClientRect();
     const sx = ((e.clientX - box.left) / box.width) * LEDGER_W;

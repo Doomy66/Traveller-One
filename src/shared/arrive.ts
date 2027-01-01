@@ -209,7 +209,7 @@ function settle(g: GameState): GameState | null {
     const { jump: _done, target: _t, chase: _c, lawSeen: _seen, inspected: _inspected, baseRoused: _base, ...ship } = moved.ship;
     const a = j.arrival;
     // Arrivals kept (the last 40), for skipping on debts (mortgage.ts); found by the bank's tracers, they know where she is.
-    const arrivals = [{ at: a.at, date: moved.date }, ...(ship.arrivals ?? [])].slice(0, 40);
+    const arrivals = [{ at: a.at, date: moved.date, hour: moved.hour }, ...(ship.arrivals ?? [])].slice(0, 40);
     const found = a.hunted ? { hunted: { at: a.at, date: moved.date }, skip: { ...(ship.skip ?? { from: g.at, name: SHIP.name }), found: a.at } } : {};
     // A dangerous cargo from before they were named: on 2D of 2 in a jump it does the hull 1D damage, seeded by the jump. The rest: hazards.ts.
     const hazard = ship.hold.some((l) => l.kind === "freight" && l.dangerous && !l.hazard) ? jumpHazard(j.seed) : 0;

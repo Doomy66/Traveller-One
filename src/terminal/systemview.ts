@@ -12,7 +12,7 @@
  * Wheel: zoom about the pointer. Drag: pan. Right-drag (or Shift-drag):
  * rotate and tilt. Double-click a body: centre on it. Click: select.
  */
-import { RUIN_MARK } from "../shared/ruins";
+import { drawRuin } from "./ruinmark";
 import { kmText, kmBetween } from "../shared/distance";
 import { type StarSystem, starShadowAu } from "@planethex/gen/system";
 import { AU_KM } from "@planethex/gen/jump";
@@ -425,7 +425,7 @@ export function mountSystemView(
       // Ruins: top left, clear of the diamond.
       if (ruinSet?.has(b.key)) {
         ctx.font = "bold 14px Segoe UI, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-        ctx.fillStyle = ruinSet.get(b.key) ? RUIN_MARK.spent : RUIN_MARK.ink; ctx.fillText(RUIN_MARK.glyph, x - size - (port ? 10 : 7), y - size - (port ? 8 : 6));
+        drawRuin(ctx, x - size - (port ? 10 : 7), y - size - (port ? 8 : 6), ruinSet.get(b.key)!);
         ctx.textAlign = "start"; ctx.textBaseline = "alphabetic";
       }
       dots.push({ b, x, y, r: size + (port ? 4 : 1) });
@@ -656,9 +656,9 @@ export function mountSystemView(
         ...(corsairSet?.size ? [{ text: "Corsair base (found)", draw: (x: number, y: number) => {
           ctx.font = "13px Segoe UI Symbol, Segoe UI, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
           ctx.fillStyle = CORSAIR_INK; ctx.fillText("◆", x, y); ctx.textAlign = "start"; ctx.textBaseline = "alphabetic"; } }] : []),
-        ...(ruinSet?.size ? [{ text: "Ruins (found)", draw: (x: number, y: number) => {
+        ...[false, true].filter((got) => [...(ruinSet?.values() ?? [])].includes(got)).map((got) => ({ text: got ? "Ruins (empty)" : "Ruins (found)", draw: (x: number, y: number) => {
           ctx.font = "bold 13px Segoe UI, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-          ctx.fillStyle = RUIN_MARK.ink; ctx.fillText(RUIN_MARK.glyph, x, y); ctx.textAlign = "start"; ctx.textBaseline = "alphabetic"; } }] : []),
+          drawRuin(ctx, x, y, got); ctx.textAlign = "start"; ctx.textBaseline = "alphabetic"; } })),
         { text: "Jump shadow", draw: (x, y) => {
           ctx.beginPath(); ctx.arc(x, y, 7, 0, Math.PI * 2); ctx.fillStyle = SHADOW_FILL; ctx.fill();
           ctx.strokeStyle = SHADOW_EDGE; ctx.lineWidth = 1.2; ctx.setLineDash([2, 3]); ctx.stroke(); ctx.setLineDash([]); } },
@@ -670,7 +670,8 @@ export function mountSystemView(
       ctx.strokeStyle = "rgba(111,138,163,0.35)"; ctx.lineWidth = 1; ctx.strokeRect(x0 + 0.5, y0 + 0.5, boxW - 1, boxH - 1);
       rows.forEach((r, i) => {
         const cy = y0 + 4 + rowH * i + rowH / 2;
-        r.draw(x0 + 16, cy);
+        // Each mark's own font and lines are its own: the words after the ruins' were bold.
+        ctx.save(); r.draw(x0 + 16, cy); ctx.restore();
         ctx.lineWidth = 1;
         ctx.fillStyle = "rgba(207,232,255,0.85)"; ctx.fillText(r.text, x0 + 34, cy + 4);
       });

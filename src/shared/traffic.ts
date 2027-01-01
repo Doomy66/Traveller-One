@@ -44,7 +44,7 @@ import { canAct, handOf } from "./skills";
 import type { GameState } from "./game";
 import { trackEnd, trackState, type Track } from "./track";
 import { targetContact } from "./chase";
-import { shadowId, shadowPlace } from "./shadow";
+import { shadowId, shadowPlace, shadowShip } from "./shadow";
 import { hiddenBaseBody, hiddenBasesNear, pirateDanger } from "./corsair";
 import { contactShipOf } from "./combat/targets";
 import { KIND, MITHGILADAN_SHARE, ROAM_POD_SHARE, ROAM_POD_TONS, SWAN_SHARE, type ContactKind } from "./kinds";
@@ -387,7 +387,7 @@ export function contactsIn(u: Universe, w: World, bodies: readonly Body[], g: Ga
   out.push(...baseShips(u, g, w, bodies, hours, main, limitOf, kept, lifted).filter((c) => !isGone(g, c.id)));
   // Whoever follows us for what we took out of a ruin (shadow.ts); where she is goes by where we are (contactAt).
   const tail = g.at === w.at ? shadowId(g) : null;
-  if (tail && !isGone(g, tail)) out.push({ id: tail, name: pirateName(rng(tail, "name"), w.allegiance), kind: "Unknown", tons: 300, mission: "holding off", thrust: 0, transponder: false, place: { body: main.key, mode: "clear", km: 0, bearing: 0 } });
+  if (tail && !isGone(g, tail)) out.push({ id: tail, ...shadowShip(tail), place: { body: main.key, mode: "clear", km: 0, bearing: 0 } });
   // The targeted ship (chase.ts): on her own fixed course, in place of the traffic's, until it ends (she docks, lands
   // or jumps) or she's fought; nothing in the traffic moves her or takes her away.
   const tg = g.ship.target;

@@ -104,7 +104,7 @@ export interface Whereabouts {
   /** The power out, the plant's fuel gone (sos.ts): everyone aboard takes 1D a day until it is back. */
   powerOut?: import("./sos").PowerOut;
   /** The systems she has arrived in, latest first (the last 40). */
-  arrivals?: { at: string; date: string }[];
+  arrivals?: { at: string; date: string; /** The hour of it, by jump (shadow.ts); not in saves from before January 2027. */ hour?: number }[];
   /**
    * The date the last trip or jump ended: the wounded heal the days up to it at the ship's own care, and only after it
    * at a port's (crewlife.ts healed; the review, 15 December 2026: a trip's days were healed at the arrival port's).

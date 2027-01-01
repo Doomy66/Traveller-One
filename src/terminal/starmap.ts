@@ -9,6 +9,7 @@
  * Drag to pan, wheel to zoom, click a system to plot a course to it.
  */
 import { RUIN_MARK } from "../shared/ruins";
+import { drawRuin, ruinSvg } from "./ruinmark";
 import { esc } from "../shared/text";
 import { STAR_MAP_VIEW_KEY, STAR_MAP_LEGEND_KEY } from "../shared/keys";
 import { type Universe, type World, parsecs } from "../shared/universe";
@@ -255,7 +256,8 @@ function mapKey(): HTMLElement {
         ${row(`<svg width="20" height="16" viewBox="0 0 20 16" aria-hidden="true"><circle cx="12" cy="9" r="2" fill="#fff1c8"/><text x="1" y="8" font-size="9" fill="${BASE_INK.naval}">★</text></svg>`, "Star, top left: naval base")}
         ${row(`<svg width="20" height="16" viewBox="0 0 20 16" aria-hidden="true"><circle cx="12" cy="7" r="2" fill="#fff1c8"/><text x="1" y="15" font-size="8" fill="${BASE_INK.scout}">▲</text></svg>`, "Triangle, bottom left: scout base")}
         ${row(`<svg width="20" height="16" viewBox="0 0 20 16" aria-hidden="true"><text x="10" y="12" font-size="11" text-anchor="middle" fill="${CORSAIR_INK}">◆</text></svg>`, "Known corsair base")}
-        ${row(`<svg width="20" height="16" viewBox="0 0 20 16" aria-hidden="true"><text x="10" y="13" font-size="12" font-weight="700" text-anchor="middle" fill="${RUIN_MARK.ink}">${RUIN_MARK.glyph}</text></svg>`, "Ruins we have found; dull once empty")}
+        ${row(ruinSvg(false, 20), "Ruins we have found")}
+        ${row(ruinSvg(true, 20), "Ruins we have emptied")}
         ${[["army", "Army or defence base"], ["maintenance", "Maintenance facility"], ["research", "Research station"], ["prison", "Prison"]].map(([k, said]) => row(`<svg width="20" height="16" viewBox="0 0 20 16" aria-hidden="true"><text x="10" y="12" font-size="11" text-anchor="middle" fill="${INSTALLATION_MARK[k as InstallationKind].ink}">${INSTALLATION_MARK[k as InstallationKind].glyph}</text></svg>`, said!)).join("")}
         ${row(`<svg width="20" height="16" viewBox="0 0 20 16" aria-hidden="true"><circle cx="7" cy="6" r="2" fill="#fff1c8"/><text x="14" y="15" font-size="9" text-anchor="middle" fill="${WANTED_INK}">⚠</text></svg>`, "Wanted or extradition")}
         ${row(swatch("ring", "rgba(255,190,80,0.9)"), "Amber zone")}
@@ -517,7 +519,9 @@ export function mountStarMap(host: HTMLElement, u: Universe, start: World, opts:
 
     // Systems.
     const labels = scale > 22;
-    const corsairs = new Set((opts.corsairs?.() ?? []).map((b) => b.at)), ruins = new Map((opts.ruins?.() ?? []).map((r) => [r.at, r.got]));
+    const corsairs = new Set((opts.corsairs?.() ?? []).map((b) => b.at)), ruins = new Map<string, boolean>();
+    // More than one in a system: empty only when all of them are.
+    for (const r of opts.ruins?.() ?? []) ruins.set(r.at, r.got && (ruins.get(r.at) ?? true));
     const wanted = opts.wanted?.() ?? null;
     for (const world of u.worlds) {
       const [x, y] = screenOf(world);
@@ -598,7 +602,7 @@ export function mountStarMap(host: HTMLElement, u: Universe, start: World, opts:
           c.fillText("◆", after, ty);
           after += c.measureText("◆").width + fs * 0.2;
         }
-        if (ruins.has(world.at)) { c.fillStyle = ruins.get(world.at) ? RUIN_MARK.spent : RUIN_MARK.ink; c.font = `700 ${fs}px Segoe UI, sans-serif`; c.fillText(RUIN_MARK.glyph, after, ty); after += c.measureText(RUIN_MARK.glyph).width + fs * 0.2; }
+        if (ruins.has(world.at)) { c.font = `700 ${fs}px Segoe UI, sans-serif`; drawRuin(c, after, ty, ruins.get(world.at)!); after += c.measureText(RUIN_MARK.glyph).width + fs * 0.2; }
         // What else is there (installations.ts), an army and a defence base with the one mark between them.
         c.font = `${fs}px Segoe UI Symbol, Segoe UI, sans-serif`;
         for (const m of new Set(installationsAt(world).map((x) => INSTALLATION_MARK[x.kind].glyph))) { c.fillStyle = Object.values(INSTALLATION_MARK).find((x) => x.glyph === m)!.ink; c.fillText(m, after, ty); after += c.measureText(m).width + fs * 0.2; }

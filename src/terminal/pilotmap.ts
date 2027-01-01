@@ -16,7 +16,8 @@ import { DERELICT_COLOUR, contactColour } from "./contacts";
 import { contactAt, contactsIn, type Contact } from "../shared/traffic";
 import { scannedClosely } from "../shared/corsair";
 import { BASE_MARK } from "../shared/bases";
-import { ruinKnown, RUIN_MARK } from "../shared/ruins";
+import { ruinKnown } from "../shared/ruins";
+import { ruinSvg } from "./ruinmark";
 import { ancientSite, INSTALLATION_MARK, installationsAt, isReserve } from "../shared/installations";
 import type { Universe, World } from "../shared/universe";
 import { NOBLES } from "../shared/survey";
@@ -42,7 +43,7 @@ export const knownMarks = (at: string, bodies: readonly Body[]): Pick<SystemView
 /** What else is at a world (shared/installations.ts), a row for each; and that the Ancients left something in the system, until it is found. */
 export function installationRows(w: World): string {
   return (isReserve(w) ? `<dt>Reserve</dt><dd>set aside <span class="m">nobody may land away from its port</span></dd>` : "") + installationsAt(w).map((x) => { const m = INSTALLATION_MARK[x.kind]; return `<dt>${esc(m.name)}</dt><dd><span style="color:${m.ink}">${m.glyph}</span> ${x.kind === "research" && !x.name.startsWith("the ") ? `${esc(x.name)}: ` : ""}<span class="m">${esc(m.text)}</span></dd>`; }).join("")
-    + (ancientSite(w) && !ruinKnown(S.game!, w.at) ? `<dt>Ancients</dt><dd><span style="color:${RUIN_MARK.ink}">${RUIN_MARK.glyph}</span> <span class="m">the charts have a site of theirs in the system: a detailed scan of the right world finds it</span></dd>` : "");
+    + (ancientSite(w) && !ruinKnown(S.game!, w.at) ? `<dt>Ancients</dt><dd>${ruinSvg(false)} <span class="m">the charts have a site of theirs in the system: a detailed scan of the right world finds it</span></dd>` : "");
 }
 
 const HEX = "0123456789ABCDEFGHJKLMNPQRSTUVWXYZ";
@@ -63,7 +64,7 @@ export function chartRows(u: Universe, w: World): string {
 
 /** And the ruins (shared/ruins.ts): "" if none. */
 export function ruinRow(at: string, bodies: readonly Body[], here: boolean): string {
-  return (S.game!.ship.ruins ?? []).filter((r) => r.site.at === at).map(({ site: s, date }) => `<dt>Ruins</dt><dd><span style="color:${s.got ? RUIN_MARK.spent : RUIN_MARK.ink}">${RUIN_MARK.glyph}</span> on ${esc(bodyByKey(bodies, s.body)?.name ?? s.bodyName)} <span class="m">${s.got ? `empty: we had what was in them on ${s.got}` : `found ${date}${here ? "; go in from the courses" : ""}`}</span></dd>`).join("");
+  return (S.game!.ship.ruins ?? []).filter((r) => r.site.at === at).map(({ site: s, date }) => `<dt>Ruins</dt><dd>${ruinSvg(!!s.got)} on ${esc(bodyByKey(bodies, s.body)?.name ?? s.bodyName)} <span class="m">${s.got ? `empty: we had what was in them on ${s.got}` : `found ${date}${here ? "; go in from the courses" : ""}`}</span></dd>`).join("");
 }
 
 /** The corsair bases we found in a system, as a row for its Piloting panel ("" if none). */

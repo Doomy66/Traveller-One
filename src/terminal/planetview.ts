@@ -6,6 +6,7 @@
  */
 import { placesOut, type Site, type SiteJob } from "../shared/sitejobs";
 import { RUIN_MARK } from "../shared/ruins";
+import { ruinSvg, strikeMark } from "./ruinmark";
 import { kmText } from "../shared/distance";
 import { cap, esc, plural, possessive, signed } from "../shared/text";
 import { SHIP } from "../shared/ship";
@@ -365,7 +366,9 @@ export function drawPlanetMap(root: HTMLElement, g: GameState, system: StarSyste
       const [x, y] = to(site.x, site.y), m = placeMark(site);
       ctx.fillStyle = m.ink;
       ctx.font = `700 ${Math.round(20 * dpr())}px Segoe UI, sans-serif`;
-      outlined(m.glyph, x - ctx.measureText(m.glyph).width / 2, y + 7 * dpr());
+      const left = x - ctx.measureText(m.glyph).width / 2;
+      outlined(m.glyph, left, y + 7 * dpr());
+      if (site.place === "ruins" && site.got) strikeMark(ctx, left, y + 7 * dpr(), true);
       ctx.font = `600 ${Math.round(12 * dpr())}px Segoe UI, sans-serif`;
       // Below the landing site's own name, when that is marked on it.
       outlined(cap(site.name), x + 17 * dpr(), y + (landing.mark?.x === site.x && landing.mark?.y === site.y ? 11 : 4) * dpr());
@@ -584,12 +587,13 @@ function scanButton(s: ScanView, label: string): string {
       : far ? ` <span class="m">Out of sensor range: get within ${SCAN_RANGE_KM.toLocaleString("en-GB")} km.</span>` : ""}</p>`;
 }
 
-/** How a place out in the wilds is marked on the maps: ruins by their own mark, duller once they are empty; a job's by a square. */
+/** How a place out in the wilds is marked on the maps: ruins by their own mark, duller and with a line through it once they are empty; a job's by a square. */
 const placeMark = (s: SiteJob): { glyph: string; ink: string } => ({ glyph: s.place === "ruins" ? RUIN_MARK.glyph : "▣", ink: s.got ? RUIN_MARK.spent : RUIN_MARK.ink });
+const markHtml = (s: SiteJob): string => { const m = placeMark(s); return s.place === "ruins" ? ruinSvg(!!s.got) : `<span style="color:${m.ink}">${m.glyph}</span>`; };
 /** One of them on the side panel: whose job or when found, and its place on the map. */
 function placeHtml({ site: s, p, ...r }: Site & { date?: string }): string {
-  const m = placeMark(s), at = s.x !== undefined && s.y !== undefined ? ` class="goto" data-at="${s.x.toFixed(5)},${s.y.toFixed(5)}" title="Show on the map"` : "";
-  return `<h3>${s.place === "ruins" ? "Ruins" : "Job on foot"}</h3><dl><dt${at}><span style="color:${m.ink}">${m.glyph}</span> ${esc(cap(s.name))}</dt><dd>${p ? `${possessive(esc(p.who))} job` : `found ${esc(r.date ?? "")}`}</dd></dl>
+  const at = s.x !== undefined && s.y !== undefined ? ` class="goto" data-at="${s.x.toFixed(5)},${s.y.toFixed(5)}" title="Show on the map"` : "";
+  return `<h3>${s.place === "ruins" ? "Ruins" : "Job on foot"}</h3><dl><dt${at}>${markHtml(s)} ${esc(cap(s.name))}</dt><dd>${p ? `${possessive(esc(p.who))} job` : `found ${esc(r.date ?? "")}`}</dd></dl>
     <p class="note">${s.got ? (s.place === "ruins" ? `Empty: we had what was in them on ${esc(s.got)}.` : `Done on ${esc(s.got)}.`) : `Out in the wilds. Piloting has a landing near ${s.place === "ruins" ? "them" : "it"}, and going in.`}</p>`;
 }
 
@@ -697,6 +701,6 @@ export function bodiesHtml(g: GameState, bodies: readonly Body[], shown: Body): 
   };
   return `<h3 class="top">The system's worlds</h3><ol class="bodies">${list.map((b) => {
     const port = portOf(b);
-    return `<li data-body="${esc(b.key)}" class="${b === shown ? "on" : ""}">${esc(b.name)} <span class="m">${kind(b)}${port ? `, port ${port}` : ""}${b === here ? " · the ship is here" : ""}</span>${scanned(b)}${placesOut(g, b.key).map(({ site: s }) => ` <span style="color:${placeMark(s).ink}" title="${esc(cap(s.name))}">${placeMark(s).glyph}</span>`).join("")}</li>`;
+    return `<li data-body="${esc(b.key)}" class="${b === shown ? "on" : ""}">${esc(b.name)} <span class="m">${kind(b)}${port ? `, port ${port}` : ""}${b === here ? " · the ship is here" : ""}</span>${scanned(b)}${placesOut(g, b.key).map(({ site: s }) => ` <span title="${esc(cap(s.name))}${s.place === "ruins" && s.got ? " (empty)" : ""}">${markHtml(s)}</span>`).join("")}</li>`;
   }).join("")}</ol>`;
 }
