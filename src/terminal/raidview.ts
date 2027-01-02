@@ -18,7 +18,7 @@ import { baseShipsText } from "../shared/combat/game";
 import { bringing, spoiled, siteCameToNothing, beginSite, leftUp, otherSeen, siteGround, siteResult, wardAway, siteOver, siteProspect, siteStop, siteUnderWay, type SiteProspect } from "../shared/ground/siteraid";
 import { scanOffer, siteBand } from "../shared/ground/shipscan";
 import type { RangeBand } from "../shared/distance";
-import { GRADES, howMany, isMany, sitesHere, withSite, type Site, type SiteJob } from "../shared/sitejobs";
+import { GRADES, howMany, isMany, sitesHere, withSite, type Charted, type Site, type SiteJob } from "../shared/sitejobs";
 import { ruinNow } from "../shared/ground/dwellers";
 import { isAnimal, isRobot } from "../shared/ground/breeds";
 import { type Fight, placeDMs, skillDMs, type Ground } from "../shared/ground/fight";
@@ -29,7 +29,7 @@ import { landingTarget } from "../shared/landing";
 import { powerName } from "../shared/polity";
 import { rng } from "../shared/seeded";
 import type { StarSystem } from "@planethex/gen/system";
-import { probeSpot } from "./planetview";
+import { placeHtml, probeSpot, type ChartedSpot } from "./planetview";
 import { peoplesAt } from "../shared/peoples";
 import { totalDM } from "../shared/skills";
 import { hereOf, systemNow } from "../shared/whereabouts";
@@ -53,26 +53,47 @@ export function planRaid(): void {
 /** The same for a job's (sitejobs.ts). */
 export function planSite(id: string): void { choosing = { of: id, going: null, note: "" }; show("sensors"); }
 
+/** One of these places in orbit or at a port on a panel of Sensors, with the button to go in. */
+export const placeAndGo = (q: Site, bodies: readonly Body[]): string => placeHtml(q, !siteStop(S.game!, S.crew, q, bodies)) + (q.site.got ? "" : goInButton(q, bodies));
+/** Its button, wherever one of these places is shown, and what makes them work. */
+export const goInButton = (q: Site, bodies: readonly Body[]): string => { const why = siteStop(S.game!, S.crew, q, bodies); return `<div class="acts"><button type="button" class="act" data-site-plan="${esc(q.id)}" ${why ? `disabled title="${esc(why)}"` : ""}>Choose who goes</button></div>`; };
+export function wireGoIn(root: HTMLElement): void {
+  for (const b of root.querySelectorAll<HTMLButtonElement>("button[data-site-plan]")) b.addEventListener("click", () => planSite(b.dataset.sitePlan!));
+}
+
 /** Jobs whose landing is being looked for. */
 const looking = new Set<string>();
 /** Points tried before the best of them will do. */
 const TRIES = 40;
-/**
- * Somewhere for the ship to set down near a place out in the wilds: dry land, as level as can be found, always the same for the
- * same place. The ground is read as the Planet map's marks are, and put in the job. Whether it found any.
- */
+/** Where the installations on the ground are, by their seeds, as they are found (chartedSpots). */
+const spots = new Map<number, { x: number; y: number }>(), reading = new Set<number>();
+/** Those on the ground of a body that have been placed on its map; `then` is called once any not yet placed has been. */
+export function chartedSpots(all: readonly Charted[], system: StarSystem, then: () => void): ChartedSpot[] {
+  for (const c of all) if (c.from === "ground" && !spots.has(c.seed) && !reading.has(c.seed)) {
+    reading.add(c.seed);
+    void levelGround(c.seed, c.body, system).then((at) => { reading.delete(c.seed); if (at) { spots.set(c.seed, at); then(); } });
+  }
+  return all.flatMap((c) => { const at = spots.get(c.seed); return at && c.from === "ground" ? [{ ...c, x: at.x, y: at.y }] : []; });
+}
+
+/** A place out in the wilds by its seed, always the same: dry land, as level as can be found, read as the Planet map's marks are. */
+async function levelGround(seed: number, b: Body, system: StarSystem): Promise<{ x: number; y: number; target: 8 | 10 | 12 } | null> {
+  const r = rng("site landing", seed);
+  let best: { x: number; y: number; target: 8 | 10 | 12; rank: number } | null = null;
+  for (let i = 0; i < TRIES && !(best && best.rank === 8); i++) {
+    const [p0, p1, p2] = netTriangle(Math.floor(r() * 20)), a = Math.sqrt(r()), c = r(), at = (k: 0 | 1) => (1 - a) * p0[k] + a * (1 - c) * p1[k] + a * c * p2[k], x = at(0), y = at(1), t = await probeSpot(b, system, x, y);
+    if (!t) continue;
+    const target = landingTarget(t) as 8 | 10 | 12, rank = target + (t.water ? 20 : t.iced ? 10 : 0);
+    if (!best || rank < best.rank) best = { x, y, target, rank };
+  }
+  return best;
+}
+/** Somewhere for the ship to set down near the place of a job, put in the job. Whether it found any. */
 export async function findLanding(p: Site, b: Body, system: StarSystem): Promise<boolean> {
   if (looking.has(p.id)) return false;
   looking.add(p.id);
   try {
-    const r = rng("site landing", p.site.seed);
-    let best: { x: number; y: number; target: 8 | 10 | 12; rank: number } | null = null;
-    for (let i = 0; i < TRIES && !(best && best.rank === 8); i++) {
-      const [p0, p1, p2] = netTriangle(Math.floor(r() * 20)), a = Math.sqrt(r()), c = r(), at = (k: 0 | 1) => (1 - a) * p0[k] + a * (1 - c) * p1[k] + a * c * p2[k], x = at(0), y = at(1), t = await probeSpot(b, system, x, y);
-      if (!t) continue;
-      const target = landingTarget(t) as 8 | 10 | 12, rank = target + (t.water ? 20 : t.iced ? 10 : 0);
-      if (!best || rank < best.rank) best = { x, y, target, rank };
-    }
+    const best = await levelGround(p.site.seed, b, system);
     if (best && S.game) { const { x, y, target } = best; writeGame(withSite(S.game, p.id, (s) => ({ ...s, x, y, target }))); return true; }
     return false;
   } finally { looking.delete(p.id); }

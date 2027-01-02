@@ -301,14 +301,15 @@ export function siteOver(g0: GameState, crew0: readonly CrewMember[], u: Univers
   if (got && site.does === "rescue") g = brought(g, cost.crew, q) ?? g;
   // Whoever led them, alive, for the brig; the rest are left for those who sent us.
   if (p && ours && take && theirs.some((f) => f.id === s.morale[1]?.leader && f.down !== "dead" && f.down !== "gone")) g = captivesAboard(g, cost.crew, p, 1, false, "captive", () => g, "their leader");
-  // Nobody got away to tell of it: those in our hands go to whoever sent us (house rule 30).
-  const silent = take && ours && !seen && !dead && !theirs.some((f) => f.down === "gone");
+  // Nobody got away to tell of it: those in our hands go to whoever sent us (house rule 30). Unseen with nobody dead, nobody hears of it; else
+  // the place is found as we left it, or they had called for help, but there is nobody who could say who we are.
+  const nobody = take && ours && !theirs.some((f) => f.down === "gone"), silent = nobody && !seen && !dead;
   if (p && site.crime && (seen || (harm && !silent))) {
     // Come to kill, and nobody dead: an armed raid, no killing (the spy's second year, 30 December 2026).
     // Their word against us: named if one of ours was left there, or somebody would know our faces again.
-    const left = cost.lost > 0, faces = !left && seen && dice(p.id, g.date, g.hour.toFixed(3), "faces").roll(2) >= KNOWN_ON, cover = site.crime === "raid" ? coverOf(g, u, w, {}) : null;
+    const left = cost.lost > 0, faces = !left && seen && !nobody && dice(p.id, g.date, g.hour.toFixed(3), "faces").roll(2) >= KNOWN_ON, cover = site.crime === "raid" ? coverOf(g, u, w, {}) : null;
     const r = reportAttack(g, { auth: authorityOf(w), at: w.at, where: w.name, port: starportOf(w.uwp, w.seed).cls, victim: site.name.replace(/^(the|an?) /, ""), fight: raid.s.fighters.length * 1000 + s.round, survived: true, reporters: site.them, distress: false, witnesses: 0,
-      named: left || faces, crime: site.crime === "murder" && !dead ? "raid" : site.crime, ...(seen || left ? {} : { unseen: true as const }), ...(left ? { sighting: `${cost.lost === 1 ? "one of ours was" : `${cost.lost} of ours were`} left there` } : faces ? { sighting: "somebody there knew our faces" } : {}), circumstance: circumstance(dead, hurt), lawLevel: w.profile.law, mission: p.id,
+      named: left || faces, crime: site.crime === "murder" && !dead ? "raid" : site.crime, ...((seen && !nobody) || left ? {} : { unseen: true as const }), ...(nobody && !left ? { how: "nobody there answers any more" } : {}), ...(left ? { sighting: `${cost.lost === 1 ? "one of ours was" : `${cost.lost} of ours were`} left there` } : faces ? { sighting: "somebody there knew our faces" } : {}), circumstance: circumstance(dead, hurt), lawLevel: w.profile.law, mission: p.id,
       ...(p.mission.official ? { jobFor: p.mission.official } : {}), ...(cover ? { marque: true, marqueBy: cover.issuer } : {}), ...(lawless(w) ? { lawless: true } : {}) });
     g = { ...r.g, ship: { ...r.g.ship, log: loggedOn(r.g, logDate(g), ...[...r.lines].reverse()) } };
   }

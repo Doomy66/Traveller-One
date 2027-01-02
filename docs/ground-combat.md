@@ -126,7 +126,7 @@ Core Rulebook 2022 unless said.
 28. **Who holds a place.** The book doesn't say, so it goes by the job's grade (below). Those we kill are not made up. Untrained people have the book's DM-3.
 29. **On their guard.** Once the alarm has been given at a place they are ready for us for 14 days.
 30. **What the law hears.** Nothing, if we are never seen and hurt nobody. If somebody was hurt but nobody living saw us, it is reported, but there is nobody to describe, so nothing goes on any list against us and nobody is sent after us (the user's, 27 December 2026; it was an Advisory for a ship of our description); and it isn't reported at all if we take a place unseen with all of theirs alive and in our hands, as there is nobody to report it (the user's, 27 December 2026). Otherwise it is reported as an attack is (Companion pp69-77): circumstances -4 if nobody was hurt, -2 if somebody was, 0 or worse once anybody is dead. We are named if one of ours was left
-    there, or on 2D 8+ because somebody knew our faces.
+    there, or on 2D 8+ because somebody knew our faces. But a place we have taken has nobody to name us, seen or not, if all of theirs are dead or in our hands and none of ours was left there: the raid is known, and nothing goes on any list (the user's, 2 January 2027: "how did they know it was me?").
 31. **Somewhere to land.** The most level dry ground of forty points looked at, always the same for the same place. The Pilot check is the ordinary one for landing in the wilds. From orbit, the sensors can look for a safe site there first (Companion p91), as they can round a mark on the Planet map: found, the landing is Routine (6+).
 32. **Who knows.** There is no alarm for the whole place. Each of theirs knows only what they see, hear or are told; the rest have no turns and carry on with their rounds or their sleep. A gunshot or a grenade is heard by all.
     A blow, a grapple, a stunner or a gun with a suppressor is heard within 9 metres by a way with no shut door in it, and seen by anybody with a line to either of them.
@@ -286,11 +286,12 @@ A corsair base keeps the Companion's rooms, but their sizes, the entry block, ho
 ## Jobs on foot
 
 The user's picks 1a to 5a, 25 December 2026 (src/shared/sitejobs.ts, ground/siteraid.ts). A job names a place on or round a world within two jumps. Fly to that world and Piloting says how to
-get to the place and has a **Choose who goes** button. From there it is fought as a raid on a corsair base is: in unseen if we can, then fight, then back.
+get to the place and has a **Choose who goes** button. The world is marked with a square on the system map and in the Planet tab's list. A station in orbit is on Sensors' Local plot, and is seen
+out of the bridge window from orbit there, still there once the job is done (the user's, 2 January 2027: "cant see this listening post I am supposed to raid", "should see it out the bridge window in orbit"). From there it is fought as a raid on a corsair base is: in unseen if we can, then fight, then back.
 
 | Job | From | Places | Begun from | A crime? |
 | --- | --- | --- | --- | --- |
-| Raid | The Navy (rows 10, 14 and 20 of its table) | Secret base, compound, labs, space station; an army base | A landing out near it; the station, from orbit | Not in the Navy's own space, against rebels, gunrunners and smugglers. In another power's space, yes, to that power, unless our letter of marque covers it |
+| Raid | The Navy (rows 10, 14 and 20 of its table) | Secret base, compound, labs, space station; an army base | A landing out near it; the station, from orbit | Not in the Navy's own space, against rebels, gunrunners and smugglers. In another power's space, yes, to that power, though our letter of marque counts for us in its courts (DM-2) and its issuer won't give us up for it |
 | Steal something | A patron who rolls 15, or half the time 14 or 21 | Estate, offices, mall, labs, research station | The starport; a research station, a landing or orbit | Yes. An official's job brings a pardon |
 | Free a captive | A patron who rolls 24 or 64, a third of the time | Houses, estate, compound; a prison | The starport; the compound and the prison, a landing out near it | No; out of a prison, yes, and nobody official asks it |
 | Explore a ruin | A patron who rolls 54; the Scouts at 12, half the time | Ruins | A landing out near them | No |

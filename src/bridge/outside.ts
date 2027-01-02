@@ -3,6 +3,8 @@ import * as B from "@babylonjs/core";
 import { BODY_BEARING, type LandingTo, type Space } from "./space";
 import { buildHighport, type Highport } from "./highport";
 import { buildBaseStation } from "./basestation";
+import { buildOutStation, type OutStation } from "./outstation";
+import { chartedPlaces, stationRound } from "../shared/sitejobs";
 import { buildShips, type Ships } from "./ships";
 import { buildPirate, type PirateOut } from "./pirate";
 import { buildBelt, type Belt } from "./belt";
@@ -43,6 +45,8 @@ export interface OutsideParts {
   space: Space;
   highport: Highport;
   baseStations: Record<"naval" | "scout", Highport>;
+  /** A small station in orbit: one a job of ours is at, or one on the charts. */
+  outStation: OutStation;
   streaks: Streaks;
   skim: Skim;
   belt: Belt;
@@ -67,6 +71,7 @@ export function buildOutside(scene: B.Scene, space: Space, camera: B.Camera, ski
       naval: buildBaseStation(scene, "naval", space.addOutside),
       scout: buildBaseStation(scene, "scout", space.addOutside),
     },
+    outStation: buildOutStation(scene, space.addOutside),
     streaks: buildStreaks(scene),
     skim: buildSkim(scene, space, camera, skimPitch),
     belt: buildBelt(scene, space.addOutside),
@@ -114,6 +119,11 @@ const FAR_OF: Record<string, { dir: B.Vector3; metres: number }> = {
   scout: { dir: new B.Vector3(-0.45, 0.16, 1), metres: 8_000 },
   naval: { dir: new B.Vector3(0.25, 0.3, 1), metres: 10_000 },
 };
+
+/** A job's station: clear of the others' bearings, and how far off we lie from it (m). */
+const OUT_AT = { dir: new B.Vector3(0.05, 0.05, 1), metres: 310 };
+/** Under way, it is seen to this far off (km). */
+const OUT_KM = 60;
 
 /**
  * Landing or lifting off: a short trip (travel.ts LOCAL_KM) with the ground at one end and not the other. How far
@@ -196,7 +206,7 @@ const TAKEOFF_MS = 14000, TAKEOFF_SHARE = 0.5, TAKEOFF_PITCH = 0.22;
 const TURN_MS = 3000;
 
 export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, log: (text: string) => void = () => {}): Outside {
-  const { space, highport, baseStations, streaks, skim, belt, mining, shipsOut, pirateOut, cargo, entry } = parts;
+  const { space, highport, baseStations, outStation, streaks, skim, belt, mining, shipsOut, pirateOut, cargo, entry } = parts;
   let disposed = false;
 
   let sys: SystemNow | null = null;
@@ -423,6 +433,7 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
     highport.setVisible(false);
     baseStations.naval.setVisible(false);
     baseStations.scout.setVisible(false);
+    outStation.setVisible(false);
     streaks.setSpeed(0);
     entry.set(0);
     belt.set(0, false);
@@ -503,6 +514,7 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
       highport.setAngle(bodyAngle);
       baseStations.naval.setAngle(bodyAngle);
       baseStations.scout.setAngle(bodyAngle);
+      outStation.setAngle(bodyAngle);
       shipsOut.setAngle(bodyAngle);
       pirateOut.setAngle(bodyAngle);
     }
@@ -585,6 +597,12 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
       show("highport", highport, () => ({ seed: portSeedOf(hw!.seed), cls: starportOf(hw!.uwp, hw!.seed).cls, pop: prof?.population ?? 0, tl }));
       show("naval", baseStations.naval, () => ({ seed: portSeedOf(hw!.seed) ^ 0x2a2a, cls: "A", pop: 0, tl }));
       show("scout", baseStations.scout, () => ({ seed: portSeedOf(hw!.seed) ^ 0x5c5c, cls: "B", pop: 0, tl }));
+      // A job's station, or one the charts mark, round whatever body it is: alongside in orbit there, falling behind as she leaves and growing as she comes.
+      const ends: [Location, number][] = t ? [[t.from, f * t.km], [t.to, (1 - f) * t.km]] : [[loc, 0]];
+      const by = ends.find(([l, km]) => l.mode === "orbit" && l.body === v.body.key && km < OUT_KM), hex = by && u.byHex.get(g.at);
+      const out = by && (stationRound(g, v.body.key) ?? (hex && chartedPlaces(hex, v.s.bodies).find((c) => c.from === "orbit" && c.body.key === v.body.key)));
+      if (out) { outStation.setStation({ seed: out.seed, labs: out.place === "labring" }); outStation.setFar(OUT_AT.dir, OUT_AT.metres + by[1] * 1000); }
+      outStation.setVisible(!!out);
       // Cargo moving (loading freight or mail, buying or selling goods), landed at a starport (not in the wilds):
       // grav pallets between the loading point and the ship (cargo.ts). Only at a ground starport.
       const moving = cargoMoving(g);

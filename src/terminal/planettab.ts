@@ -13,10 +13,10 @@ import { landingTarget, searchDMs, searchSite, searchStop, type LandingMark, tow
 import { V } from "./view";
 import { heightOver, ourState, systemAtStart } from "../shared/whereabouts";
 import { savedWorldOf, type Universe, type World } from "../shared/universe";
-import { planetHere, planetHtml, planetShown, probeSpot, drawPlanetMap, notesOf, showScans, showFoundBases, placesOf, baseOf, planetSideHtml, bodiesHtml, type ScanView, type LandingView } from "./planetview";
+import { planetHere, planetHtml, planetShown, probeSpot, drawPlanetMap, notesOf, showScans, showFoundBases, placesOf, baseOf, planetSideHtml, chartedHtml, bodiesHtml, type ScanView, type LandingView } from "./planetview";
 import { hiddenBaseBody } from "../shared/corsair";
-import { placesOut } from "../shared/sitejobs";
-import { findLanding } from "./raidview";
+import { chartedPlaces, placesAt, placesOut } from "../shared/sitejobs";
+import { chartedSpots, findLanding, placeAndGo, wireGoIn } from "./raidview";
 import { cannotLandOn, wildRiskOn } from "../shared/course";
 import { lawBarsWild } from "../shared/refuel";
 import { ORBIT_KM } from "../shared/travel";
@@ -89,6 +89,7 @@ export function planetSheet(d: Desk): void {
     mark: marked,
     base: hb?.key === shown.key,
     places: out,
+    charted: chartedSpots(chartedPlaces(here, bodies).filter((c) => c.body.key === shown.key), system, () => { if (V.sensorsSheet === "planet") d.redraw(); }),
     // Landed on it: at the spot marked (landing.ts) or at its starport; at the water's edge or on the ice, nowhere kept.
     ship: !g.ship.trip && g.ship.loc.mode === "landed" && planetHere(g, bodies) === shown ? (g.ship.loc.spot ?? (g.ship.loc.site ? null : "port")) : null,
     onPick: cannotLandOn(shown) ? undefined : (x, y, onBase, near) => {
@@ -196,9 +197,12 @@ export function planetSide(d: Desk): void {
   queueMicrotask(() => { if (S.game && S.game.at === g.at && !S.game.ship.jump) keepFound(here, S.game, shown); });
   const { scan, landing } = viewsOf(d, g, system, bodies, shown);
   if (belting && shown.kind === "belt") beltPage(d, g, system, bodies, shown);
+  const charted = chartedPlaces(here, bodies), there = charted.filter((c) => c.body.key === shown.key), at = chartedSpots(there, system, () => d.showSide());
   const sideHtml = belting ? `<h2>Sensors</h2>${beltLogHtml(g, shown.name)}`
-    : planetSideHtml(u, here, g, shown, SHIP.fuelScoops, system, bodies, scan, landing, atStation("sensors"));
+    : planetSideHtml(u, here, g, shown, SHIP.fuelScoops, system, bodies, scan, landing, atStation("sensors"),
+      placesAt(g, shown.key).filter((q) => q.site.from !== "wild").map((q) => placeAndGo(q, bodies)).join("") + chartedHtml(there.map((c) => at.find((x) => x.seed === c.seed) ?? c)));
   if (writeLive(side, sideHtml)) {
+    wireGoIn(side);
     // Scan a belt for deposits: the sites it finds along the belt, and the task chain DM its mining takes.
     wireScan(side, shown);
     // A settlement picked to land near: the ground there marked, so the sensors can search round it.
@@ -229,7 +233,7 @@ export function planetSide(d: Desk): void {
   }
   // The system's bodies to pick from, on the Planet tab (on the Belt tab a pick would change the other tab); on the
   // Belt tab, prospecting for a new field.
-  const lower = belting && shown.kind === "belt" ? "" : S.game!.ship.jump ? `<p class="note">In Jump Space.</p>` : belting ? "" : bodiesHtml(S.game!, bodies, shown);
+  const lower = belting && shown.kind === "belt" ? "" : S.game!.ship.jump ? `<p class="note">In Jump Space.</p>` : belting ? "" : bodiesHtml(S.game!, bodies, shown, charted);
   if (writeLive(status, lower)) {
     for (const li of status.querySelectorAll<HTMLElement>("li[data-body]")) li.addEventListener("click", () => { const body = li.dataset.body!; V.planetPick = { at: S.game!.at, body }; pickForPiloting(S.game!, body); d.redraw(); });
   }

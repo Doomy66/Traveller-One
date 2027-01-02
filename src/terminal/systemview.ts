@@ -12,13 +12,14 @@
  * Wheel: zoom about the pointer. Drag: pan. Right-drag (or Shift-drag):
  * rotate and tilt. Double-click a body: centre on it. Click: select.
  */
-import { drawRuin } from "./ruinmark";
+import { drawRuin, JOB_MARK } from "./ruinmark";
 import { kmText, kmBetween } from "../shared/distance";
 import { type StarSystem, starShadowAu } from "@planethex/gen/system";
 import { AU_KM } from "@planethex/gen/jump";
 import { diameterKm } from "@planethex/gen/star";
 import { centreOf, isStation, portOf, type Body, type BodyKind } from "../shared/bodies";
 import { PORT_INK } from "./inks";
+import { INSTALLATION_MARK, type InstallationKind } from "../shared/installations";
 import { typing, zoomSlider } from "./html";
 
 /** A body scanned closely enough to count: its dashed ring on the map (not the cyan of a class B port). */
@@ -61,6 +62,10 @@ export interface SystemViewOptions {
   corsairs?: () => ReadonlySet<string>;
   /** The bodies with ruins we have found (shared/ruins.ts), by key, and whether we have had what was in them: two stones and a lintel by each. */
   ruins?: () => ReadonlyMap<string, boolean>;
+  /** The installations the charts mark, by the body each is on or in orbit round: their marks by it, as on the star map. */
+  charted?: () => ReadonlyMap<string, readonly InstallationKind[]>;
+  /** The bodies a job of ours on foot is to be done on, or in orbit round, by key: a square by each, as on the Planet map (the user's, 2 January 2027: "cant see this listening post I am supposed to raid"). */
+  jobs?: () => ReadonlySet<string>;
 }
 
 /** The view kept between drawings of a map (SystemViewOptions.keep). */
@@ -377,9 +382,22 @@ export function mountSystemView(
     // Bodies. Their names are gathered and placed afterwards, clear of one another.
     const dots: { b: Body; x: number; y: number; r: number }[] = [];
     const labels: { b: Body; x: number; y: number; size: number; port: string | null }[] = [];
-    const scannedSet = opts.scanned?.(), corsairSet = opts.corsairs?.(), ruinSet = opts.ruins?.();
+    const scannedSet = opts.scanned?.(), corsairSet = opts.corsairs?.(), ruinSet = opts.ruins?.(), jobSet = opts.jobs?.(), chartedSet = opts.charted?.();
+    /** A giant answers for those of its moons too close in to show. */
+    const answers = (b: Body): string[] => [b.key, ...(b.kind === "giant" ? bodies.filter((m) => m.parent === b && !visible(m)).map((m) => m.key) : [])];
+    const jobAndCharted = (b: Body, x: number, y: number, size: number, port: boolean): void => {
+      ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      const out = size + (port ? 10 : 7), down = size + (port ? 9 : 7), keys = answers(b);
+      // A job on foot: bottom left, clear of the corsairs' diamond and the ruins.
+      if (keys.some((k) => jobSet?.has(k))) { ctx.font = "15px Segoe UI Symbol, Segoe UI, sans-serif"; ctx.fillStyle = JOB_MARK.ink; ctx.fillText(JOB_MARK.glyph, x - out, y + down); }
+      // What the charts mark there: bottom right, one after another.
+      ctx.font = "14px Segoe UI Symbol, Segoe UI, sans-serif";
+      for (const [i, kind] of keys.flatMap((k) => chartedSet?.get(k) ?? []).entries()) { ctx.fillStyle = INSTALLATION_MARK[kind].ink; ctx.fillText(INSTALLATION_MARK[kind].glyph, x + out + i * 14, y + down); }
+      ctx.textAlign = "start"; ctx.textBaseline = "alphabetic";
+    };
     for (const b of bodies) {
-      if (b.kind === "belt" && !b.main) continue; // the dotted ring is the belt
+      // The dotted ring is the belt: only what is at it is marked, by its field.
+      if (b.kind === "belt" && !b.main) { if (jobSet?.has(b.key) || chartedSet?.has(b.key)) { const [x, y] = spot(b); jobAndCharted(b, x, y, 4, false); } continue; }
       if (!visible(b)) continue;
       const [x, y] = spot(b);
       if (x < -400 || y < -400 || x > w + 400 || y > h + 400) continue;
@@ -428,6 +446,7 @@ export function mountSystemView(
         drawRuin(ctx, x - size - (port ? 10 : 7), y - size - (port ? 8 : 6), ruinSet.get(b.key)!);
         ctx.textAlign = "start"; ctx.textBaseline = "alphabetic";
       }
+      jobAndCharted(b, x, y, size, !!port);
       dots.push({ b, x, y, r: size + (port ? 4 : 1) });
       const labelled = b === selected || b === hover || b.main || !!port || b.kind === "giant" || isStation(b)
         || (b.kind === "moon" && ((b.orbitKm ?? 0) / AU_KM) * view.scale > 40);
@@ -659,6 +678,12 @@ export function mountSystemView(
         ...[false, true].filter((got) => [...(ruinSet?.values() ?? [])].includes(got)).map((got) => ({ text: got ? "Ruins (empty)" : "Ruins (found)", draw: (x: number, y: number) => {
           ctx.font = "bold 13px Segoe UI, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
           drawRuin(ctx, x, y, got); ctx.textAlign = "start"; ctx.textBaseline = "alphabetic"; } })),
+        ...[...new Set([...(chartedSet?.values() ?? [])].flat())].map((k) => ({ text: INSTALLATION_MARK[k].name, draw: (x: number, y: number) => {
+          ctx.font = "13px Segoe UI Symbol, Segoe UI, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+          ctx.fillStyle = INSTALLATION_MARK[k].ink; ctx.fillText(INSTALLATION_MARK[k].glyph, x, y); } })),
+        ...(jobSet?.size ? [{ text: "Job on foot", draw: (x: number, y: number) => {
+          ctx.font = "13px Segoe UI Symbol, Segoe UI, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+          ctx.fillStyle = JOB_MARK.ink; ctx.fillText(JOB_MARK.glyph, x, y); } }] : []),
         { text: "Jump shadow", draw: (x, y) => {
           ctx.beginPath(); ctx.arc(x, y, 7, 0, Math.PI * 2); ctx.fillStyle = SHADOW_FILL; ctx.fill();
           ctx.strokeStyle = SHADOW_EDGE; ctx.lineWidth = 1.2; ctx.setLineDash([2, 3]); ctx.stroke(); ctx.setLineDash([]); } },

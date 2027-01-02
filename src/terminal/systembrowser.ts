@@ -14,7 +14,7 @@ import { bodiesFor } from "../shared/bases";
 import type { Body } from "../shared/bodies";
 import { lackNote } from "./fuelview";
 import { mountSystemView } from "./systemview";
-import { knownMarks, corsairRow, chartRows, installationRows, ruinRow } from "./pilotmap";
+import { knownMarks, corsairRow, chartRows, installationRows, jobRow, ruinRow } from "./pilotmap";
 import { bodyHead, bodyRows, systemRows } from "./bodyrows";
 
 /** The find-a-system box on Piloting: view another system's map, or come back. */
@@ -48,7 +48,7 @@ export function systemBrowser(w: World): () => void {
       ${systemFinder()}
       <h3>System</h3>
       ${systemRows(system, names, bodies)}
-      ${(() => { const r = installationRows(w) + chartRows(u, w) + corsairRow(w.at, bodies, false) + ruinRow(w.at, bodies, false); return r ? `<dl>${r}</dl>` : ""; })()}
+      ${(() => { const r = installationRows(w) + chartRows(u, w) + corsairRow(w.at, bodies, false) + ruinRow(w.at, bodies, false) + jobRow(w.at); return r ? `<dl>${r}</dl>` : ""; })()}
       <h3>Starport</h3>
       <dl><dt>Class</dt><dd>${port.cls} <span class="m">${port.quality}</span></dd>
         <dt>Highport</dt><dd>${port.highport ? "yes" : port.cls === "X" ? "no starport" : "no, downport only"}</dd>

@@ -1,7 +1,7 @@
 /**
  * Old saves put right as the terminal starts: the few fixes that need the charts or the crew (oldsaves.ts has the rest).
  */
-import { cr } from "./text";
+import { cap, cr } from "./text";
 import { aboutAboard, WRECK_DM, WRECK_TEXT, derelictOf, withFind } from "./encounters";
 import type { Play } from "./tick";
 import type { Universe } from "./universe";
@@ -14,7 +14,8 @@ import { dayOf, clockHours, addDays } from "./calendar";
 import { putByPay, paidPayDays } from "./payroll";
 import { logWith } from "./logarchive";
 import { repairCashOut } from "./oldsaves";
-import { withLaw, authorityOf, stored, powerName } from "./law";
+import { attacksOf, laidUpWithout, lawNow, withLaw, withoutAttacks, authorityOf, stored, powerName, type Offence } from "./law";
+import { logged } from "./shiplog";
 import { namedPolities } from "./oldpolities";
 import { STOCKED, stocked as stockedLocker } from "./ground/locker";
 import { CREDITED, creditedCrew } from "./ground/company";
@@ -23,6 +24,24 @@ import { cancelTasks } from "./fastforward";
 import type { MarqueAsk } from "./marque";
 import { ENEMIES } from "./polity";
 import { timed, payTimes, FAR_SURVEY, FAR_SURVEY_RAISE, WATCH_DAY_CR, type Patron } from "./patrons";
+
+/** In ship.repaired once the raids nobody was left to name us for are off our record (nobodyNamedUs). */
+const UNNAMED_RAIDS = "raids with nobody left to name us";
+/** A place we took with nobody of theirs getting away, and a Warning for it because "somebody there knew our faces" (siteraid.ts, until 2 January 2027): off the record, by what the log has of it. */
+function nobodyNamedUs(g0: GameState): GameState {
+  let g: GameState = { ...g0, ship: { ...g0.ship, repaired: [...(g0.ship.repaired ?? []), UNNAMED_RAIDS] } };
+  for (const p of g0.ship.patrons ?? []) {
+    const s = p.mission.site;
+    if (s?.does !== "take" || !s.got || !s.enemy) continue;
+    const day = (g0.ship.log ?? []).filter((l) => l.startsWith(`${s.got} `)), taken = day.find((l) => l.includes(`${cap(s.name)} `) && l.includes(" is taken: "));
+    if (!taken || taken.includes("got away") || !day.some((l) => l.includes("somebody there knew our faces"))) continue;
+    const mine = (o: Offence): boolean => o.mission === p.id && o.crime === "raid", law = lawNow(g, s.enemy);
+    if (!attacksOf(law).some(mine)) continue;
+    g = laidUpWithout(withLaw(g, s.enemy, withoutAttacks(law, g.date, mine)), s.enemy, mine);
+    g = { ...g, ship: { ...g.ship, log: logged(g, `Nobody got away from ${s.name} to name us, so nothing stands against us for it: what ${powerName(s.enemy)} had on us for the raid is withdrawn.`) } };
+  }
+  return g;
+}
 
 /** The game put right with the charts to hand, before anything reads where she is. */
 export function gameFixes(P: Play, u: Universe): void {
@@ -38,6 +57,7 @@ export function gameFixes(P: Play, u: Universe): void {
   // A watch on offer from when they were 1D weeks for Cr30,000 each (oldWatch).
   const offers = P.game!.ship.patrons;
   if (offers?.some((p) => oldWatch(p))) keep({ ...P.game!, ship: { ...P.game!.ship, patrons: offers.map((p) => (oldWatch(p) ? timed(u, P.game!, oldWatch(p)!) : p)) } });
+  if (!P.game!.ship.repaired?.includes(UNNAMED_RAIDS)) keep(nobodyNamedUs(P.game!));
   // Distant planets' surveys from when they paid twice, not three times: offers and jobs taken alike, once.
   if (!P.game!.ship.repaired?.includes(FAR_SURVEYS_RAISED)) keep(farSurveysRaised(P.game!));
   // A find waited on the captain as an encounter; now she is on the sensors (encounters.ts Derelict), and targeted.

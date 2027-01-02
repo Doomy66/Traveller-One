@@ -561,6 +561,8 @@ export interface Attack {
   parsecs?: number;
   /** The Law Level of the world whose system it was in, for its government's response (Companion p144). */
   lawLevel?: number;
+  /** How it is known, where nobody there is left to report it. */
+  how?: string;
   /** Part of a mission (missionplay.ts): its patron's id, for a pardon; and the power whose official gave it. */
   mission?: string;
   jobFor?: string;
@@ -587,7 +589,7 @@ export function reportAttack(g: GameState, a: Attack): { g: GameState; lines: st
     return { g: raids ? withLaw(g, a.auth, { ...lawNow(g, a.auth), raids }) : g, lines, known };
   }
   if (raids) law.raids = raids;
-  const how = [a.survived ? `the ${a.reporters || a.victim} reported it` : "", a.distress ? "her distress call got out" : "", a.witnesses ? `${plural(a.witnesses, "other ship")} saw it` : "", a.tower ? "the highport's traffic control saw it" : ""].filter(Boolean).join(", ");
+  const how = a.how ?? [a.survived ? `the ${a.reporters || a.victim} reported it` : "", a.distress ? "her distress call got out" : "", a.witnesses ? `${plural(a.witnesses, "other ship")} saw it` : "", a.tower ? "the highport's traffic control saw it" : ""].filter(Boolean).join(", ");
   const deed = a.crime ? DEED[a.crime] : "attack";
   // Nobody to describe, so nothing to put on a watch list, and nobody to send ships after (the user's, 27 December 2026).
   if (a.unseen) return { g, known, lines: [`The ${deed} at the ${a.victim} is known (${how}), but nobody can say who did it: there is nothing against us.`] };

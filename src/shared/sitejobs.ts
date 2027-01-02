@@ -19,7 +19,7 @@ import { lawBarsWild } from "./refuel";
 import { jobDays, jobSystems } from "./route";
 import { hashByChar, mixedUnit, pickOf, dice, type Dice } from "./seeded";
 import { hullAir } from "./ship";
-import { garrisonAt, installationAt, isReserve, researchSeat, type Installation } from "./installations";
+import { garrisonAt, installationAt, installationsAt, isReserve, researchSeat, type Installation, type InstallationKind } from "./installations";
 import { starportOf } from "./starport";
 import { cap, possessive } from "./text";
 import { tradesWithUs } from "./trade/market";
@@ -116,6 +116,19 @@ type Made = Pick<SiteJob, "place" | "room" | "foe" | "called" | "them"> & { name
 const OUTLAWS: ReadonlySet<string> = new Set(["Corsair", "Bandit", "Rebel", "Smuggler", "Gunrunner", "Raider", "Warden", "Poacher"]);
 /** The seed of a place's plan: the same kind of place on the same world is always the same. */
 const seedOf = (w: World, b: Body, place: string): number => hashByChar(`${b.seed ?? `${w.seed}|${b.key}`}|${place}`);
+/** A research station is on the ground where the law lets a ship set down near it, but for one in three off the main world; else in orbit. */
+const researchFrom = (w: World, seat: Body): Installation["from"] => (!hasGround(seat) || lawBarsWild(seat) || (!seat.main && mixedUnit(`${w.seed}|research|orbit`) < 1 / 3) ? "orbit" : "ground");
+/** The plan an installation on the ground has, as a job at it does. */
+const PLAN: Readonly<Record<InstallationKind, string>> = { army: "compound", defence: "compound", maintenance: "maintenance", research: "outpost", prison: "prison" };
+/** An installation the charts mark, and the body it is on or in orbit round; its plan and its seed, the same as a job's there. */
+export interface Charted { it: Installation; body: Body; from: Installation["from"]; place: string; seed: number }
+/** Every one of a world's, in its system: no secret, so shown to anybody (the user's, 2 January 2027: "if thy are publicly known and on astro, then should be visible elsewhere"). */
+export const chartedPlaces = (w: World, bodies: readonly Body[]): Charted[] => installationsAt(w).flatMap((it) => {
+  const lab = it.kind === "research", body = lab ? researchSeat(w, bodies) : bodies.find((b) => b.main);
+  if (!body) return [];
+  const from = lab ? researchFrom(w, body) : it.from, place = from === "ground" ? PLAN[it.kind] : lab ? "labring" : "station";
+  return [{ it, body, from, place, seed: seedOf(w, body, place) }];
+});
 /** Whether we have been sent to, or found, or emptied, the ruins on a body: nobody offers those again as untouched (playtest, 27 December 2026). */
 const ruinsKnown = (g: GameState, seed: number): boolean => !!g.ship.emptied?.includes(seed) || (g.ship.ruins ?? []).some((r) => r.site.seed === seed) || (g.ship.patrons ?? []).some((p) => p.mission.site?.does === "explore" && p.mission.site.seed === seed);
 const make = (does: SiteWork, s: Spot, m: Made, lasts: readonly string[], grade: Grade, d: Dice): SiteJob => {
@@ -196,8 +209,7 @@ export function siteMission(u: Universe, g: GameState, here: World, d: Dice, doe
     if (!all.length || d.d6() <= 2) return null;
     const { w, jumps, it } = pickOf(d, all);
     const seat = it.kind === "research" ? researchSeat(w, chartedBodies(u, g, w)) : null;
-    // A research station is on the ground where a ship can set down near it, but for one in three off the main world; else in orbit.
-    const how: readonly SiteJob["from"][] = seat ? (!seat.main && mixedUnit(`${w.seed}|research|orbit`) < 1 / 3 ? ["orbit"] : [...ways, "orbit"]) : it.from === "orbit" ? ["orbit"] : ways;
+    const how: readonly SiteJob["from"][] = (seat ? researchFrom(w, seat) : it.from) === "orbit" ? ["orbit"] : ways;
     for (const way of how) {
       const at = way === "port" && !(tradesWithUs(g, w) && "ABCDE".includes(starportOf(w.uwp, w.seed).cls)) ? null : placed(u, g, d, [[w, jumps]], way, (_w, b) => (seat ? b.key !== seat.key : !b.main));
       if (at) return { at, it };
@@ -302,8 +314,17 @@ const placesHere = (g: GameState): Site[] => {
 };
 /** Those of them with it still to do, or with something still in them. */
 export const sitesHere = (g: GameState): Site[] => placesHere(g).filter((q) => !q.site.got);
-/** Those out in the wilds of a body here, done or not: marked on its map. */
-export const placesOut = (g: GameState, body: string): Site[] => placesHere(g).filter((q) => q.site.from === "wild" && q.site.body === body);
+/** Those on or round a body here, done or not. */
+export const placesAt = (g: GameState, body: string): Site[] => placesHere(g).filter((q) => q.site.body === body);
+/** A station in orbit round a body here that we have been sent to: the one still to go into first, else the last; it is there still once the job is done. */
+export const stationRound = (g: GameState, body: string): SiteJob | undefined => {
+  const all = (g.ship.patrons ?? []).filter((p) => !!p.taken && p.mission.site?.from === "orbit" && p.mission.site.at === g.at && p.mission.site.body === body);
+  return (all.find((p) => !p.done) ?? all.at(-1))?.mission.site;
+};
+/** Of those here, the ones out in its wilds: marked on its map. */
+export const placesOut = (g: GameState, body: string): Site[] => placesAt(g, body).filter((q) => q.site.from === "wild");
+/** The places in a system, this one or another, that jobs of ours under way have still to be done at. */
+export const jobsIn = (g: GameState, at: string): SiteJob[] => (g.ship.patrons ?? []).filter((p) => !!p.taken && !p.done).flatMap((p) => (p.mission.site?.at === at && !p.mission.site.got ? [p.mission.site] : []));
 export const siteById = (g: GameState, id: string): Site | undefined => (g.ship.patrons ?? []).filter((p) => p.id === id).flatMap(ofJob)[0] ?? (g.ship.ruins ?? []).find((r) => r.id === id);
 /** One of them changed. */
 export const withSite = (g: GameState, id: string, f: (s: SiteJob) => SiteJob): GameState => (g.ship.ruins?.some((r) => r.id === id) ? { ...g, ship: { ...g.ship, ruins: g.ship.ruins.map((r) => (r.id === id ? { ...r, site: f(r.site) } : r)) } }

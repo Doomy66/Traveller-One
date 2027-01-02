@@ -1,6 +1,9 @@
 /** The mark of ruins on the maps and in the panels (shared/ruins.ts RUIN_MARK), with a line through it once they are empty (the user's, 1 January 2027: gold and dull were too alike at that size). */
 import { RUIN_MARK } from "../shared/ruins";
 
+/** And of a job to be done on foot. */
+export const JOB_MARK = { glyph: "▣", ink: RUIN_MARK.ink } as const;
+
 const LINE = "#fff3d6";
 const ink = (got: boolean): string => (got ? RUIN_MARK.spent : RUIN_MARK.ink);
 

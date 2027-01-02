@@ -17,8 +17,10 @@ import { contactAt, contactsIn, type Contact } from "../shared/traffic";
 import { scannedClosely } from "../shared/corsair";
 import { BASE_MARK } from "../shared/bases";
 import { ruinKnown } from "../shared/ruins";
-import { ruinSvg } from "./ruinmark";
-import { ancientSite, INSTALLATION_MARK, installationsAt, isReserve } from "../shared/installations";
+import { chartedBodies } from "../shared/corsair";
+import { JOB_MARK, ruinSvg } from "./ruinmark";
+import { chartedPlaces, jobsIn, siteWhere } from "../shared/sitejobs";
+import { ancientSite, INSTALLATION_MARK, installationsAt, isReserve, type InstallationKind } from "../shared/installations";
 import type { Universe, World } from "../shared/universe";
 import { NOBLES } from "../shared/survey";
 import { bodyByKey, type Body } from "../shared/bodies";
@@ -34,15 +36,19 @@ import type { Chart } from "./courses";
  * enough to count (corsair.ts scannedClosely; the user's, 15 December 2026), and those with a corsair base we found
  * (the user's, 20 December 2026).
  */
-export const knownMarks = (at: string, bodies: readonly Body[]): Pick<SystemViewOptions, "scanned" | "corsairs" | "ruins"> => ({
+export const knownMarks = (at: string, bodies: readonly Body[]): Pick<SystemViewOptions, "scanned" | "corsairs" | "ruins" | "jobs" | "charted"> => ({
   scanned: () => { const sc = S.game!.ship.scans ?? []; return new Set(bodies.filter((b) => b.seed && sc.some((x) => x.seed === b.seed && scannedClosely(b, x))).map((b) => b.key)); },
   corsairs: () => new Set((S.game!.ship.corsairs ?? []).filter((c) => c.at === at).map((c) => c.body)),
   ruins: () => new Map((S.game!.ship.ruins ?? []).filter((r) => r.site.at === at).map((r) => [r.site.body, !!r.site.got])),
+  charted: () => { const w = S.universe!.byHex.get(at), out = new Map<string, InstallationKind[]>(); for (const c of w ? chartedPlaces(w, bodies) : []) out.set(c.body.key, [...(out.get(c.body.key) ?? []), c.it.kind]); return out; },
+  jobs: () => new Set(jobsIn(S.game!, at).map((s) => s.body)),
 });
 
 /** What else is at a world (shared/installations.ts), a row for each; and that the Ancients left something in the system, until it is found. */
 export function installationRows(w: World): string {
-  return (isReserve(w) ? `<dt>Reserve</dt><dd>set aside <span class="m">nobody may land away from its port</span></dd>` : "") + installationsAt(w).map((x) => { const m = INSTALLATION_MARK[x.kind]; return `<dt>${esc(m.name)}</dt><dd><span style="color:${m.ink}">${m.glyph}</span> ${x.kind === "research" && !x.name.startsWith("the ") ? `${esc(x.name)}: ` : ""}<span class="m">${esc(m.text)}</span></dd>`; }).join("")
+  // A research station is somewhere else in the system: where, said too.
+  const lab = installationsAt(w).some((x) => x.kind === "research") ? chartedPlaces(w, chartedBodies(S.universe!, S.game!, w)).find((c) => c.it.kind === "research") : undefined, where = lab ? `${lab.body.kind === "belt" ? "in" : lab.from === "orbit" ? "in orbit round" : "on"} ${lab.body.name} ` : "";
+  return (isReserve(w) ? `<dt>Reserve</dt><dd>set aside <span class="m">nobody may land away from its port</span></dd>` : "") + installationsAt(w).map((x) => { const m = INSTALLATION_MARK[x.kind]; return `<dt>${esc(m.name)}</dt><dd><span style="color:${m.ink}">${m.glyph}</span> ${x.kind === "research" && !x.name.startsWith("the ") ? `${esc(x.name)}, ` : ""}${x.kind === "research" ? esc(where) : ""}<span class="m">${esc(x.kind === "research" ? "secret work, and guarded" : m.text)}</span></dd>`; }).join("")
     + (ancientSite(w) && !ruinKnown(S.game!, w.at) ? `<dt>Ancients</dt><dd>${ruinSvg(false)} <span class="m">the charts have a site of theirs in the system: a detailed scan of the right world finds it</span></dd>` : "");
 }
 
@@ -66,6 +72,9 @@ export function chartRows(u: Universe, w: World): string {
 export function ruinRow(at: string, bodies: readonly Body[], here: boolean): string {
   return (S.game!.ship.ruins ?? []).filter((r) => r.site.at === at).map(({ site: s, date }) => `<dt>Ruins</dt><dd>${ruinSvg(!!s.got)} on ${esc(bodyByKey(bodies, s.body)?.name ?? s.bodyName)} <span class="m">${s.got ? `empty: we had what was in them on ${s.got}` : `found ${date}${here ? "; go in from the courses" : ""}`}</span></dd>`).join("");
 }
+
+/** And the places our jobs on foot are at: "" if none. */
+export const jobRow = (at: string): string => jobsIn(S.game!, at).map((s) => `<dt>Job on foot</dt><dd><span style="color:${JOB_MARK.ink}">${JOB_MARK.glyph}</span> ${esc(s.name)} <span class="m">${esc(siteWhere(s))}</span></dd>`).join("");
 
 /** The corsair bases we found in a system, as a row for its Piloting panel ("" if none). */
 export function corsairRow(at: string, bodies: readonly Body[], here: boolean): string {

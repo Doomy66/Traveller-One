@@ -131,6 +131,7 @@ export function missionViews(c: MissionContext) {
       : r && !r.found && r.mode !== "clear" ? farOut(g, u, r.at, (b) => b.key === r.body)
       : m.body ? farOut(g, u, m.to, (b) => b.seed === m.seed) : null;
     if (far) out.push(far);
+    if (s && p.taken && !p.done && !s.got) out.push(s.at === g.at ? "Go there from Piloting, then press Choose who goes." : "Once in the system, go there from Piloting, then press Choose who goes.");
     if (!p.done && (m.target?.goal === "person" || s?.does === "rescue" || m.goals?.some((x) => x.id === "leader"))) out.push("Whoever is brought back needs somewhere to go aboard: a brig, a free stateroom, a low berth, or 2 t of free hold.");
     return out.join(" ");
   };

@@ -15,6 +15,8 @@ import { mountText } from "../shared/combat/ships";
 import { warheadOf } from "../shared/combat/ordnance";
 import { lurkBlock, waitForShip, stopLurking } from "../shared/lurk";
 import { V } from "./view";
+import { chartedHtml } from "./planetview";
+import { placeAndGo, wireGoIn } from "./raidview";
 import { jobOfContact, type WarnHow } from "../shared/missionplay";
 import { wireMissionShip, wireDerelict, wireChase, hailContact, scanContact, warnRival, attackContact, byRange, contactName } from "./contacts";
 import { shipActsHtml, shipNotesHtml } from "./shipacts";
@@ -24,7 +26,7 @@ import { struckNear } from "../shared/pursuit";
 import { skillOf } from "../shared/skills";
 import { atStation } from "./atstation";
 import { coverText, coverOf } from "../shared/marque";
-import { hereOf } from "../shared/whereabouts";
+import { hereOf, systemNow } from "../shared/whereabouts";
 import { authorityOf } from "../shared/law";
 import { busyText, doing } from "../shared/tasks";
 import { writeGame } from "../shared/store";
@@ -193,10 +195,12 @@ export function showLocal(d: Desk, id: string | null, lowerOnly: boolean): void 
   // and intercept (playtest, 14 December 2026: a wreck 43M km off picked there showed nothing).
   const pick = list.find((x) => x.c.id === id) ?? (id && inSpace ? d.contacts().find((x) => x.c.id === id) : undefined);
   const detail = pick ? contactHtml(d, pick) : "";
+  const stations = inSpace ? d.stations() : [], bodies = stations.length ? systemNow(S.game!, u).bodies : [];
   const acts = inSpace ? shipActsHtml(S.game!, S.crew, pick) : `<p class="note">In Jump Space: nothing to see.</p>`;
   const html = `<h2>Sensors</h2>
     ${acts}
     ${inSpace && inCompany(S.game!) ? `<p class="note">${esc(inCompany(S.game!)!)}</p>` : ""}
+    ${stations.map(({ q }) => (q ? placeAndGo(q, bodies) : "")).join("")}${chartedHtml(stations.flatMap(({ c }) => c ?? []))}
     ${atStation("sensors")}
     <div class="${S.game!.ship.dark ? "event" : ""}"><p>Transponder: <b>${S.game!.ship.dark ? `<span class="loss">off, running dark</span>` : "on"}</b>
       <button type="button" class="small" id="transponder">${S.game!.ship.dark ? "Switch it on" : "Switch it off"}</button></p>
@@ -216,6 +220,7 @@ export function showLocal(d: Desk, id: string | null, lowerOnly: boolean): void 
   if (writeLive(status, low)) wireOrders(d, status);
   if (lowerOnly || !writeLive(side, html)) return;
   wireOrders(d, side);
+  wireGoIn(side);
   for (const b of side.querySelectorAll<HTMLButtonElement>("button[data-lurk]")) b.addEventListener("click", () => lieInWait(Number(b.dataset.lurk)));
   side.querySelector<HTMLButtonElement>("#lurk-stop")?.addEventListener("click", () => { writeGame(stopLurking(S.game!)); d.showSide(); });
   side.querySelector<HTMLButtonElement>("#fight-ok")?.addEventListener("click", () => { dropResult(); d.showSide(); });

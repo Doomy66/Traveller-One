@@ -2,6 +2,7 @@
  * What Sensors' tabs share.
  */
 import type { Contact } from "../shared/traffic";
+import type { Charted, Site } from "../shared/sitejobs";
 import type { Universe, World } from "../shared/universe";
 
 /** A ship about, and where she is from ours: km east and north, and in all. */
@@ -16,6 +17,8 @@ export interface Desk {
   side: HTMLElement;
   status: HTMLElement;
   contacts: () => Sighting[];
+  /** Stations in orbit near enough to plot, those jobs of ours are at and those on the charts, each from the ship as the contacts are. */
+  stations: () => { q?: Site; c?: Charted; dx: number; dy: number; km: number }[];
   /** A ship picked (the one picked already, if none is given): marked on the plot, her reading shown. */
   pick: (id?: string | null) => void;
   showSide: () => void;

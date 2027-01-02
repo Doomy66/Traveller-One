@@ -15,7 +15,7 @@ import { searchDMs, searchSite, searchStop, searchText, TARGET_NAME } from "../s
 import { bodyByKey } from "../shared/bodies";
 import { totalDM } from "../shared/skills";
 import { triesAttack } from "../shared/law";
-import { findLanding, planSite } from "./raidview";
+import { findLanding, goInButton, wireGoIn } from "./raidview";
 import { TOO_FAR, besideBlock, running, areaCentre, inSearchArea, sweepBlock, uncovered, startSweep, takeBeaten, lootBeaten } from "../shared/missionplay";
 import { S } from "./session";
 import { V } from "./view";
@@ -139,7 +139,7 @@ export function eventsHtml(c: Chart, q: Courses): string {
   };
   // Jobs done on foot here (sitejobs.ts): how to get there, and going in.
   const siteHtml = sitesHere(g).map((p) => {
-    const s = p.site, b = bodyByKey(bodies, s.body), why = siteStop(g, S.crew, p, bodies), out = siteLanding(s), there = !why;
+    const s = p.site, b = bodyByKey(bodies, s.body), out = siteLanding(s), there = !siteStop(g, S.crew, p, bodies);
     if (!b) return "";
     if (s.from === "wild" && !out) void findLanding(p, b, system);
     const way = there || g.ship.raid || trip ? "" : s.from === "orbit" ? go({ mode: "orbit", body: b.key }, `Go ${s.belt ? "to" : "into orbit round"} ${esc(b.name)}`)
@@ -148,7 +148,7 @@ export function eventsHtml(c: Chart, q: Courses): string {
     return `<h3 class="mission-head">${p.p ? `${esc(p.p.mission.text)}: ${esc(s.name)}` : `Ruins on ${esc(b.name)}`}</h3>
       <p class="m">${p.p ? `${possessive(esc(p.p.who))} job, on foot` : "Found by our own scan. Go in on foot for what is in there"}${s.from === "orbit" ? ", from alongside it in orbit" : s.from === "wild" ? `, out in the wilds of ${esc(b.name)}` : `, from ${possessive(esc(b.name))} starport`}.</p>
       ${way}
-      <div class="acts"><button type="button" class="act" data-site-plan="${esc(p.id)}" ${why ? `disabled title="${esc(why)}"` : ""}>Choose who goes</button></div>`;
+      ${goInButton(p, bodies)}`;
   }).join("");
   return courtHtml + eventHtml + searchHtml + foundHtml + scoutHtml + siteHtml;
 }
@@ -168,7 +168,7 @@ export function wireEvents(side: HTMLElement, c: Chart): void {
     const g = S.game!, s = siteById(g, b.dataset.siteSearch!)?.site, body = s && bodyByKey(c.bodies, s.body);
     if (s && body && s.x !== undefined && s.y !== undefined) written(searchSite(g, S.crew, body, { x: s.x, y: s.y, searches: s.searched?.times }));
   });
-  for (const b of side.querySelectorAll<HTMLButtonElement>("button[data-site-plan]")) b.addEventListener("click", () => planSite(b.dataset.sitePlan!));
+  wireGoIn(side);
   for (const b of side.querySelectorAll<HTMLButtonElement>("button[data-scoutwork]")) b.addEventListener("click", () => {
     did(startWork(S.game!, S.crew, b.dataset.scoutwork!, c.system, c.bodies), (r) => {
       // Only waiting, as a sweep is: started fast-forwarded.

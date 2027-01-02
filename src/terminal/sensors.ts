@@ -18,7 +18,10 @@ import { dropGround, groundOn, groundSide, mountGround } from "./groundview";
 import { showBoarding } from "./boardview";
 import { showRaid } from "./raidview";
 import { contactAt, contactsIn, type Contact } from "../shared/traffic";
-import { shipAt } from "../shared/travel";
+import { INSTALLATION_MARK } from "../shared/installations";
+import { positionOf, shipAt } from "../shared/travel";
+import { MISSION_COLOUR } from "../shared/missionplay";
+import { chartedPlaces, sitesHere, type Charted, type Site } from "../shared/sitejobs";
 import { AU_KM } from "@planethex/gen/jump";
 import { atStation } from "./atstation";
 import { mountRangePlot } from "./rangeplot";
@@ -131,6 +134,19 @@ export function sensors(): () => void {
       return { c, dx, dy, km, known: identified(c, km, g, S.crew) };
     });
   };
+  /** The places in orbit that our jobs are at, and the stations on the charts: alongside, in orbit round the same body (shipscan.ts siteBand), else as far off as it is. */
+  const stations = () => {
+    refresh();
+    const g = S.game!, { system, bodies } = sys!, l = g.ship.loc, at = shipAt(g, system, bodies);
+    const jobs = sitesHere(g).filter((q) => q.site.from === "orbit" && bodies.some((b) => b.key === q.site.body));
+    const all: { q?: Site; c?: Charted; body: string }[] = [...jobs.map((q) => ({ q, body: q.site.body })),
+      ...chartedPlaces(here, bodies).filter((c) => c.from === "orbit" && !jobs.some((q) => q.site.seed === c.seed)).map((c) => ({ c, body: c.body.key }))];
+    return all.map(({ body, ...q }) => {
+      if (!g.ship.trip && l.mode === "orbit" && l.body === body) return { ...q, dx: 0.45, dy: -0.45, km: 0.64 };
+      const p = positionOf({ mode: "orbit", body }, system, bodies), dx = (p.x - at.x) * AU_KM, dy = -(p.y - at.y) * AU_KM;
+      return { ...q, dx, dy, km: Math.hypot(dx, dy) };
+    }).filter((x) => x.km <= 300_000);
+  };
   const showSide = (id: string | null) => {
     if (!outer.isConnected) return; // drawn afresh (showSheet)
     // Each tab's own right panel and lower strip.
@@ -153,15 +169,17 @@ export function sensors(): () => void {
     showLocal(desk, id, V.sensorsSheet === "traffic");
   };
   const desk: Desk = {
-    u, here, sheet, side, status, contacts: relative,
+    u, here, sheet, side, status, contacts: relative, stations,
     pick: (id = V.sensorsTarget) => { V.sensorsTarget = id; plot.select(id); showSide(id); },
     showSide: () => showSide(V.sensorsTarget),
     redraw: () => { if (!outer.isConnected) return; drawTabs(); showSheet(); showSide(V.sensorsTarget); },
   };
-  const plot = mountRangePlot(view, () => !S.game!.ship.jump ? relative().map(({ c, dx, dy, known }) => ({
+  const plot = mountRangePlot(view, () => !S.game!.ship.jump ? [...relative().map(({ c, dx, dy, known }) => ({
     id: c.id, dx, dy, label: known ? c.name : "?",
     colour: contactColour(S.game!, u, here, c, known), first: missionContact(S.game!, c),
-  })) : [], (id) => { V.sensorsTarget = id; showSide(id); });
+  })), ...stations().map(({ q, c, dx, dy }) => ({ id: `site|${q?.id ?? c!.seed}`, dx, dy, label: q?.site.name ?? c!.it.name, colour: q ? MISSION_COLOUR : INSTALLATION_MARK[c!.it.kind].ink }))] : [],
+  // A station isn't a ship to target: what can be done there is on the right-hand panel whatever is picked.
+  (id) => { V.sensorsTarget = id?.startsWith("site|") ? null : id; showSide(V.sensorsTarget); });
   plot.select(V.sensorsTarget);
   let plotted = V.sensorsTarget;
   // The sheet first: the Belt tab's page (.belt-work) is filled by showSide, so it must be there to fill, or it stays
