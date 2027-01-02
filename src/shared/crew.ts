@@ -502,7 +502,8 @@ function keptFrom(m: CrewMember, f0: CrewMember): CrewMember {
     ...(m.medals?.length ? { medals: m.medals } : {}), ...(m.foot ? { foot: m.foot } : {}), ...(m.outfit ? { outfit: m.outfit } : {}), ...(m.programs ? { programs: m.programs } : {}),
     ...(m.charGen ? { charGen: m.charGen } : {}),
     benefits: m.benefits, lookKey: m.lookKey ?? `${m.name}|${m.upp}|${m.age}`,
-    ...(m.post ? {} : { level: m.level, salary: m.salary }),
+    // In the same post their pay never goes down: marines hired for their Melee, before Gun Combat alone counted, keep theirs (the user's, 2 January 2027).
+    ...(m.post ? { salary: Math.max(f.salary, m.salary) } : { level: m.level, salary: m.salary }),
     ...(m.dead ? { salary: 0 } : {}),
   };
   // Their wounds, and what those take off the DMs just made afresh.
@@ -601,10 +602,10 @@ export const HAND_SKILLS: readonly string[] = SKILLS.filter((s) => !/^jack/i.tes
 
 /**
  * Someone with one skill to look for (a hand found asking round): Char-Gen steered to that skill, and to the careers
- * of the posts that call for it.
+ * of the posts that call for it; a marine's for Melee and Heavy Weapons, which no post calls for.
  */
 export function leanFor(skill: string, spec?: string): CrewPosition {
-  const posts = CREW_POSITIONS.filter((p) => p.skills.some((s) => s.skill === skill && (!spec || !s.spec || s.spec === spec)));
+  const posts = CREW_POSITIONS.filter((p) => p.skills.some((s) => s.skill === skill && (!spec || !s.spec || s.spec === spec)) || (p.id === "marine" && /^(Melee|Heavy Weapons)$/.test(skill)));
   const careers = [...new Set(posts.flatMap((p) => p.careers))], stats = posts.find((p) => p.stats)?.stats;
   return { id: "hand", name: spec ? `${skill} (${spec})` : skill, salary: 0, source: "house rule", careers, skills: [{ skill, ...(spec ? { spec } : {}) }], ...(stats ? { stats } : {}) };
 }
