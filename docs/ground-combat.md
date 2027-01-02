@@ -428,7 +428,7 @@ Each one works by itself and is tested before the next.
    and there are jobs that go to nine of them. Coming in over open country from a landing in the wilds is set aside for now (the user's).
 7. **3D.** Done. A switch on the fight's own view, between the view from above and 3D. The deck or the base with its walls cut down to be seen into,
    everybody as their own figure in what they have on and with what they have in hand, and the same clicks and buttons. The way to a square, the odds against each enemy, keys, sounds, scorch marks, dropped
-   weapons and a close-up camera (which can be turned off) came after, at the user's pick. Both views show each shot,
+   weapons and a close-up camera (which can be turned off) came after, at the user's pick. A Zoom slider over both views goes as far out and in as the wheel, about whoever's turn it is (from above, the middle of the view if they are out of it; the user's, 1 January 2027). Both views show each shot,
    burst, miss, throw and blast. Somebody on a grav belt is shown 5 m up, not to scale. It is on the terminal, not in the bridge window: the orders are there.
 8. **The ship's sensors.** Done (house rules 37 to 40; src/shared/ground/scanned.ts and shipscan.ts). The enemy gets nothing of the kind, there is no jamming, and there are no scanners to carry: the user's choices.
 9. **Later.** Open country and weather, vehicles, and more of the Central Supply Catalogue's kit than its six blades. (Animals, pp84 on, are in some ruins.)

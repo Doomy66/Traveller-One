@@ -33,11 +33,13 @@ export interface Stage {
   /** The floor and its marks: `k` pixels to a square, its corner at (x, y). */
   paint(c: CanvasRenderingContext2D, at: { x: number; y: number; k: number }): void;
 }
-interface Hooks { click(square: number): void; /** The tip for a square, "" for none. */ tip(square: number): string; /** The pointer over a square, or -1. */ over(square: number): void }
+interface Hooks { click(square: number): void; /** The tip for a square, "" for none. */ tip(square: number): string; /** The pointer over a square, or -1. */ over(square: number): void; /** The wheel has moved the camera in or out. */ zoomed(): void }
 
 const M = METRES;
 /** The walls' height as built, cut away so the deck can be seen into, and the least and most the slider makes it, as the Ship Designer's does (the user's, 26 December 2026); and how high somebody on a grav belt is shown: not to scale, or they would be past the eye. */
 export const WALL_HIGH = 1.25, WALL_LEAST = 0.15, WALL_MOST = 2.8;
+/** The closest the camera comes, short of a close-up, m. */
+const NEAREST = 5;
 const ALOFT = 5;
 /** How long the camera takes to go in for a close-up, and to come back out, ms. */
 const CLOSE_IN = 520, CLOSE_OUT = 450;
@@ -193,7 +195,10 @@ export class Ground3d {
   /** The camera put to look from one place at another. */
   private look(from: B.Vector3, at: B.Vector3): void { const d = from.subtract(at), r = Math.max(0.5, d.length()); this.cam.target.copyFrom(at); this.cam.radius = r; this.cam.beta = Math.acos(Math.max(-1, Math.min(1, d.y / r))); this.cam.alpha = Math.atan2(d.z, d.x); }
   /** Back where it was, at once. */
-  private leaveClose(): void { const c = this.close; if (!c) return; this.close = null; this.cam.lowerRadiusLimit = 5; this.look(c.wasFrom, c.wasTo); }
+  private leaveClose(): void { const c = this.close; if (!c) return; this.close = null; this.cam.lowerRadiusLimit = NEAREST; this.look(c.wasFrom, c.wasTo); }
+  /** How far in the camera is, from as far out as it goes (0) to as close (1), evenly in log space: where it goes back to, in a close-up. */
+  zoomed(): number { const far = this.cam.upperRadiusLimit!, c = this.close, r = c ? c.wasFrom.subtract(c.wasTo).length() : this.cam.radius; return Math.log(far / r) / Math.log(far / NEAREST); }
+  zoomTo(share: number): void { this.leaveClose(); const far = this.cam.upperRadiusLimit!; this.cam.radius = far * (NEAREST / far) ** share; this.wake(0); }
   /** Shots and blasts, each at its time. */
   fire(list: readonly Shown[]): void { for (const x of list) this.todo.push({ at: x.start, run: () => this.let(x) }); this.wake(80); }
   /** How long until nobody is still on their way, ms. */
@@ -226,7 +231,7 @@ export class Ground3d {
     const k = Math.min(40, Math.floor(2048 / Math.max(w, h)));
     this.box = { x0, y0, w, h, k };
     this.floor.scaling.set(w * M, 1, h * M); this.floor.position.set((x0 + w / 2) * M, 0, -(y0 + h / 2) * M); this.floor.setEnabled(true);
-    this.cam.upperRadiusLimit = Math.max(30, Math.max(w, h) * M * 1.3); this.cam.lowerRadiusLimit = 5;
+    this.cam.upperRadiusLimit = Math.max(30, Math.max(w, h) * M * 1.3); this.cam.lowerRadiusLimit = NEAREST;
     this.cam.radius = Math.min(this.cam.radius, this.cam.upperRadiusLimit);
     if (this.picture.width !== w * k || this.picture.height !== h * k || !this.texture) {
       this.picture.width = w * k; this.picture.height = h * k;
@@ -546,7 +551,7 @@ export class Ground3d {
     });
     el.addEventListener("pointerup", (e) => { const was = drag; drag = null; if (!was || was.moved || was.turn) return; const i = this.pointed(...xy(e)); if (i >= 0) this.hooks.click(i); });
     el.addEventListener("pointerleave", () => { this.hover.setEnabled(false); this.hooks.over(-1); this.wake(0); });
-    el.addEventListener("wheel", (e) => { e.preventDefault(); this.cam.radius = Math.max(5, Math.min(this.cam.upperRadiusLimit ?? 80, this.cam.radius * (e.deltaY < 0 ? 1 / 1.15 : 1.15))); this.wake(0); }, { passive: false });
+    el.addEventListener("wheel", (e) => { e.preventDefault(); this.cam.radius = Math.max(NEAREST, Math.min(this.cam.upperRadiusLimit!, this.cam.radius * (e.deltaY < 0 ? 1 / 1.15 : 1.15))); this.wake(0); this.hooks.zoomed(); }, { passive: false });
   }
 }
 

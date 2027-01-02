@@ -73,7 +73,7 @@ export interface Real { /** Which fight it is: the same one read again from the 
 let V: View | null = null, side: HTMLElement | null = null, status: HTMLElement | null = null, leave: () => void = () => {};
 const root = document.createElement("div");
 root.className = "ground";
-root.innerHTML = `<div class="ground-bar"><span class="ground-tools"></span><label class="ground-walls" title="How high the walls stand: lower, to see over them">Wall height <input type="range" min="${WALL_LEAST}" max="${WALL_MOST}" step="0.05"></label></div><canvas></canvas><canvas class="ground-fx"></canvas><ul class="ground-key"></ul><p class="ground-over"></p><p class="ground-round" role="status" hidden></p>`;
+root.innerHTML = `<div class="ground-bar"><span class="ground-tools"></span><label class="ground-slide" title="How close in: the mouse wheel does the same">Zoom <input class="ground-zoom" type="range" min="0" max="1000" step="1"></label><label class="ground-slide ground-walls" title="How high the walls stand: lower, to see over them">Wall height <input type="range" min="${WALL_LEAST}" max="${WALL_MOST}" step="0.05"></label></div><canvas></canvas><canvas class="ground-fx"></canvas><ul class="ground-key"></ul><p class="ground-over"></p><p class="ground-round" role="status" hidden></p>`;
 /** Whether the key is showing. */
 let keyOpen = true;
 const bar = root.querySelector<HTMLElement>(".ground-tools")!, canvas = root.querySelector("canvas")!, over = root.querySelector<HTMLCanvasElement>(".ground-fx")!, over2d = over.getContext("2d")!, key = root.querySelector<HTMLElement>(".ground-key")!, overText = root.querySelector<HTMLElement>(".ground-over")!, roundText = root.querySelector<HTMLElement>(".ground-round")!, ctx = canvas.getContext("2d")!;
@@ -126,13 +126,37 @@ function endGround(): void {
 
 /** Whether the 3D view is chosen; and that view, while it is. */
 let deep = ((): boolean => { try { return localStorage.getItem(GROUND_VIEW_KEY) === "3d"; } catch { return false; } })();
-const three = (): Ground3d | null => (deep ? ground3d(over, { click: clicked, tip, over: hovering }) : null);
+const three = (): Ground3d | null => (deep ? ground3d(over, { click: clicked, tip, over: hovering, zoomed: zoomShown }) : null);
 /** Whether the 3D view goes in behind whoever fires a big shot. */
 let closeUps = ((): boolean => { try { return (localStorage.getItem(GROUND_CLOSE_KEY) ?? (matchMedia("(prefers-reduced-motion: reduce)").matches ? "off" : "on")) !== "off"; } catch { return true; } })();
 /** How high its walls stand, m, kept as last left. */
 const walls = root.querySelector<HTMLInputElement>(".ground-walls input")!;
 walls.value = ((): string => { try { return localStorage.getItem(GROUND_WALLS_KEY) ?? String(WALL_HIGH); } catch { return String(WALL_HIGH); } })();
 walls.addEventListener("input", () => { ground3dMade()?.wallHeight(Number(walls.value)); try { localStorage.setItem(GROUND_WALLS_KEY, walls.value); } catch { /* no storage */ } });
+/** How close in the view on the screen is, from as far out to as close in as the wheel goes, evenly in log space. */
+const zoomer = root.querySelector<HTMLInputElement>(".ground-zoom")!;
+/** The least and most the view from above is zoomed. */
+const ZOOM_LEAST = 0.8, ZOOM_MOST = 8;
+zoomer.addEventListener("input", () => {
+  if (!V) return;
+  const share = Number(zoomer.value) / 1000, t = three();
+  if (t) { t.zoomTo(share); return; }
+  // About whoever's turn it is, while they are in view, so they stay there.
+  const f = fighter(V.g, V.eye), p = f && levelAt(f.at) === V.level ? spot(f) : null, [mx, my] = middle(), here = !!p && p.x >= 0 && p.y >= 0 && p.x <= mx * 2 && p.y <= my * 2;
+  zoomAt(ZOOM_LEAST * (ZOOM_MOST / ZOOM_LEAST) ** share, here ? p.x : mx, here ? p.y : my);
+  if (here) { const now = spot(f!); V.dx += now.offX; V.dy += now.offY; draw(); }
+});
+/** The slider put where the view is. */
+function zoomShown(): void { if (V) zoomer.value = String(Math.round(1000 * (three()?.zoomed() ?? Math.log(V.zoom / ZOOM_LEAST) / Math.log(ZOOM_MOST / ZOOM_LEAST)))); }
+/** The view from above zoomed, what is at a place on the canvas staying there. */
+function zoomAt(zoom: number, mx: number, my: number): void {
+  const v = V!, a = shape(v.g.field, v.level), ux = (mx - a.x) / a.k, uy = (my - a.y) / a.k;
+  v.zoom = Math.max(ZOOM_LEAST, Math.min(ZOOM_MOST, zoom));
+  const b = shape(v.g.field, v.level);
+  v.dx += mx - (b.x + ux * b.k); v.dy += my - (b.y + uy * b.k);
+  draw();
+}
+
 /** The canvas of the view chosen put in the page, and the other taken out of it. */
 function choose(): void {
   const t = three();
@@ -252,6 +276,13 @@ function effects(now: number): void {
   drawFx(over2d, V.fx, now, q.k, (i) => { const c = f.squares[i]!; return levelAt(i) === V!.level ? [q.x + (c.x + 0.5) * q.k, q.y + (c.y + 0.5 - lifted(f, i)) * q.k] : null; });
   requestAnimationFrame(effects);
 }
+/** The middle of the view from above, clear of the key. */
+const middle = (): [number, number] => [(canvas.clientWidth - keyWide()) / 2, canvas.clientHeight / 2];
+/** Where somebody is on the canvas, and how far that is from being well in view: a whole square in from each edge. */
+function spot(f: Fighter): { x: number; y: number; offX: number; offY: number } {
+  const { k, x: left, y: top } = shape(V!.g.field, V!.level), c = V!.g.field.squares[f.at]!, x = left + (c.x + 0.5) * k, y = top + (c.y + 0.5) * k, [mx, my] = middle();
+  return { x, y, offX: Math.min(Math.max(x, k), mx * 2 - k) - x, offY: Math.min(Math.max(y, k), my * 2 - k) - y };
+}
 /** Whose turn it is brought into view, on their level. */
 function follow(): void {
   const f = ordered();
@@ -261,7 +292,7 @@ function follow(): void {
     V.real?.keep();
     V.turn = `${V.g.s.round}|${f.id}|ours`; V.since = performance.now(); V.level = levelAt(f.at); V.eye = f.id; V.throwing = null;
     // Looking closer at some other part of the deck: over to them.
-    if (!deep && canvas.clientWidth) { const q = shape(V.g.field, V.level), c = V.g.field.squares[f.at]!, x = q.x + (c.x + 0.5) * q.k, y = q.y + (c.y + 0.5) * q.k, w = canvas.clientWidth - keyWide(), h = canvas.clientHeight; if (x < q.k || y < q.k || x > w - q.k || y > h - q.k) { V.dx += w / 2 - x; V.dy += h / 2 - y; } }
+    if (!deep && canvas.clientWidth) { const p = spot(f), [x, y] = middle(); if (p.offX || p.offY) { V.dx += x - p.x; V.dy += y - p.y; } }
   }
   // As a turn begins the target is kept if they are still in sight; with none, or one who is down, it is the easiest shot in sight.
   if (fresh || !was || was.down) {
@@ -901,7 +932,8 @@ function draw(): void {
   const { g, known } = V, { field, s } = g, level = V.level, lit = inSight(), t = three();
   chart(lit); doorsSeen(lit);
   plan();
-  if (t) { const now = performance.now(); t.show({ key: g, field, s, open: V.ajar, level, lit, known: V.known, people: marks(lit), eye: V.eye ?? (s.quiet ? s.fighters.find((f) => f.team === 0)?.id ?? null : null), trace: V.trace, pits: V.scars.filter((x) => x.wall && x.level === level && x.at <= now), paint: (c, q) => { floor(c, q, lit); names(c, q); } }); t.aimed(grenadeOver()); return; }
+  if (t) { const now = performance.now(); t.show({ key: g, field, s, open: V.ajar, level, lit, known: V.known, people: marks(lit), eye: V.eye ?? (s.quiet ? s.fighters.find((f) => f.team === 0)?.id ?? null : null), trace: V.trace, pits: V.scars.filter((x) => x.wall && x.level === level && x.at <= now), paint: (c, q) => { floor(c, q, lit); names(c, q); } }); t.aimed(grenadeOver()); zoomShown(); return; }
+  zoomShown();
   if (!canvas.clientWidth) return;
   const dpr = devicePixelRatio, w = Math.round(canvas.clientWidth * dpr), h = Math.round(canvas.clientHeight * dpr);
   if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
@@ -1056,11 +1088,8 @@ canvas.addEventListener("pointerup", (e) => {
 canvas.addEventListener("wheel", (e) => {
   if (!V) return;
   e.preventDefault();
-  const r = canvas.getBoundingClientRect(), a = shape(V.g.field, V.level), mx = e.clientX - r.left, my = e.clientY - r.top, z = Math.max(0.8, Math.min(8, V.zoom * (e.deltaY < 0 ? 1.2 : 1 / 1.2))), ux = (mx - a.x) / a.k, uy = (my - a.y) / a.k;
-  V.zoom = z;
-  const b = shape(V.g.field, V.level);
-  V.dx += mx - (b.x + ux * b.k); V.dy += my - (b.y + uy * b.k);
-  draw();
+  const r = canvas.getBoundingClientRect();
+  zoomAt(V.zoom * (e.deltaY < 0 ? 1.2 : 1 / 1.2), e.clientX - r.left, e.clientY - r.top);
 }, { passive: false });
 onButton(bar, (_, d) => { if (d.gr) { button(d.gr); panels(); } });
 new ResizeObserver(() => { if (deep) three()?.resize(); draw(); }).observe(root);
