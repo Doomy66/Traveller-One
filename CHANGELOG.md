@@ -1,5 +1,33 @@
 # Changelog
 
+## 2.4.0, 2027-01-02
+
+**The big changes, in brief**
+
+- **A Zoom slider** for fights on foot, from above and in 3D.
+- **Marines are hired for their shooting**: their level and pay are their Gun Combat.
+- **Ruins you have emptied** are struck through on the maps.
+
+Games saved in earlier versions still load.
+
+### Fights on foot and crew
+
+- **The Zoom slider** goes as far in and out as the mouse wheel, and keeps whoever's
+  turn it is in view. The buttons over the view from above are easier to read.
+- **Marines** counted Melee as much as Gun Combat, so a good swordsman who was a poor
+  shot was hired and paid as a good marine. Now Gun Combat alone sets a new marine's
+  level and pay. Melee still counts in a fight. Marines already aboard keep their pay.
+- **Marines who learn Heavy Weapons** take portable, for a weapon they can carry, and
+  not vehicle or artillery.
+- **Asking round** for somebody with Melee or Heavy Weapons looks among marines.
+
+### The maps and the accounts
+
+- **Ruins** keep their mark on Astrogation, Piloting and the Planet map once they are
+  empty, with a line through it. The keys show both.
+- **The account's graph** on Admin no longer cuts off the start of long figures.
+- **Piloting's key** had some rows in bold by mistake.
+
 ## 2.3.0, 2027-01-01
 
 **The big changes, in brief**
