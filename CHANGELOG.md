@@ -1,5 +1,35 @@
 # Changelog
 
+## 2.5.0, 2027-01-02
+
+**The big changes, in brief**
+
+- **Stations in orbit** can be seen from the bridge, and found on the maps and Sensors.
+- **The bases, research stations and prisons** that Astrogation marks now show on the
+  other maps too.
+- **A raid that leaves nobody to talk** no longer puts you on a wanted list.
+
+Games saved in earlier versions still load.
+
+### Stations and bases
+
+- **A station you are sent to** had nothing to show for it but a button on Piloting. Now
+  it is outside the bridge window while you are in orbit there, and on Sensors' Local
+  plot with **Choose who goes** beside it. It stays in the window after the job.
+- **A gold square** marks the world a job on foot is at, on Piloting's map and in
+  Sensors' list of worlds. The mission in Comms says where to go and what to press.
+- **Army and defence bases, maintenance facilities, research stations and prisons** are
+  marked on Piloting's map and Sensors' Planet tab, with or without a job there. Those
+  on the ground are on the planet map. Those in orbit can be seen from the bridge.
+
+### The law
+
+- **Take a place with everyone there dead or captured**, and none of yours left behind,
+  and nobody can name you. The raid is known, but nothing goes on any watch list. It
+  used to be possible for "somebody there" to know your faces when nobody had got away.
+- **A Warning you were given that way** lately comes off your record, with
+  its bounty and extradition request, when the game loads.
+
 ## 2.4.0, 2027-01-02
 
 **The big changes, in brief**
